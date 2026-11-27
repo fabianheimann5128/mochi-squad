@@ -1,0 +1,40 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "NSCameraUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mochi reads the QR code on your Mac to connect to it."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mochi liest den QR-Code auf deinem Mac, um die Verbindung herzustellen."
+          }
+        }
+      }
+    },
+    "NSLocalNetworkUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mochi talks to Mochi Squad on your Mac directly when both are in the same Wi-Fi."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mochi verbindet sich direkt mit deinem Mac, wenn beide Geräte im selben WLAN sind."
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

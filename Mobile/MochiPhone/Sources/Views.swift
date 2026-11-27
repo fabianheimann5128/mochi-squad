@@ -26,15 +26,15 @@ struct WelcomeView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 26) {
-                MochiCanvas(look: .coordinator).frame(width: 120, height: 120).padding(.top, 50)
+                MochiCanvas(look: .coordinator).accessibilityHidden(true).frame(width: 120, height: 120).padding(.top, 50)
                 VStack(spacing: 10) {
-                    Text("Mochi Squad").font(.system(size: 32, weight: .bold))
+                    Text("Mochi Squad").font(.largeTitle.weight(.bold))
                     Text(t("Talk to your AI team on your Mac, from anywhere.", "Sprich mit deinem KI-Team auf dem Mac, von überall."))
-                        .font(.system(size: 17)).foregroundStyle(Desk.dim).multilineTextAlignment(.center)
+                        .font(.body).foregroundStyle(Desk.dim).multilineTextAlignment(.center)
                 }
                 if store.unpairedByMac {
                     Label(t("Your Mac removed this iPhone. Scan a new code to connect again.", "Dein Mac hat dieses iPhone entfernt. Scanne einen neuen Code, um dich wieder zu verbinden."),
-                          systemImage: "info.circle").font(.system(size: 14)).foregroundStyle(Desk.warning).padding(.horizontal, 8)
+                          systemImage: "info.circle").font(.subheadline).foregroundStyle(Desk.warning).padding(.horizontal, 8)
                 }
                 VStack(alignment: .leading, spacing: 16) {
                     step(1, t("Open Mochi Squad on your Mac.", "Öffne Mochi Squad auf deinem Mac."))
@@ -47,23 +47,24 @@ struct WelcomeView: View {
                     Button { scanning = true } label: {
                         Label(t("Connect to Mac", "Mit Mac verbinden"), systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity)
                     }.buttonStyle(PrimaryButton())
-                    Button(t("Paste a code instead", "Stattdessen Code einfügen")) { pasting = true }.font(.system(size: 15)).foregroundStyle(Desk.dim)
+                    Button(t("Paste a code instead", "Stattdessen Code einfügen")) { pasting = true }.font(.subheadline).foregroundStyle(Desk.dim)
                 }
                 VStack(spacing: 8) {
-                    Text(t("No Mochi Squad on your Mac yet?", "Noch kein Mochi Squad auf dem Mac?")).font(.system(size: 14)).foregroundStyle(Desk.faint)
+                    Text(t("No Mochi Squad on your Mac yet?", "Noch kein Mochi Squad auf dem Mac?")).font(.subheadline).foregroundStyle(Desk.faint)
                     Link(t("Get it free at mochi-squad.com", "Kostenlos auf mochi-squad.com"), destination: URL(string: "https://mochi-squad.com/")!)
-                        .font(.system(size: 15, weight: .medium))
-                    Button(t("Look around first", "Erst mal umschauen")) { store.startDemo() }.font(.system(size: 15)).foregroundStyle(Desk.dim).padding(.top, 6)
+                        .font(.subheadline.weight(.medium))
+                    Button(t("Look around first", "Erst mal umschauen")) { store.startDemo() }.font(.subheadline).foregroundStyle(Desk.dim).padding(.top, 6)
                 }
                 Label(t("Everything stays between your Mac and your iPhone, encrypted. Mochi Squad has no server.",
                         "Alles bleibt zwischen deinem Mac und deinem iPhone, verschlüsselt. Mochi Squad hat keinen Server."),
-                      systemImage: "lock.shield").font(.system(size: 13)).foregroundStyle(Desk.faint).multilineTextAlignment(.center).padding(.bottom, 30)
+                      systemImage: "lock.shield").font(.footnote).foregroundStyle(Desk.faint).multilineTextAlignment(.center).padding(.bottom, 30)
             }
             .padding(.horizontal, 24)
         }
         .sheet(isPresented: $scanning) {
             ScannerSheet { code in
-                if store.pair(text: code) { scanning = false } else { wrongCode = true }
+                scanning = false
+                if !store.pair(text: code) { wrongCode = true }
             }
         }
         .alert(t("Paste the code", "Code einfügen"), isPresented: $pasting) {
@@ -85,7 +86,7 @@ struct WelcomeView: View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text("\(number)").font(.system(size: 14, weight: .bold).monospacedDigit()).foregroundStyle(Desk.onPrimary)
                 .frame(width: 26, height: 26).background(Desk.primary, in: Circle())
-            Text(text).font(.system(size: 16)).fixedSize(horizontal: false, vertical: true)
+            Text(text).font(.callout).fixedSize(horizontal: false, vertical: true)
         }
     }
 }
@@ -97,15 +98,21 @@ struct ScannerSheet: View {
     var body: some View {
         NavigationStack {
             ZStack {
+                #if targetEnvironment(simulator)
+                ContentUnavailableView(t("Camera unavailable", "Keine Kamera verfügbar"), systemImage: "qrcode",
+                                       description: Text(t("Close the scanner and choose “Paste a code instead”.",
+                                                           "Schließe den Scanner und wähle „Stattdessen Code einfügen“.")))
+                #else
                 QRScanner(found: found).ignoresSafeArea()
                 RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(.white.opacity(0.9), lineWidth: 3)
                     .frame(width: 250, height: 250)
                 VStack {
                     Spacer()
                     Text(t("Point the camera at the code on your Mac.", "Richte die Kamera auf den Code auf deinem Mac."))
-                        .font(.system(size: 16, weight: .medium)).padding(.horizontal, 18).padding(.vertical, 12)
+                        .font(.callout.weight(.medium)).padding(.horizontal, 18).padding(.vertical, 12)
                         .background(.ultraThinMaterial, in: Capsule()).padding(.bottom, 40)
                 }
+                #endif
             }
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(t("Cancel", "Abbrechen")) { dismiss() } } }
         }
@@ -114,7 +121,7 @@ struct ScannerSheet: View {
 
 struct PrimaryButton: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.system(size: 17, weight: .semibold)).foregroundStyle(Desk.onPrimary)
+        configuration.label.font(.body.weight(.semibold)).foregroundStyle(Desk.onPrimary)
             .padding(.vertical, 16).background(Desk.primary.opacity(configuration.isPressed ? 0.8 : 1), in: Capsule())
     }
 }
@@ -140,13 +147,14 @@ struct ConnectionLine: View {
     var body: some View {
         HStack(spacing: 6) {
             Circle().fill(color).frame(width: 7, height: 7)
-            Text(text).font(.system(size: 12)).foregroundStyle(Desk.dim)
+            Text(text).font(.caption).foregroundStyle(Desk.dim)
         }
     }
     private var color: Color { store.demo ? Desk.warning : store.direct ? Desk.success : (store.heard.map { Date().timeIntervalSince($0) < 600 } ?? false) ? Desk.accent : Desk.faint }
     private var text: String {
         if store.demo { return t("Demo", "Demo") }
         if store.direct { return t("\(store.macName) · same Wi-Fi", "\(store.macName) · gleiches WLAN") }
+        guard store.cloudAvailable else { return t("\(store.macName) · offline", "\(store.macName) · offline") }
         return t("\(store.macName) · via iCloud", "\(store.macName) · über iCloud")
     }
 }
@@ -154,6 +162,7 @@ struct ConnectionLine: View {
 // MARK: Chat
 
 struct ChatScreen: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @EnvironmentObject private var store: PhoneStore
     @State private var draft = ""
     @FocusState private var typing: Bool
@@ -185,7 +194,7 @@ struct ChatScreen: View {
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 1) {
-                        Text(store.coordinator).font(.system(size: 16, weight: .semibold))
+                        Text(store.coordinator).font(.callout.weight(.semibold))
                         ConnectionLine()
                     }
                 }
@@ -195,13 +204,13 @@ struct ChatScreen: View {
 
     private var empty: some View {
         VStack(spacing: 12) {
-            MochiAvatar(key: store.coordinatorAvatar, size: 64)
-            Text(t("Ask \(store.coordinator) anything", "Frag \(store.coordinator) irgendwas")).font(.system(size: 18, weight: .semibold))
+            MochiAvatar(key: store.coordinatorAvatar, size: 64).accessibilityHidden(true)
+            Text(t("Ask \(store.coordinator) anything", "Frag \(store.coordinator) irgendwas")).font(.headline.weight(.semibold))
             Text(t("It knows what every agent is working on and hands out work for you.", "Er weiß, woran jeder Agent arbeitet, und verteilt Aufgaben für dich."))
-                .font(.system(size: 15)).foregroundStyle(Desk.dim).multilineTextAlignment(.center)
+                .font(.subheadline).foregroundStyle(Desk.dim).multilineTextAlignment(.center)
             ForEach([t("What is the status of my projects?", "Wie ist der Stand meiner Projekte?"),
                      t("What should I do next?", "Was sollte ich als Nächstes tun?")], id: \.self) { idea in
-                Button(idea) { store.send(idea) }.font(.system(size: 15)).padding(.horizontal, 14).padding(.vertical, 10)
+                Button(idea) { store.send(idea) }.font(.subheadline).padding(.horizontal, 14).padding(.vertical, 10)
                     .background(Desk.card, in: Capsule())
             }
         }.padding(.top, 80).padding(.horizontal, 20)
@@ -209,7 +218,7 @@ struct ChatScreen: View {
 
     private var composer: some View {
         HStack(alignment: .bottom, spacing: 10) {
-            TextField(t("Message \(store.coordinator)", "Nachricht an \(store.coordinator)"), text: $draft, axis: .vertical)
+            TextField(typeSize.isAccessibilitySize ? t("Message", "Nachricht") : t("Message \(store.coordinator)", "Nachricht an \(store.coordinator)"), text: $draft, axis: .vertical)
                 .lineLimit(1...6).focused($typing)
                 .padding(.horizontal, 16).padding(.vertical, 11)
                 .background(Desk.field, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -217,8 +226,9 @@ struct ChatScreen: View {
             Button {
                 store.send(draft)
                 draft = ""
+                typing = false
             } label: {
-                Image(systemName: "arrow.up").font(.system(size: 17, weight: .bold)).foregroundStyle(Desk.onPrimary)
+                Image(systemName: "arrow.up").font(.body.weight(.bold)).foregroundStyle(Desk.onPrimary)
                     .frame(width: 40, height: 40).background(Desk.primary, in: Circle())
             }
             .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -239,24 +249,24 @@ struct Bubble: View {
     var body: some View {
         switch line.kind {
         case .notice:
-            Text(line.text).font(.system(size: 13)).foregroundStyle(Desk.dim).multilineTextAlignment(.center)
+            Text(line.text).font(.footnote).foregroundStyle(Desk.dim).multilineTextAlignment(.center)
                 .padding(.horizontal, 14).padding(.vertical, 8).background(Desk.card.opacity(0.6), in: Capsule())
                 .frame(maxWidth: .infinity)
         case .user:
             VStack(alignment: .trailing, spacing: 4) {
-                Text(line.text).font(.system(size: 16)).foregroundStyle(.white).textSelection(.enabled)
+                Text(line.text).font(.callout).foregroundStyle(.white).textSelection(.enabled)
                     .padding(.horizontal, 14).padding(.vertical, 10)
                     .background(Desk.bubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                 if unsent {
                     Button(action: retry) { Label(t("Not sent · try again", "Nicht gesendet · nochmal"), systemImage: "exclamationmark.circle") }
-                        .font(.system(size: 12)).foregroundStyle(Desk.warning)
+                        .font(.caption).foregroundStyle(Desk.warning)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .trailing).padding(.leading, 50)
         case .coordinator:
             HStack(alignment: .bottom, spacing: 8) {
-                MochiAvatar(key: avatar, size: 28, round: true)
-                Text(.init(line.text)).font(.system(size: 16)).textSelection(.enabled)
+                MochiAvatar(key: avatar, size: 28, round: true).accessibilityHidden(true)
+                Text(.init(line.text)).font(.callout).textSelection(.enabled)
                     .padding(.horizontal, 14).padding(.vertical, 10)
                     .background(Desk.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             }
@@ -271,7 +281,7 @@ struct Thinking: View {
     @State private var phase = 0.0
     var body: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            MochiAvatar(key: avatar, size: 28, working: true, round: true)
+            MochiAvatar(key: avatar, size: 28, working: true, round: true).accessibilityHidden(true)
             HStack(spacing: 5) {
                 ForEach(0..<3) { index in
                     Circle().fill(Desk.dim).frame(width: 7, height: 7)
@@ -288,6 +298,7 @@ struct Thinking: View {
 // MARK: Team
 
 struct TeamScreen: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @EnvironmentObject private var store: PhoneStore
 
     var body: some View {
@@ -296,17 +307,20 @@ struct TeamScreen: View {
                 if let team = store.team {
                     Section {
                         ForEach(team.members) { member in
-                            HStack(spacing: 14) {
-                                MochiAvatar(key: member.avatar, size: 44, working: member.working)
+                            let layout = typeSize.isAccessibilitySize
+                                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                                : AnyLayout(HStackLayout(spacing: 14))
+                            layout {
+                                MochiAvatar(key: member.avatar, size: 44, working: member.working).accessibilityHidden(true)
                                 VStack(alignment: .leading, spacing: 3) {
-                                    Text(member.name).font(.system(size: 17, weight: .semibold))
-                                    Text(member.job).font(.system(size: 14)).foregroundStyle(Desk.dim)
+                                    Text(member.name).font(.body.weight(.semibold))
+                                    Text(member.job).font(.subheadline).foregroundStyle(Desk.dim)
                                 }
-                                Spacer()
+                                if !typeSize.isAccessibilitySize { Spacer() }
                                 if member.working {
                                     Label(t("working", "arbeitet"), systemImage: "circle.fill").labelStyle(StatusLabel()).foregroundStyle(Desk.working)
                                 } else {
-                                    Text(t("idle", "frei")).font(.system(size: 13)).foregroundStyle(Desk.faint)
+                                    Text(t("idle", "frei")).font(.footnote).foregroundStyle(Desk.faint)
                                 }
                             }
                             .padding(.vertical, 4)
@@ -337,7 +351,7 @@ struct StatusLabel: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: 5) {
             configuration.icon.font(.system(size: 7))
-            configuration.title.font(.system(size: 13, weight: .medium))
+            configuration.title.font(.footnote.weight(.medium))
         }
     }
 }
@@ -355,18 +369,18 @@ struct RoutinesScreen: View {
                     ForEach(routines) { routine in
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
-                                Text(routine.agent).font(.system(size: 17, weight: .semibold))
-                                Text("· " + routine.summary).font(.system(size: 14)).foregroundStyle(Desk.dim)
+                                Text(routine.agent).font(.body.weight(.semibold))
+                                Text("· " + routine.summary).font(.subheadline).foregroundStyle(Desk.dim)
                                 Spacer()
                             }
-                            Text(routine.task).font(.system(size: 15)).foregroundStyle(Desk.dim).lineLimit(3)
+                            Text(routine.task).font(.subheadline).foregroundStyle(Desk.dim)
                             Button {
                                 store.startRoutine(routine)
                                 started.insert(routine.id)
                             } label: {
                                 Label(routine.running || started.contains(routine.id) ? t("Started", "Gestartet") : t("Run now", "Jetzt ausführen"),
                                       systemImage: routine.running || started.contains(routine.id) ? "checkmark" : "play.fill")
-                                    .font(.system(size: 15, weight: .semibold))
+                                    .font(.subheadline.weight(.semibold))
                             }
                             .buttonStyle(.bordered).disabled(routine.running || started.contains(routine.id))
                         }
@@ -375,10 +389,10 @@ struct RoutinesScreen: View {
                 } else {
                     VStack(spacing: 10) {
                         Image(systemName: "clock.arrow.circlepath").font(.system(size: 34, weight: .light)).foregroundStyle(Desk.dim)
-                        Text(t("No routines yet", "Noch keine Routinen")).font(.system(size: 17, weight: .semibold))
+                        Text(t("No routines yet", "Noch keine Routinen")).font(.body.weight(.semibold))
                         Text(t("Routines are tasks your agents do on a schedule. Set them up on your Mac; you can start them from here.",
                                "Routinen sind Aufgaben, die deine Agenten nach Plan erledigen. Richte sie auf dem Mac ein; starten kannst du sie hier."))
-                            .font(.system(size: 15)).foregroundStyle(Desk.dim).multilineTextAlignment(.center)
+                            .font(.subheadline).foregroundStyle(Desk.dim).multilineTextAlignment(.center)
                     }.frame(maxWidth: .infinity).padding(.vertical, 40).listRowBackground(Color.clear)
                 }
             }
@@ -402,7 +416,7 @@ struct SettingsScreen: View {
                     HStack(spacing: 14) {
                         Image(systemName: "laptopcomputer").font(.system(size: 26)).foregroundStyle(Desk.dim)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(store.macName.isEmpty ? "Mac" : store.macName).font(.system(size: 17, weight: .semibold))
+                            Text(store.macName.isEmpty ? "Mac" : store.macName).font(.body.weight(.semibold))
                             ConnectionLine()
                         }
                     }.padding(.vertical, 4)
@@ -413,7 +427,7 @@ struct SettingsScreen: View {
                 Section {
                     Text(t("In the same Wi-Fi your iPhone talks to your Mac directly. Elsewhere, messages go through your own iCloud and take a few seconds. Everything is encrypted; Mochi Squad has no server.",
                            "Im selben WLAN spricht dein iPhone direkt mit deinem Mac. Unterwegs gehen Nachrichten über deine eigene iCloud und brauchen ein paar Sekunden. Alles ist verschlüsselt; Mochi Squad hat keinen Server."))
-                        .font(.system(size: 14)).foregroundStyle(Desk.dim)
+                        .font(.subheadline).foregroundStyle(Desk.dim)
                 } header: { Text(t("How it works", "So funktioniert's")) }
                 Section {
                     if store.demo {
