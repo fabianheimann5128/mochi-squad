@@ -40,6 +40,15 @@ import Testing
         #expect(throws: Sealer.Failure.wrongSender) { try mac.open(fake) }
     }
 
+    @Test func repeatedHistoryKeepsPendingLinesUntilConfirmed() {
+        let first = ChatLine(kind: .user, from: "", text: "Earlier", time: .distantPast)
+        let next = ChatLine(kind: .coordinator, from: "Mochi", text: "Later")
+        let pending: Set<UUID> = [first.id]
+        let merged = ChatLine.merging(history: [next], local: [first], pending: pending)
+        #expect(merged == [first, next])
+        #expect(ChatLine.merging(history: [first, next, first], local: merged, pending: pending) == merged)
+    }
+
     @Test func everyMessageRoundTrips() throws {
         let pairing = Pairing(name: "Mac")
         let mac = Sealer(pairing: pairing, side: .mac), phone = Sealer(pairing: pairing, side: .phone)
@@ -66,6 +75,7 @@ import Testing
             return true
         }
         try server.start(announce: false)
+        try await wait { server.port != nil }
         let port = try #require(server.port)
         let endpoint = NWEndpoint.hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!)
 

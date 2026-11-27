@@ -6,6 +6,20 @@ import Testing
 /// The Mac side of the iPhone app, end to end in the local network: pairing by code, hello, history, chat both
 /// ways, and unpairing. The phone is played by MochiLink's own phone side.
 @MainActor @Suite struct PhoneLinkTests {
+    @Test func fileStoreRequiresTestBundleAndPrivateDirectory() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        #expect(PhoneLink.Secrets.testStore(bundleID: "dev.mochisquad.app", directory: directory.path) == nil)
+        #expect(PhoneLink.Secrets.testStore(bundleID: "dev.mochisquad.test", directory: nil) == nil)
+        let store = try #require(PhoneLink.Secrets.testStore(bundleID: "dev.mochisquad.test", directory: directory.path))
+        #expect(store.save("fixture", "sample"))
+        #expect(store.read("sample") == "fixture")
+        let attributes = try FileManager.default.attributesOfItem(atPath: directory.appendingPathComponent("sample").path)
+        #expect(attributes[.posixPermissions] as? Int == 0o600)
+        store.delete("sample")
+        #expect(store.read("sample") == nil)
+    }
+
     @Test func phonePairsChatsAndUnpairs() async throws {
         let home = FileManager.default.temporaryDirectory.appendingPathComponent("mochi-phone-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
@@ -15,9 +29,14 @@ import Testing
         let vault = Vault()
         let secrets = PhoneLink.Secrets(read: { vault.items[$0] }, save: { vault.items[$1] = $0; return true }, delete: { vault.items[$0] = nil })
         let mac = PhoneLink(settings: settings, secrets: secrets, useCloud: false)
-        mac.history = { [PhoneLine(kind: .coordinator, from: "Mochi", text: "Hallo, ich bin Mochi.")] }
+        let initial = PhoneLine(kind: .coordinator, from: "Mochi", text: "Hallo, ich bin Mochi.")
+        mac.history = { [initial] }
+        let routine = TeamSnapshot.Routine(id: "sample", agent: "Mira", summary: "daily", task: "Check", running: false)
+        mac.snapshot = { TeamSnapshot(project: "Shop", coordinator: "Mochi", members: [], routines: [routine]) }
+        var started: String?
+        mac.onStartRoutine = { started = $0 }
         var written = [String]()
-        mac.onMessage = { written.append($0) }
+        mac.onMessage = { written.append($0.text) }
 
         mac.beginPairing()
         guard case .waiting(let url) = mac.state else { Issue.record("no code shown"); return }
@@ -33,6 +52,12 @@ import Testing
         try await wait { mac.state == .paired(device: "Test iPhone", direct: true) }
         try await wait { frames.contains(.welcome(mac: PhoneLink.macName, owner: settings.value.owner)) }
         try await wait { frames.contains { if case .history(let lines) = $0 { return lines.first?.text == "Hallo, ich bin Mochi." }; return false } }
+
+        try await wait { frames.contains { if case .snapshot(let team) = $0 { return team.routines == [routine] }; return false } }
+        #expect(try await phone.send(.startRoutine(routine.id)))
+        try await wait { started == routine.id }
+        #expect(try await phone.send(.hello(device: "Test iPhone", app: "1.0")))
+        try await wait { frames.filter { $0 == .history([initial]) }.count == 2 }
 
         // The user writes on the phone; the coordinator's answer comes back.
         #expect(try await phone.send(.chat(ChatLine(kind: .user, from: "", text: "Wie weit ist der Shop?"))))

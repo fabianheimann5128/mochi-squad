@@ -50,6 +50,10 @@
 	<string>Mochi Squad opens the project folders you choose for your agents.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSBonjourServices</key>
+	<array><string>_mochisquad._tcp</string></array>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Mochi Squad connects directly to your paired iPhone on the same Wi-Fi.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Mochi Squad records your voice when you dictate a message.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

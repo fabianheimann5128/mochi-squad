@@ -435,7 +435,7 @@ enum Keychain {
         phone = PhoneLink(settings: settings)
         telegram.onMessage = { [weak self] text in self?.receive(text, from: "Telegram") }
         whatsapp.onMessage = { [weak self] text in self?.receive(text, from: "WhatsApp") }
-        phone.onMessage = { [weak self] text in self?.receive(text, from: "iPhone") }
+        phone.onMessage = { [weak self] line in self?.receive(line.text, from: "iPhone", id: line.id) }
         phone.onStartRoutine = { [weak self] id in self?.startFromPhone(id) }
         phone.history = { [weak self] in self?.phoneHistory() ?? [] }
         phone.snapshot = { [weak self] in self?.teamSnapshot() }
@@ -507,7 +507,7 @@ enum Keychain {
         case .alreadyRunning: text = t("\(what) is still running from before.", "\(what) läuft noch vom letzten Mal.")
         case .failed: text = t("The routine could not be started.", "Die Routine ließ sich nicht starten.")
         }
-        phone.send(PhoneLine(kind: .notice, from: "", text: text))
+        team.notice(text, project: project)
         sendSnapshotIfChanged()
     }
 
@@ -575,7 +575,7 @@ enum Keychain {
         }
     }
 
-    private func receive(_ text: String, from channel: String) {
+    private func receive(_ text: String, from channel: String, id: UUID? = nil) {
         guard settings.value.onboarded, let project = settings.messengerProject else {
             return send(t("Mochi Squad is not set up yet. Open the app on your Mac first.", "Mochi Squad ist noch nicht eingerichtet. Öffne zuerst die App auf deinem Mac."), to: channel)
         }
@@ -596,7 +596,7 @@ enum Keychain {
             }
             return
         }
-        manager.sendToTeam(text, project: project, via: channel)
+        manager.sendToTeam(text, project: project, via: channel, id: id ?? UUID())
     }
 
     /// Answers and notices of the messenger project go to every messenger the user wrote from recently.

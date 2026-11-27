@@ -444,10 +444,11 @@ import Foundation
         return agents.agents.first { $0.id == id }?.isCoordinator == true
     }
 
-    func sendToTeam(_ text: String, project: URL, via: String? = nil) {
+    func sendToTeam(_ text: String, project: URL, via: String? = nil, id: UUID = UUID()) {
         let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !body.isEmpty else { return }
-        team.append(TeamLine(kind: .user, text: body, via: via), project: project.path)
+        guard via != "iPhone" || !team.recent(project: project.path, count: 400).contains(where: { $0.id == id }) else { return }
+        team.append(TeamLine(id: id, kind: .user, text: body, via: via), project: project.path)
         relay(body, from: nil, project: project, remote: via != nil)
     }
 

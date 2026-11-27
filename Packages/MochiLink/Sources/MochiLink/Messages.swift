@@ -24,6 +24,13 @@ public struct ChatLine: Codable, Equatable, Identifiable, Sendable {
         self.time = time.millisecond
     }
 
+    public static func merging(history: [Self], local: [Self], pending: Set<UUID>) -> [Self] {
+        var seen = Set<UUID>()
+        return (history + local.filter { pending.contains($0.id) })
+            .filter { seen.insert($0.id).inserted }
+            .sorted { $0.time < $1.time }
+    }
+
     public static let maxText = 20_000
 }
 

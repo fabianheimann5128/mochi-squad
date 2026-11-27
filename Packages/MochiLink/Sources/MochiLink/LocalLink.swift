@@ -39,9 +39,11 @@ public final class LocalServer: @unchecked Sendable {
     /// Every received frame, with a way to say whether it was genuine (false closes the connection).
     public var onFrame: ((Data) -> Bool)?
     public var onChange: ((Bool) -> Void)?
-    public private(set) var port: UInt16?
+    public var port: UInt16? { queue.sync { readyPort } }
 
     public init(tag: String) { self.tag = tag }
+
+    private var readyPort: UInt16?
 
     /// Starts listening. `announce: false` skips Bonjour (for tests).
     public func start(announce: Bool = true) throws {
@@ -50,18 +52,21 @@ public final class LocalServer: @unchecked Sendable {
         let listener = try NWListener(using: parameters)
         if announce { listener.service = NWListener.Service(name: tag, type: localServiceType) }
         listener.newConnectionHandler = { [weak self] connection in self?.accept(connection) }
-        let ready = DispatchSemaphore(value: 0)
-        listener.stateUpdateHandler = { [weak self] state in
-            if case .ready = state { self?.port = listener.port?.rawValue; ready.signal() }
-            if case .failed = state { ready.signal() }
+        listener.stateUpdateHandler = { [weak self, weak listener] state in
+            guard let self, self.listener === listener else { return }
+            if case .ready = state { self.readyPort = listener?.port?.rawValue }
         }
-        listener.start(queue: queue)
-        self.listener = listener
-        _ = ready.wait(timeout: .now() + 5)
+        queue.sync {
+            readyPort = nil
+            self.listener?.cancel()
+            self.listener = listener
+            listener.start(queue: queue)
+        }
     }
 
     public func stop() {
         queue.sync {
+            readyPort = nil
             listener?.cancel(); listener = nil
             connections.values.forEach { $0.cancel() }
             connections = [:]; trusted = []
@@ -128,6 +133,7 @@ public final class LocalClient: @unchecked Sendable {
     /// Starts looking for the Mac; `endpoint` connects to a known address instead (for tests).
     public func start(endpoint: NWEndpoint? = nil) {
         queue.async { [self] in
+            guard !running else { return }
             running = true
             if let endpoint { target = endpoint; connect(endpoint); return }
             let parameters = NWParameters()

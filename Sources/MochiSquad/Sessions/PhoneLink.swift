@@ -19,7 +19,7 @@ typealias PhoneLine = MochiLink.ChatLine
 
     @Published private(set) var state = State.off
     /// What the user writes on the phone.
-    var onMessage: ((String) -> Void)?
+    var onMessage: ((PhoneLine) -> Void)?
     var onStartRoutine: ((String) -> Void)?
     /// History and team for the phone, filled in by the hub.
     var history: () -> [PhoneLine] = { [] }
@@ -34,14 +34,33 @@ typealias PhoneLine = MochiLink.ChatLine
 
     /// Where the shared secret is kept: the keychain, or a stand-in in tests.
     struct Secrets {
+        static func testStore(bundleID: String?, directory: String?) -> Secrets? {
+            guard bundleID == "dev.mochisquad.test", let directory, directory.hasPrefix("/") else { return nil }
+            let folder = URL(fileURLWithPath: directory, isDirectory: true)
+            return Secrets(read: { name in
+                try? String(contentsOf: folder.appendingPathComponent(name), encoding: .utf8)
+            }, save: { value, name in
+                do {
+                    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
+                                                            attributes: [.posixPermissions: 0o700])
+                    let temporary = folder.appendingPathComponent(UUID().uuidString)
+                    defer { try? FileManager.default.removeItem(at: temporary) }
+                    guard FileManager.default.createFile(atPath: temporary.path, contents: Data(value.utf8),
+                                                         attributes: [.posixPermissions: 0o600]) else { return false }
+                    return rename(temporary.path, folder.appendingPathComponent(name).path) == 0
+                } catch { return false }
+            }, delete: { name in try? FileManager.default.removeItem(at: folder.appendingPathComponent(name)) })
+        }
+
         var read: (String) -> String? = Keychain.read
         var save: (String, String) -> Bool = { Keychain.save($0, as: $1) }
         var delete: (String) -> Void = Keychain.delete
     }
 
-    init(settings: SettingsStore, secrets: Secrets = Secrets(), useCloud: Bool = CloudLink.available) {
+    init(settings: SettingsStore, secrets: Secrets? = nil, useCloud: Bool = CloudLink.available) {
         self.settings = settings
-        self.secrets = secrets
+        self.secrets = secrets ?? Secrets.testStore(bundleID: Bundle.main.bundleIdentifier,
+                                                   directory: ProcessInfo.processInfo.environment["MOCHI_TEST_SECRETS_DIR"]) ?? Secrets()
         self.useCloud = useCloud
     }
 
@@ -70,9 +89,20 @@ typealias PhoneLine = MochiLink.ChatLine
 
     private func open(_ pairing: Pairing) {
         let link = LinkChannel(pairing: pairing, side: .mac, useCloud: useCloud, changeToken: UserDefaults.standard.data(forKey: Self.tokenKey))
-        link.onTokenChange = { token in UserDefaults.standard.set(token, forKey: Self.tokenKey) }
-        link.onMessage = { [weak self] frame in self?.handle(frame) }
-        link.onDirect = { [weak self] direct in self?.refreshState(direct: direct) }
+        link.onTokenChange = { [weak self, weak link] token in
+            DispatchQueue.main.async {
+                guard let self, let link, self.link === link else { return }
+                UserDefaults.standard.set(token, forKey: Self.tokenKey)
+            }
+        }
+        link.onMessage = { [weak self, weak link] frame in
+            guard let self, let link, self.link === link else { return }
+            self.handle(frame)
+        }
+        link.onDirect = { [weak self, weak link] direct in
+            guard let self, let link, self.link === link else { return }
+            self.refreshState(direct: direct)
+        }
         link.start()
         self.link = link
         refreshState(direct: false)
@@ -102,7 +132,7 @@ typealias PhoneLine = MochiLink.ChatLine
             sendState()
         case .chat(let line) where line.kind == .user:
             let text = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !text.isEmpty { onMessage?(text) }
+            if !text.isEmpty { onMessage?(line) }
         case .refresh:
             sendState()
         case .startRoutine(let id):
@@ -138,15 +168,15 @@ typealias PhoneLine = MochiLink.ChatLine
         poll?.cancel(); poll = nil
         link = nil
         if tellPhone, paired, let old {
-            // The phone hears about it first; then the connection closes and iCloud is cleared.
+            // Keep the unpair frame until the phone receives it.
             Task {
                 _ = try? await old.send(.unpair)
                 try? await Task.sleep(for: .milliseconds(500))
                 old.stop()
-                await old.clear()
             }
         } else {
             old?.stop()
+            if !tellPhone { Task { await old?.clear() } }
         }
         secrets.delete(Self.secretName)
         UserDefaults.standard.removeObject(forKey: Self.tokenKey)

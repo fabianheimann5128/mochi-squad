@@ -358,8 +358,12 @@ struct PhoneSetup: View {
                 step(1, t("Install the Mochi app on your iPhone and open it.", "Installiere die Mochi-App auf deinem iPhone und öffne sie."))
                 step(2, t("Tap “Connect to Mac” and scan this code.", "Tippe auf „Mit Mac verbinden“ und scanne diesen Code."))
                 QRCode(text: url.absoluteString).padding(.leading, 30)
-                Label(t("The code holds the key to your Mochi. Show it only to your own phone.",
-                        "Der Code enthält den Schlüssel zu deinem Mochi. Zeig ihn nur deinem eigenen Handy."),
+                Button(t("Copy link", "Link kopieren")) {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(url.absoluteString, forType: .string)
+                }.buttonStyle(.pill).padding(.leading, 30)
+                Label(t("The code and link both contain your pairing key. Keep them private.",
+                        "Code und Link enthalten deinen Kopplungsschlüssel. Halte beide geheim."),
                       systemImage: "lock.fill").font(.system(size: 12)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
                 Button(t("Cancel", "Abbrechen")) { link.forget() }.buttonStyle(.pill)
             case .paired(let device, let direct):

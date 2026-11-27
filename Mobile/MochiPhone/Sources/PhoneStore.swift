@@ -21,6 +21,7 @@ import UIKit
     @Published private(set) var team: TeamSnapshot?
     /// True while the phone talks to the Mac directly in the same Wi-Fi.
     @Published private(set) var direct = false
+    @Published private(set) var cloudAvailable = false
     /// When the Mac was heard from last.
     @Published private(set) var heard: Date?
     /// The Mac removed this phone; shown once on the start screen.
@@ -28,6 +29,8 @@ import UIKit
     /// A look around without a Mac (for people who just installed the app, and for App Review).
     @Published private(set) var demo = false
 
+    private var pending = Set<UUID>()
+    private var delivering = Set<UUID>()
     private var link: LinkChannel?
     private var active = true
     private static let secretKey = "pairing"
@@ -49,27 +52,26 @@ import UIKit
     @discardableResult
     func pair(text: String) -> Bool {
         guard let pairing = Pairing(text: text) else { return false }
-        pair(pairing)
-        return true
+        return pair(pairing)
     }
 
     @discardableResult
     func pair(url: URL) -> Bool {
         guard let pairing = Pairing(url: url) else { return false }
-        pair(pairing)
-        return true
+        return pair(pairing)
     }
 
-    private func pair(_ pairing: Pairing) {
+    private func pair(_ pairing: Pairing) -> Bool {
+        guard Self.savePairing(pairing) else { return false }
         link?.stop()
         demo = false
         unpairedByMac = false
-        guard Self.savePairing(pairing) else { return }
         UserDefaults.standard.removeObject(forKey: Self.tokenKey)
-        if pairing.mac != self.pairing?.mac { lines = []; team = nil; unsent = []; persist() }
+        if pairing.mac != self.pairing?.mac { lines = []; team = nil; pending = []; unsent = []; persist() }
         macName = pairing.name
         open(pairing)
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+        return true
     }
 
     private func open(_ pairing: Pairing) {
@@ -77,10 +79,23 @@ import UIKit
         if macName.isEmpty { macName = pairing.name }
         let link = LinkChannel(pairing: pairing, side: .phone, useCloud: CloudLink.available,
                         changeToken: UserDefaults.standard.data(forKey: Self.tokenKey))
-        link.onTokenChange = { token in UserDefaults.standard.set(token, forKey: Self.tokenKey) }
-        link.onMessage = { [weak self] frame in self?.handle(frame) }
-        link.onDirect = { [weak self] up in
-            guard let self else { return }
+        cloudAvailable = false
+        link.onCloudAvailability = { [weak self, weak link] available in
+            guard let self, let link, self.link === link else { return }
+            self.cloudAvailable = available
+        }
+        link.onTokenChange = { [weak self, weak link] token in
+            Task { @MainActor in
+                guard let self, let link, self.link === link else { return }
+                UserDefaults.standard.set(token, forKey: Self.tokenKey)
+            }
+        }
+        link.onMessage = { [weak self, weak link] frame in
+            guard let self, let link, self.link === link else { return }
+            self.handle(frame)
+        }
+        link.onDirect = { [weak self, weak link] up in
+            guard let self, let link, self.link === link else { return }
             self.direct = up
             // Every new connection begins with hello: the Mac then sends the conversation and the team.
             if up { Task { await self.introduce() } }
@@ -106,7 +121,7 @@ import UIKit
                 _ = try? await old.send(.unpair)
                 try? await Task.sleep(for: .milliseconds(500))
                 old.stop()
-                await old.clear()
+                // Leave the unpair frame in iCloud until the peer reads it.
             }
         }
         forget()
@@ -118,7 +133,7 @@ import UIKit
         Self.deletePairing()
         UserDefaults.standard.removeObject(forKey: Self.tokenKey)
         pairing = nil
-        lines = []; team = nil; unsent = []; direct = false; heard = nil; macName = ""
+        lines = []; team = nil; pending = []; unsent = []; direct = false; heard = nil; macName = ""
         persist()
     }
 
@@ -153,15 +168,20 @@ import UIKit
         guard !trimmed.isEmpty else { return }
         let line = ChatLine(kind: .user, from: owner, text: trimmed)
         lines.append(line)
+        if !demo { pending.insert(line.id) }
         persist()
         if demo { return demoAnswer(to: trimmed) }
         Task { await deliver(line) }
     }
 
     private func deliver(_ line: ChatLine) async {
-        guard let link else { unsent.insert(line.id); return }
+        guard pending.contains(line.id), delivering.insert(line.id).inserted else { return }
+        defer { delivering.remove(line.id) }
+        guard let link else { unsent.insert(line.id); persist(); return }
         let ok = (try? await link.send(.chat(line))) ?? false
+        guard self.link === link, pending.contains(line.id) else { return }
         if ok { unsent.remove(line.id) } else { unsent.insert(line.id) }
+        persist()
     }
 
     func retry(_ line: ChatLine) { Task { await deliver(line) } }
@@ -202,7 +222,9 @@ import UIKit
             team = snapshot
             persist()
         case .unpair:
+            let old = link
             forget()
+            Task { await old?.clear() }
             unpairedByMac = true
         default:
             break
@@ -211,9 +233,9 @@ import UIKit
 
     /// The Mac's history is the truth; lines written here that it does not have yet stay.
     private func merge(_ history: [ChatLine]) {
-        let known = Set(history.map(\.id))
-        let mine = lines.filter { !known.contains($0.id) && ($0.kind == .user || unsent.contains($0.id)) && $0.time > (history.first?.time ?? .distantPast) }
-        lines = (history + mine).sorted { $0.time < $1.time }
+        pending.subtract(history.map(\.id))
+        unsent.formIntersection(pending)
+        lines = ChatLine.merging(history: history, local: lines, pending: pending)
         persist()
     }
 
@@ -257,6 +279,7 @@ import UIKit
     private func demoAnswer(to text: String) {
         Task {
             try? await Task.sleep(for: .seconds(1.2))
+            guard demo else { return }
             lines.append(ChatLine(kind: .coordinator, from: "Mochi", text: t("This is the demo. Once your Mac is connected, I answer here for real and hand out the work to your agents.",
                                                                             "Das ist die Demo. Sobald dein Mac verbunden ist, antworte ich hier wirklich und verteile die Arbeit an deine Agenten.")))
         }
@@ -264,7 +287,7 @@ import UIKit
 
     // MARK: Storage
 
-    private struct Saved: Codable { var lines: [ChatLine]; var team: TeamSnapshot?; var macName: String; var owner: String }
+    private struct Saved: Codable { var lines: [ChatLine]; var team: TeamSnapshot?; var macName: String; var owner: String; var pending: Set<UUID>?; var unsent: Set<UUID>? }
 
     private static var file: URL {
         let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -274,7 +297,8 @@ import UIKit
 
     private func persist() {
         guard !demo else { return }
-        let saved = Saved(lines: Array(lines.suffix(300)), team: team, macName: macName, owner: owner)
+        let retained = Set(lines.suffix(300).map(\.id)).union(pending)
+        let saved = Saved(lines: lines.filter { retained.contains($0.id) }, team: team, macName: macName, owner: owner, pending: pending, unsent: unsent)
         if let data = try? JSONEncoder().encode(saved) {
             try? data.write(to: Self.file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         }
@@ -282,6 +306,8 @@ import UIKit
 
     private func restore() {
         guard let data = try? Data(contentsOf: Self.file), let saved = try? JSONDecoder().decode(Saved.self, from: data) else { return }
+        pending = saved.pending ?? Set(saved.lines.filter { $0.kind == .user }.map(\.id))
+        unsent = saved.unsent ?? []
         lines = saved.lines; team = saved.team; macName = saved.macName; owner = saved.owner
     }
 
@@ -292,7 +318,9 @@ import UIKit
 
     private static func savePairing(_ pairing: Pairing) -> Bool {
         guard let data = try? JSONEncoder().encode(pairing) else { return false }
-        SecItemDelete(query() as CFDictionary)
+        let updated = SecItemUpdate(query() as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+        if updated == errSecSuccess { return true }
+        guard updated == errSecItemNotFound else { return false }
         let item = query().merging([kSecValueData as String: data,
                                     kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]) { $1 }
         return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
