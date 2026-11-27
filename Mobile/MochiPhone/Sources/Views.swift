@@ -99,9 +99,14 @@ struct ScannerSheet: View {
         NavigationStack {
             ZStack {
                 #if targetEnvironment(simulator)
-                ContentUnavailableView(t("Camera unavailable", "Keine Kamera verfügbar"), systemImage: "qrcode",
-                                       description: Text(t("Close the scanner and choose “Paste a code instead”.",
-                                                           "Schließe den Scanner und wähle „Stattdessen Code einfügen“.")))
+                GeometryReader { area in
+                    ScrollView {
+                        ContentUnavailableView(t("Camera unavailable", "Keine Kamera verfügbar"), systemImage: "qrcode",
+                                               description: Text(t("Close the scanner to paste the code.",
+                                                                   "Schließe den Scanner, um den Code einzufügen.")))
+                            .frame(maxWidth: .infinity, minHeight: area.size.height)
+                    }
+                }
                 #else
                 QRScanner(found: found).ignoresSafeArea()
                 RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(.white.opacity(0.9), lineWidth: 3)
