@@ -135,13 +135,16 @@ struct PrimaryButton: ButtonStyle {
 
 struct MainView: View {
     @EnvironmentObject private var store: PhoneStore
+    /// `-MochiTab <0…3>` opens a tab at launch (for the App Store screenshots).
+    @State private var tab = ProcessInfo.processInfo.arguments.firstIndex(of: "-MochiTab")
+        .flatMap { index in ProcessInfo.processInfo.arguments.dropFirst(index + 1).first.flatMap { Int($0) } } ?? 0
 
     var body: some View {
-        TabView {
-            ChatScreen().tabItem { Label(store.coordinator, systemImage: "bubble.left.and.bubble.right.fill") }
-            TeamScreen().tabItem { Label(t("Team", "Team"), systemImage: "person.3.fill") }
-            RoutinesScreen().tabItem { Label(t("Routines", "Routinen"), systemImage: "clock.arrow.circlepath") }
-            SettingsScreen().tabItem { Label(t("Mac", "Mac"), systemImage: "laptopcomputer") }
+        TabView(selection: $tab) {
+            ChatScreen().tabItem { Label(store.coordinator, systemImage: "bubble.left.and.bubble.right.fill") }.tag(0)
+            TeamScreen().tabItem { Label(t("Team", "Team"), systemImage: "person.3.fill") }.tag(1)
+            RoutinesScreen().tabItem { Label(t("Routines", "Routinen"), systemImage: "clock.arrow.circlepath") }.tag(2)
+            SettingsScreen().tabItem { Label(t("Mac", "Mac"), systemImage: "laptopcomputer") }.tag(3)
         }
     }
 }

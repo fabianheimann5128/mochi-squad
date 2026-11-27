@@ -39,11 +39,13 @@ import UIKit
     init() {
         restore()
         if let pairing = Self.loadPairing() { open(pairing) }
+        // For the App Store screenshots: `-MochiDemo` opens the demo right away.
+        else if ProcessInfo.processInfo.arguments.contains("-MochiDemo") { startDemo() }
     }
 
     var paired: Bool { pairing != nil }
     var coordinator: String { team?.coordinator ?? "Mochi" }
-    var coordinatorAvatar: String { team?.members.first(where: \.coordinator)?.avatar ?? "mochi" }
+    var coordinatorAvatar: String { team?.members.first(where: \.coordinator)?.avatar ?? MochiLook.coordinator.key }
     var coordinatorWorking: Bool { team?.members.first(where: \.coordinator)?.working == true }
 
     // MARK: Pairing
@@ -261,9 +263,9 @@ import UIKit
         macName = "MacBook"
         let now = Date()
         team = TeamSnapshot(project: "Shop", coordinator: "Mochi", members: [
-            .init(id: UUID(), name: "Mochi", job: t("Coordinator", "Koordinator"), avatar: "mochi", working: false, coordinator: true),
-            .init(id: UUID(), name: "Mira", job: t("Research", "Recherche"), avatar: "mira", working: true, coordinator: false),
-            .init(id: UUID(), name: "Otto", job: t("Developer", "Entwickler"), avatar: "otto", working: false, coordinator: false),
+            .init(id: UUID(), name: "Mochi", job: t("Coordinator", "Koordinator"), avatar: MochiLook.coordinator.key, working: false, coordinator: true),
+            .init(id: UUID(), name: "Mira", job: t("Research", "Recherche"), avatar: MochiLook(build: .classic, top: .bunny, eyes: .happy, extra: .glasses, hex: "FFC43D").key, working: true, coordinator: false),
+            .init(id: UUID(), name: "Otto", job: t("Developer", "Entwickler"), avatar: MochiLook(build: .chubby, top: .propeller, eyes: .wink, extra: .none, hex: "9B7BFF").key, working: false, coordinator: false),
         ], routines: [
             .init(id: "demo1", agent: "Mira", summary: t("daily at 08:00", "täglich um 08:00"), task: t("Check the competitors' prices", "Preise der Konkurrenz prüfen"), running: false),
             .init(id: "demo2", agent: "Otto", summary: t("every 6 hours", "alle 6 Stunden"), task: t("Run the shop's tests", "Die Tests des Shops ausführen"), running: false),
