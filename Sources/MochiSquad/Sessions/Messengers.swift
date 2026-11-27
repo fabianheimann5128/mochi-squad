@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import MochiLink
 import Security
 
 /// Secrets of the messengers in the user's keychain. Nothing of this is written to the app's own files.
@@ -420,27 +421,104 @@ enum Keychain {
     private var lastHeard = [String: Date]()
     private static let follow: TimeInterval = 1800
 
+    /// The Mochi app on the user's iPhone.
+    let phone: PhoneLink
+    private var lastSnapshot: TeamSnapshot?
+    private var snapshotTimer: Timer?
+
     init(manager: SessionManager, settings: SettingsStore, team: TeamLog) {
         self.manager = manager
         self.settings = settings
         self.team = team
         telegram = TelegramLink(settings: settings)
         whatsapp = WhatsAppLink(settings: settings)
+        phone = PhoneLink(settings: settings)
         telegram.onMessage = { [weak self] text in self?.receive(text, from: "Telegram") }
         whatsapp.onMessage = { [weak self] text in self?.receive(text, from: "WhatsApp") }
+        phone.onMessage = { [weak self] text in self?.receive(text, from: "iPhone") }
+        phone.onStartRoutine = { [weak self] id in self?.startFromPhone(id) }
+        phone.history = { [weak self] in self?.phoneHistory() ?? [] }
+        phone.snapshot = { [weak self] in self?.teamSnapshot() }
         team.onAppend = { [weak self] line, project in self?.forward(line, project: project) }
         watchers = [telegram.$state.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.flush("Telegram") },
                     whatsapp.$state.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.flush("WhatsApp") }]
     }
 
-    func start() { telegram.start(); whatsapp.start() }
-    func stop() { telegram.stop(); whatsapp.stop() }
+    func start() {
+        telegram.start(); whatsapp.start(); phone.start()
+        // The phone shows who is working: a changed team goes out within a few seconds.
+        snapshotTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.sendSnapshotIfChanged() }
+        }
+    }
+
+    func stop() { telegram.stop(); whatsapp.stop(); phone.stop(); snapshotTimer?.invalidate() }
+
+    // MARK: iPhone
+
+    /// The conversation as the phone shows it: the user's lines, the coordinator's answers and notices.
+    private func phoneHistory() -> [PhoneLine] {
+        guard let project = settings.messengerProject?.path else { return [] }
+        return team.recent(project: project).compactMap(chatLine)
+    }
+
+    private func chatLine(_ line: TeamLine) -> PhoneLine? {
+        switch line.kind {
+        case .user: return PhoneLine(id: line.id, kind: .user, from: settings.value.owner, text: line.text, time: line.date)
+        case .agent:
+            guard manager.isCoordinator(line.agent) else { return nil }
+            return PhoneLine(id: line.id, kind: .coordinator, from: line.from, text: line.text, time: line.date)
+        case .notice: return PhoneLine(id: line.id, kind: .notice, from: "", text: line.text, time: line.date)
+        }
+    }
+
+    private func teamSnapshot() -> TeamSnapshot? {
+        guard let project = settings.messengerProject else { return nil }
+        let people = manager.agents.agents(in: project)
+        let coordinator = manager.agents.agents.first(where: \.isCoordinator)
+        let members = ([coordinator].compactMap { $0 } + people.filter { !$0.isCoordinator }).map { agent in
+            TeamSnapshot.Member(id: agent.id, name: agent.name, job: agent.jobTitle, avatar: agent.avatar,
+                                working: manager.liveSession(for: agent.id)?.working == true, coordinator: agent.isCoordinator)
+        }
+        let routines = (routines?.routines ?? []).filter { $0.project == project.path && $0.active }.map { routine in
+            TeamSnapshot.Routine(id: routine.id, agent: routine.agent.name, summary: routine.summary,
+                                 task: String(routine.task.prefix(200)), running: self.routines?.testing.contains(routine.id) == true)
+        }
+        return TeamSnapshot(project: project.lastPathComponent, coordinator: coordinator?.name ?? "Mochi", members: members, routines: routines)
+    }
+
+    private func sendSnapshotIfChanged() {
+        guard phone.paired, let fresh = teamSnapshot() else { return }
+        func same(_ a: TeamSnapshot?, _ b: TeamSnapshot) -> Bool {
+            a.map { $0.project == b.project && $0.members == b.members && $0.routines == b.routines } ?? false
+        }
+        guard !same(lastSnapshot, fresh) else { return }
+        lastSnapshot = fresh
+        phone.sendState()
+    }
+
+    private func startFromPhone(_ id: String) {
+        guard let project = settings.messengerProject?.path, let routines,
+              let routine = routines.routines.first(where: { $0.id == id && $0.project == project }) else { return }
+        let what = routine.agent.name + " · " + routine.summary
+        let text: String
+        switch routines.start(routine) {
+        case .started: text = t("▶︎ Started: \(what). The result follows here.", "▶︎ Gestartet: \(what). Das Ergebnis kommt hierher.")
+        case .alreadyRunning: text = t("\(what) is still running from before.", "\(what) läuft noch vom letzten Mal.")
+        case .failed: text = t("The routine could not be started.", "Die Routine ließ sich nicht starten.")
+        }
+        phone.send(PhoneLine(kind: .notice, from: "", text: text))
+        sendSnapshotIfChanged()
+    }
 
     /// A message of the app itself (for example a usage warning) to every connected messenger, whether the user
     /// wrote from there recently or not. With `project`, only while that project is still the messenger's one.
     func announce(_ text: String, project: String? = nil) {
         deliver("ℹ️ " + text, to: "Telegram", project: project)
         deliver("Mochi Squad: " + text, to: "WhatsApp", project: project)
+        if phone.paired, project == nil || project == settings.messengerProject?.path {
+            phone.send(PhoneLine(kind: .notice, from: "", text: text))
+        }
     }
 
     /// A message of the app waiting while a set-up messenger is still connecting. It is bound to the account it was
@@ -489,14 +567,20 @@ enum Keychain {
     }
 
     private func send(_ text: String, to channel: String) {
-        if channel == "Telegram" { telegram.send(text) } else { whatsapp.send(text) }
+        switch channel {
+        case "Telegram": telegram.send(text)
+        case "WhatsApp": whatsapp.send(text)
+        case "iPhone": phone.send(PhoneLine(kind: .notice, from: "", text: text))
+        default: break
+        }
     }
 
     private func receive(_ text: String, from channel: String) {
         guard settings.value.onboarded, let project = settings.messengerProject else {
             return send(t("Mochi Squad is not set up yet. Open the app on your Mac first.", "Mochi Squad ist noch nicht eingerichtet. Öffne zuerst die App auf deinem Mac."), to: channel)
         }
-        lastHeard[channel] = Date()
+        // The iPhone app always gets the conversation (see forward); the messengers only for a while after writing.
+        if channel != "iPhone" { lastHeard[channel] = Date() }
         // "#keyword …" starts the routine with that keyword instead of going to the coordinator.
         if let routines, let (routine, input) = routines.match(message: text, project: project.path) {
             let what = routine.agent.name + " · " + routine.summary
@@ -517,7 +601,11 @@ enum Keychain {
 
     /// Answers and notices of the messenger project go to every messenger the user wrote from recently.
     private func forward(_ line: TeamLine, project: String) {
-        guard line.kind != .user, project == settings.messengerProject?.path else { return }
+        guard project == settings.messengerProject?.path else { return }
+        // The phone app shows the whole conversation, also what was written in the app or another messenger;
+        // only its own lines it has already.
+        if phone.paired, line.via != "iPhone", let chat = chatLine(line) { phone.send(chat) }
+        guard line.kind != .user else { return }
         // The phone is a conversation with the coordinator: what other agents say in the team chat stays in the app.
         if line.kind == .agent, !manager.isCoordinator(line.agent) { return }
         for (channel, heard) in lastHeard where Date().timeIntervalSince(heard) < Self.follow {

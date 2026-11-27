@@ -2,20 +2,21 @@ import AppKit
 import CoreImage
 import SwiftUI
 
-/// Settings section: reach the team chat from the phone through Telegram or WhatsApp.
+/// Settings section: reach the coordinator from the phone, with the Mochi app on the iPhone, Telegram or WhatsApp.
 struct MessengerSection: View {
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var hub: MessengerHub
     @State private var setup: Channel?
 
-    enum Channel: String, Identifiable { case telegram, whatsapp; var id: String { rawValue } }
+    enum Channel: String, Identifiable { case iphone, telegram, whatsapp; var id: String { rawValue } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(t("Messengers", "Messenger")).font(.system(size: 13, weight: .semibold)).foregroundStyle(Desk.dim)
+            Text(t("Your phone", "Dein Handy")).font(.system(size: 13, weight: .semibold)).foregroundStyle(Desk.dim)
+            PhoneRow(link: hub.phone) { setup = .iphone }
             Row(title: "Telegram", symbol: "paperplane.fill", link: hub.telegram) { setup = .telegram }
             WhatsAppRow(link: hub.whatsapp) { setup = .whatsapp }
-            if settings.messengers.telegram != nil || settings.messengers.whatsapp != nil {
+            if settings.messengers.telegram != nil || settings.messengers.whatsapp != nil || settings.messengers.phone != nil {
                 if settings.projects.count > 1 {
                     HStack {
                         Text(t("Team chat of", "Team-Chat von")).foregroundStyle(Desk.dim)
@@ -30,7 +31,13 @@ struct MessengerSection: View {
                 .font(.system(size: 12)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
         }
         .sheet(item: $setup) { channel in
-            Group { if channel == .telegram { TelegramSetup(link: hub.telegram) } else { WhatsAppSetup(link: hub.whatsapp) } }.dialogStyle()
+            Group {
+                switch channel {
+                case .iphone: PhoneSetup(link: hub.phone)
+                case .telegram: TelegramSetup(link: hub.telegram)
+                case .whatsapp: WhatsAppSetup(link: hub.whatsapp)
+                }
+            }.dialogStyle()
                 // The setup opens on top of the settings, which have the same colour: a fine line sets it apart.
                 .overlay { RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Desk.edge).allowsHitTesting(false) }
         }
@@ -47,6 +54,23 @@ struct MessengerSection: View {
                                                                    : t("not connected right now", "gerade nicht verbunden"))
                                            : (link.config == nil ? t("not set up", "nicht eingerichtet") : t("bot saved, account not linked yet", "Bot gespeichert, Konto noch nicht verknüpft")),
                        action: link.config == nil ? t("Set up", "Einrichten") : t("Manage", "Verwalten"), open: open)
+        }
+    }
+
+    private struct PhoneRow: View {
+        @ObservedObject var link: PhoneLink
+        let open: () -> Void
+        var body: some View {
+            let (ready, detail): (Bool, String) = {
+                switch link.state {
+                case .off: return (false, t("not set up", "nicht eingerichtet"))
+                case .waiting: return (false, t("waiting for the code to be scanned", "wartet darauf, dass der Code gescannt wird"))
+                case .paired(let device, let direct):
+                    return (true, t("connected with \(device)", "verbunden mit \(device)") + (direct ? t(" · same Wi-Fi", " · im selben WLAN") : ""))
+                }
+            }()
+            return channelRow(title: t("Mochi app for iPhone", "Mochi-App fürs iPhone"), symbol: "iphone", ready: ready, detail: detail,
+                              action: link.config == nil ? t("Set up", "Einrichten") : t("Manage", "Verwalten"), open: open)
         }
     }
 
@@ -308,5 +332,57 @@ struct WhatsAppSetup: View {
                 Button(t("Cancel", "Abbrechen"), role: .cancel) {}
             } message: { Text(t("This Mac is removed from your linked devices and the stored session is deleted.",
                                 "Dieser Mac wird aus deinen verknüpften Geräten entfernt und die gespeicherte Sitzung gelöscht.")) }
+    }
+}
+
+/// The Mochi app on the iPhone: show a code, scan it in the app, done. No account and no server of ours.
+struct PhoneSetup: View {
+    @ObservedObject var link: PhoneLink
+    @Environment(\.dismiss) private var dismiss
+    @State private var confirmRemove = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text(t("Mochi app for iPhone", "Mochi-App fürs iPhone")).font(.system(size: 20, weight: .semibold))
+                Spacer()
+                Button(t("Done", "Fertig")) { dismiss() }.buttonStyle(.primaryPill).keyboardShortcut(.defaultAction)
+            }
+            switch link.state {
+            case .off:
+                Text(t("Chat with your coordinator from your iPhone, see who is working and start routines. The app connects to this Mac with a QR code: no account, no sign-in.",
+                       "Schreib vom iPhone aus mit deinem Koordinator, sieh, wer gerade arbeitet, und starte Routinen. Die App verbindet sich per QR-Code mit diesem Mac: kein Konto, keine Anmeldung."))
+                    .font(.system(size: 13.5)).fixedSize(horizontal: false, vertical: true)
+                Button(t("Show the code", "Code anzeigen")) { link.beginPairing() }.buttonStyle(.primaryPill)
+            case .waiting(let url):
+                step(1, t("Install the Mochi app on your iPhone and open it.", "Installiere die Mochi-App auf deinem iPhone und öffne sie."))
+                step(2, t("Tap “Connect to Mac” and scan this code.", "Tippe auf „Mit Mac verbinden“ und scanne diesen Code."))
+                QRCode(text: url.absoluteString).padding(.leading, 30)
+                Label(t("The code holds the key to your Mochi. Show it only to your own phone.",
+                        "Der Code enthält den Schlüssel zu deinem Mochi. Zeig ihn nur deinem eigenen Handy."),
+                      systemImage: "lock.fill").font(.system(size: 12)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+                Button(t("Cancel", "Abbrechen")) { link.forget() }.buttonStyle(.pill)
+            case .paired(let device, let direct):
+                Label(t("Connected with \(device)", "Verbunden mit \(device)"), systemImage: "checkmark.circle.fill")
+                    .font(.system(size: 13.5)).foregroundStyle(Desk.success)
+                Text(direct ? t("Right now directly through your Wi-Fi.", "Gerade direkt über dein WLAN.")
+                     : link.iCloud ? t("Away from your Wi-Fi, messages go through your own iCloud and take a few seconds.",
+                                       "Außerhalb deines WLANs gehen Nachrichten über deine eigene iCloud und brauchen ein paar Sekunden.")
+                     : t("This build reaches the phone only in the same Wi-Fi.", "Diese Version erreicht das Handy nur im selben WLAN."))
+                    .font(.system(size: 12.5)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Button(t("Connect another iPhone", "Anderes iPhone verbinden")) { link.beginPairing() }.buttonStyle(.pill)
+                    Button(t("Remove", "Entfernen")) { confirmRemove = true }.buttonStyle(.pill)
+                }
+            }
+            Label(t("Everything is encrypted between your Mac and your iPhone. Mochi Squad has no server; nobody else can read along.",
+                    "Alles ist zwischen deinem Mac und deinem iPhone verschlüsselt. Mochi Squad hat keinen Server; niemand sonst kann mitlesen."),
+                  systemImage: "checkmark.shield").font(.system(size: 12)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(22).frame(width: 460)
+        .confirmationDialog(t("Remove the iPhone?", "iPhone entfernen?"), isPresented: $confirmRemove) {
+            Button(t("Remove", "Entfernen"), role: .destructive) { link.forget() }
+            Button(t("Cancel", "Abbrechen"), role: .cancel) {}
+        } message: { Text(t("The app on the phone loses its connection to this Mac.", "Die App auf dem Handy verliert die Verbindung zu diesem Mac.")) }
     }
 }

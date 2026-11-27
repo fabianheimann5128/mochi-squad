@@ -48,6 +48,12 @@ struct TeamLine: Codable, Identifiable, Equatable {
         return data
     }
 
+    /// The latest lines of any project's team chat, read from its file.
+    func recent(project: String, count: Int = 60) -> [TeamLine] {
+        if project == self.project { return Array(lines.suffix(count)) }
+        return Self.tail(of: file(project)).split(separator: 10).suffix(count).compactMap { try? JSONFile.decoder.decode(TeamLine.self, from: Data($0)) }
+    }
+
     func append(_ line: TeamLine, project: String) {
         if project == self.project { lines.append(line) }
         onAppend?(line, project)

@@ -27,8 +27,16 @@ struct Messengers: Codable, Equatable {
         /// Phone number of the linked account; messages are exchanged in its "Message yourself" chat only.
         var number: String
     }
+    /// The Mochi app on the user's iPhone, paired through a QR code. The shared secret lives in the keychain.
+    struct Phone: Codable, Equatable {
+        /// This Mac's link id.
+        var mac: UUID
+        /// The phone's name once it said hello; nil while the code waits to be scanned.
+        var device: String?
+    }
     var telegram: Telegram?
     var whatsapp: WhatsApp?
+    var phone: Phone?
     /// Project whose team chat the messengers talk to; nil means the first project.
     var project: String?
 }

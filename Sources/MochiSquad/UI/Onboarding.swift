@@ -115,7 +115,7 @@ private struct LoginTerminal: NSViewRepresentable {
     }
 }
 
-/// First setup in three steps: language and name, project, agent programs.
+/// First setup in four steps: language and name, project, agent programs, and the phone.
 struct Onboarding: View {
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var agents: AgentStore
@@ -140,13 +140,14 @@ struct Onboarding: View {
                     switch step {
                     case 0: welcome
                     case 1: projectStep
-                    default: clients
+                    case 2: clients
+                    default: phoneStep
                     }
                 }.frame(width: 460)
             }
             Spacer()
             HStack(spacing: 6) {
-                ForEach(0..<3, id: \.self) { index in
+                ForEach(0..<4, id: \.self) { index in
                     Capsule().fill(index == step ? Desk.text : Desk.edge).frame(width: index == step ? 18 : 6, height: 6)
                 }
             }.padding(.bottom, 28)
@@ -221,7 +222,7 @@ struct Onboarding: View {
             Toggle(t("Keep Mochi Squad in the Dock", "Mochi Squad im Dock behalten"), isOn: $keepInDock).toggleStyle(.checkbox).font(.system(size: 13.5))
             HStack(spacing: 10) {
                 Button(t("Back", "Zurück")) { step = 1 }.buttonStyle(.pill)
-                Button(t("Let's go", "Los geht's"), action: complete).buttonStyle(.primaryPill).keyboardShortcut(.defaultAction)
+                Button(t("Continue", "Weiter")) { step = 3 }.buttonStyle(.primaryPill).keyboardShortcut(.defaultAction)
             }
         }
         .task {
@@ -229,6 +230,20 @@ struct Onboarding: View {
             while !Task.isCancelled, status?.allReady != true {
                 try? await Task.sleep(for: .seconds(5))
                 if login == nil { status = await ClientStatus.load() }
+            }
+        }
+    }
+
+    /// Last step: talk to Mochi from the phone. Everything here can be done later in the settings too.
+    private var phoneStep: some View {
+        VStack(spacing: 14) {
+            title(t("Mochi on your phone", "Mochi auf deinem Handy"),
+                  t("Write to your coordinator from anywhere: with the Mochi app for iPhone, or in Telegram or WhatsApp. You can also do this later in the settings.",
+                    "Schreib deinem Koordinator von überall: mit der Mochi-App fürs iPhone, in Telegram oder in WhatsApp. Das geht auch später in den Einstellungen."))
+            MessengerSection()
+            HStack(spacing: 10) {
+                Button(t("Back", "Zurück")) { step = 2 }.buttonStyle(.pill)
+                Button(t("Let's go", "Los geht's"), action: complete).buttonStyle(.primaryPill).keyboardShortcut(.defaultAction)
             }
         }
     }

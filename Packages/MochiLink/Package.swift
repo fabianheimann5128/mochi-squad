@@ -9,6 +9,8 @@ let package = Package(
     products: [.library(name: "MochiLink", targets: ["MochiLink"])],
     targets: [
         .target(name: "MochiLink"),
+        // Acts as the phone, to test the Mac side without an iPhone.
+        .executableTarget(name: "MochiLinkProbe", dependencies: ["MochiLink"]),
         .testTarget(name: "MochiLinkTests", dependencies: ["MochiLink"]),
     ]
 )
