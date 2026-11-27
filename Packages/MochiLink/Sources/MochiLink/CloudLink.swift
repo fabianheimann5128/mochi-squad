@@ -55,12 +55,14 @@ public final class CloudLink: @unchecked Sendable {
             onProblem?("iCloud")
             throw CKError(.notAuthenticated)
         }
-        _ = try await database.modifyRecordZones(saving: [CKRecordZone(zoneID: zone)], deleting: [])
+        let zones = try await database.modifyRecordZones(saving: [CKRecordZone(zoneID: zone)], deleting: [])
+        _ = try zones.saveResults[zone]?.get()
         let subscription = CKRecordZoneSubscription(zoneID: zone, subscriptionID: "mochi-link-" + side.rawValue)
         let info = CKSubscription.NotificationInfo()
         info.shouldSendContentAvailable = true
         subscription.notificationInfo = info
-        _ = try await database.modifySubscriptions(saving: [subscription], deleting: [])
+        let subscriptions = try await database.modifySubscriptions(saving: [subscription], deleting: [])
+        _ = try subscriptions.saveResults[subscription.subscriptionID]?.get()
         queue.sync { prepared = true }
         onProblem?(nil)
     }
@@ -72,7 +74,8 @@ public final class CloudLink: @unchecked Sendable {
         record["tag"] = tag
         record["to"] = side.other.rawValue
         record["payload"] = data
-        _ = try await database.modifyRecords(saving: [record], deleting: [])
+        let write = try await database.modifyRecords(saving: [record], deleting: [])
+        _ = try write.saveResults[record.recordID]?.get()
     }
 
     /// Reads what is new in the zone: frames for this side are handed on and deleted, everything else is left.
@@ -83,19 +86,27 @@ public final class CloudLink: @unchecked Sendable {
             fetching = true; return true
         }
         guard start else { return }
-        defer { queue.sync { fetching = false } }
+        var resetToken = false
         repeat {
-            queue.sync { again = false }
             do {
                 try await prepare()
                 try await readChanges()
-            } catch let error as CKError where error.code == .changeTokenExpired {
+                onProblem?(nil)
+            } catch let error as CKError where error.code == .changeTokenExpired && !resetToken {
                 changeToken = nil
                 onTokenChange?(nil)
+                resetToken = true
+                continue
             } catch {
-                return
+                onProblem?(error.localizedDescription)
             }
-        } while queue.sync(execute: { again })
+            let finished = queue.sync {
+                if again { again = false; return false }
+                fetching = false
+                return true
+            }
+            if finished { return }
+        } while true
     }
 
     private func readChanges() async throws {
@@ -105,14 +116,14 @@ public final class CloudLink: @unchecked Sendable {
             let changes = try await database.recordZoneChanges(inZoneWith: zone, since: token)
             var done = [CKRecord.ID]()
             for (id, result) in changes.modificationResultsByID {
-                guard case .success(let modification) = result else { continue }
+                let modification = try result.get()
                 let record = modification.record
                 guard record["tag"] as? String == tag, record["to"] as? String == side.rawValue,
                       let payload = record["payload"] as? Data else { continue }
                 onFrame?(payload)
                 done.append(id)
             }
-            if !done.isEmpty { _ = try? await database.modifyRecords(saving: [], deleting: done) }
+            try await remove(done)
             token = changes.changeToken
             more = changes.moreComing
             let archived = try? NSKeyedArchiver.archivedData(withRootObject: changes.changeToken, requiringSecureCoding: true)
@@ -123,12 +134,28 @@ public final class CloudLink: @unchecked Sendable {
 
     /// Removes everything of this pairing from iCloud, when the pairing ends.
     public func clear() async {
-        guard (try? await prepare()) != nil,
-              let changes = try? await database.recordZoneChanges(inZoneWith: zone, since: nil) else { return }
-        let mine = changes.modificationResultsByID.compactMap { id, result -> CKRecord.ID? in
-            guard case .success(let modification) = result, modification.record["tag"] as? String == tag else { return nil }
-            return id
+        do {
+            try await prepare()
+            var token: CKServerChangeToken?
+            while true {
+                let changes = try await database.recordZoneChanges(inZoneWith: zone, since: token)
+                let mine = try changes.modificationResultsByID.compactMap { id, result -> CKRecord.ID? in
+                    try result.get().record["tag"] as? String == tag ? id : nil
+                }
+                try await remove(mine)
+                guard changes.moreComing else { return }
+                token = changes.changeToken
+            }
+        } catch { onProblem?(error.localizedDescription) }
+    }
+
+    private func remove(_ ids: [CKRecord.ID]) async throws {
+        for offset in stride(from: 0, to: ids.count, by: 200) {
+            let batch = Array(ids[offset..<min(offset + 200, ids.count)])
+            let result = try await database.modifyRecords(saving: [], deleting: batch, atomically: false)
+            for deletion in result.deleteResults.values {
+                do { try deletion.get() } catch let error as CKError where error.code == .unknownItem { continue }
+            }
         }
-        if !mine.isEmpty { _ = try? await database.modifyRecords(saving: [], deleting: mine) }
     }
 }

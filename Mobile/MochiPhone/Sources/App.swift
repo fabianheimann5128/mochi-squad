@@ -10,9 +10,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         return true
     }
 
-    nonisolated func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any]) async -> UIBackgroundFetchResult {
-        await PhoneStore.shared.fetch()
-        return .newData
+    func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+                     fetchCompletionHandler completion: @escaping (UIBackgroundFetchResult) -> Void) {
+        Task { @MainActor in
+            guard PhoneStore.shared.paired else { completion(.noData); return }
+            await PhoneStore.shared.fetch()
+            completion(.newData)
+        }
     }
 }
 #endif

@@ -68,6 +68,23 @@ if [[ "$identity" == - ]]; then
     entitlements="$stage/local.entitlements"
     cp Resources/MochiSquad.entitlements "$entitlements"
     /usr/libexec/PlistBuddy -c "Add :com.apple.security.cs.disable-library-validation bool true" "$entitlements"
+elif [[ -f Resources/MochiSquad.provisionprofile ]]; then
+    profile="$new/Contents/embedded.provisionprofile"
+    cp Resources/MochiSquad.provisionprofile "$profile"
+    security cms -D -i "$profile" > "$stage/profile.plist"
+    entitlements="$stage/cloud.entitlements"
+    cp Resources/MochiSquad.entitlements "$entitlements"
+    buddy=/usr/libexec/PlistBuddy
+    app_id="$("$buddy" -c 'Print :Entitlements:com.apple.application-identifier' "$stage/profile.plist")"
+    team_id="$("$buddy" -c 'Print :Entitlements:com.apple.developer.team-identifier' "$stage/profile.plist")"
+    [[ "$app_id" == *."$bundle_id" ]] || { echo "Wrong provisioning profile for $bundle_id" >&2; exit 1; }
+    "$buddy" -c "Add :com.apple.application-identifier string $app_id" "$entitlements"
+    "$buddy" -c "Add :com.apple.developer.team-identifier string $team_id" "$entitlements"
+    "$buddy" -c "Add :com.apple.developer.icloud-container-environment string Production" "$entitlements"
+    "$buddy" -c "Add :com.apple.developer.icloud-container-identifiers array" "$entitlements"
+    "$buddy" -c "Add :com.apple.developer.icloud-container-identifiers:0 string iCloud.dev.mochisquad.link" "$entitlements"
+    "$buddy" -c "Add :com.apple.developer.icloud-services array" "$entitlements"
+    "$buddy" -c "Add :com.apple.developer.icloud-services:0 string CloudKit" "$entitlements"
 fi
 "${sign[@]}" --entitlements "$entitlements" "$new" >/dev/null 2>&1
 codesign --verify --deep --strict "$new"

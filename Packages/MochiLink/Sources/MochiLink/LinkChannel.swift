@@ -11,6 +11,7 @@ public final class LinkChannel: @unchecked Sendable {
     private let sealer: Sealer
     private let local: LocalTransport
     private let cloud: CloudLink?
+    public var onCloudAvailability: ((Bool) -> Void)?
     public var onMessage: ((Frame) -> Void)?
     /// True while the direct connection is up.
     public var onDirect: ((Bool) -> Void)?
@@ -42,6 +43,9 @@ public final class LinkChannel: @unchecked Sendable {
         sealer = Sealer(pairing: pairing, side: side)
         local = side == .mac ? .server(LocalServer(tag: pairing.tag)) : .client(LocalClient(tag: pairing.tag))
         cloud = useCloud ? CloudLink(tag: pairing.tag, side: side) : nil
+        cloud?.onProblem = { [weak self] problem in
+            DispatchQueue.main.async { self?.onCloudAvailability?(problem == nil) }
+        }
         cloud?.changeToken = changeToken
         cloud?.onFrame = { [weak self] in self?.receive($0) }
         switch local {
