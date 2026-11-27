@@ -330,6 +330,17 @@ struct TeamScreen: View {
                     } footer: {
                         Text(t("Write to \(team.coordinator) to give someone a task.", "Schreib \(team.coordinator), um jemandem eine Aufgabe zu geben."))
                     }
+                    let running = team.routines.filter(\.running)
+                    if !running.isEmpty {
+                        Section(t("Running routines", "Laufende Routinen")) {
+                            ForEach(running) { routine in
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(routine.agent).font(.headline)
+                                    Text(routine.task).font(.body)
+                                }
+                            }
+                        }
+                    }
                 } else {
                     waiting
                 }
@@ -361,6 +372,7 @@ struct StatusLabel: LabelStyle {
 struct RoutinesScreen: View {
     @EnvironmentObject private var store: PhoneStore
     @State private var started = Set<String>()
+    @State private var failed = false
 
     var body: some View {
         NavigationStack {
@@ -375,8 +387,13 @@ struct RoutinesScreen: View {
                             }
                             Text(routine.task).font(.subheadline).foregroundStyle(Desk.dim)
                             Button {
-                                store.startRoutine(routine)
                                 started.insert(routine.id)
+                                Task {
+                                    if await !store.startRoutine(routine) {
+                                        started.remove(routine.id)
+                                        failed = true
+                                    }
+                                }
                             } label: {
                                 Label(routine.running || started.contains(routine.id) ? t("Started", "Gestartet") : t("Run now", "Jetzt ausführen"),
                                       systemImage: routine.running || started.contains(routine.id) ? "checkmark" : "play.fill")
@@ -398,6 +415,12 @@ struct RoutinesScreen: View {
             }
             .refreshable { await store.refresh() }
             .navigationTitle(t("Routines", "Routinen"))
+            .alert(t("Couldn’t send to your Mac", "Mac nicht erreicht"), isPresented: $failed) {
+                Button("OK") {}
+            } message: {
+                Text(t("Try starting the routine again when your Mac is connected.",
+                       "Starte die Routine erneut, sobald dein Mac verbunden ist."))
+            }
             .onChange(of: store.team?.routines) { _, _ in started = [] }
         }
     }

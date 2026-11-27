@@ -190,13 +190,18 @@ import UIKit
         for line in lines where unsent.contains(line.id) { await deliver(line) }
     }
 
-    func startRoutine(_ routine: TeamSnapshot.Routine) {
-        if demo {
+    func startRoutine(_ routine: TeamSnapshot.Routine) async -> Bool {
+        if demo, let team {
+            let routines = team.routines.map { item in
+                TeamSnapshot.Routine(id: item.id, agent: item.agent, summary: item.summary,
+                                     task: item.task, running: item.running || item.id == routine.id)
+            }
+            self.team = TeamSnapshot(project: team.project, coordinator: team.coordinator, members: team.members, routines: routines)
             lines.append(ChatLine(kind: .notice, from: "", text: t("▶︎ Started: \(routine.agent) · \(routine.summary). The result follows here.",
                                                                    "▶︎ Gestartet: \(routine.agent) · \(routine.summary). Das Ergebnis kommt hierher.")))
-            return
+            return true
         }
-        Task { _ = try? await link?.send(.startRoutine(routine.id)) }
+        return (try? await link?.send(.startRoutine(routine.id))) == true
     }
 
     func refresh() async {
