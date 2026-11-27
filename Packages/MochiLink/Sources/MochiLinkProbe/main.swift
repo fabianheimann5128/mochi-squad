@@ -9,7 +9,7 @@ guard arguments.count >= 2, let pairing = Pairing(text: arguments[1]) else {
 }
 let message = arguments.count > 2 ? arguments[2] : ""
 let seconds = arguments.count > 3 ? Double(arguments[3]) ?? 20 : 20
-let link = Link(pairing: pairing, side: .phone, useCloud: false)
+let link = LinkChannel(pairing: pairing, side: .phone, useCloud: false)
 link.onDirect = { up in print(up ? "connected directly" : "disconnected") }
 link.onMessage = { frame in
     switch frame.message {

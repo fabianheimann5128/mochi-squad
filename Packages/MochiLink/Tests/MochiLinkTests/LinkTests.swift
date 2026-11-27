@@ -94,7 +94,7 @@ import Testing
 
     @Test func linkWithoutICloudWorksDirectly() async throws {
         let pairing = Pairing(name: "Mac")
-        let mac = Link(pairing: pairing, side: .mac, useCloud: false)
+        let mac = LinkChannel(pairing: pairing, side: .mac, useCloud: false)
         #expect(!mac.usesCloud)
         // Nobody connected and no iCloud: the message cannot go anywhere, and says so.
         #expect(try await mac.send(.refresh) == false)

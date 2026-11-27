@@ -23,7 +23,7 @@ import Testing
         guard case .waiting(let url) = mac.state else { Issue.record("no code shown"); return }
         #expect(settings.messengers.phone?.device == nil && vault.items.count == 1)
 
-        let phone = Link(pairing: try #require(Pairing(url: url)), side: .phone, useCloud: false)
+        let phone = LinkChannel(pairing: try #require(Pairing(url: url)), side: .phone, useCloud: false)
         var frames = [LinkMessage]()
         phone.onMessage = { frames.append($0.message) }
         phone.start()

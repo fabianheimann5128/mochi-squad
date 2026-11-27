@@ -5,7 +5,7 @@ import Foundation
 /// the sealer lets each one through only once.
 ///
 /// Callbacks come on the main queue.
-public final class Link: @unchecked Sendable {
+public final class LinkChannel: @unchecked Sendable {
     public let pairing: Pairing
     public let side: LinkSide
     private let sealer: Sealer

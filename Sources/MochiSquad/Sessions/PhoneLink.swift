@@ -27,7 +27,7 @@ typealias PhoneLine = MochiLink.ChatLine
 
     private let settings: SettingsStore
     private let secrets: Secrets
-    private var link: Link?
+    private var link: LinkChannel?
     private var poll: Task<Void, Never>?
     private static let secretName = "phone-link-secret"
     private static let tokenKey = "phoneLinkChangeToken"
@@ -69,7 +69,7 @@ typealias PhoneLine = MochiLink.ChatLine
     }
 
     private func open(_ pairing: Pairing) {
-        let link = Link(pairing: pairing, side: .mac, useCloud: useCloud, changeToken: UserDefaults.standard.data(forKey: Self.tokenKey))
+        let link = LinkChannel(pairing: pairing, side: .mac, useCloud: useCloud, changeToken: UserDefaults.standard.data(forKey: Self.tokenKey))
         link.onTokenChange = { token in UserDefaults.standard.set(token, forKey: Self.tokenKey) }
         link.onMessage = { [weak self] frame in self?.handle(frame) }
         link.onDirect = { [weak self] direct in self?.refreshState(direct: direct) }
