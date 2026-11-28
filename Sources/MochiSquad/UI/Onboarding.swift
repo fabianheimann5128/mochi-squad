@@ -444,6 +444,12 @@ struct SettingsView: View {
             Toggle(isOn: Binding(get: { pulse.enabled }, set: { pulse.setEnabled($0) })) {
                 Text(t("Mochi looks after the project on its own", "Mochi schaut von selbst nach dem Projekt")).font(.system(size: 13))
             }.toggleStyle(.switch).controlSize(.small).padding(.top, 6)
+            if pulse.enabled, pulse.running == false {
+                Label(t("macOS did not start the pulse. Switch it off and on again; if that does not help, restart the Mac.",
+                        "macOS hat den Puls nicht gestartet. Schalte ihn aus und wieder ein; hilft das nicht, starte den Mac neu."),
+                      systemImage: "exclamationmark.triangle.fill")
+                    .font(.system(size: 12)).foregroundStyle(Desk.warning).fixedSize(horizontal: false, vertical: true)
+            }
             Text(t("Every 15 minutes Mochi checks without AI whether something happened: a routine failed, an agent seems stuck, a question has been waiting for an hour, the project changed. Only then does the coordinator take a look, and it only suggests: nothing happens until you tap “Do it” here or on your iPhone. Quiet from 10 pm to 7 am, at most 3 suggestions a day, paused from 80 % usage of your plan.",
                    "Alle 15 Minuten prüft Mochi ohne KI, ob etwas passiert ist: eine Routine ist fehlgeschlagen, ein Agent hängt, eine Frage wartet seit einer Stunde, im Projekt hat sich etwas geändert. Nur dann schaut der Koordinator hin, und er schlägt nur vor: Es passiert nichts, bis du hier oder auf dem iPhone auf „Mach“ tippst. Ruhe von 22 bis 7 Uhr, höchstens 3 Vorschläge am Tag, Pause ab 80 % Abo-Verbrauch."))
                 .font(.system(size: 12)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)

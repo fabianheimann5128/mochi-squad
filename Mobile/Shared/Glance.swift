@@ -22,8 +22,14 @@ struct GlanceData: Codable, Equatable {
     var waiting: Int
     var waitingAgent: String?
     var time: Date
+    /// When the Mac was last heard from (optional, so an older stored state still reads).
+    var heard: Date?
 
     var working: [Member] { members.filter(\.working) }
+
+    /// After this long without the Mac, the widget no longer claims who is working.
+    static let staleAfter: TimeInterval = 30 * 60
+    func stale(at now: Date) -> Bool { paired && heard.map { now.timeIntervalSince($0) > Self.staleAfter } ?? false }
 
     static let group = "group.dev.mochisquad.phone"
 

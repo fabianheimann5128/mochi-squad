@@ -31,7 +31,8 @@ import WidgetKit
             paired: team != nil, project: team?.project ?? "", coordinator: team?.coordinator ?? "Mochi",
             coordinatorAvatar: team?.members.first(where: \.coordinator)?.avatar ?? MochiLook.coordinator.key,
             members: (team?.members ?? []).map { .init(name: $0.name, job: $0.job, avatar: $0.avatar, working: $0.working, coordinator: $0.coordinator) },
-            waiting: approvals.count, waitingAgent: approvals.first?.agent, time: last?.sameTeam(as: team, approvals) == true ? last!.time : Date())
+            waiting: approvals.count, waitingAgent: approvals.first?.agent, time: last?.sameTeam(as: team, approvals) == true ? last!.time : Date(),
+            heard: team == nil ? nil : (last?.heard ?? Date()))
         guard data != last else { return refreshActivity() }
         last = data
         data.save()
@@ -39,6 +40,18 @@ import WidgetKit
         WidgetCenter.shared.reloadAllTimelines()
         #endif
         refreshActivity()
+    }
+
+    /// The Mac was heard from. Written at most every five minutes: often enough for the widget to tell a stale state.
+    func contact(at now: Date = Date()) {
+        guard var data = last, data.paired else { return }
+        if let heard = data.heard, now.timeIntervalSince(heard) < 300 { return }
+        data.heard = now
+        last = data
+        data.save()
+        #if os(iOS)
+        WidgetCenter.shared.reloadAllTimelines()
+        #endif
     }
 
     /// The app came to the front: a Live Activity that could not start in the background starts now.

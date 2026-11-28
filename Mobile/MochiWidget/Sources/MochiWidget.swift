@@ -25,7 +25,13 @@ struct GlanceProvider: TimelineProvider {
         completion(GlanceEntry(date: Date(), data: context.isPreview ? .placeholder : GlanceData.load() ?? .placeholder))
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<GlanceEntry>) -> Void) {
-        completion(Timeline(entries: [GlanceEntry(date: Date(), data: GlanceData.load())], policy: .never))
+        let data = GlanceData.load(), now = Date()
+        var entries = [GlanceEntry(date: now, data: data)]
+        // A second entry for the moment the state turns stale, so the widget stops showing old work by itself.
+        if let heard = data?.heard, heard.addingTimeInterval(GlanceData.staleAfter) > now {
+            entries.append(GlanceEntry(date: heard.addingTimeInterval(GlanceData.staleAfter + 1), data: data))
+        }
+        completion(Timeline(entries: entries, policy: .never))
     }
 }
 
@@ -61,7 +67,12 @@ struct TeamWidgetView: View {
         }
     }
 
+    private func lastSeen(_ data: GlanceData) -> String {
+        (data.heard ?? data.time).formatted(date: .omitted, time: .shortened)
+    }
+
     private func headline(_ data: GlanceData) -> String {
+        if data.stale(at: entry.date) { return t("No contact with your Mac", "Kein Kontakt zum Mac") }
         if data.waiting > 0, let agent = data.waitingAgent {
             return data.waiting == 1 ? t("\(agent) waits for you", "\(agent) wartet auf dich") : t("\(data.waiting) questions wait", "\(data.waiting) Fragen warten")
         }
@@ -82,7 +93,8 @@ struct TeamWidgetView: View {
             }
             Spacer(minLength: 0)
             Text(headline(data)).font(.headline).foregroundStyle(data.waiting > 0 ? Desk.warning : Desk.text).lineLimit(2)
-            Text(data.project).font(.caption).foregroundStyle(Desk.dim).lineLimit(1)
+            Text(data.stale(at: entry.date) ? t("Last seen \(lastSeen(data))", "Zuletzt \(lastSeen(data))") : data.project)
+                .font(.caption).foregroundStyle(Desk.dim).lineLimit(1)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
@@ -100,7 +112,7 @@ struct TeamWidgetView: View {
                     Text(member.name).font(.subheadline.weight(.semibold)).lineLimit(1)
                     Text(member.job).font(.caption).foregroundStyle(Desk.dim).lineLimit(1)
                     Spacer()
-                    if member.working {
+                    if member.working && !data.stale(at: entry.date) {
                         Circle().fill(Desk.working).frame(width: 7, height: 7)
                         Text(t("working", "arbeitet")).font(.caption2.weight(.medium)).foregroundStyle(Desk.working)
                     } else {
@@ -123,7 +135,7 @@ struct TeamWidgetView: View {
         ZStack {
             AccessoryWidgetBackground()
             VStack(spacing: 0) {
-                Text(data.waiting > 0 ? "!" : "\(data.working.count)").font(.title2.weight(.bold)).widgetAccentable()
+                Text(data.stale(at: entry.date) ? "–" : data.waiting > 0 ? "!" : "\(data.working.count)").font(.title2.weight(.bold)).widgetAccentable()
                 Text(data.waiting > 0 ? t("ask", "Frage") : t("busy", "aktiv")).font(.system(size: 9))
             }
         }

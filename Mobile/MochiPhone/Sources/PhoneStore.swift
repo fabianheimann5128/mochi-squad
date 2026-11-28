@@ -227,6 +227,7 @@ import UIKit
 
     private func handle(_ frame: Frame) {
         heard = Date()
+        Glance.shared.contact()
         switch frame.message {
         case .welcome(let mac, let owner):
             macName = mac; self.owner = owner

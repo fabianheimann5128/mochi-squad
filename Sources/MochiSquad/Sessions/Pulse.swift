@@ -25,6 +25,8 @@ struct Idea: Codable, Identifiable, Equatable {
     /// The suggestions waiting for an answer, oldest first.
     @Published private(set) var ideas = [Idea]()
     @Published private(set) var enabled = UserDefaults.standard.bool(forKey: Pulse.enabledKey)
+    /// Whether macOS really runs the job, checked after every install: false shows a hint in Settings.
+    @Published private(set) var running: Bool?
 
     static let enabledKey = "pulseEnabled"
     static let interval = 900
@@ -89,17 +91,21 @@ struct Idea: Codable, Identifiable, Equatable {
             try? data.write(to: target, options: .atomic)
         }
         Self.jobs.async {
-            if unchanged, Self.launchctl(["print", domain + "/" + service]) { return }
-            Self.launchctl(["bootout", domain + "/" + service])
-            if !Self.launchctl(["bootstrap", domain, target.path]) {
-                NSLog("Mochi Squad: the pulse job could not be started (launchctl bootstrap failed)")
+            if !(unchanged && Self.launchctl(["print", domain + "/" + service])) {
+                Self.launchctl(["bootout", domain + "/" + service])
+                if !Self.launchctl(["bootstrap", domain, target.path]) {
+                    NSLog("Mochi Squad: the pulse job could not be started (launchctl bootstrap failed)")
+                }
             }
+            let ok = Self.launchctl(["print", domain + "/" + service])
+            Task { @MainActor in Pulse.shared.running = ok }
         }
     }
 
     private func uninstall() {
         let target = plist, domain = "gui/\(getuid())", service = label
         try? FileManager.default.removeItem(at: target)
+        running = nil
         Self.jobs.async { Self.launchctl(["bootout", domain + "/" + service]) }
     }
 
