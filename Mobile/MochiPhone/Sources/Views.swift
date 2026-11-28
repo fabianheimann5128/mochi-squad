@@ -192,7 +192,9 @@ struct ChatScreen: View {
                                     .id(line.id)
                                     .contextMenu { menu(for: line) }
                             }
-                            if store.coordinatorWorking { Thinking(avatar: store.coordinatorAvatar).id("thinking") }
+                            if store.coordinatorWorking || store.awaitingAnswer {
+                                Thinking(avatar: store.coordinatorAvatar, name: store.coordinator).id("thinking")
+                            }
                             ForEach(store.approvals) { approval in ApprovalCard(approval: approval).id(approval.id) }
                         }
                         .padding(.horizontal, 14).padding(.vertical, 12)
@@ -200,6 +202,7 @@ struct ChatScreen: View {
                     .scrollDismissesKeyboard(.interactively)
                     .refreshable { await store.refresh() }
                     .onChange(of: store.lines.last?.id) { _, id in withAnimation { scroller.scrollTo(id, anchor: .bottom) } }
+                    .onChange(of: store.coordinatorWorking || store.awaitingAnswer) { _, on in if on { withAnimation { scroller.scrollTo("thinking", anchor: .bottom) } } }
                     .onChange(of: store.approvals.last?.id) { _, id in if let id { withAnimation { scroller.scrollTo(id, anchor: .bottom) } } }
                     .onAppear { scroller.scrollTo(store.lines.last?.id, anchor: .bottom) }
                 }
@@ -336,20 +339,30 @@ struct Bubble: View {
 /// The coordinator is working on an answer.
 struct Thinking: View {
     let avatar: String
-    @State private var phase = 0.0
+    var name = "Mochi"
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         HStack(alignment: .bottom, spacing: 8) {
             MochiAvatar(key: avatar, size: 28, working: true, round: true).accessibilityHidden(true)
-            HStack(spacing: 5) {
-                ForEach(0..<3) { index in
-                    Circle().fill(Desk.dim).frame(width: 7, height: 7)
-                        .opacity(0.35 + 0.65 * max(0, sin(phase - Double(index) * 0.8)))
+            // Driven by the clock, so the dots keep bouncing for as long as the answer takes.
+            TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion)) { context in
+                let time = context.date.timeIntervalSinceReferenceDate
+                HStack(spacing: 5) {
+                    ForEach(0..<3) { index in
+                        let wave = max(0, sin(time * 5 - Double(index) * 0.9))
+                        Circle().fill(Desk.dim).frame(width: 7, height: 7)
+                            .opacity(reduceMotion ? 0.6 : 0.35 + 0.65 * wave)
+                            .offset(y: reduceMotion ? 0 : -3 * wave)
+                    }
                 }
+                .padding(.horizontal, 16).padding(.vertical, 14).background(Desk.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             }
-            .padding(.horizontal, 16).padding(.vertical, 14).background(Desk.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            Text(t("\(name) is thinking …", "\(name) denkt nach …")).font(.caption).foregroundStyle(Desk.dim).padding(.bottom, 12)
             Spacer()
         }
-        .onAppear { withAnimation(.linear(duration: 1.2).repeatForever(autoreverses: false)) { phase = .pi * 2 } }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(t("\(name) is thinking", "\(name) denkt nach"))
     }
 }
 
@@ -407,9 +420,10 @@ struct ApprovalCard: View {
                         Spacer(minLength: 0)
                         if sending == option.key { ProgressView().controlSize(.small) }
                     }
-                    .foregroundStyle(primary ? Desk.onPrimary : (caution && option.allow == true ? Desk.warning : Desk.text))
+                    .foregroundStyle(primary ? (caution ? Desk.onPrimary : Color.white) : (caution && option.allow == true ? Desk.warning : Desk.text))
                     .padding(.horizontal, 16).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(primary ? Desk.primary : Desk.field, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    // The main answer is blue as on the Mac; on a careful decision the plain "No" leads instead.
+                    .background(primary ? (caution ? Desk.primary : Desk.accent) : Desk.field, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
                 .buttonStyle(.plain).disabled(sending != nil)
                 .accessibilityIdentifier("approval-\(option.allow == true ? "allow" : option.allow == false ? "deny" : option.key)")

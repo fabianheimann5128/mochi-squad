@@ -131,7 +131,7 @@ import Foundation
             if !lost.isEmpty, let agent = agents.agent(session.agentID) {
                 let text = t("\(lost.count == 1 ? "A message" : "\(lost.count) messages") for \(agent.name) had not been delivered yet when the session was closed. Send \(lost.count == 1 ? "it" : "them") again if still needed.",
                              "\(lost.count == 1 ? "Eine Nachricht" : "\(lost.count) Nachrichten") an \(agent.name) \(lost.count == 1 ? "war" : "waren") noch nicht zugestellt, als die Sitzung geschlossen wurde. Schick sie bei Bedarf noch einmal.")
-                if lost.contains(where: { RelayedMessage.parseTeam($0.message) != nil }) { team.notice(text, project: agent.project) } else { notice = text }
+                if lost.contains(where: { RelayedMessage.isTeam($0.message) }) { team.notice(text, project: agent.project) } else { notice = text }
             }
         }
         feeds[session.id] = nil
@@ -414,7 +414,7 @@ import Foundation
         waiting = []
         for item in pending {
             let agent = agents.agent(item.agent)
-            let forTeam = RelayedMessage.parseTeam(item.message) != nil
+            let forTeam = RelayedMessage.isTeam(item.message)
             func tell(_ text: String) {
                 if forTeam, let agent { team.notice(text, project: agent.project) } else { notice = text }
             }
@@ -449,7 +449,7 @@ import Foundation
         guard !body.isEmpty else { return }
         guard via != "iPhone" || !team.recent(project: project.path, count: 400).contains(where: { $0.id == id }) else { return }
         team.append(TeamLine(id: id, kind: .user, text: body, via: via), project: project.path)
-        relay(body, from: nil, project: project, remote: via != nil)
+        relay(body, from: nil, project: project, via: via)
     }
 
     /// A task the user approved for one agent (a suggestion of the pulse): it goes to that agent only, word for word.
@@ -470,7 +470,8 @@ import Foundation
     /// Passes a team message on to everyone addressed with @name. `origin` is the writing agent, nil for the user.
     /// `remote` marks a message of the user that came in through a messenger.
     @discardableResult
-    private func relay(_ text: String, from origin: Agent?, project: URL, skip: Set<UUID> = [], remote: Bool = false) -> Set<UUID> {
+    private func relay(_ text: String, from origin: Agent?, project: URL, skip: Set<UUID> = [], via: String? = nil) -> Set<UUID> {
+        let remote = via != nil
         // Only the user calls the coordinator; agents do not reach it in the team chat either (see deliver).
         // An agent without the same rights does not call colleagues with full access or computer use.
         let everyone = agents.agents(in: project)
@@ -524,7 +525,9 @@ import Foundation
             if let origin { contacts[target.id, default: [:]][origin.id] = Date() }
             // The context holds only voices that could address this recipient directly; the coordinator sees only the user.
             let voices = everyone.filter { $0.id == target.id || (!target.isCoordinator && mayReach($0, target, replies: false)) }
-            let message = RelayedMessage.teamPrefix + sender + ": " + String(text.prefix(Self.teamTextLimit))
+            // From a messenger the user talks with the coordinator; the app shows it as such ("from the iPhone").
+            let message = (via.map { RelayedMessage.messenger($0, sender: sender) } ?? RelayedMessage.teamPrefix + sender + ": ")
+                + String(text.prefix(Self.teamTextLimit))
                 + team.context(project: project.path, owner: settings.value.owner, voices: voices) + RelayedMessage.teamHint
                 + (remote ? "The user wrote this from their phone and reads your answer there. Answer yourself, briefly and in plain sentences. Use your tools to look up the state of agents and processes or to hand out work; do not mention anyone with @name."
                           : "Answer briefly for everyone in the team chat. With @name you bring in a colleague when their role is needed; otherwise mention nobody.")
@@ -562,7 +565,7 @@ import Foundation
             var replies = [(String, Date)]()
             for line in page.messages {
                 let date = Timestamp.date(line.timestamp)
-                if line.role == "user" { feed.open = RelayedMessage.parseTeam(line.text) != nil; feed.called = []; continue }
+                if line.role == "user" { feed.open = RelayedMessage.isTeam(line.text); feed.called = []; continue }
                 guard feed.open, date.map({ $0 >= feed.since }) ?? true else { continue }
                 feed.answered = true
                 replies.append((line.text, date ?? Date()))

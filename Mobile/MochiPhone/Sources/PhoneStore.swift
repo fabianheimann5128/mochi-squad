@@ -53,6 +53,12 @@ import UIKit
     var coordinator: String { team?.coordinator ?? "Mochi" }
     var coordinatorAvatar: String { team?.members.first(where: \.coordinator)?.avatar ?? MochiLook.coordinator.key }
     var coordinatorWorking: Bool { team?.members.first(where: \.coordinator)?.working == true }
+    /// The user's message is the last word and no question waits: an answer is on its way. Right after sending,
+    /// before the Mac reports the coordinator as working, the chat shows that something happens.
+    var awaitingAnswer: Bool {
+        guard approvals.isEmpty, let last = lines.last(where: { $0.kind != .notice }), last.kind == .user else { return false }
+        return Date().timeIntervalSince(last.time) < 300 && !unsent.contains(last.id)
+    }
 
     // MARK: Pairing
 

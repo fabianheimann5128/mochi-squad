@@ -60,8 +60,8 @@ struct PromptGuide: Equatable {
             return PromptGuide(
                 symbol: "bolt.shield.fill",
                 title: t("Give \(name) full access?", "\(name) Vollzugriff geben?"),
-                text: t("You chose full access for \(name) in its settings. It will then change files and run commands without asking you first. If you are unsure, say no and choose “Ask first” instead.",
-                        "Du hast für \(name) in den Einstellungen Vollzugriff gewählt. Dann ändert \(name) Dateien und führt Befehle aus, ohne vorher zu fragen. Wenn du unsicher bist, sag Nein und wähle stattdessen „Mit Rückfrage“."),
+                text: t("You chose full access for \(name) in its settings. It will then change files and run commands without asking you first. If you are unsure, say no and choose “Edit in project” instead.",
+                        "Du hast für \(name) in den Einstellungen Vollzugriff gewählt. Dann ändert \(name) Dateien und führt Befehle aus, ohne vorher zu fragen. Wenn du unsicher bist, sag Nein und wähle stattdessen „Im Projekt ändern“."),
                 tone: .caution, original: context, showOriginal: false,
                 choices: [.init(key: yes, title: t("Yes, full access", "Ja, Vollzugriff"), detail: nil, primary: false, allow: true),
                           .init(key: no, title: t("No", "Nein"), detail: nil, primary: true, allow: false)],

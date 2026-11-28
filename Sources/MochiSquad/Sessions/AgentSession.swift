@@ -96,6 +96,9 @@ enum LaunchError: LocalizedError {
     /// (from the phone, say) cannot confirm it.
     private(set) var promptSerial = 0
     private var autoAnswered: Date?
+    /// The question just answered and when: the program needs a moment to clear it from the screen, and until
+    /// then a fresh scan would see it again and show it as a new question.
+    private var justAnswered: (ask: ClientPrompt, at: Date)?
     @Published var replyDraft = ""
     private(set) var endedAt: Date?
 
@@ -212,6 +215,10 @@ enum LaunchError: LocalizedError {
             autoAnswered = Date()
             terminal.send(txt: "\r")
         }
+        if let done = justAnswered, Date().timeIntervalSince(done.at) < 2, let shown = ask,
+           shown.context == done.ask.context, shown.options == done.ask.options {
+            ask = nil
+        }
         if ask != prompt {
             if let ask, prompt.map({ $0.context != ask.context || $0.options != ask.options }) ?? true { promptSerial += 1 }
             prompt = ask
@@ -322,6 +329,7 @@ enum LaunchError: LocalizedError {
         } else {
             terminal.send(txt: option.key)
         }
+        justAnswered = (ask, Date())
         prompt = nil
     }
 

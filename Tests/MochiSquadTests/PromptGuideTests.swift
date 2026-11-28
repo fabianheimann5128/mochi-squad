@@ -56,3 +56,15 @@ import Testing
         #expect(!PromptGuide.answersItself("Choose an option"))
     }
 }
+
+@Suite struct MessengerLabelTests {
+    @Test func aMessageFromThePhoneIsNotTheTeamChat() throws {
+        let text = RelayedMessage.messenger("iPhone", sender: "Alex") + "Hallo Mochi" + RelayedMessage.teamContext + "\n- x" + RelayedMessage.teamHint + "Answer."
+        let parsed = try #require(RelayedMessage.parse(text))
+        #expect(parsed.sender == "Alex" && parsed.body == "Hallo Mochi")
+        #expect(parsed.via == t("from the iPhone", "vom iPhone"))
+        // Its answer still goes back to the phone like a team chat answer.
+        #expect(RelayedMessage.isTeam(text))
+        #expect(RelayedMessage.parse(RelayedMessage.messenger("Telegram", sender: "Alex") + "x")?.via == t("via Telegram", "über Telegram"))
+    }
+}

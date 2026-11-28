@@ -171,6 +171,9 @@ enum Timestamp {
 enum RelayedMessage {
     static let postPrefix = "Message from "
     static let teamPrefix = "Team chat · "
+    /// A message of the user from a messenger (the iPhone, Telegram, WhatsApp): a conversation with the coordinator,
+    /// not the team chat. "Messenger · iPhone · Alex: …"
+    static let messengerPrefix = "Messenger · "
     static let teamContext = "\n\n[Recent team chat]"
     static let teamHint = "\n[Note] "
     private static let legacyPostPrefix = "Nachricht von "
@@ -178,12 +181,36 @@ enum RelayedMessage {
     private static let legacyCuts = ["\n\n[Verlauf im Team-Chat]", "\n[Hinweis] "]
 
     static func parse(_ text: String) -> (sender: String, body: String, via: String)? {
+        if let remote = parseMessenger(text) {
+            let via = remote.channel == "iPhone" ? t("from the iPhone", "vom iPhone") : t("via \(remote.channel)", "über \(remote.channel)")
+            return (remote.sender, remote.body, via)
+        }
         if let team = parseTeam(text) { return (team.sender, team.body, t("in the team chat", "im Team-Chat")) }
         guard let prefix = [postPrefix, legacyPostPrefix].first(where: text.hasPrefix), let colon = text.firstIndex(of: ":") else { return nil }
         let head = text[text.index(text.startIndex, offsetBy: prefix.count)..<colon]
         let name = head.split(separator: "(").first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
         guard !name.isEmpty, name.count < 40 else { return nil }
         return (name, text[text.index(after: colon)...].trimmingCharacters(in: .whitespacesAndNewlines), t("via agent post", "über Agenten-Post"))
+    }
+
+    /// A message the coordinator answers for the team chat and the messengers: from the team chat or from a messenger.
+    static func isTeam(_ text: String) -> Bool { parseTeam(text) != nil || parseMessenger(text) != nil }
+
+    static func messenger(_ channel: String, sender: String) -> String {
+        messengerPrefix + channel.replacingOccurrences(of: ":", with: "") + " · " + sender + ": "
+    }
+
+    static func parseMessenger(_ text: String) -> (channel: String, sender: String, body: String)? {
+        guard text.hasPrefix(messengerPrefix) else { return nil }
+        let rest = text.dropFirst(messengerPrefix.count)
+        guard let dot = rest.range(of: " · "), let colon = rest[dot.upperBound...].firstIndex(of: ":") else { return nil }
+        let channel = String(rest[..<dot.lowerBound]), sender = rest[dot.upperBound..<colon].trimmingCharacters(in: .whitespaces)
+        guard !channel.isEmpty, channel.count < 30, !sender.isEmpty, sender.count <= 40 else { return nil }
+        var body = String(rest[rest.index(after: colon)...])
+        for cut in [teamContext, teamHint] + legacyCuts {
+            if let range = body.range(of: cut) { body = String(body[..<range.lowerBound]) }
+        }
+        return (channel, sender, body.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
     static func parseTeam(_ text: String) -> (sender: String, body: String)? {

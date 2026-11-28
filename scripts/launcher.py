@@ -251,7 +251,9 @@ def build_prompt(spec):
                      "Call the command on its own, without additions such as `; echo $?` or `&&`, otherwise it needs approval. "
                      "Answers appear as \"Message from <name>\" in your chat. You answer the coordinator simply here in the "
                      "chat; it reads your history and cannot be reached by post. When a message starts with "
-                     "\"Team chat · <name>:\", you answer for everyone in the team chat; @name brings a colleague in there.")
+                     "\"Team chat · <name>:\", you answer for everyone in the team chat; @name brings a colleague in there. "
+                     "A message starting with \"Messenger · <channel> · <name>:\" comes from the user's phone or messenger; "
+                     "your answer goes back there.")
     if spec.get("memoryProfile") or spec.get("memoryProject") or spec.get("post"):
         known = []
         if spec.get("memoryProfile"):
