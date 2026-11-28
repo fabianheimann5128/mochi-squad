@@ -86,93 +86,188 @@ extension View {
     }
 }
 
-/// Dims the window, cuts out the current part and puts the note beside it. Without a part to point at
-/// (the chat list is hidden, say) the note sits in the middle.
+/// Dims the window, cuts out the current part and puts the note beside it. The light glides from part to part;
+/// the first and the last step are a card in the middle. Without a part to point at the note sits in the middle too.
 struct TourOverlay: View {
     let step: TourStep
     let anchors: [TourStep: Anchor<CGRect>]
     let next: () -> Void
     let skip: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var glow = false
 
-    private let bubbleWidth: CGFloat = 300
+    private let bubbleWidth: CGFloat = 320
+    private var centered: Bool { step == .start }
 
     var body: some View {
         GeometryReader { proxy in
-            let spot = anchors[step].map { proxy[$0].insetBy(dx: -6, dy: -6) }
+            let spot = centered ? nil : anchors[step].map { proxy[$0].insetBy(dx: -7, dy: -7) }
+            let place = placement(near: spot, in: proxy.size)
             ZStack(alignment: .topLeading) {
                 // The window darkened with a hole where the lit part is. Clicks outside the note do nothing:
                 // the tour is left only with its own buttons.
-                Dimmer(hole: spot)
-                    .fill(Color.black.opacity(0.6), style: FillStyle(eoFill: true))
-                    .contentShape(Rectangle())
-                    .onTapGesture {}
+                // Frosted and darkened: on the app's dark ground a plain shade would hardly show.
+                let hole = Dimmer(hole: spot ?? CGRect(x: proxy.size.width / 2, y: proxy.size.height / 2, width: 0, height: 0))
+                ZStack {
+                    Rectangle().fill(.ultraThinMaterial).opacity(0.85)
+                    Rectangle().fill(Color.black.opacity(0.18))
+                }
+                .mask { hole.fill(style: FillStyle(eoFill: true)) }
+                .contentShape(Rectangle())
+                .onTapGesture {}
                 if let spot {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Desk.accent, lineWidth: 2)
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(Desk.accent.opacity(glow ? 0.95 : 0.55), lineWidth: 2)
+                        .shadow(color: Desk.accent.opacity(glow ? 0.7 : 0.3), radius: glow ? 14 : 6)
                         .frame(width: spot.width, height: spot.height).position(x: spot.midX, y: spot.midY)
                         .allowsHitTesting(false)
                 }
-                bubble.frame(width: bubbleWidth)
-                    .position(place(near: spot, in: proxy.size))
+                card(pointing: place.edge, tipY: spot.map { $0.midY - place.point.y } ?? 0)
+                    .frame(width: centered ? 380 : bubbleWidth)
+                    .position(place.point)
+                    .id(step)
+                    .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.96)), removal: .opacity))
             }
-            .animation(.easeInOut(duration: 0.25), value: step)
+            .animation(still ? nil : .spring(response: 0.45, dampingFraction: 0.85), value: step)
         }
         .ignoresSafeArea()
         .transition(.opacity)
+        .onAppear {
+            guard !still else { return }
+            withAnimation(.easeInOut(duration: 1.4).repeatForever(autoreverses: true)) { glow = true }
+        }
     }
 
-    private var bubble: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if step == .start || step == .coordinator {
-                MochiAvatar(key: MochiLook.coordinator.key, size: 44, round: true)
-            }
-            Text(step.title).font(.system(size: 15, weight: .semibold)).foregroundStyle(Desk.text)
-                .fixedSize(horizontal: false, vertical: true)
-            Text(step.text).font(.system(size: 13)).foregroundStyle(Desk.dim).lineSpacing(2)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 10) {
-                if step != .start {
-                    Button(t("Skip tour", "Tour überspringen"), action: skip).buttonStyle(.plain)
-                        .font(.system(size: 12.5)).foregroundStyle(Desk.faint)
-                    Spacer(minLength: 0)
-                    Text("\(step.rawValue + 1)/\(TourStep.allCases.count - 1)").font(.system(size: 11.5).monospacedDigit())
-                        .foregroundStyle(Desk.faint)
+    private var symbol: String? {
+        switch step {
+        case .coordinator, .start: return nil
+        case .newAgent: return "plus"
+        case .processes: return "waveform.path.ecg"
+        case .connectors: return "puzzlepiece.extension"
+        case .skills: return "graduationcap"
+        case .memory: return "brain"
+        case .usage: return "gauge.with.dots.needle.50percent"
+        case .idea: return "lightbulb"
+        case .bug: return "ladybug"
+        case .settings: return "gearshape"
+        }
+    }
+
+    /// The note: an icon or Mochi, title, text, progress and buttons. A small tip points at the lit part.
+    private func card(pointing edge: Edge?, tipY: CGFloat) -> some View {
+        VStack(alignment: centered ? .center : .leading, spacing: 12) {
+            HStack(alignment: .top) {
+                if let symbol {
+                    Image(systemName: symbol).font(.system(size: 16, weight: .semibold)).foregroundStyle(Desk.accent)
+                        .frame(width: 38, height: 38).background(Desk.accent.opacity(0.16), in: Circle())
                 } else {
+                    MochiAvatar(key: MochiLook.coordinator.key, size: centered ? 76 : 46, working: !still, round: true)
+                }
+                if !centered {
+                    Spacer(minLength: 0)
+                    progress.padding(.top, 6)
+                }
+            }
+            VStack(alignment: centered ? .center : .leading, spacing: 6) {
+                Text(step.title).font(.system(size: centered ? 19 : 15.5, weight: .semibold)).foregroundStyle(Desk.text)
+                    .multilineTextAlignment(centered ? .center : .leading).fixedSize(horizontal: false, vertical: true)
+                Text(step.text).font(.system(size: 13.5)).foregroundStyle(Desk.dim).lineSpacing(2.5)
+                    .multilineTextAlignment(centered ? .center : .leading).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 12) {
+                if !centered {
+                    Button(t("Skip tour", "Tour überspringen"), action: skip).buttonStyle(.plain)
+                        .font(.system(size: 12.5, weight: .medium)).foregroundStyle(Desk.faint)
+                        .lineLimit(1).fixedSize()
                     Spacer(minLength: 0)
                 }
                 Button(action: next) {
-                    Text(step == .start ? t("Let's go", "Los geht's") : t("Next", "Weiter"))
-                        .font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
-                        .padding(.horizontal, 16).padding(.vertical, 7)
-                        .background(Desk.accent, in: Capsule())
+                    HStack(spacing: 6) {
+                        Text(centered ? t("Let's go", "Los geht's") : t("Next", "Weiter"))
+                        Image(systemName: "arrow.right").font(.system(size: 11, weight: .bold))
+                    }
+                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(.white).lineLimit(1).fixedSize()
+                    .padding(.horizontal, centered ? 22 : 16).padding(.vertical, centered ? 10 : 8)
+                    .background(Desk.accent, in: Capsule())
+                    .shadow(color: Desk.accent.opacity(0.45), radius: 10, y: 3)
                 }
                 .buttonStyle(.plain).keyboardShortcut(.defaultAction)
                 .accessibilityIdentifier("tour-next")
             }
-            .padding(.top, 2)
+            .padding(.top, 4)
         }
-        .padding(16)
-        .background(Desk.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Desk.edge) }
-        .shadow(color: .black.opacity(0.35), radius: 18, y: 6)
+        .padding(centered ? 28 : 18)
+        .frame(maxWidth: .infinity, alignment: centered ? .center : .leading)
+        .background {
+            RoundedRectangle(cornerRadius: 20, style: .continuous).fill(.ultraThinMaterial)
+                .overlay { RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Desk.card.opacity(0.82)) }
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(LinearGradient(colors: [Desk.accent.opacity(0.45), Desk.edge], startPoint: .topLeading, endPoint: .bottomTrailing))
+        }
+        .overlay(alignment: edge == .leading ? .leading : .trailing) {
+            if let edge {
+                Tip().fill(Desk.card).frame(width: 9, height: 18)
+                    .rotationEffect(edge == .leading ? .zero : .degrees(180))
+                    // Level with the lit part, also when the note had to move to stay inside the window.
+                    .offset(x: edge == .leading ? -8 : 8, y: max(-60, min(60, tipY)))
+            }
+        }
+        .shadow(color: .black.opacity(0.45), radius: 26, y: 10)
     }
 
-    /// Right of the lit part when there is room, otherwise left of it; vertically level with it, kept inside the window.
-    private func place(near spot: CGRect?, in size: CGSize) -> CGPoint {
-        guard let spot else { return CGPoint(x: size.width / 2, y: size.height / 2) }
-        let half = bubbleWidth / 2, margin: CGFloat = 16, estimatedHeight: CGFloat = 170
+    /// One dot per step, the current one long and blue.
+    private var progress: some View {
+        HStack(spacing: 4) {
+            ForEach(TourStep.allCases.filter { $0 != .start }, id: \.self) { item in
+                Capsule().fill(item == step ? Desk.accent : item.rawValue < step.rawValue ? Desk.dim : Desk.faint.opacity(0.5))
+                    .frame(width: item == step ? 14 : 5, height: 5)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(t("Step \(step.rawValue + 1) of \(TourStep.allCases.count - 1)", "Schritt \(step.rawValue + 1) von \(TourStep.allCases.count - 1)"))
+    }
+
+    /// Right of the lit part when there is room, otherwise left of it; level with it, kept inside the window.
+    /// The edge says on which side of the note its tip sits.
+    private func placement(near spot: CGRect?, in size: CGSize) -> (point: CGPoint, edge: Edge?) {
+        guard let spot else { return (CGPoint(x: size.width / 2, y: size.height / 2), nil) }
+        let half = bubbleWidth / 2, margin: CGFloat = 18, estimatedHeight: CGFloat = 190
         let right = spot.maxX + margin + half
-        let x = right + half + margin <= size.width ? right : max(half + margin, spot.minX - margin - half)
+        let fitsRight = right + half + margin <= size.width
+        let x = fitsRight ? right : max(half + margin, spot.minX - margin - half)
         let y = min(max(spot.midY, estimatedHeight / 2 + margin), size.height - estimatedHeight / 2 - margin)
-        return CGPoint(x: x, y: y)
+        return (CGPoint(x: x, y: y), fitsRight ? .leading : .trailing)
     }
 }
 
-/// The whole window with a rounded hole: filled even-odd, the hole stays clear.
+/// The small triangle on the note's side, pointing left.
+private struct Tip: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.midY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        path.closeSubpath()
+        return path
+    }
+}
+
+/// The whole window with a rounded hole that glides from part to part: filled even-odd, the hole stays clear.
 private struct Dimmer: Shape {
-    let hole: CGRect?
+    var hole: CGRect
+
+    var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>, AnimatablePair<CGFloat, CGFloat>> {
+        get { AnimatablePair(AnimatablePair(hole.origin.x, hole.origin.y), AnimatablePair(hole.width, hole.height)) }
+        set { hole = CGRect(x: newValue.first.first, y: newValue.first.second, width: newValue.second.first, height: newValue.second.second) }
+    }
+
     func path(in rect: CGRect) -> Path {
         var path = Path(rect)
-        if let hole { path.addRoundedRect(in: hole, cornerSize: CGSize(width: 14, height: 14), style: .continuous) }
+        if hole.width > 0, hole.height > 0 {
+            path.addRoundedRect(in: hole, cornerSize: CGSize(width: 14, height: 14), style: .continuous)
+        }
         return path
     }
 }
