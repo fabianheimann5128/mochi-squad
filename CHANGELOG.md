@@ -6,10 +6,11 @@
 - **Hold to talk.** Hold the microphone like a voice message, let go to send, slide to cancel or up to keep talking.
 - **Questions in plain words.** When an agent's program asks something (trust this folder, full access, a command), you read it in simple words with clear buttons, on the Mac and on the phone.
 - **Mochi looks after your projects.** Switch it on in Settings: Mochi notices a failed routine, a stuck agent or a waiting question and suggests what to do; nothing happens until you say yes.
-- **Agents from the chat.** Ask your coordinator for a new agent with a name, role and model; it creates it, and the newcomer introduces itself in the team chat.
+- **Agents from the chat.** Ask your coordinator for a new agent with a name, role and model; it creates it, and the newcomer introduces itself in the squad chat.
 - **Several Claude plans.** Like ChatGPT plans, further Claude plans can be added and chosen per agent; the usage gauge shows each plan.
 - **Your language.** Until you pick one, the app follows your Mac: German for any German, English for everything else.
 - **Wake for routines.** Optionally the Mac wakes a minute before a routine.
+- **Squads.** A team of agents with its folder is now called a squad everywhere, and the team chat the squad chat.
 - Mochi no longer reads answers aloud; dictation stays.
 
 ## 0.2.1

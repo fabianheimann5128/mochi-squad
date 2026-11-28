@@ -59,7 +59,7 @@ struct MemoryView: View {
             topic(id: nil, title: t("About you", "Über dich"), count: memory.entries(for: nil).count) {
                 Image(systemName: "person.fill").font(.system(size: 12)).foregroundStyle(Desk.text)
             }
-            Text(t("Projects", "Projekte")).font(.system(size: 11.5, weight: .medium)).foregroundStyle(Desk.faint).padding(.top, 10).padding(.leading, 10)
+            Text(t("Squads", "Squads")).font(.system(size: 11.5, weight: .medium)).foregroundStyle(Desk.faint).padding(.top, 10).padding(.leading, 10)
             ScrollView {
                 VStack(spacing: 4) {
                     ForEach(projectPaths, id: \.self) { path in
@@ -102,7 +102,7 @@ struct MemoryView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 TextField(selected == nil ? t("Tell your agents something about you …", "Erzähl deinen Agenten etwas über dich …")
-                                          : t("Tell your agents something about this project …", "Erzähl deinen Agenten etwas über dieses Projekt …"),
+                                          : t("Tell your agents something about this squad …", "Erzähl deinen Agenten etwas über diesen Squad …"),
                           text: $draft).textFieldStyle(.plain).font(.system(size: 13)).padding(.horizontal, 12).frame(height: 36).field(10)
                     .onSubmit(add)
                 Button(t("Remember", "Merken"), action: add).buttonStyle(.primaryPill).disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -130,8 +130,8 @@ struct MemoryView: View {
             Text(selected == nil
                  ? t("As soon as an agent learns something about you, for example how you like your answers, it shows up here.",
                      "Sobald ein Agent etwas über dich lernt, zum Beispiel wie du Antworten magst, steht es hier.")
-                 : t("As soon as an agent learns something about this project, for example a decision, it shows up here.",
-                     "Sobald ein Agent etwas über dieses Projekt lernt, zum Beispiel eine Entscheidung, steht es hier."))
+                 : t("As soon as an agent learns something about this squad, for example a decision, it shows up here.",
+                     "Sobald ein Agent etwas über diesen Squad lernt, zum Beispiel eine Entscheidung, steht es hier."))
                 .font(.system(size: 12.5)).foregroundStyle(Desk.dim).multilineTextAlignment(.center).frame(maxWidth: 340)
         }.frame(maxWidth: .infinity).padding(.vertical, 50)
     }
@@ -165,8 +165,8 @@ struct MemoryView: View {
                             Label(t("Confirm", "Bestätigen"), systemImage: "checkmark")
                                 .font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Desk.accent)
                         }.buttonStyle(.plain)
-                            .help(t("Confirmed facts reach every agent, also those with more rights and, for facts about you, agents of other projects.",
-                                    "Bestätigte Einträge erreichen jeden Agenten, auch solche mit mehr Rechten und bei Einträgen über dich die Agenten anderer Projekte."))
+                            .help(t("Confirmed facts reach every agent, also those with more rights and, for facts about you, agents of other squads.",
+                                    "Bestätigte Einträge erreichen jeden Agenten, auch solche mit mehr Rechten und bei Einträgen über dich die Agenten anderer Squads."))
                     }
                     if fresh {
                         Text(t("new", "neu")).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Desk.accent)

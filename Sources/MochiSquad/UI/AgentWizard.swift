@@ -67,7 +67,7 @@ struct AgentWizard: View {
     private var name: some View {
         VStack(spacing: 14) {
             question(t("What should your Mochi be called?", "Wie soll dein Mochi heißen?"),
-                     t("You address it by this name in the team chat.", "Mit diesem Namen sprichst du ihn im Team-Chat an."))
+                     t("You address it by this name in the squad chat.", "Mit diesem Namen sprichst du ihn im Squad-Chat an."))
             TextField("Name", text: $agent.name).textFieldStyle(.plain).font(.system(size: 15)).multilineTextAlignment(.center)
                 .focused($focus, equals: .name).padding(.horizontal, 14).frame(width: 240, height: 40).field(12)
             if nameTaken {
@@ -176,8 +176,8 @@ struct AgentWizard: View {
 
     // Texts shared with the editor.
     static var nameTakenText: String {
-        t("This name already exists in this project. In the team chat it would be unclear who is meant.",
-          "Diesen Namen gibt es in diesem Projekt schon. Im Team-Chat wäre unklar, wer gemeint ist.")
+        t("This name already exists in this squad. In the squad chat it would be unclear who is meant.",
+          "Diesen Namen gibt es in diesem Squad schon. Im Squad-Chat wäre unklar, wer gemeint ist.")
     }
     static var jobPlaceholder: String { t("e.g. researcher, developer, editor", "z. B. Researcherin, Entwickler, Lektor") }
     static var autoEffort: String { t("Reasoning depth: automatic", "Denktiefe automatisch") }

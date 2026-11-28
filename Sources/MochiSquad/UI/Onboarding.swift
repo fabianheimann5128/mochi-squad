@@ -174,7 +174,7 @@ struct Onboarding: View {
                 settings.value.language = chosen
             }), options: Language.allCases.map { ($0, $0.title) })
             title(t("Welcome to Mochi Squad", "Willkommen bei Mochi Squad"),
-                  t("Your team of AI agents on the Mac. You will be ready in a minute.", "Dein Team aus KI-Agenten auf dem Mac. In einer Minute bist du startklar."))
+                  t("Your squad of AI agents on the Mac. You will be ready in a minute.", "Dein Squad aus KI-Agenten auf dem Mac. In einer Minute bist du startklar."))
             if toolsMissing { toolsCard }
             field(t("What is your name?", "Wie heißt du?"), t("Your first name", "Dein Vorname"), $name)
             field(t("What should your coordinator be called?", "Wie soll dein Koordinator heißen?"), "Mochi", $coordinator)
@@ -185,9 +185,9 @@ struct Onboarding: View {
 
     private var projectStep: some View {
         VStack(spacing: 14) {
-            title(t("Your first project", "Dein erstes Projekt"),
-                  t("Agents always work in a folder: a code project, a collection of texts, whatever you like. Take the suggestion or choose your own folder. You can add more projects later.",
-                    "Agenten arbeiten immer in einem Ordner: einem Code-Projekt, einer Textsammlung, was du willst. Nimm den Vorschlag oder wähle einen eigenen Ordner. Weitere Projekte kannst du später hinzufügen."))
+            title(t("Your first squad", "Dein erster Squad"),
+                  t("Every squad works in a folder: code, a collection of texts, whatever you like. Take the suggestion or choose your own folder. You can add more squads later.",
+                    "Jeder Squad arbeitet in einem Ordner: Code, eine Textsammlung, was du willst. Nimm den Vorschlag oder wähle einen eigenen Ordner. Weitere Squads kannst du später hinzufügen."))
             Button(action: pickFolder) {
                 HStack {
                     Image(systemName: "folder").foregroundStyle(Desk.dim)
@@ -442,7 +442,7 @@ struct SettingsView: View {
                            "Ohne Admin-Passwort lässt macOS Mochi Squad den Mac nicht wecken. Deine Routinen laufen trotzdem, sobald der Mac wach ist."))
                 }
             Toggle(isOn: Binding(get: { pulse.enabled }, set: { pulse.setEnabled($0) })) {
-                Text(t("Mochi looks after the project on its own", "Mochi schaut von selbst nach dem Projekt")).font(.system(size: 13))
+                Text(t("Mochi looks after the squad on its own", "Mochi schaut von selbst nach dem Squad")).font(.system(size: 13))
             }.toggleStyle(.switch).controlSize(.small).padding(.top, 6)
             if pulse.enabled, pulse.running == false {
                 Label(t("macOS did not start the pulse. Switch it off and on again; if that does not help, restart the Mac.",
@@ -450,8 +450,8 @@ struct SettingsView: View {
                       systemImage: "exclamationmark.triangle.fill")
                     .font(.system(size: 12)).foregroundStyle(Desk.warning).fixedSize(horizontal: false, vertical: true)
             }
-            Text(t("Every 15 minutes Mochi checks without AI whether something happened: a routine failed, an agent seems stuck, a question has been waiting for an hour, the project changed. Only then does the coordinator take a look, and it only suggests: nothing happens until you tap “Do it” here or on your iPhone. Quiet from 10 pm to 7 am, at most 3 suggestions a day, paused from 80 % usage of your plan.",
-                   "Alle 15 Minuten prüft Mochi ohne KI, ob etwas passiert ist: eine Routine ist fehlgeschlagen, ein Agent hängt, eine Frage wartet seit einer Stunde, im Projekt hat sich etwas geändert. Nur dann schaut der Koordinator hin, und er schlägt nur vor: Es passiert nichts, bis du hier oder auf dem iPhone auf „Mach“ tippst. Ruhe von 22 bis 7 Uhr, höchstens 3 Vorschläge am Tag, Pause ab 80 % Abo-Verbrauch."))
+            Text(t("Every 15 minutes Mochi checks without AI whether something happened: a routine failed, an agent seems stuck, a question has been waiting for an hour, the squad's folder changed. Only then does the coordinator take a look, and it only suggests: nothing happens until you tap “Do it” here or on your iPhone. Quiet from 10 pm to 7 am, at most 3 suggestions a day, paused from 80 % usage of your plan.",
+                   "Alle 15 Minuten prüft Mochi ohne KI, ob etwas passiert ist: eine Routine ist fehlgeschlagen, ein Agent hängt, eine Frage wartet seit einer Stunde, im Squad-Ordner hat sich etwas geändert. Nur dann schaut der Koordinator hin, und er schlägt nur vor: Es passiert nichts, bis du hier oder auf dem iPhone auf „Mach“ tippst. Ruhe von 22 bis 7 Uhr, höchstens 3 Vorschläge am Tag, Pause ab 80 % Abo-Verbrauch."))
                 .font(.system(size: 12)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
         }
     }

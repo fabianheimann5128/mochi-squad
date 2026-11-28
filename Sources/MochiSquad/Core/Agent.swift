@@ -127,16 +127,16 @@ struct Agent: Codable, Identifiable, Hashable {
         var title: String {
             switch self {
             case .read: return t("Read only", "Nur lesen")
-            case .edit: return t("Edit in project", "Im Projekt ändern")
+            case .edit: return t("Edit in the folder", "Im Ordner ändern")
             case .full: return t("Full access", "Vollzugriff")
             }
         }
         var note: String {
             switch self {
-            case .read: return t("Reads in the project and asks you in the chat when it needs more.",
-                                 "Liest im Projekt und fragt dich im Chat, wenn mehr nötig ist.")
-            case .edit: return t("Works in a sandbox that may only write inside the project.",
-                                 "Arbeitet in einer Sandbox, die nur ins Projekt schreiben darf.")
+            case .read: return t("Reads in the squad's folder and asks you in the chat when it needs more.",
+                                 "Liest im Ordner des Squads und fragt dich im Chat, wenn mehr nötig ist.")
+            case .edit: return t("Works in a sandbox that may only write inside the squad's folder.",
+                                 "Arbeitet in einer Sandbox, die nur in den Ordner des Squads schreiben darf.")
             case .full: return t("No sandbox and no confirmations: the agent can read, change and delete every file and app on this Mac. Only for agents you trust completely.",
                                  "Ohne Sandbox und ohne Rückfragen: Der Agent kann alle Dateien und Programme dieses Macs lesen, ändern und löschen. Nur für Agenten, denen du voll vertraust.")
             }
@@ -201,8 +201,8 @@ struct AgentTemplate: Identifiable {
                                           "Prüft Code und Texte kritisch und nennt konkrete, priorisierte Verbesserungen. Ändert selbst nichts."),
                           symbol: "checkmark.seal", canEdit: false),
             AgentTemplate(job: t("Writer", "Autor"),
-                          instructions: t("Writes and revises texts in the project, clear and easy to follow.",
-                                          "Schreibt und überarbeitet Texte im Projekt klar und verständlich."),
+                          instructions: t("Writes and revises texts in the squad's folder, clear and easy to follow.",
+                                          "Schreibt und überarbeitet Texte im Ordner des Squads klar und verständlich."),
                           symbol: "pencil.line", canEdit: true),
         ]
     }

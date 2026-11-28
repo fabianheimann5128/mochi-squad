@@ -474,7 +474,7 @@ import Foundation
     func introduce(_ agent: Agent) {
         let project = URL(fileURLWithPath: agent.project, isDirectory: true)
         guard !agent.isCoordinator, agents.agents(in: project).contains(where: { $0.id == agent.id }) else { return }
-        team.notice(t("👋 \(agent.name) joined the team.", "👋 \(agent.name) ist neu im Team."), project: project.path)
+        team.notice(t("👋 \(agent.name) joined the squad.", "👋 \(agent.name) ist neu im Squad."), project: project.path)
         let voices = agents.agents(in: project).filter { $0.id == agent.id }
         let message = RelayedMessage.teamPrefix + settings.value.owner + ": "
             + "You have just joined this team. Introduce yourself to everyone in two short, friendly sentences: "
@@ -512,8 +512,8 @@ import Foundation
             // paired account of the user gets this far.
             targets = everyone.filter(\.isCoordinator)
             guard !targets.isEmpty else {
-                team.notice(t("This project has no coordinator yet. Open Mochi Squad on your Mac once.",
-                              "Dieses Projekt hat noch keinen Koordinator. Öffne Mochi Squad einmal auf deinem Mac."), project: project.path)
+                team.notice(t("This squad has no coordinator yet. Open Mochi Squad on your Mac once.",
+                              "Dieser Squad hat noch keinen Koordinator. Öffne Mochi Squad einmal auf deinem Mac."), project: project.path)
                 return []
             }
         } else if origin == nil {
@@ -533,8 +533,8 @@ import Foundation
             }
         }
         if text.count > Self.teamTextLimit {
-            team.notice(t("That message is very long. The agents received its first \(Self.teamTextLimit) characters; put longer material into a file in the project.",
-                          "Diese Nachricht ist sehr lang. Die Agenten haben die ersten \(Self.teamTextLimit) Zeichen bekommen; längeres Material gehört als Datei ins Projekt."),
+            team.notice(t("That message is very long. The agents received its first \(Self.teamTextLimit) characters; put longer material into a file in the squad's folder.",
+                          "Diese Nachricht ist sehr lang. Die Agenten haben die ersten \(Self.teamTextLimit) Zeichen bekommen; längeres Material gehört als Datei in den Ordner des Squads."),
                         project: project.path)
         }
         let sender = origin?.name ?? settings.value.owner
@@ -763,7 +763,7 @@ enum SessionError: LocalizedError {
         switch self {
         case .toolsNotReady: return t("The coordinator's tools are still starting. Try again in a few seconds.",
                                       "Die Werkzeuge des Koordinators starten noch. Versuch es in ein paar Sekunden noch einmal.")
-        case .projectMissing: return t("The project folder cannot be reached.", "Der Projektordner ist nicht erreichbar.")
+        case .projectMissing: return t("The squad's folder cannot be reached.", "Der Ordner des Squads ist nicht erreichbar.")
         case .tooMany: return t("\(SessionManager.maxRunning) sessions are already running. End one of them first.",
                                 "Es laufen schon \(SessionManager.maxRunning) Sitzungen. Beende zuerst eine davon.")
         }

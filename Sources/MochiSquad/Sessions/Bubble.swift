@@ -185,7 +185,7 @@ enum RelayedMessage {
             let via = remote.channel == "iPhone" ? t("from the iPhone", "vom iPhone") : t("via \(remote.channel)", "über \(remote.channel)")
             return (remote.sender, remote.body, via)
         }
-        if let team = parseTeam(text) { return (team.sender, team.body, t("in the team chat", "im Team-Chat")) }
+        if let team = parseTeam(text) { return (team.sender, team.body, t("in the squad chat", "im Squad-Chat")) }
         guard let prefix = [postPrefix, legacyPostPrefix].first(where: text.hasPrefix), let colon = text.firstIndex(of: ":") else { return nil }
         let head = text[text.index(text.startIndex, offsetBy: prefix.count)..<colon]
         let name = head.split(separator: "(").first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""

@@ -655,8 +655,8 @@ enum Keychain {
         let project = URL(fileURLWithPath: path)
         let agent = UUID(uuidString: waiting.agent).flatMap { uuid in manager.agents.agents(in: project).first { $0.id == uuid } }
         if answer == .yes, agent == nil {
-            team.notice(t("💡 \(waiting.agentName.isEmpty ? "The agent" : waiting.agentName) is no longer in this project, so the suggestion was not started.",
-                          "💡 \(waiting.agentName.isEmpty ? "Der Agent" : waiting.agentName) ist nicht mehr in diesem Projekt, darum wurde der Vorschlag nicht gestartet."),
+            team.notice(t("💡 \(waiting.agentName.isEmpty ? "The agent" : waiting.agentName) is no longer in this squad, so the suggestion was not started.",
+                          "💡 \(waiting.agentName.isEmpty ? "Der Agent" : waiting.agentName) ist nicht mehr in diesem Squad, darum wurde der Vorschlag nicht gestartet."),
                         project: path)
             return false
         }

@@ -14,10 +14,10 @@ enum Attachments {
             switch self {
             case .tooLarge(let name): return t("“\(name)” is larger than 100 MB and was not attached.", "„\(name)“ ist größer als 100 MB und wurde nicht angehängt.")
             case .unreadable(let name): return t("“\(name)” could not be copied.", "„\(name)“ konnte nicht kopiert werden.")
-            case .unsafeFolder: return t("The project's attachment folder points outside the project. The files were not attached.",
-                                         "Der Anhang-Ordner des Projekts verweist nach außen. Die Dateien wurden nicht angehängt.")
-            case .readOnly: return t("This project is read-only, so files cannot be attached. Your text can still be sent.",
-                                     "Dieses Projekt ist schreibgeschützt, deshalb lassen sich keine Dateien anhängen. Deinen Text kannst du trotzdem senden.")
+            case .unsafeFolder: return t("The squad's attachment folder points outside its folder. The files were not attached.",
+                                         "Der Anhang-Ordner des Squads verweist nach außen. Die Dateien wurden nicht angehängt.")
+            case .readOnly: return t("This squad's folder is read-only, so files cannot be attached. Your text can still be sent.",
+                                     "Der Ordner des Squads ist schreibgeschützt, deshalb lassen sich keine Dateien anhängen. Deinen Text kannst du trotzdem senden.")
             }
         }
     }

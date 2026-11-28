@@ -56,7 +56,7 @@ struct IconRail: View {
                                 GroupAvatar(keys: members.prefix(3).map(\.avatar), size: 40, round: true).scaleEffect(0.74)
                                     .frame(width: 40, height: 40).background(Desk.card, in: Circle()).clipShape(Circle())
                                     .avatarRing(selection == .team && !showProcesses)
-                            }.buttonStyle(.plain).help("Team").accessibilityLabel("Team")
+                            }.buttonStyle(.plain).help("Squad").accessibilityLabel("Squad")
                         }
                         ForEach(members) { agent in
                             Button { selection = .agent(agent.id); showProcesses = false } label: {
@@ -188,9 +188,9 @@ struct Sidebar: View {
             }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
-                    if !crew.isEmpty, matches("Team") {
+                    if !crew.isEmpty, matches("Squad") {
                         Button { selection = .team; showProcesses = false } label: {
-                            row(name: "Team", job: nil, time: team.lines.last?.date, preview: teamPreview,
+                            row(name: "Squad", job: nil, time: team.lines.last?.date, preview: teamPreview,
                                 chosen: selection == .team && !showProcesses, hoverID: nil) {
                                 GroupAvatar(keys: members.prefix(3).map(\.avatar), size: 38)
                             }
@@ -255,10 +255,10 @@ struct Sidebar: View {
                 }
             }
             Divider()
-            Button(t("Add project folder …", "Projektordner hinzufügen …"), action: addProject)
+            Button(t("Add squad …", "Squad hinzufügen …"), action: addProject)
             Button(t("Show in Finder", "Im Finder öffnen")) { NSWorkspace.shared.open(project) }
             if settings.projects.count > 1 {
-                Button(t("Remove project from Mochi Squad …", "Projekt aus Mochi Squad entfernen …"), role: .destructive) { confirmRemoval = true }
+                Button(t("Remove squad from Mochi Squad …", "Squad aus Mochi Squad entfernen …"), role: .destructive) { confirmRemoval = true }
             }
         } label: {
             HStack(spacing: 5) {
@@ -266,14 +266,14 @@ struct Sidebar: View {
                 Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Desk.dim)
             }.foregroundStyle(Desk.text).contentShape(Rectangle())
         }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().accessibilityLabel(t("Project", "Projekt"))
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().accessibilityLabel(t("Squad", "Squad"))
         .confirmationDialog(t("Remove “\(project.lastPathComponent)” from Mochi Squad?", "„\(project.lastPathComponent)“ aus Mochi Squad entfernen?"),
                             isPresented: $confirmRemoval) {
-            Button(t("Remove project", "Projekt entfernen"), role: .destructive) { removeProject(project) }
+            Button(t("Remove squad", "Squad entfernen"), role: .destructive) { removeProject(project) }
             Button(t("Cancel", "Abbrechen"), role: .cancel) {}
         } message: {
-            Text(t("The agents of this project and their routines are removed. The folder and the chat histories stay.",
-                   "Die Agenten dieses Projekts und ihre Routinen werden entfernt. Der Ordner und die Verläufe bleiben erhalten."))
+            Text(t("The agents of this squad and their routines are removed. The folder and the chat histories stay.",
+                   "Die Agenten dieses Squads und ihre Routinen werden entfernt. Der Ordner und die Verläufe bleiben erhalten."))
         }
     }
 
@@ -359,7 +359,7 @@ private struct AgentRow: View {
             let files = count == 1 ? t("attachment", "Anhang") : t("\(count) attachments", "\(count) Anhänge")
             let text = parts.files.isEmpty ? parts.text : (parts.text.isEmpty ? "" : parts.text + " ") + "📎 " + files
             if text.isEmpty {
-                return agent.isCoordinator ? t("Keeps an eye on your whole team", "Behält den Überblick über dein Team") : t("No messages yet", "Noch kein Verlauf")
+                return agent.isCoordinator ? t("Keeps an eye on your whole squad", "Behält den Überblick über deinen Squad") : t("No messages yet", "Noch kein Verlauf")
             }
             if let relay = RelayedMessage.parse(text) { return relay.sender + ": " + relay.body }
             return text.replacingOccurrences(of: "\n", with: " ")

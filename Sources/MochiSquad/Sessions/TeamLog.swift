@@ -60,7 +60,7 @@ struct TeamLine: Codable, Identifiable, Equatable {
         guard var data = try? JSONEncoder.compactISO.encode(line) else { return }
         data.append(10)
         let url = file(project)
-        SaveGuard.save(t("team chat", "Team-Chat")) {
+        SaveGuard.save(t("squad chat", "Squad-Chat")) {
             if let handle = try? FileHandle(forWritingTo: url) {
                 defer { try? handle.close() }
                 try handle.seekToEnd()

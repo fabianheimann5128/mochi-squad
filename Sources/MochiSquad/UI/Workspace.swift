@@ -206,7 +206,7 @@ struct Workspace: View {
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
-        panel.prompt = t("Add project", "Projekt hinzufügen")
+        panel.prompt = t("Add squad", "Squad hinzufügen")
         guard panel.runModal() == .OK, let folder = panel.url?.standardizedFileURL.resolvingSymlinksInPath() else { return }
         guard settings.addProject(folder) else { manager.notice = SettingsStore.refusedProject; return }
         choose(folder)

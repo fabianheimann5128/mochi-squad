@@ -19,7 +19,7 @@ struct MessengerSection: View {
             if settings.messengers.telegram != nil || settings.messengers.whatsapp != nil || settings.messengers.phone != nil {
                 if settings.projects.count > 1 {
                     HStack {
-                        Text(t("Team chat of", "Team-Chat von")).foregroundStyle(Desk.dim)
+                        Text(t("Squad chat of", "Squad-Chat von")).foregroundStyle(Desk.dim)
                         Picker("", selection: Binding(get: { settings.messengerProject?.path ?? "" }, set: { settings.messengers.project = $0 })) {
                             ForEach(settings.projects, id: \.path) { Text($0.lastPathComponent).tag($0.path) }
                         }.labelsHidden().fixedSize()
@@ -191,7 +191,7 @@ struct TelegramSetup: View {
                         if !candidate.username.isEmpty { Text("@" + candidate.username).font(.system(size: 12.5)).foregroundStyle(Desk.dim) }
                     }
                 }.padding(12).frame(maxWidth: .infinity, alignment: .leading).field(12)
-                Text(t("Only this account will be able to write to your team.", "Nur dieses Konto kann deinem Team danach schreiben."))
+                Text(t("Only this account will be able to write to your squad.", "Nur dieses Konto kann deinem Squad danach schreiben."))
                     .font(.system(size: 12.5)).foregroundStyle(Desk.dim)
                 HStack {
                     Button(t("Yes, link it", "Ja, verknüpfen")) { link.confirmCandidate() }.buttonStyle(.primaryPill)
@@ -278,8 +278,8 @@ struct WhatsAppSetup: View {
         switch link.state {
         case .off:
             VStack(alignment: .leading, spacing: 12) {
-                Text(t("You chat with your team in WhatsApp's “Message yourself” chat. All your other chats stay outside Mochi Squad: they are neither read nor stored.",
-                       "Du schreibst mit deinem Team im WhatsApp-Chat „Nachricht an mich selbst“. Alle anderen Chats bleiben außerhalb von Mochi Squad: Sie werden weder gelesen noch gespeichert."))
+                Text(t("You chat with your squad in WhatsApp's “Message yourself” chat. All your other chats stay outside Mochi Squad: they are neither read nor stored.",
+                       "Du schreibst mit deinem Squad im WhatsApp-Chat „Nachricht an mich selbst“. Alle anderen Chats bleiben außerhalb von Mochi Squad: Sie werden weder gelesen noch gespeichert."))
                     .font(.system(size: 13.5)).fixedSize(horizontal: false, vertical: true)
                 Button(link.linked ? t("Reconnect", "Neu verbinden") : t("Connect WhatsApp", "WhatsApp verbinden")) { link.connect() }.buttonStyle(.primaryPill)
                 if link.linked { remove }

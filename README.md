@@ -22,19 +22,19 @@
 ## What it does
 
 - **Agents the way you want them.** You choose name, job, tasks, character, provider (Claude Code or Codex), model and reasoning depth. Every agent gets its own Mochi.
-- **A coordinator.** Through built-in tools it knows the state of all projects and agents and hands out work for you. It runs with Claude Code or Codex.
+- **A coordinator.** Through built-in tools it knows the state of all squads and agents and hands out work for you. It runs with Claude Code or Codex.
 - **Chat instead of terminal.** Every session runs in the real client. You see it as a chat and can switch to the console at any time. You answer the client's questions with a click, attach images and files, and dictate through the microphone.
-- **Team chat.** Just write: without a mention your coordinator answers, with `@name` you bring in a specific agent, with `@all` everyone. Agents can bring in colleagues themselves.
+- **Squad chat.** Just write: without a mention your coordinator answers, with `@name` you bring in a specific agent, with `@all` everyone. Agents can bring in colleagues themselves.
 - **From your phone.** Connect Telegram or WhatsApp and write to your coordinator on the go. It knows what every agent is doing and hands out work; its answers come back to the messenger.
 - **Computer view.** Watch live what an agent is working on and which files it touched last.
 - **Operate the computer.** If you allow it, an agent takes over screen, mouse and keyboard: Codex through its computer control, Claude through its desktop control and the Chrome extension.
-- **Mochi Memory.** Agents remember lasting facts about you and your projects and know them from their next start. The notes are plain Markdown in `~/Mochi Memory` (or your Obsidian vault); you correct or delete anything in the app or in Obsidian.
+- **Mochi Memory.** Agents remember lasting facts about you and your squads and know them from their next start. The notes are plain Markdown in `~/Mochi Memory` (or your Obsidian vault); you correct or delete anything in the app or in Obsidian.
 - **Plan usage.** A gauge shows how much of your Claude and ChatGPT plans is used and warns at 80 % and 95 %.
 - **Tidy up long chats.** One click summarises a long conversation and continues in a fresh chat: faster answers, less usage, nothing lost.
 - **Skills.** Teach your agents how you want a kind of work done. Every skill you have in Claude Code or Codex is linked automatically and stays up to date; drop a skill folder or .zip into the app for more, or leave one out. A skill works for Claude and Codex agents alike and is for all agents unless you narrow it down.
 - **Several Claude and ChatGPT plans.** Add more of your own plans in Settings and choose per agent which one it works with.
 - **Routines.** Tasks at fixed times, every few hours or when a folder changes (through the macOS scheduler, even when the app is closed), when you send a keyword such as `#report` from your phone, or from a start link you open in Shortcuts, Raycast or a script. Results arrive as a notification and on your phone; quiet routines speak up only when there is something new.
-- **Clear rights.** Three levels per agent: read only, edit in project, or full access. In the first two the agent runs in a sandbox with locked credentials; full access is something you switch on deliberately. Details in [SECURITY.md](SECURITY.md).
+- **Clear rights.** Three levels per agent: read only, edit in the folder, or full access. In the first two the agent runs in a sandbox with locked credentials; full access is something you switch on deliberately. Details in [SECURITY.md](SECURITY.md).
 - **English and German.** The interface comes in both languages. Agents answer in whatever language you write to them.
 
 ## Requirements
@@ -67,14 +67,14 @@ cd mochi-squad
 On first launch Mochi Squad guides you through setup in three steps:
 
 1. **Language and name.** English or German, what you are called and what your coordinator should be called.
-2. **Project.** The folder your agents work in. `~/Mochi Squad` is suggested; you can choose any other.
+2. **Squad.** A squad is a team of agents with its own folder they work in. `~/Mochi Squad` is suggested; you can choose any other.
 3. **Sign in.** One click opens the sign-in of Claude Code or Codex with your subscription.
 
-After that your coordinator is waiting. You add more agents with **+**, one question per page. In the team chat you address them with `@name`.
+After that your coordinator is waiting. You add more agents with **+**, one question per page. In the squad chat you address them with `@name`.
 
 ### Telegram and WhatsApp
 
-Both are set up in Settings under **Messengers** and connect your phone with the coordinator of one project. You talk to the coordinator only; it reaches the other agents for you.
+Both are set up in Settings under **Messengers** and connect your phone with the coordinator of one squad. You talk to the coordinator only; it reaches the other agents for you.
 
 - **Telegram** uses a bot you create yourself in @BotFather. You paste its token, press Start on your phone and confirm your account. Only that account can write to the bot afterwards. This is Telegram's official bot interface.
 - **WhatsApp** links this Mac as a device of your own account, like WhatsApp Web, and uses only your "Message yourself" chat. There is no official way to do this for private accounts: the link uses the unofficial [Baileys](https://github.com/WhiskeySockets/Baileys) library, WhatsApp's terms do not allow it, and there is a small risk that WhatsApp blocks a number for it. It needs Node.js.
@@ -95,7 +95,7 @@ Mochi Squad stores everything it keeps on your Mac and runs no server of its own
 
 | What | Where |
 |---|---|
-| Settings, agents, routines, team chat | `~/Library/Application Support/Mochi Squad/` |
+| Settings, agents, routines, squad chat | `~/Library/Application Support/Mochi Squad/` |
 | Chat histories of the agents | with Claude Code (`~/.claude`) or Codex (`~/.codex`) |
 | Histories of **extra** Claude and ChatGPT plans, and the sign-in of extra ChatGPT plans | `~/Library/Application Support/Mochi Squad/accounts/` (Claude Code keeps the sign-in of an extra Claude plan in your keychain itself) |
 | Sign-in of your main subscriptions | in the respective program; Mochi Squad stores no credentials of them |
@@ -103,14 +103,14 @@ Mochi Squad stores everything it keeps on your Mac and runs no server of its own
 | Skills you added | `~/Library/Application Support/Mochi Squad/skills/`, with a copy for the agents in `~/Library/Caches/dev.mochisquad.app/skills/` |
 | Telegram bot token | in your macOS keychain |
 | WhatsApp session | `~/Library/Application Support/Mochi Squad/messengers/` |
-| Files you attach to a message | in the project, under `.mochi-squad/attachments` |
+| Files you attach to a message | in the squad's folder, under `.mochi-squad/attachments` |
 | Schedules of the routines | `~/Library/LaunchAgents/dev.mochisquad.app.routine.*.plist` |
 
 ### Resetting
 
 Quit the app, delete the folder `~/Library/Application Support/Mochi Squad` and, if you created routines, the files `~/Library/LaunchAgents/dev.mochisquad.app.routine.*.plist`.
 
-This removes settings, agents, routines and the team chat. It also removes the **chat histories of extra Claude and ChatGPT plans** and the sign-ins of extra ChatGPT plans and the WhatsApp session, because they live in that folder. The histories of your main Claude and ChatGPT sign-ins and the files you attached in your projects stay where they are. Unlink WhatsApp in Settings first so the device disappears from your account; a Telegram token stays in the keychain until you remove Telegram in Settings.
+This removes settings, agents, routines and the squad chat. It also removes the **chat histories of extra Claude and ChatGPT plans** and the sign-ins of extra ChatGPT plans and the WhatsApp session, because they live in that folder. The histories of your main Claude and ChatGPT sign-ins and the files you attached in your squads' folders stay where they are. Unlink WhatsApp in Settings first so the device disappears from your account; a Telegram token stays in the keychain until you remove Telegram in Settings.
 
 ## Development
 

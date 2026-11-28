@@ -44,10 +44,10 @@ struct PromptGuide: Equatable {
                 symbol: "folder.badge.questionmark",
                 title: t("May \(name) work in this folder?", "Darf \(name) in diesem Ordner arbeiten?"),
                 text: folder.map {
-                    t("\(name) wants to read and change files in “\($0)”. Say yes if this is your project folder and you know what is in it.",
-                      "\(name) möchte Dateien in „\($0)“ lesen und ändern. Sag Ja, wenn das dein Projektordner ist und du weißt, was darin liegt.")
-                } ?? t("\(name) wants to read and change files in this folder. Say yes if it is your project folder.",
-                       "\(name) möchte Dateien in diesem Ordner lesen und ändern. Sag Ja, wenn das dein Projektordner ist."),
+                    t("\(name) wants to read and change files in “\($0)”. Say yes if this is your squad's folder and you know what is in it.",
+                      "\(name) möchte Dateien in „\($0)“ lesen und ändern. Sag Ja, wenn das der Ordner deines Squads ist und du weißt, was darin liegt.")
+                } ?? t("\(name) wants to read and change files in this folder. Say yes if it is your squad's folder.",
+                       "\(name) möchte Dateien in diesem Ordner lesen und ändern. Sag Ja, wenn das der Ordner deines Squads ist."),
                 tone: .calm, original: context, showOriginal: false,
                 choices: [.init(key: yes, title: t("Yes, work here", "Ja, hier arbeiten"), detail: nil, primary: true, allow: true),
                           .init(key: no, title: t("No", "Nein"), detail: nil, primary: false, allow: false)],
@@ -60,8 +60,8 @@ struct PromptGuide: Equatable {
             return PromptGuide(
                 symbol: "bolt.shield.fill",
                 title: t("Give \(name) full access?", "\(name) Vollzugriff geben?"),
-                text: t("You chose full access for \(name) in its settings. It will then change files and run commands without asking you first. If you are unsure, say no and choose “Edit in project” instead.",
-                        "Du hast für \(name) in den Einstellungen Vollzugriff gewählt. Dann ändert \(name) Dateien und führt Befehle aus, ohne vorher zu fragen. Wenn du unsicher bist, sag Nein und wähle stattdessen „Im Projekt ändern“."),
+                text: t("You chose full access for \(name) in its settings. It will then change files and run commands without asking you first. If you are unsure, say no and choose “Edit in the folder” instead.",
+                        "Du hast für \(name) in den Einstellungen Vollzugriff gewählt. Dann ändert \(name) Dateien und führt Befehle aus, ohne vorher zu fragen. Wenn du unsicher bist, sag Nein und wähle stattdessen „Im Ordner ändern“."),
                 tone: .caution, original: context, showOriginal: false,
                 choices: [.init(key: yes, title: t("Yes, full access", "Ja, Vollzugriff"), detail: nil, primary: false, allow: true),
                           .init(key: no, title: t("No", "Nein"), detail: nil, primary: true, allow: false)],

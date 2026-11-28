@@ -20,7 +20,7 @@ struct TeamChat: View {
             ChatHeader(showRail: $showRail) {
                 GlassPill {
                     GroupAvatar(keys: members.prefix(3).map(\.avatar), size: 30, round: true)
-                    Text("Team " + project.lastPathComponent).font(.system(size: 15, weight: .medium)).lineLimit(1)
+                    Text("Squad " + project.lastPathComponent).font(.system(size: 15, weight: .medium)).lineLimit(1)
                     if !typing.isEmpty {
                         Text(typingText(typing))
                             .font(.system(size: 12)).foregroundStyle(Desk.success).lineLimit(1)
@@ -65,7 +65,7 @@ struct TeamChat: View {
                 }
                 HStack(alignment: .bottom, spacing: 10) {
                     RoundGlyph(name: "at").accessibilityHidden(true)
-                    TextField(t("Message the team, @name brings in an agent", "Nachricht ans Team, @Name holt einen Agenten dazu"), text: $draft, axis: .vertical)
+                    TextField(t("Message the squad, @name brings in an agent", "Nachricht an den Squad, @Name holt einen Agenten dazu"), text: $draft, axis: .vertical)
                         .textFieldStyle(.plain).lineLimit(1...6).font(.system(size: 15)).focused($focused).onSubmit(send)
                         .padding(.vertical, 8).frame(minHeight: 34)
                     MicControl(draft: $draft)
@@ -92,8 +92,8 @@ struct TeamChat: View {
         VStack(spacing: 12) {
             HStack(spacing: -8) { ForEach(members.prefix(4)) { MochiAvatar(key: $0.avatar, size: 44) } }
             Text(t("Just start typing", "Schreib einfach los")).font(.system(size: 17, weight: .semibold))
-            Text(t("Without a mention, \(members.first?.name ?? "your coordinator") answers. With @name you bring in a specific agent, with @all the whole team. Everyone knows the conversation and can bring in colleagues.",
-                   "Ohne Anrede antwortet \(members.first?.name ?? "dein Koordinator"). Mit @Name holst du einen bestimmten Agenten dazu, mit @alle das ganze Team. Jeder kennt den Verlauf und kann selbst Kollegen einbeziehen."))
+            Text(t("Without a mention, \(members.first?.name ?? "your coordinator") answers. With @name you bring in a specific agent, with @all the whole squad. Everyone knows the conversation and can bring in colleagues.",
+                   "Ohne Anrede antwortet \(members.first?.name ?? "dein Koordinator"). Mit @Name holst du einen bestimmten Agenten dazu, mit @alle den ganzen Squad. Jeder kennt den Verlauf und kann selbst Kollegen einbeziehen."))
                 .font(.system(size: 14)).foregroundStyle(Desk.dim).multilineTextAlignment(.center)
         }.frame(maxWidth: 460).frame(maxWidth: .infinity).padding(.top, 110)
     }

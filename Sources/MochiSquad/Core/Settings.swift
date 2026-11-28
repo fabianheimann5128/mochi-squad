@@ -97,8 +97,8 @@ struct AppSettings: Codable, Equatable {
     }
 
     static var refusedProject: String {
-        t("This folder cannot be a project: agents could otherwise reach credentials and system files. Choose a folder inside your home folder.",
-          "Dieser Ordner geht als Projekt nicht: Agenten könnten sonst an Zugangsdaten und Systemdateien. Wähle einen Ordner unterhalb deines Benutzerordners.")
+        t("This folder cannot be a squad's folder: agents could otherwise reach credentials and system files. Choose a folder inside your home folder.",
+          "Dieser Ordner geht für einen Squad nicht: Agenten könnten sonst an Zugangsdaten und Systemdateien. Wähle einen Ordner unterhalb deines Benutzerordners.")
     }
 
     /// Like common.project_allowed: never the home folder itself, nothing above it and nothing in ~/Library.

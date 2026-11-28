@@ -514,11 +514,11 @@ private struct EmptyChat: View {
 
     private var examples: [(symbol: String, text: String)] {
         agent.isCoordinator
-            ? [("chart.bar.xaxis", t("What is the status of my projects?", "Wie ist der Stand in meinen Projekten?")),
-               ("person.badge.plus", t("Which agents should I create for this project?", "Welche Agenten sollte ich für dieses Projekt anlegen?")),
+            ? [("chart.bar.xaxis", t("What is the status of my squads?", "Wie ist der Stand in meinen Squads?")),
+               ("person.badge.plus", t("Which agents should I create for this squad?", "Welche Agenten sollte ich für diesen Squad anlegen?")),
                ("checklist", t("What should I have done next?", "Was sollte ich als Nächstes erledigen lassen?"))]
             : [("hand.wave", t("Introduce yourself briefly and tell me what you can help with.", "Stell dich kurz vor und sag mir, wobei du helfen kannst.")),
-               ("folder", t("Look at the project and summarise it in five sentences.", "Sieh dir das Projekt an und fasse es in fünf Sätzen zusammen.")),
+               ("folder", t("Look at the squad's folder and summarise it in five sentences.", "Sieh dir den Ordner des Squads an und fasse ihn in fünf Sätzen zusammen.")),
                ("lightbulb", t("Suggest three tasks you could take on.", "Schlag mir drei Aufgaben vor, die du übernehmen könntest."))]
     }
 

@@ -40,7 +40,7 @@ struct TeamWidget: Widget {
         StaticConfiguration(kind: "MochiTeam", provider: GlanceProvider()) { entry in
             TeamWidgetView(entry: entry).containerBackground(Desk.canvas, for: .widget)
         }
-        .configurationDisplayName(t("Your team", "Dein Team"))
+        .configurationDisplayName(t("Your squad", "Dein Squad"))
         .description(t("Who is working right now, and whether a question waits for you.", "Wer gerade arbeitet und ob eine Frage auf dich wartet."))
         .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular, .accessoryCircular])
     }

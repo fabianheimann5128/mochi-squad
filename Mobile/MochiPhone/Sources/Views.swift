@@ -32,7 +32,7 @@ struct WelcomeView: View {
                 MochiCanvas(look: .coordinator).accessibilityHidden(true).frame(width: 120, height: 120).padding(.top, 50)
                 VStack(spacing: 10) {
                     Text("Mochi Squad").font(.largeTitle.weight(.bold))
-                    Text(t("Talk to your AI team on your Mac, from anywhere.", "Sprich mit deinem KI-Team auf dem Mac, von überall."))
+                    Text(t("Talk to your AI squad on your Mac, from anywhere.", "Sprich mit deinem KI-Squad auf dem Mac, von überall."))
                         .font(.body).foregroundStyle(Desk.dim).multilineTextAlignment(.center)
                 }
                 if store.unpairedByMac {
@@ -145,7 +145,7 @@ struct MainView: View {
     var body: some View {
         TabView(selection: $tab) {
             ChatScreen().tabItem { Label(store.coordinator, systemImage: "bubble.left.and.bubble.right.fill") }.tag(0)
-            TeamScreen().tabItem { Label(t("Team", "Team"), systemImage: "person.3.fill") }.tag(1)
+            TeamScreen().tabItem { Label(t("Squad", "Squad"), systemImage: "person.3.fill") }.tag(1)
             RoutinesScreen().tabItem { Label(t("Routines", "Routinen"), systemImage: "clock.arrow.circlepath") }.tag(2)
             SettingsScreen().tabItem { Label(t("Mac", "Mac"), systemImage: "laptopcomputer") }.tag(3)
         }
@@ -259,7 +259,7 @@ struct ChatScreen: View {
             Text(t("Ask \(store.coordinator) anything", "Frag \(store.coordinator) irgendwas")).font(.headline.weight(.semibold))
             Text(t("It knows what every agent is working on and hands out work for you.", "Er weiß, woran jeder Agent arbeitet, und verteilt Aufgaben für dich."))
                 .font(.subheadline).foregroundStyle(Desk.dim).multilineTextAlignment(.center)
-            ForEach([t("What is the status of my projects?", "Wie ist der Stand meiner Projekte?"),
+            ForEach([t("What is the status of my squads?", "Wie ist der Stand meiner Squads?"),
                      t("What should I do next?", "Was sollte ich als Nächstes tun?")], id: \.self) { idea in
                 Button(idea) { store.send(idea) }.font(.subheadline).padding(.horizontal, 14).padding(.vertical, 10)
                     .background(Desk.card, in: Capsule())
@@ -690,7 +690,7 @@ struct TeamScreen: View {
                 }
             }
             .refreshable { await store.refresh() }
-            .navigationTitle(t("Team", "Team"))
+            .navigationTitle(t("Squad", "Squad"))
         }
     }
 

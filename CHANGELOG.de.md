@@ -6,10 +6,11 @@
 - **Halten zum Sprechen.** Mikrofon halten wie bei einer Sprachnachricht, loslassen schickt ab, wischen bricht ab, nach oben ziehen rastet ein.
 - **Rückfragen in einfachen Worten.** Fragt das Programm eines Agenten etwas (Ordner vertrauen, Vollzugriff, ein Befehl), liest du es in einfachen Worten mit klaren Knöpfen, am Mac und auf dem iPhone.
 - **Mochi schaut nach deinen Projekten.** In den Einstellungen einschalten: Mochi bemerkt eine fehlgeschlagene Routine, einen hängenden Agenten oder eine wartende Frage und schlägt etwas vor; es passiert nichts ohne dein Ja.
-- **Agenten aus dem Chat.** Bitte deinen Koordinator um einen neuen Agenten mit Name, Rolle und Modell; er legt ihn an, und der Neue stellt sich im Team-Chat vor.
+- **Agenten aus dem Chat.** Bitte deinen Koordinator um einen neuen Agenten mit Name, Rolle und Modell; er legt ihn an, und der Neue stellt sich im Squad-Chat vor.
 - **Mehrere Claude-Abos.** Wie ChatGPT-Abos lassen sich weitere Claude-Abos anlegen und pro Agent wählen; die Verbrauchsanzeige zeigt jedes Abo.
 - **Deine Sprache.** Bis du eine wählst, folgt die App deinem Mac: Deutsch für jedes Deutsch, sonst Englisch.
 - **Für Routinen aufwecken.** Auf Wunsch weckt sich der Mac eine Minute vor einer Routine.
+- **Squads.** Ein Team aus Agenten mit seinem Ordner heißt jetzt überall Squad, der Team-Chat Squad-Chat.
 - Mochi liest Antworten nicht mehr vor; Diktieren bleibt.
 
 ## 0.2.1
