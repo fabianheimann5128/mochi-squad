@@ -365,18 +365,21 @@ struct ApprovalCard: View {
             HStack(spacing: 10) {
                 MochiAvatar(key: approval.avatar, size: 34, round: true)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(approval.permission ? t("\(approval.agent) needs your permission", "\(approval.agent) braucht deine Erlaubnis")
+                    Text(approval.isIdea ? t("\(approval.agent) has an idea", "\(approval.agent) hat eine Idee")
+                         : approval.permission ? t("\(approval.agent) needs your permission", "\(approval.agent) braucht deine Erlaubnis")
                                              : t("\(approval.agent) has a question", "\(approval.agent) hat eine Rückfrage"))
                         .font(.callout.weight(.semibold))
-                    Text(approval.permission ? t("Read what is planned, then decide.", "Lies kurz, was geplant ist, und entscheide.")
+                    Text(approval.isIdea ? t("Nothing happens until you say yes.", "Es passiert nichts, bis du Ja sagst.")
+                         : approval.permission ? t("Read what is planned, then decide.", "Lies kurz, was geplant ist, und entscheide.")
                                              : t("Choose an answer.", "Wähle eine Antwort."))
                         .font(.caption).foregroundStyle(Desk.dim)
                 }
                 Spacer(minLength: 0)
-                Image(systemName: approval.permission ? "hand.raised.fill" : "questionmark.bubble.fill").foregroundStyle(Desk.warning)
+                Image(systemName: approval.isIdea ? "lightbulb.fill" : approval.permission ? "hand.raised.fill" : "questionmark.bubble.fill")
+                    .foregroundStyle(approval.isIdea ? Desk.accent : Desk.warning)
             }
             if !approval.context.isEmpty {
-                Text(approval.context).font(.footnote.monospaced()).foregroundStyle(Desk.text.opacity(0.85)).lineLimit(10)
+                Text(approval.context).font(approval.isIdea ? .callout : .footnote.monospaced()).foregroundStyle(Desk.text.opacity(0.85)).lineLimit(10)
                     .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                     .padding(10).background(Desk.canvas.opacity(0.7), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }

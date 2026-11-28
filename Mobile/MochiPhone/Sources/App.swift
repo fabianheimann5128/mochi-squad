@@ -13,8 +13,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         // Allowing needs the unlocked phone; nobody can approve something from a locked screen in passing.
         let allow = UNNotificationAction(identifier: "allow", title: t("Allow", "Erlauben"), options: [.authenticationRequired])
         let deny = UNNotificationAction(identifier: "deny", title: t("Deny", "Ablehnen"), options: [.destructive, .authenticationRequired])
-        center.setNotificationCategories([UNNotificationCategory(identifier: PhoneStore.approvalCategory, actions: [allow, deny],
-                                                                 intentIdentifiers: [], options: [])])
+        // A suggestion uses the same answers under its own words; "Do it" also needs the unlocked phone.
+        let doIt = UNNotificationAction(identifier: "allow", title: t("Do it", "Mach"), options: [.authenticationRequired])
+        let no = UNNotificationAction(identifier: "deny", title: t("No", "Nein"), options: [.authenticationRequired])
+        center.setNotificationCategories([
+            UNNotificationCategory(identifier: PhoneStore.approvalCategory, actions: [allow, deny], intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: PhoneStore.ideaCategory, actions: [doIt, no], intentIdentifiers: [], options: []),
+        ])
         return true
     }
 

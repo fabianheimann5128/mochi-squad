@@ -94,10 +94,16 @@ public struct Approval: Codable, Equatable, Identifiable, Sendable {
     public let context: String
     public let options: [Option]
     public let time: Date
-    public init(id: String, agent: String, avatar: String, permission: Bool, context: String, options: [Option], time: Date = Date()) {
+    /// A suggestion the coordinator made on its own ("Do it", "Later", "No"), not a question of a program.
+    /// Optional, so older Macs and phones read each other's messages.
+    public let idea: Bool?
+    public init(id: String, agent: String, avatar: String, permission: Bool, context: String, options: [Option], time: Date = Date(),
+                idea: Bool? = nil) {
         self.id = id; self.agent = agent; self.avatar = avatar; self.permission = permission
         self.context = String(context.prefix(2000)); self.options = Array(options.prefix(8)); self.time = time.millisecond
+        self.idea = idea == true ? true : nil
     }
+    public var isIdea: Bool { idea == true }
 
     public var allowOption: Option? { options.first { $0.allow == true } }
     public var denyOption: Option? { options.first { $0.allow == false } }

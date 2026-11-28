@@ -1,0 +1,65 @@
+import Foundation
+import MochiLink
+import Testing
+@testable import MochiSquad
+
+/// The app's side of the pulse: suggestions that wait, and what the user's answers do to them.
+@MainActor @Suite struct PulseTests {
+    private func folder(with ideas: [Idea]) throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("pulse-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let lines = try ideas.map { String(decoding: try JSONEncoder().encode($0), as: UTF8.self) }.joined(separator: "\n") + "\n"
+        try lines.write(to: folder.appendingPathComponent("suggestions.jsonl"), atomically: true, encoding: .utf8)
+        return folder
+    }
+
+    private func idea(_ id: String, at date: Date) -> Idea {
+        Idea(id: id, time: Timestamp.string(date), text: "Die Tests sind rot. Soll Otto sie reparieren?", task: "Repair the tests",
+             agent: "o1", agentName: "Otto", project: "/tmp/shop")
+    }
+
+    @Test func answersDecideWhatWaits() throws {
+        let now = Date()
+        let folder = try folder(with: [idea("idea-a", at: now), idea("idea-b", at: now), idea("idea-old", at: now.addingTimeInterval(-3 * 86_400))])
+        let pulse = Pulse(folder: folder)
+        pulse.reload(now: now)
+        #expect(pulse.ideas.map(\.id) == ["idea-a", "idea-b"])
+
+        #expect(pulse.answer("idea-a", .no, now: now)?.id == "idea-a")
+        #expect(pulse.answer("idea-b", .later, now: now) != nil)
+        #expect(pulse.ideas.isEmpty)
+        // An answered suggestion cannot be answered twice.
+        #expect(pulse.answer("idea-a", .yes, now: now) == nil)
+
+        // "Later" brings it back after three hours.
+        pulse.reload(now: now.addingTimeInterval(Pulse.snooze + 1))
+        #expect(pulse.ideas.map(\.id) == ["idea-b"])
+
+        // The "no" is kept for the pulse job, with the suggestion's words.
+        let data = try Data(contentsOf: folder.appendingPathComponent("suggestion-answers.json"))
+        let saved = try JSONDecoder().decode([String: Pulse.Record].self, from: data)
+        #expect(saved["idea-a"]?.answer == "no")
+        #expect(saved["idea-a"]?.text.contains("Tests") == true)
+    }
+
+    @Test func aSuggestionTravelsAsAnIdeaWithThreeAnswers() throws {
+        let approval = Pulse.approval(idea("idea-c", at: Date()), coordinator: "Mochi", avatar: "x")
+        #expect(approval.isIdea)
+        #expect(approval.options.map(\.key) == ["yes", "later", "no"])
+        #expect(approval.allowOption?.key == "yes")
+        #expect(approval.denyOption?.key == "no")
+        let back = try JSONDecoder().decode(Approval.self, from: JSONEncoder().encode(approval))
+        #expect(back.isIdea)
+    }
+
+    @Test func newSuggestionsAreDeliveredOnce() throws {
+        let folder = try folder(with: [idea("idea-d", at: Date())])
+        let pulse = Pulse(folder: folder)
+        let config = Pulse.Config(enabled: false, project: "/tmp/shop", provider: "claude", owner: "Alex", language: "de", agent: nil, team: [])
+        let first = pulse.refresh(config: config, signals: [])
+        let second = pulse.refresh(config: config, signals: [])
+        #expect(first.map(\.id).contains("idea-d") || UserDefaults.standard.stringArray(forKey: "ideasDelivered")?.contains("idea-d") == true)
+        #expect(second.isEmpty)
+        #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("pulse.json").path))
+    }
+}

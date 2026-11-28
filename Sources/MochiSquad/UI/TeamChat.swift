@@ -7,6 +7,7 @@ struct TeamChat: View {
     @EnvironmentObject private var agents: AgentStore
     @EnvironmentObject private var team: TeamLog
     @EnvironmentObject private var manager: SessionManager
+    @ObservedObject private var pulse = Pulse.shared
     @State private var draft = ""
     @FocusState private var focused: Bool
 
@@ -39,6 +40,9 @@ struct TeamChat: View {
                         }
                         ForEach(manager.teamPrompts(project: project)) { session in
                             PromptCard(session: session, name: agents.agent(session.agentID)?.name ?? "Agent").padding(.top, 12)
+                        }
+                        ForEach(pulse.ideas.filter { $0.project == project.path }) { idea in
+                            IdeaCard(idea: idea, coordinator: members.first(where: \.isCoordinator)?.name ?? "Mochi").padding(.top, 12)
                         }
                         if !typing.isEmpty { TypingBubble(name: typing[0]).padding(.top, 10) }
                         Color.clear.frame(height: 1).id("end")

@@ -78,6 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         state.routines.sync(with: state.agents.agents)
         state.routines.installAll()
+        Pulse.shared.installIfNeeded()
         // Skills from Claude Code and Codex are linked from the first launch on, without a click.
         state.skills.sync()
         // Plan usage: warnings appear in the app and reach the phone, so a limit never comes as a surprise.

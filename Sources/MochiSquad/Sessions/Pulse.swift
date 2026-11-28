@@ -1,0 +1,194 @@
+import Foundation
+import MochiLink
+
+/// A suggestion the coordinator made on its own during a pulse (scripts/pulse.py, suggestions.jsonl).
+struct Idea: Codable, Identifiable, Equatable {
+    let id: String
+    let time: String
+    let text: String
+    /// What the agent gets when the user says "Do it".
+    let task: String
+    /// The agent who should do it (its id), and its name when the idea was made.
+    let agent: String
+    let agentName: String
+    let project: String?
+}
+
+/// Mochi's pulse, the app's side: sets up the job that looks every 15 minutes, tells it what only the app can see
+/// (questions that wait long, agents that work for very long), and shows its suggestions with "Do it", "Later", "No".
+/// The look itself costs no usage as long as nothing changes; see scripts/pulse.py.
+@MainActor final class Pulse: ObservableObject {
+    static let shared = Pulse()
+
+    enum Answer: String { case yes, later, no }
+
+    /// The suggestions waiting for an answer, oldest first.
+    @Published private(set) var ideas = [Idea]()
+    @Published private(set) var enabled = UserDefaults.standard.bool(forKey: Pulse.enabledKey)
+
+    static let enabledKey = "pulseEnabled"
+    static let interval = 900
+    /// A question that waits this long, or an agent working this long, is worth a look.
+    static let waitingLong: TimeInterval = 3600
+    static let busyLong: TimeInterval = 45 * 60
+    /// "Later" brings a suggestion back after this time; suggestions older than two days are dropped.
+    static let snooze: TimeInterval = 3 * 3600
+    static let maxAge: TimeInterval = 2 * 86_400
+
+    private let folder: URL
+    private var all = [Idea]()
+    private var readSize = -1
+    private var lastConfig: Data?
+    private var lastSignals: Data?
+    private var answers: [String: Record]
+    private var delivered: Set<String>
+
+    struct Record: Codable { var answer: String; var text: String; var time: String; var until: String? }
+
+    init(folder: URL = AppPaths.support) {
+        self.folder = folder
+        answers = JSONFile.load([String: Record].self, from: folder.appendingPathComponent("suggestion-answers.json")) ?? [:]
+        delivered = Set(UserDefaults.standard.stringArray(forKey: "ideasDelivered") ?? [])
+        reload()
+    }
+
+    private var label: String { (Bundle.main.bundleIdentifier ?? "mochisquad") + ".pulse" }
+    private var plist: URL {
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/LaunchAgents/\(label).plist")
+    }
+
+    // MARK: Switch
+
+    func setEnabled(_ on: Bool) {
+        enabled = on
+        UserDefaults.standard.set(on, forKey: Self.enabledKey)
+        lastConfig = nil
+        if on { install() } else { uninstall() }
+    }
+
+    /// Makes sure macOS knows the job (after an update, the app's path may have changed).
+    func installIfNeeded() { if enabled { install() } }
+
+    private func install() {
+        guard let script = AppPaths.script("pulse") else { return }
+        let content: [String: Any] = [
+            "Label": label,
+            "ProgramArguments": [AppPaths.python.path, "-B", script.path],
+            "StartInterval": Self.interval,
+            "StandardErrorPath": AppPaths.file("pulse.log").path,
+            "EnvironmentVariables": ["HOME": FileManager.default.homeDirectoryForCurrentUser.path, "MOCHI_LANG": L10n.language.rawValue],
+        ]
+        guard let data = try? PropertyListSerialization.data(fromPropertyList: content, format: .xml, options: 0) else { return }
+        let target = plist, domain = "gui/\(getuid())", service = label
+        let unchanged = (try? Data(contentsOf: target)) == data
+        if !unchanged {
+            try? FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? data.write(to: target, options: .atomic)
+        }
+        Task.detached(priority: .utility) {
+            if unchanged, Self.launchctl(["print", domain + "/" + service]) { return }
+            Self.launchctl(["bootout", domain + "/" + service])
+            Self.launchctl(["bootstrap", domain, target.path])
+        }
+    }
+
+    private func uninstall() {
+        let target = plist, domain = "gui/\(getuid())", service = label
+        try? FileManager.default.removeItem(at: target)
+        Task.detached(priority: .utility) { Self.launchctl(["bootout", domain + "/" + service]) }
+    }
+
+    @discardableResult
+    nonisolated private static func launchctl(_ args: [String]) -> Bool {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+        process.arguments = args
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return false }
+        process.waitUntilExit()
+        return process.terminationStatus == 0
+    }
+
+    // MARK: What the job reads
+
+    struct Member: Codable, Equatable { let id: String; let name: String; let job: String }
+    struct Config: Codable, Equatable {
+        var enabled: Bool
+        var project: String
+        var provider: String
+        var owner: String
+        var language: String
+        var agent: Routine.AgentSnapshot?
+        var team: [Member]
+        var quietFrom = 22
+        var quietTo = 7
+        var maxPerDay = 3
+    }
+    struct Signal: Codable, Equatable { let id: String; let kind: String; let text: String }
+
+    /// Called every few seconds while the app runs. Writes only what changed; returns suggestions that just arrived.
+    func refresh(config: Config, signals: [Signal]) -> [Idea] {
+        write(config, to: "pulse.json", last: &lastConfig)
+        write(signals, to: "pulse-signals.json", last: &lastSignals)
+        reload()
+        let fresh = ideas.filter { !delivered.contains($0.id) }
+        if !fresh.isEmpty {
+            delivered.formUnion(fresh.map(\.id))
+            UserDefaults.standard.set(Array(delivered.suffix(300)), forKey: "ideasDelivered")
+        }
+        return fresh
+    }
+
+    private func write<T: Encodable>(_ value: T, to name: String, last: inout Data?) {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        guard let data = try? encoder.encode(value), data != last else { return }
+        last = data
+        try? data.write(to: folder.appendingPathComponent(name), options: .atomic)
+    }
+
+    /// Reads the suggestions again when the file grew, and works out which ones still wait.
+    func reload(now: Date = Date()) {
+        let file = folder.appendingPathComponent("suggestions.jsonl")
+        let size = ((try? FileManager.default.attributesOfItem(atPath: file.path))?[.size] as? Int) ?? 0
+        if size != readSize {
+            readSize = size
+            let text = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+            all = text.split(separator: "\n").suffix(200).compactMap { try? JSONDecoder().decode(Idea.self, from: Data($0.utf8)) }
+        }
+        let open = all.filter { idea in
+            guard let made = Timestamp.date(idea.time), now.timeIntervalSince(made) < Self.maxAge else { return false }
+            guard let record = answers[idea.id] else { return true }
+            return record.answer == Answer.later.rawValue && (record.until.flatMap(Timestamp.date).map { $0 <= now } ?? true)
+        }
+        if open != ideas { ideas = open }
+    }
+
+    /// Notes the user's answer and returns the suggestion it was for (nil if it no longer waits).
+    @discardableResult
+    func answer(_ id: String, _ answer: Answer, now: Date = Date()) -> Idea? {
+        guard let idea = ideas.first(where: { $0.id == id }) else { return nil }
+        answers[id] = Record(answer: answer.rawValue, text: idea.text, time: Timestamp.string(now),
+                             until: answer == .later ? Timestamp.string(now.addingTimeInterval(Self.snooze)) : nil)
+        // Only the latest answers matter: "no" teaches the pulse what not to suggest again.
+        if answers.count > 300 {
+            let keep = answers.sorted { $0.value.time > $1.value.time }.prefix(300)
+            answers = Dictionary(uniqueKeysWithValues: keep.map { ($0.key, $0.value) })
+        }
+        let file = folder.appendingPathComponent("suggestion-answers.json")
+        try? JSONFile.save(answers, to: file)
+        if answer == .later { delivered.remove(id) }
+        reload(now: now)
+        return idea
+    }
+
+    /// How the phone shows a suggestion: like a question, with "Do it", "Later" and "No".
+    static func approval(_ idea: Idea, coordinator: String, avatar: String) -> Approval {
+        Approval(id: idea.id, agent: coordinator, avatar: avatar, permission: false, context: idea.text,
+                 options: [.init(key: Answer.yes.rawValue, title: t("Do it", "Mach"), allow: true),
+                           .init(key: Answer.later.rawValue, title: t("Later", "Später")),
+                           .init(key: Answer.no.rawValue, title: t("No", "Nein"), allow: false)],
+                 time: Timestamp.date(idea.time) ?? Date(), idea: true)
+    }
+}

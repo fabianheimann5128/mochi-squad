@@ -294,13 +294,14 @@ import UIKit
 
     private func notify(_ approval: Approval) {
         let content = UNMutableNotificationContent()
-        content.title = approval.permission ? t("\(approval.agent) needs your permission", "\(approval.agent) braucht deine Erlaubnis")
+        content.title = approval.isIdea ? t("\(approval.agent) has an idea", "\(approval.agent) hat eine Idee")
+            : approval.permission ? t("\(approval.agent) needs your permission", "\(approval.agent) braucht deine Erlaubnis")
                                             : t("\(approval.agent) has a question", "\(approval.agent) hat eine Rückfrage")
         content.body = approval.context.isEmpty ? t("Open Mochi to answer.", "Öffne Mochi, um zu antworten.") : String(approval.context.prefix(300))
         content.sound = .default
         var info: [String: String] = ["approval": approval.id]
         if let allow = approval.allowOption, let deny = approval.denyOption {
-            content.categoryIdentifier = Self.approvalCategory
+            content.categoryIdentifier = approval.isIdea ? Self.ideaCategory : Self.approvalCategory
             info["allow"] = allow.key; info["deny"] = deny.key
         }
         content.userInfo = info
@@ -308,6 +309,8 @@ import UIKit
     }
 
     static let approvalCategory = "mochi.approval"
+    /// A suggestion: "Do it" and "No" on the notification, "Later" in the app.
+    static let ideaCategory = "mochi.idea"
 
     /// The Mac's history is the truth; lines written here that it does not have yet stay.
     private func merge(_ history: [ChatLine]) {
