@@ -22,6 +22,8 @@ enum PanelTab: String, CaseIterable, Identifiable {
     @Published var showSettings = false
     /// A task from a chat on its way into the routines panel.
     @Published var routineDraft: RoutineDraft?
+    /// The guided tour, while it runs.
+    @Published var tour: TourStep?
 }
 
 /// Main window: icon rail, chat list, chat or processes, right column.
@@ -84,6 +86,15 @@ struct Workspace: View {
             }
         }
         .background(Desk.canvas)
+        .overlayPreferenceValue(TourAnchors.self) { anchors in
+            if let step = nav.tour {
+                TourOverlay(step: step, anchors: anchors, next: { advanceTour(from: step) }, skip: { endTour(start: false) })
+            }
+        }
+        .onAppear {
+            // Once after setup: the tour, then Mochi asks what the user is working on.
+            if settings.value.onboarded, !UserDefaults.standard.bool(forKey: TourStep.doneKey), nav.tour == nil { nav.tour = .coordinator }
+        }
         .sheet(isPresented: Binding(get: { narrowPanel && selectedAgent != nil }, set: { narrowPanel = $0 })) {
             if let agent = selectedAgent {
                 AgentPanel(agent: agent, tab: $panelTab, openProcesses: { narrowPanel = false; showProcesses = true },
@@ -164,6 +175,25 @@ struct Workspace: View {
                 Color.clear
             }
         }
+    }
+
+    // MARK: Tour
+
+    private func advanceTour(from step: TourStep) {
+        if let following = TourStep(rawValue: step.rawValue + 1) {
+            withAnimation(.easeInOut(duration: 0.2)) { nav.tour = following }
+        } else {
+            endTour(start: true)
+        }
+    }
+
+    /// Ends the tour. At its last step Mochi's chat opens and Mochi asks what the user is working on.
+    private func endTour(start: Bool) {
+        UserDefaults.standard.set(true, forKey: TourStep.doneKey)
+        withAnimation(.easeInOut(duration: 0.2)) { nav.tour = nil }
+        guard start, let coordinator = agents.coordinator(in: current) else { return }
+        nav.selection = .agent(coordinator.id); showProcesses = false
+        manager.welcome(coordinator)
     }
 
     private func newAgent() { editing = Agent(name: "", job: "", project: current.path) }

@@ -174,6 +174,9 @@ enum RelayedMessage {
     /// A message of the user from a messenger (the iPhone, Telegram, WhatsApp): a conversation with the coordinator,
     /// not the team chat. "Messenger · iPhone · Alex: …"
     static let messengerPrefix = "Messenger · "
+    /// A cue of the app itself to an agent (the welcome after the tour, say). The user did not write it, so the
+    /// agent's chat leaves it out and shows only the answer.
+    static let appPrefix = "Mochi Squad · "
     static let teamContext = "\n\n[Recent team chat]"
     static let teamHint = "\n[Note] "
     private static let legacyPostPrefix = "Nachricht von "

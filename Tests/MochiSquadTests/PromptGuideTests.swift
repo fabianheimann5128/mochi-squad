@@ -134,3 +134,17 @@ import Testing
         #expect(next.shown.isEmpty && next.inTeamRound)
     }
 }
+
+@Suite struct TourTests {
+    @Test func everyStepSaysSomethingAndTheTourEndsWithTheFirstAgent() {
+        for step in TourStep.allCases { #expect(!step.title.isEmpty && !step.text.isEmpty) }
+        #expect(TourStep.allCases.first == .coordinator && TourStep.allCases.last == .start)
+        #expect(TourStep.allCases.contains(.processes) && TourStep.allCases.contains(.skills) && TourStep.allCases.contains(.memory))
+    }
+
+    @Test func theAppsWelcomeCueIsNotShownAsTheUsersMessage() {
+        let lines = [MochiSquad.ChatLine(id: 1, role: "user", text: RelayedMessage.appPrefix + "Greet the user", timestamp: ""),
+                     MochiSquad.ChatLine(id: 2, role: "assistant", text: "Hallo! Woran arbeitest du gerade?", timestamp: "")]
+        #expect(TranscriptStore.personal(lines, inTeamRound: false).shown.map(\.id) == [2])
+    }
+}

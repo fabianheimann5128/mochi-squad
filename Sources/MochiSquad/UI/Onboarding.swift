@@ -343,6 +343,7 @@ struct SettingsView: View {
     @State private var accountLogin: Account?
     @State private var removing: Account?
     @EnvironmentObject private var manager: SessionManager
+    @EnvironmentObject private var nav: Navigation
     @State private var newAccount = ""
     @State private var newClaudeAccount = ""
     @State private var wakeOn = MacWake.enabled
@@ -362,6 +363,12 @@ struct SettingsView: View {
             line(t("Language", "Sprache")) {
                 PillPicker(selection: Binding(get: { settings.language }, set: { chosen in apply(); settings.value.language = chosen }),
                            options: Language.allCases.map { ($0, $0.title) }).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            line(t("Tour", "Tour")) {
+                Button(t("Show the tour again", "Tour noch einmal zeigen")) {
+                    apply(); dismiss()
+                    nav.tour = .coordinator
+                }.buttonStyle(.pill).frame(maxWidth: .infinity, alignment: .leading)
             }
             Rectangle().fill(Desk.rule).frame(height: 1)
             Text(t("Agent programs", "Agent-Programme")).font(.system(size: 13, weight: .semibold)).foregroundStyle(Desk.dim)

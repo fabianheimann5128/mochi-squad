@@ -26,7 +26,7 @@ struct IconRail: View {
     var body: some View {
         VStack(spacing: 10) {
             RailButton(label: t("New agent", "Neuer Agent"), action: newAgent) { Image(systemName: "plus") }
-                .keyboardShortcut("n")
+                .keyboardShortcut("n").tourAnchor(.newAgent)
             RailButton(label: t("Processes", "Prozesse"), active: showProcesses, action: { showProcesses = true }) {
                 Image(systemName: "waveform.path.ecg")
             }
@@ -37,15 +37,16 @@ struct IconRail: View {
                         .offset(x: 3, y: -3).allowsHitTesting(false)
                 }
             }
+            .tourAnchor(.processes)
             RailButton(label: t("Connectors: services your agents may use", "Konnektoren: Dienste, die deine Agenten nutzen dürfen"), action: openConnectors) {
                 Image(systemName: "puzzlepiece.extension")
-            }
+            }.tourAnchor(.connectors)
             RailButton(label: t("Skills: what your agents know how to do", "Skills: was deine Agenten können"), action: openSkills) {
                 Image(systemName: "graduationcap")
-            }
+            }.tourAnchor(.skills)
             RailButton(label: t("Mochi Memory: what your agents remember", "Mochi Memory: was deine Agenten wissen"), action: openMemory) {
                 Image(systemName: "brain")
-            }
+            }.tourAnchor(.memory)
             if showsAgents {
                 Rectangle().fill(Desk.rule).frame(width: 28, height: 1).padding(.vertical, 2)
                 ScrollView(showsIndicators: false) {
@@ -62,23 +63,24 @@ struct IconRail: View {
                             Button { selection = .agent(agent.id); showProcesses = false } label: {
                                 MochiAvatar(key: agent.avatar, size: 40, round: true).avatarRing(selection == .agent(agent.id) && !showProcesses)
                             }.buttonStyle(.plain).help(agent.name + " · " + agent.jobTitle).accessibilityLabel(agent.name)
+                                .modifier(TourMark(step: agent.isCoordinator ? .coordinator : nil))
                         }
                     }.padding(.vertical, 2)
                 }
             } else {
                 Spacer(minLength: 0)
             }
-            UsageGauge()
+            UsageGauge().tourAnchor(.usage)
             RailButton(label: t("What's new?", "Was ist neu?"), action: { showNews = true }) { RocketGlyph().frame(width: 17, height: 17) }
             RailButton(label: t("Suggest a feature", "Funktion vorschlagen"), action: { NSWorkspace.shared.open(Feedback.url(.idea)) }) {
                 Image(systemName: "lightbulb")
-            }
+            }.tourAnchor(.idea)
             RailButton(label: t("Report a bug", "Fehler melden"), action: { NSWorkspace.shared.open(Feedback.url(.bug)) }) {
                 Image(systemName: "ladybug")
-            }
+            }.tourAnchor(.bug)
             RailButton(label: t("Settings", "Einstellungen"), action: openSettings) {
                 Text(String(settings.value.owner.prefix(1)).uppercased()).font(.system(size: 14, weight: .semibold)).foregroundStyle(Desk.text)
-            }
+            }.tourAnchor(.settings)
         }
         // The window's close, minimise and zoom buttons sit above the first button.
         .padding(.top, 52).padding(.bottom, 14)
@@ -201,6 +203,7 @@ struct Sidebar: View {
                             AgentRow(agent: agent, session: manager.liveSession(for: agent.id),
                                      chosen: selection == .agent(agent.id) && !showProcesses, hovered: hovered == agent.id)
                         }.buttonStyle(.plain)
+                            .modifier(TourMark(step: agent.isCoordinator ? .coordinator : nil))
                             .onHover { inside in hovered = inside ? agent.id : (hovered == agent.id ? nil : hovered) }
                     }
                     if crew.isEmpty && search.isEmpty {

@@ -470,6 +470,17 @@ import Foundation
         return true
     }
 
+    /// After the tour: Mochi greets the user and asks what they are working on, to hire the first agents with them.
+    func welcome(_ coordinator: Agent) {
+        let owner = settings.value.owner
+        let message = RelayedMessage.appPrefix + "\(owner) has just set up Mochi Squad and finished the tour. Greet \(owner) in one short, "
+            + "warm sentence and ask what they are working on right now. Then, from the answer, suggest one to three fitting agents "
+            + "(name, role, model) in plain words; once \(owner) agrees, create them with create_agent. Keep every message short and "
+            + "free of technical terms. Write in the language \(owner) uses (\(L10n.language.rawValue))."
+        // Not tracked as a team message: the conversation belongs in Mochi's own chat, not in the squad chat.
+        if case .failed(let reason) = hand(message, to: coordinator) { notice = coordinator.name + ": " + reason }
+    }
+
     /// A new agent says hello in the team chat: two sentences on who it is and what it does.
     func introduce(_ agent: Agent) {
         let project = URL(fileURLWithPath: agent.project, isDirectory: true)

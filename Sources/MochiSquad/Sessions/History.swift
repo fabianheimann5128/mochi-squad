@@ -166,7 +166,11 @@ struct ActivityEvent: Decodable, Identifiable, Equatable {
     nonisolated static func personal(_ lines: [ChatLine], inTeamRound start: Bool) -> (shown: [ChatLine], inTeamRound: Bool) {
         var team = start, shown = [ChatLine]()
         for line in lines {
-            if line.role == "user" { team = RelayedMessage.isTeam(line.text) }
+            if line.role == "user" {
+                team = RelayedMessage.isTeam(line.text)
+                // A cue of the app: its answer stays, the cue itself is not the user's message.
+                if line.text.hasPrefix(RelayedMessage.appPrefix) { continue }
+            }
             if !team { shown.append(line) }
         }
         return (shown, team)
