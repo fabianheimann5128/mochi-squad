@@ -209,6 +209,11 @@ struct ChatScreen: View {
                         .padding(.horizontal, 14).padding(.vertical, 12)
                     }
                     .scrollDismissesKeyboard(.interactively)
+                    // Short chats do not scroll: a tap or a downward swipe on the chat closes the keyboard all the same.
+                    .simultaneousGesture(TapGesture().onEnded { typing = false })
+                    .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { value in
+                        if value.translation.height > 30 { typing = false }
+                    })
                     .refreshable { await store.refresh() }
                     .onChange(of: store.lines.last?.id) { _, id in withAnimation { scroller.scrollTo(id, anchor: .bottom) } }
                     .onChange(of: store.coordinatorWorking || store.awaitingAnswer) { _, on in if on { withAnimation { scroller.scrollTo("thinking", anchor: .bottom) } } }
@@ -225,6 +230,13 @@ struct ChatScreen: View {
                         Text(store.coordinator).font(.callout.weight(.semibold))
                         ConnectionLine()
                     }
+                }
+            }
+            .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button { typing = false } label: { Image(systemName: "keyboard.chevron.compact.down") }
+                        .accessibilityLabel(t("Hide keyboard", "Tastatur ausblenden"))
                 }
             }
             .sheet(item: $routineTask) { line in RoutineSheet(task: line.text) }
