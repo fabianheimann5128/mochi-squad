@@ -91,6 +91,11 @@ struct ActivityEvent: Decodable, Identifiable, Equatable {
     @Published private(set) var loading = false
 
     private var lines = [ChatLine]()
+    /// The agent's own conversation shows no team chat: a round that began with a team chat or messenger message
+    /// (and the agent's answer to it) stays in the team chat. True while the last line read belongs to such a round.
+    private var inTeamRound = false
+    /// The last line the chat shows, for appending bubbles.
+    private var lastShown: ChatLine?
     private var position = 0
     private var file: String?
     private var generation = UUID()
@@ -99,6 +104,7 @@ struct ActivityEvent: Decodable, Identifiable, Equatable {
 
     func reset() {
         generation = UUID(); file = nil; position = 0; lines = []; bubbles = []; lineCount = 0; lastLine = nil
+        inTeamRound = false; lastShown = nil
         older = false; usage = Usage(); issue = nil; limit = 40; busy = false; loading = false
     }
 
@@ -117,7 +123,6 @@ struct ActivityEvent: Decodable, Identifiable, Equatable {
             let page = try await PythonTool.run("history", ["read", path, provider.rawValue, String(position), String(initial ? limit : 4000)],
                                                 as: ChatPage.self)
             guard generation == token else { return }
-            let previous = lines.last
             if initial {
                 var all = page.messages, more = page.older
                 if !earlier.isEmpty,
@@ -139,13 +144,32 @@ struct ActivityEvent: Decodable, Identifiable, Equatable {
                 usage = fresh
             } else if let model = page.usage.model { usage.model = model }
             // When appending, prepare only the new lines; finished bubbles stay untouched.
-            if initial { bubbles = Bubble.make(from: lines) } else { bubbles += Bubble.make(from: page.messages, after: previous) }
+            if initial {
+                let own = Self.personal(lines, inTeamRound: false)
+                inTeamRound = own.inTeamRound; lastShown = own.shown.last
+                bubbles = Bubble.make(from: own.shown)
+            } else {
+                let own = Self.personal(page.messages, inTeamRound: inTeamRound)
+                bubbles += Bubble.make(from: own.shown, after: lastShown)
+                inTeamRound = own.inTeamRound; lastShown = own.shown.last ?? lastShown
+            }
             lineCount = lines.count
             lastLine = lines.last
             issue = nil
         } catch {
             if generation == token { issue = t("The history could not be loaded.", "Der Verlauf konnte nicht geladen werden.") }
         }
+    }
+
+    /// The lines of the agent's own conversation: a team chat or messenger message and everything the agent says
+    /// until the next message of the user belong to the team chat and are left out here.
+    nonisolated static func personal(_ lines: [ChatLine], inTeamRound start: Bool) -> (shown: [ChatLine], inTeamRound: Bool) {
+        var team = start, shown = [ChatLine]()
+        for line in lines {
+            if line.role == "user" { team = RelayedMessage.isTeam(line.text) }
+            if !team { shown.append(line) }
+        }
+        return (shown, team)
     }
 
     /// Continuations contain copies of the old history: same role, time and text count only once.

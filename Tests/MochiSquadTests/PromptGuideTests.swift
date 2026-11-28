@@ -116,3 +116,21 @@ import Testing
         #expect(limits.name("claude:unknown") == "Claude")
     }
 }
+
+@Suite struct PersonalChatTests {
+    private func line(_ id: Int, _ role: String, _ text: String) -> MochiSquad.ChatLine { MochiSquad.ChatLine(id: id, role: role, text: text, timestamp: "") }
+
+    @Test func teamRoundsStayInTheTeamChat() {
+        let lines = [line(1, "user", "Hallo Otto"), line(2, "assistant", "Hallo!"),
+                     line(3, "user", RelayedMessage.teamPrefix + "Alex: @Otto bitte prüfen"), line(4, "assistant", "Mach ich im Team-Chat"),
+                     line(5, "user", RelayedMessage.messenger("iPhone", sender: "Alex") + "Wie weit?"), line(6, "assistant", "Fast fertig"),
+                     line(7, "user", "Und jetzt nur wir zwei"), line(8, "assistant", "Gern"),
+                     line(9, "user", RelayedMessage.postPrefix + "Mira: Kannst du helfen?"), line(10, "assistant", "Ja")]
+        let own = TranscriptStore.personal(lines, inTeamRound: false)
+        #expect(own.shown.map(\.id) == [1, 2, 7, 8, 9, 10])
+        #expect(!own.inTeamRound)
+        // A read that continues in the middle of a team round keeps leaving it out.
+        let next = TranscriptStore.personal([line(11, "assistant", "noch was fürs Team")], inTeamRound: true)
+        #expect(next.shown.isEmpty && next.inTeamRound)
+    }
+}
