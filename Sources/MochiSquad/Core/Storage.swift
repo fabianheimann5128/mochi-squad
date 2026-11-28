@@ -12,9 +12,22 @@ enum AppPaths {
     static func file(_ name: String) -> URL { support.appendingPathComponent(name) }
     /// Client folder of an extra subscription (like common.account_home): Codex for ChatGPT plans, Claude for Claude plans.
     /// Only for valid ids (like common.ACCOUNT_ID); anything else could lead out of the folder.
-    static func accountHome(_ id: String, provider: Provider = .codex) -> URL? {
+    /// Like common.checked_account_home, every step below the app data that exists (accounts, the program, the plan)
+    /// must be a real folder, not a link: otherwise reading a catalog or removing a plan could reach another place.
+    static func accountHome(_ id: String, provider: Provider = .codex, root: URL? = nil) -> URL? {
         guard id.range(of: "^[a-z0-9][a-z0-9-]{0,39}$", options: .regularExpression) != nil else { return nil }
-        return support.appendingPathComponent("accounts/\(provider.rawValue)/" + id, isDirectory: true)
+        var step = root ?? support
+        for part in ["accounts", provider.rawValue, id] {
+            step = step.appendingPathComponent(part, isDirectory: true)
+            var info = stat()
+            if lstat(step.path, &info) != 0 {
+                // A missing step is fine (nothing there to reach); anything else unreadable is not.
+                if errno == ENOENT { continue }
+                return nil
+            }
+            if (info.st_mode & S_IFMT) != S_IFDIR { return nil }
+        }
+        return step
     }
     static func folder(_ name: String) -> URL { directory(support.appendingPathComponent(name, isDirectory: true)) }
 
@@ -39,12 +52,25 @@ enum AppPaths {
         try? fm.setAttributes([.posixPermissions: 0o500], ofItemAtPath: postTool.path)
     }
 
-    /// Reads a small regular file. Links, pipes and oversized files are refused.
-    static func readSmallFile(_ url: URL, limit: Int = 64_000) -> Data? {
-        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
-              attributes[.type] as? FileAttributeType == .typeRegular,
-              let size = (attributes[.size] as? NSNumber)?.intValue, size <= limit else { return nil }
-        return try? Data(contentsOf: url)
+    /// Reads a small regular file. Links (unless `follow`), pipes and oversized files are refused; never more than
+    /// `limit` bytes are read, even from a file that grows meanwhile.
+    static func readSmallFile(_ url: URL, limit: Int = 64_000, follow: Bool = false) -> Data? {
+        guard let (handle, info) = openRegular(url.path, follow: follow), Int64(info.st_size) <= Int64(limit),
+              let data = try? handle.read(upToCount: limit + 1) ?? Data(), data.count <= limit else { return nil }
+        return data
+    }
+
+    /// Opens a file for reading only if it is a regular file. Opened without waiting (a pipe without a writer would
+    /// block an ordinary open), then checked on the opened file itself, so a file swapped in meanwhile is not read.
+    static func openRegular(_ path: String, follow: Bool = false) -> (FileHandle, stat)? {
+        let descriptor = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC | (follow ? 0 : O_NOFOLLOW))
+        guard descriptor >= 0 else { return nil }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        var info = stat()
+        guard fstat(descriptor, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else { return nil }
+        // Regular files ignore the flag; cleared anyway so reads behave as usual.
+        _ = fcntl(descriptor, F_SETFL, fcntl(descriptor, F_GETFL) & ~O_NONBLOCK)
+        return (handle, info)
     }
 
     /// Python helper in the app bundle (Contents/Resources/*.py).

@@ -205,14 +205,11 @@ def codex(home, ident, data=None):
 def collect(data=None):
     """Every subscription on its own: one broken report never hides the others."""
     jobs = [lambda: claude(data), lambda: codex(common.codex_home(), "codex", data)]
-    claude_extra = Path(data or common.DATA) / "accounts" / "claude"
-    if claude_extra.is_dir():
-        for home in sorted(p for p in claude_extra.iterdir() if p.is_dir() and common.ACCOUNT_ID.fullmatch(p.name)):
-            jobs.append(lambda name=home.name: claude(data, name))
-    extra = Path(data or common.DATA) / "accounts" / "codex"
-    if extra.is_dir():
-        for home in sorted(p for p in extra.iterdir() if p.is_dir() and common.ACCOUNT_ID.fullmatch(p.name)):
-            jobs.append(lambda home=home: codex(home, "codex:" + home.name, data))
+    # Only plan folders that pass the shared check: a linked folder never leads to someone else's data.
+    for home in common.extra_homes("claude", data):
+        jobs.append(lambda name=home.name: claude(data, name))
+    for home in common.extra_homes("codex", data):
+        jobs.append(lambda home=home: codex(home, "codex:" + home.name, data))
     entries = []
     for job in jobs:
         try:

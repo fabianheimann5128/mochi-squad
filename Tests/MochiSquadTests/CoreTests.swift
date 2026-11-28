@@ -636,7 +636,12 @@ import Testing
                                      team: TeamLog(folder: home))
         let agent = Agent(name: "Mira", job: "researcher", project: "/tmp/p").withModel()
         agents.save(agent)
-        let chat = home.appendingPathComponent(UUID().uuidString + ".jsonl"), run = home.appendingPathComponent(UUID().uuidString + ".jsonl")
+        // Histories of the regular plan lie in its Claude folder; only those can be continued with it.
+        SessionManager.claudeFolder = home.appendingPathComponent("claude")
+        defer { SessionManager.claudeFolder = nil }
+        let histories = home.appendingPathComponent("claude/projects/p")
+        try fm.createDirectory(at: histories, withIntermediateDirectories: true)
+        let chat = histories.appendingPathComponent(UUID().uuidString + ".jsonl"), run = histories.appendingPathComponent(UUID().uuidString + ".jsonl")
         for file in [chat, run] { try Data("{}\n".utf8).write(to: file) }
         agents.remember(journal: chat.path, for: agent.id)
         let later = Date(), earlier = later.addingTimeInterval(-3600)
@@ -1136,7 +1141,7 @@ import Testing
         var agent = Agent(name: "Cody", job: "", project: "/tmp/p")
         agent.provider = .codex; agent.account = "extra-plan"; agent.effort = "only-on-the-extra-plan"
         store.save(agent)
-        store.releaseAccount("extra-plan")
+        store.releaseAccount("extra-plan", provider: .codex)
         let after = try #require(store.agent(agent.id))
         #expect(after.account == nil && after.effort == "" && after == after.withModel())
     }

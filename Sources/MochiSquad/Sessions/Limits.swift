@@ -40,7 +40,14 @@ struct PlanLimit: Decodable, Identifiable, Equatable {
     }
     private enum CodingKeys: String, CodingKey { case id, five, week, stamp }
 
-    var highest: Double { max(five?.percent ?? 0, week?.percent ?? 0) }
+    /// The fullest window that has not reset since it was reported: an expired value counts as nothing used.
+    var highest: Double { max(Self.current(five), Self.current(week)) }
+
+    static func current(_ window: Window?, now: Date = Date()) -> Double {
+        guard let window else { return 0 }
+        if let resets = window.resets, resets <= now.timeIntervalSince1970 { return 0 }
+        return window.percent
+    }
     var date: Date? { stamp.flatMap { PlanLimit.parse($0) } }
 
     static func parse(_ text: String) -> Date? {
@@ -65,11 +72,16 @@ struct PlanLimit: Decodable, Identifiable, Equatable {
         set { UserDefaults.standard.set(newValue, forKey: "usageWarnings.v3") }
     }
     private var timer: Timer?
+    /// When the shown numbers were last looked at against the clock.
+    private var looked = Date()
 
     func start() {
         Task { await refresh() }
         timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
-            Task { @MainActor in await self?.refresh() }
+            Task { @MainActor in
+                self?.tick()
+                await self?.refresh()
+            }
         }
     }
 
@@ -81,9 +93,26 @@ struct PlanLimit: Decodable, Identifiable, Equatable {
 
     func refresh() async {
         guard let rows = try? await PythonTool.run("limits", [], as: [Lenient].self) else { return }
-        let fresh = rows.compactMap(\.limit)
+        apply(rows.compactMap(\.limit))
+    }
+
+    func apply(_ fresh: [PlanLimit]) {
         if fresh != limits { limits = fresh }
         check(fresh)
+    }
+
+    /// A window that started over counts as empty (PlanLimit.current), but nothing in the numbers changed: views
+    /// that show them are told to draw again once a reset time has passed, also while the helper has nothing new.
+    func tick(now: Date = Date()) {
+        defer { looked = now }
+        if Self.resetPassed(limits, after: looked, upTo: now) { objectWillChange.send() }
+    }
+
+    nonisolated static func resetPassed(_ limits: [PlanLimit], after start: Date, upTo end: Date) -> Bool {
+        limits.flatMap { [$0.five, $0.week] }.contains { window in
+            guard let resets = window?.resets else { return false }
+            return resets > start.timeIntervalSince1970 && resets <= end.timeIntervalSince1970
+        }
     }
 
     /// The thresholds `limit` crossed that were not reported yet; remembers them as reported.
@@ -141,15 +170,17 @@ struct PlanLimit: Decodable, Identifiable, Equatable {
         }
     }
 
-    /// Name of an extra plan by its id; set by the app from the settings.
-    var accountName: (String) -> String? = { _ in nil }
+    /// Name of an extra plan by its program and id (old data may use one id for a Claude and a ChatGPT plan);
+    /// set by the app from the settings.
+    var accountName: (Provider, String) -> String? = { _, _ in nil }
     /// "Claude", "ChatGPT", or "Claude · <plan>" / "ChatGPT · <plan>" for an extra one.
     func name(_ id: String) -> String {
         if id == "claude" { return "Claude" }
         if id == "codex" { return "ChatGPT" }
-        let base = id.hasPrefix("claude:") ? "Claude" : "ChatGPT"
+        let provider: Provider = id.hasPrefix("claude:") ? .claude : .codex
+        let base = provider == .claude ? "Claude" : "ChatGPT"
         guard let colon = id.firstIndex(of: ":") else { return base }
-        return accountName(String(id[id.index(after: colon)...])).map { base + " · " + $0 } ?? base
+        return accountName(provider, String(id[id.index(after: colon)...])).map { base + " · " + $0 } ?? base
     }
 
     static func when(_ unix: Double) -> String {

@@ -148,6 +148,70 @@ class PulseTests(unittest.TestCase):
         self.assertEqual([s["text"].split()[-1] for s in found], ["two", "three"])
         self.assertNotEqual(newest, head)
 
+    def test_a_long_run_of_commits_is_read_over_several_looks(self):
+        subprocess.run(["git", "init", "-q", str(self.project)], check=True)
+        self.commit("start")
+        _, head = pulse.project_changes(str(self.project))
+        for number in range(12):
+            self.commit(f"c{number}")
+        first, reached = pulse.project_changes(str(self.project), head)
+        self.assertEqual([s["text"].split()[-1] for s in first], [f"c{n}" for n in range(10)])
+        rest, newest = pulse.project_changes(str(self.project), reached)
+        self.assertEqual([s["text"].split()[-1] for s in rest], ["c10", "c11"])
+        self.assertEqual(newest, subprocess.run(["git", "-C", str(self.project), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip())
+
+    def test_a_further_edit_inside_a_new_folder_is_a_new_signal(self):
+        subprocess.run(["git", "init", "-q", str(self.project)], check=True)
+        (self.project / "drafts").mkdir()
+        (self.project / "drafts" / "a.txt").write_text("x")
+        (self.project / "drafts" / "b.txt").write_text("y")
+        found, _ = pulse.project_changes(str(self.project))
+        # Every file of the folder git does not know yet is counted and measured on its own.
+        self.assertIn("2 files", found[0]["text"])
+        first = found[0]["id"]
+        (self.project / "drafts" / "a.txt").write_text("x, and more")
+        self.assertNotEqual(pulse.project_changes(str(self.project))[0][0]["id"], first)
+
+    def test_a_passing_git_error_keeps_the_reading_point(self):
+        subprocess.run(["git", "init", "-q", str(self.project)], check=True)
+        self.commit("start")
+        _, head = pulse.project_changes(str(self.project))
+        for number in range(3):
+            self.commit(f"c{number}")
+        real = pulse.git_run
+
+        def flaky(project, *args):
+            # The span of commits times out once; everything else works.
+            return None if args[:1] == ("rev-list",) else real(project, *args)
+        pulse.git_run = flaky
+        try:
+            found, reached = pulse.project_changes(str(self.project), head)
+        finally:
+            pulse.git_run = real
+        self.assertEqual([s for s in found if s["kind"] == "commit"], [])
+        self.assertEqual(reached, head)
+        # The next look reads every commit that was skipped by the error.
+        found, _ = pulse.project_changes(str(self.project), reached)
+        self.assertEqual([s["text"].split()[-1] for s in found if s["kind"] == "commit"], ["c0", "c1", "c2"])
+
+    def test_a_reading_point_that_is_no_commit_starts_at_the_newest(self):
+        subprocess.run(["git", "init", "-q", str(self.project)], check=True)
+        self.commit("one")
+        self.commit("two")
+        found, reached = pulse.project_changes(str(self.project), "0" * 40)
+        self.assertEqual([s["text"].split()[-1] for s in found if s["kind"] == "commit"], ["two"])
+        self.assertEqual(reached, subprocess.run(["git", "-C", str(self.project), "rev-parse", "HEAD"],
+                                                 capture_output=True, text=True).stdout.strip())
+
+    def test_an_old_answer_without_a_squad_stays_in_its_own(self):
+        other = str(Path(self.dir.name) / "blog")
+        (self.data / "suggestions.jsonl").write_text(json.dumps({"id": "idea-a", "project": other, "text": "x"}) + "\n")
+        (self.data / "suggestion-answers.json").write_text(json.dumps({
+            "idea-a": {"answer": "no", "text": "Blog umbauen?", "time": "2026-11-27T10:00:00Z"},
+            "idea-b": {"answer": "no", "text": "Unbekannt?", "time": "2026-11-27T11:00:00Z"}}))
+        self.assertEqual(pulse.declined(self.data, str(self.project)), [])
+        self.assertEqual(pulse.declined(self.data, other), ["Blog umbauen?"])
+
     def test_a_failed_look_counts_and_tries_once_more(self):
         self.beat()
         self.fail_run("r-9", "2026-11-28T12:05:00Z")

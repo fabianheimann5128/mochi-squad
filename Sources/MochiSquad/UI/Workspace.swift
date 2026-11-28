@@ -46,6 +46,8 @@ struct Workspace: View {
     @State private var showConnectors = false
     @State private var showSkills = false
     @State private var showMemory = false
+    /// Mochi's first greeting failed; it waits for the user's "Try again" (or the next launch).
+    @State private var greetPaused = false
 
     /// Below this window width the chat list gives way to the chat; the icon rail then shows the agents.
     private static let listFrom: CGFloat = 760
@@ -55,8 +57,9 @@ struct Workspace: View {
     /// The chosen project. If the last folder vanishes, RootView switches to setup; until then the placeholder serves.
     private var current: URL { nav.project.flatMap { p in settings.projects.first { $0 == p } } ?? settings.projects.first ?? Self.placeholder }
     private static let placeholder = URL(fileURLWithPath: "/var/empty", isDirectory: true)
+    /// An archived agent is never "selected": no chat, no panel, nothing that could start it.
     private var selectedAgent: Agent? {
-        if case .agent(let id) = nav.selection { return agents.agent(id) }
+        if case .agent(let id) = nav.selection { return agents.agent(id).flatMap { $0.archived == true ? nil : $0 } }
         return nil
     }
 
@@ -76,6 +79,7 @@ struct Workspace: View {
                 if list {
                     Sidebar(project: current, selection: $nav.selection, showProcesses: $showProcesses,
                             chooseProject: choose, addProject: addProject, removeProject: removeProject, newAgent: newAgent,
+                            editAgent: { editing = $0 },
                             hide: { withAnimation(.easeInOut(duration: 0.2)) { showRail = false } })
                         .frame(width: Desk.railWidth(width))
                 }
@@ -119,7 +123,14 @@ struct Workspace: View {
                 try? await Task.sleep(for: .seconds(20))
             }
         }
-        .onChange(of: agents.agents) { _, list in routines.sync(with: list) }
+        .onChange(of: agents.agents) { _, list in
+            routines.sync(with: list)
+            // The chat of an agent that went into the archive (from wherever) gives way to the coordinator's.
+            if case .agent(let id) = nav.selection, list.first(where: { $0.id == id })?.archived == true {
+                nav.selection = agents.coordinator(in: current).map { .agent($0.id) }
+            }
+            greetIfDue()
+        }
         .onChange(of: nav.routineDraft) { _, draft in
             // "Save as routine" in a chat: that agent's chat with its routines panel, the task already filled in.
             guard let draft, agents.agent(draft.agent) != nil else { return }
@@ -130,9 +141,13 @@ struct Workspace: View {
             let store: (Agent) -> Void = { saved in
                 agents.save(saved)
                 manager.settle(saved)
-                nav.selection = .agent(saved.id); showProcesses = false
+                // An editor that stayed open while the agent was archived saves its settings, but opens no chat.
+                if agents.agent(saved.id)?.archived != true { nav.selection = .agent(saved.id); showProcesses = false }
             }
-            if agents.agent(agent.id) == nil {
+            if agents.agent(agent.id) == nil, !agent.name.isEmpty {
+                // The agent was deleted while its editor was open: nothing to edit, and saving must not bring it back.
+                Color.clear.frame(width: 1, height: 1).onAppear { editing = nil }
+            } else if agents.agent(agent.id) == nil {
                 AgentWizard(agent: agent, save: { saved in
                     store(saved)
                     // The little welcome: the new agent introduces itself in the team chat.
@@ -157,11 +172,12 @@ struct Workspace: View {
                 Button(fix.title) {
                     manager.notice = nil
                     switch fix {
-                    case .retry(let again): again()
+                    case .retry(let again), .confirm(_, let again): again()
                     case .processes: showProcesses = true
                     case .settings: nav.showSettings = true
                     }
                 }
+                if case .confirm = fix { Button(t("Cancel", "Abbrechen"), role: .cancel) { manager.notice = nil } }
             } else {
                 Button("OK") { manager.notice = nil }
             }
@@ -175,14 +191,19 @@ struct Workspace: View {
         let panel = Binding(get: { wide ? showPanel : narrowPanel }, set: { if wide { showPanel = $0 } else { narrowPanel = $0 } })
         if showProcesses {
             ProcessesView(project: current, back: { showProcesses = false }) { session in
+                // A row that outlived its agent's archiving or removal leads nowhere.
+                guard let agent = agents.agent(session.agentID), agent.archived != true else {
+                    manager.notice = SessionError.archived.localizedDescription
+                    return
+                }
                 // A Mochi of another squad: that squad opens first.
                 if session.project != current, settings.projects.contains(session.project) { nav.project = session.project }
-                nav.selection = .agent(session.agentID); showProcesses = false
+                nav.selection = .agent(agent.id); showProcesses = false
             }
         } else {
             switch nav.selection {
             case .agent(let id):
-                if let agent = agents.agent(id) {
+                if let agent = agents.agent(id), agent.archived != true {
                     AgentChat(agent: agent, showRail: rail, showPanel: panel, panelTab: $panelTab, edit: { editing = agent })
                         .id(id)
                 }
@@ -210,9 +231,24 @@ struct Workspace: View {
     private func endTour(start: Bool) {
         UserDefaults.standard.set(true, forKey: TourStep.doneKey)
         withAnimation(.easeInOut(duration: 0.2)) { nav.tour = nil }
-        guard start, let coordinator = agents.coordinator(in: current) else { return }
-        nav.selection = .agent(coordinator.id); showProcesses = false
-        manager.welcome(coordinator)
+        guard start else { return }
+        if let coordinator = agents.coordinator(in: current) { nav.selection = .agent(coordinator.id); showProcesses = false }
+        guard !UserDefaults.standard.bool(forKey: TourStep.welcomeKey) else { return }
+        UserDefaults.standard.set(true, forKey: TourStep.welcomePendingKey)
+        greetIfDue()
+    }
+
+    /// Mochi's first greeting, once: as soon as the coordinator of the squad exists.
+    private func greetIfDue(retry: Bool = false) {
+        let defaults = UserDefaults.standard
+        guard defaults.bool(forKey: TourStep.welcomePendingKey), !defaults.bool(forKey: TourStep.welcomeKey),
+              !greetPaused || retry, let coordinator = agents.coordinator(in: current) else { return }
+        // Marked as sent only once Mochi really has it: if its tools are not ready yet, the greeting stays due and
+        // the notice offers to try again (no new attempt with every change of an agent meanwhile).
+        guard manager.welcome(coordinator, again: { greetIfDue(retry: true) }) else { greetPaused = true; return }
+        greetPaused = false
+        defaults.set(true, forKey: TourStep.welcomeKey)
+        defaults.set(false, forKey: TourStep.welcomePendingKey)
     }
 
     private func newAgent() { editing = Agent(name: "", job: "", project: current.path) }
@@ -264,7 +300,7 @@ struct Workspace: View {
     private func removeProject(_ folder: URL) {
         guard settings.projects.count > 1 else { return }
         manager.sessions.filter { $0.project == folder }.forEach { manager.close($0) }
-        routines.removeRoutines(of: agents.agents(in: folder).map(\.id))
+        routines.removeRoutines(of: agents.all(in: folder).map(\.id))
         agents.removeProject(folder)
         settings.removeProject(folder)
         nav.project = settings.projects.first

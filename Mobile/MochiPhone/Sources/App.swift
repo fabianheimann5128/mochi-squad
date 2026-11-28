@@ -13,20 +13,25 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         // Allowing needs the unlocked phone; nobody can approve something from a locked screen in passing.
         let allow = UNNotificationAction(identifier: "allow", title: t("Allow", "Erlauben"), options: [.authenticationRequired])
         let deny = UNNotificationAction(identifier: "deny", title: t("Deny", "Ablehnen"), options: [.destructive, .authenticationRequired])
-        // A suggestion uses the same answers under its own words; "Do it" also needs the unlocked phone.
-        let doIt = UNNotificationAction(identifier: "allow", title: t("Do it", "Mach"), options: [.authenticationRequired])
-        let no = UNNotificationAction(identifier: "deny", title: t("No", "Nein"), options: [.authenticationRequired])
+        // Only everyday approvals have quick actions. Suggestions are answered in the app, where their whole task is
+        // shown: setting the categories replaces the old one for suggestions, so its buttons are gone also on
+        // notifications delivered before this update, and those notifications are removed.
         center.setNotificationCategories([
             UNNotificationCategory(identifier: PhoneStore.approvalCategory, actions: [allow, deny], intentIdentifiers: [], options: []),
-            UNNotificationCategory(identifier: PhoneStore.ideaCategory, actions: [doIt, no], intentIdentifiers: [], options: []),
         ])
+        center.getDeliveredNotifications { delivered in
+            let ideas = delivered.filter { $0.request.content.categoryIdentifier == PhoneStore.oldIdeaCategory
+                || $0.request.identifier.hasPrefix("approval-idea-") }.map(\.request.identifier)
+            if !ideas.isEmpty { center.removeDeliveredNotifications(withIdentifiers: ideas) }
+        }
         return true
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler completion: @escaping () -> Void) {
         let info = response.notification.request.content.userInfo
-        guard let approval = info["approval"] as? String,
+        // A suggestion is never decided from a notification (an old one may still carry its buttons): the app opens.
+        guard let approval = info["approval"] as? String, !approval.hasPrefix("idea-"),
               let option = info[response.actionIdentifier == "allow" ? "allow" : response.actionIdentifier == "deny" ? "deny" : ""] as? String else {
             return completion()
         }
@@ -78,7 +83,11 @@ struct MochiPhoneApp: App {
                 .onOpenURL { store.pair(url: $0) }
         }
         .onChange(of: phase) { _, now in
-            if now == .active { store.wake(); Glance.shared.appeared() } else if now == .background { store.sleep() }
+            if now == .active { store.wake(); Glance.shared.appeared() } else if now == .background {
+                // A recording does not run on unseen: it stops, and its text waits in the input field.
+                Voice.shared.suspend()
+                store.sleep()
+            }
         }
     }
 }

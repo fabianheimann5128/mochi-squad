@@ -28,7 +28,7 @@ import Testing
         final class Vault { var items = [String: String]() }
         let vault = Vault()
         let secrets = PhoneLink.Secrets(read: { vault.items[$0] }, save: { vault.items[$1] = $0; return true }, delete: { vault.items[$0] = nil })
-        let mac = PhoneLink(settings: settings, secrets: secrets, useCloud: false)
+        let mac = PhoneLink(settings: settings, secrets: secrets, useCloud: false, inbox: home.appendingPathComponent("phone-inbox.json"))
         let initial = PhoneLine(kind: .coordinator, from: "Mochi", text: "Hallo, ich bin Mochi.")
         mac.history = { [initial] }
         let routine = TeamSnapshot.Routine(id: "sample", agent: "Mira", summary: "daily", task: "Check", running: false)
@@ -47,10 +47,13 @@ import Testing
         phone.onMessage = { frames.append($0.message) }
         phone.start()
         defer { phone.stop(); mac.stop() }
-        try await wait(seconds: 15) { phone.direct }
-        #expect(try await phone.send(.hello(device: "Test iPhone", app: "1.0")))
+        // Open, but not "connected" before the Mac has proved the pairing with its first frame.
+        try await wait(seconds: 15) { phone.linked }
+        #expect(!phone.direct)
+        _ = try await phone.send(.hello(device: "Test iPhone", app: "1.0"))
         try await wait { mac.state == .paired(device: "Test iPhone", direct: true) }
-        try await wait { frames.contains(.welcome(mac: PhoneLink.macName, owner: settings.value.owner)) }
+        try await wait { frames.contains(.welcome(mac: PhoneLink.macName, owner: settings.value.owner, inbox: true)) }
+        try await wait { phone.direct }
         try await wait { frames.contains { if case .history(let lines) = $0 { return lines.first?.text == "Hallo, ich bin Mochi." }; return false } }
 
         try await wait { frames.contains { if case .snapshot(let team) = $0 { return team.routines == [routine] }; return false } }
@@ -67,7 +70,7 @@ import Testing
 
         // After a restart of the app the pairing is still there.
         mac.stop()
-        let again = PhoneLink(settings: settings, secrets: secrets, useCloud: false)
+        let again = PhoneLink(settings: settings, secrets: secrets, useCloud: false, inbox: home.appendingPathComponent("phone-inbox.json"))
         again.start()
         if case .paired(let device, _) = again.state { #expect(device == "Test iPhone") } else { Issue.record("pairing lost") }
         again.stop()
@@ -77,7 +80,7 @@ import Testing
         // The phone reconnects by itself and says hello again, as the app does on every connection.
         let end = Date().addingTimeInterval(15)
         while mac.state != .paired(device: "Test iPhone", direct: true), Date() < end {
-            if phone.direct { _ = try await phone.send(.hello(device: "Test iPhone", app: "1.0")) }
+            if phone.linked { _ = try await phone.send(.hello(device: "Test iPhone", app: "1.0")) }
             try await Task.sleep(for: .milliseconds(500))
         }
         #expect(mac.state == .paired(device: "Test iPhone", direct: true))

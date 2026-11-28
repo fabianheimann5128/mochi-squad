@@ -14,6 +14,11 @@ struct MemoryView: View {
     @State private var editing: String?
     @State private var editText = ""
     @State private var notice: String?
+    /// What is known about Obsidian, looked up once per memory folder off the main thread (the list may be large,
+    /// the folders may lie on a slow drive): installed, its vaults, and the vault the memory lies in.
+    @State private var obsidian = false
+    @State private var vaults = [Obsidian.Vault]()
+    @State private var connectedVault: URL?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -27,6 +32,13 @@ struct MemoryView: View {
         }
         .padding(24).frame(width: 820)
         .onAppear { memory.reload() }
+        .task(id: memory.folder) {
+            let folder = memory.folder
+            let found = await Task.detached(priority: .utility) {
+                (Obsidian.installed, Obsidian.vaults(), Obsidian.vault(containing: folder))
+            }.value
+            (obsidian, vaults, connectedVault) = found
+        }
         // Facts an agent saves while the window is open appear right away.
         .task {
             while !Task.isCancelled {
@@ -43,10 +55,34 @@ struct MemoryView: View {
             Text("Mochi Memory").font(.system(size: 22, weight: .semibold))
             Text(t("\(total) things remembered", "\(total) Dinge gemerkt")).font(.system(size: 13)).foregroundStyle(Desk.dim)
             Spacer()
-            if let obsidian = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "md.obsidian") {
-                Button { openInObsidian(obsidian) } label: { Label(t("Open in Obsidian", "In Obsidian öffnen"), systemImage: "arrow.up.forward.app") }.buttonStyle(.pill)
-            }
             Button(t("Done", "Fertig")) { dismiss() }.buttonStyle(.primaryPill).keyboardShortcut(.cancelAction)
+        }
+    }
+
+    /// A small extra beside the folder, for people who use Obsidian; without Obsidian it is not there at all.
+    /// Connected: the memory is looked at there. Not yet: one click finds the vault and moves the memory into it;
+    /// with several vaults a short list.
+    @ViewBuilder private var obsidianLink: some View {
+        if connectedVault != nil {
+            // Named after what really opens: without Obsidian the folder is shown in Finder.
+            Button(obsidian ? t("View in Obsidian", "In Obsidian ansehen") : t("Show in Finder", "Im Finder zeigen")) {
+                Obsidian.show((note ?? memory.profile)?.url ?? memory.folder, fallback: memory.folder, known: vaults)
+            }.buttonStyle(.press).font(.system(size: 11.5, weight: .medium)).foregroundStyle(Desk.accent)
+        } else if obsidian {
+            if vaults.count > 1 {
+                Menu(t("Connect to Obsidian …", "Mit Obsidian verbinden …")) {
+                    // Two vaults of the same name are told apart by the folder they lie in.
+                    ForEach(Array(zip(vaults, Obsidian.labels(vaults))), id: \.0.id) { vault, label in
+                        Button(label) { connect(vault.url) }
+                    }
+                }
+                .menuStyle(.button).buttonStyle(.press).menuIndicator(.hidden).fixedSize()
+                .font(.system(size: 11.5, weight: .medium)).foregroundStyle(Desk.accent)
+            } else {
+                Button(t("Connect to Obsidian", "Mit Obsidian verbinden")) {
+                    if let vault = vaults.first { connect(vault.url) } else { chooseFolder() }
+                }.buttonStyle(.press).font(.system(size: 11.5, weight: .medium)).foregroundStyle(Desk.accent)
+            }
         }
     }
 
@@ -208,11 +244,36 @@ struct MemoryView: View {
             Image(systemName: "folder").font(.system(size: 11)).foregroundStyle(Desk.faint)
             Text(memory.folder.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")).font(.system(size: 11.5)).foregroundStyle(Desk.faint).lineLimit(1).truncationMode(.head)
             Button(t("Change folder …", "Ordner ändern …"), action: chooseFolder).buttonStyle(.press).font(.system(size: 11.5, weight: .medium)).foregroundStyle(Desk.accent)
+            obsidianLink
+            if let vault = connectedVault {
+                let inside = Obsidian.squads(settings.value.projects, inside: vault)
+                // Off until the user turns it on: a vault can hold private things.
+                Toggle(t("Agents may read my other notes in \(vault.lastPathComponent)", "Agenten dürfen meine anderen Notizen in \(vault.lastPathComponent) lesen"),
+                       isOn: Binding(get: { settings.value.obsidianNotes.map { Obsidian.canonical(URL(fileURLWithPath: $0)).path } == vault.path },
+                                     set: { settings.value.obsidianNotes = $0 ? vault.path : nil }))
+                    .toggleStyle(.switch).controlSize(.mini).font(.system(size: 11.5)).foregroundStyle(Desk.dim).fixedSize()
+                    .help(Self.notesHelp(squadsInside: inside.map { URL(fileURLWithPath: $0).lastPathComponent }))
+                if !inside.isEmpty {
+                    Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 10.5)).foregroundStyle(Desk.warning)
+                        .help(Self.notesHelp(squadsInside: inside.map { URL(fileURLWithPath: $0).lastPathComponent }))
+                        .accessibilityLabel(Self.notesHelp(squadsInside: inside.map { URL(fileURLWithPath: $0).lastPathComponent }))
+                }
+            }
             Spacer()
             Text(t("Anything that looks like a password, key or token is refused. Do not add such things yourself.",
                    "Was nach Passwort, Schlüssel oder Token aussieht, wird abgelehnt. Trag so etwas auch selbst nicht ein."))
                 .font(.system(size: 11.5)).foregroundStyle(Desk.faint).lineLimit(2).multilineTextAlignment(.trailing)
         }
+    }
+
+    /// What the switch really does, said plainly, including where it cannot hold (scripts/launcher.py, vault_rules).
+    static func notesHelp(squadsInside: [String]) -> String {
+        let base = t("On: agents may read the notes in this notes folder (vault), but never change them. Off: they cannot read it at all. Mochi Memory itself always stays out of their reach. A change applies from each agent's next start. Agents with full access can reach everything on this Mac either way.",
+                     "An: Agenten dürfen die Notizen in diesem Notizordner (Vault) lesen, aber nie ändern. Aus: Sie können ihn gar nicht lesen. Mochi Memory selbst bleibt für sie immer unzugänglich. Eine Änderung gilt ab dem nächsten Start eines Agenten. Agenten mit Vollzugriff erreichen ohnehin alles auf diesem Mac.")
+        guard !squadsInside.isEmpty else { return base }
+        let names = squadsInside.joined(separator: ", ")
+        return base + "\n\n" + t("This does not hold for squads that lie inside this vault (\(names)): their agents work in the vault, so they can read its other notes, and with editing rights change the notes in their squad's folder.",
+                                 "Für Squads, die in diesem Vault liegen (\(names)), gilt das nicht: Ihre Agenten arbeiten im Vault. Sie können seine anderen Notizen lesen und mit Bearbeitungsrecht die Notizen im Ordner ihres Squads ändern.")
     }
 
     // MARK: Actions
@@ -244,41 +305,56 @@ struct MemoryView: View {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false; panel.canChooseDirectories = true; panel.canCreateDirectories = true
         panel.prompt = t("Use this folder", "Diesen Ordner nutzen")
-        panel.message = t("Choose where Mochi Memory keeps its notes, for example your Obsidian vault.",
-                          "Wähle, wo Mochi Memory seine Notizen ablegt, zum Beispiel deinen Obsidian-Vault.")
-        guard panel.runModal() == .OK, var url = panel.url else { return }
-        if FileManager.default.fileExists(atPath: url.appendingPathComponent(".obsidian").path) {
-            url = url.appendingPathComponent("Mochi Squad", isDirectory: true)
-            try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        // Starts in Documents, where vaults usually live, not wherever the last panel was.
+        panel.directoryURL = Obsidian.userHome.appendingPathComponent("Documents", isDirectory: true)
+        panel.message = t("Choose where Mochi Memory keeps its notes, for example your Obsidian notes folder (vault).",
+                          "Wähle, wo Mochi Memory seine Notizen ablegt, zum Beispiel deinen Obsidian-Notizordner (Vault).")
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        // The same test as for Obsidian's own list and at each agent's start: a folder ".obsidian", by canonical path.
+        if Obsidian.hasMarker(url) { connect(url) } else { move(to: url) }
+    }
+
+    /// Puts the memory into a vault's "Mochi Memory" folder and shows it there.
+    private func connect(_ vault: URL) {
+        guard Obsidian.usable(vault, home: Obsidian.userHome) else {
+            notice = t("This folder cannot be used as a notes folder (vault): it is your home folder or contains it. Choose the vault folder itself.",
+                       "Dieser Ordner geht nicht als Notizordner (Vault): Er ist dein Benutzerordner oder enthält ihn. Wähle den Vault-Ordner selbst.")
+            return
         }
-        // Only Mochi notes move; nothing is lost. The new folder is used only once everything is there.
+        let base = Obsidian.canonical(vault)
+        let target = base.appendingPathComponent(Obsidian.memoryFolder, isDirectory: true)
+        guard (try? FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)) != nil else {
+            notice = t("Mochi could not write into this vault. Choose another one.", "Mochi konnte nicht in diesen Vault schreiben. Wähle einen anderen.")
+            return
+        }
+        // "Mochi Memory" might be a link to somewhere else: the memory moves only where it really lies inside the vault.
+        guard Obsidian.canonical(target).path.hasPrefix(base.path + "/"), Obsidian.vault(containing: target)?.path == base.path else {
+            notice = t("The folder \"\(Obsidian.memoryFolder)\" in this vault leads somewhere else. Rename it in Finder, then connect again.",
+                       "Der Ordner „\(Obsidian.memoryFolder)“ in diesem Vault führt woandershin. Benenne ihn im Finder um und verbinde dann erneut.")
+            return
+        }
+        guard move(to: target) else { return }
+        try? memory.ensureProfile()
+        Obsidian.show(memory.profile?.url ?? target, fallback: target, known: vaults)
+    }
+
+    /// Only Mochi notes move; nothing is lost. The new folder is used only once everything is there.
+    @discardableResult
+    private func move(to url: URL) -> Bool {
+        guard url.standardizedFileURL != memory.folder.standardizedFileURL else { return true }
         let result = memory.move(to: url)
         guard result.switched else {
             notice = t("The memory could not be moved there, so it stays in its folder. Choose a folder you can write to.",
                        "Das Gedächtnis ließ sich dorthin nicht verschieben und bleibt in seinem Ordner. Wähle einen Ordner, in den du schreiben kannst.")
-            return
+            return false
         }
         settings.value.memoryFolder = url.path
+        // Reading the other notes was allowed for one vault only: a new place asks again.
+        if let allowed = settings.value.obsidianNotes,
+           Obsidian.vault(containing: url)?.path != Obsidian.canonical(URL(fileURLWithPath: allowed)).path { settings.value.obsidianNotes = nil }
         notice = result.stayed.isEmpty ? nil : t("These notes changed while moving and stayed in the old folder: \(result.stayed.joined(separator: ", ")).",
                                                  "Diese Notizen wurden beim Umzug geändert und sind im alten Ordner geblieben: \(result.stayed.joined(separator: ", ")).")
-    }
-
-    private func openInObsidian(_ app: URL) {
-        try? FileManager.default.createDirectory(at: memory.folder, withIntermediateDirectories: true)
-        let target = (note ?? memory.profile)?.url ?? memory.folder
-        var components = URLComponents(string: "obsidian://open")!
-        components.queryItems = [URLQueryItem(name: "path", value: target.path)]
-        // Obsidian opens a note only inside a vault it knows; otherwise the folder opens in Finder.
-        if let url = components.url, isInsideVault(target) { NSWorkspace.shared.open(url) } else { NSWorkspace.shared.open(memory.folder) }
-    }
-
-    private func isInsideVault(_ url: URL) -> Bool {
-        var folder = url.hasDirectoryPath ? url : url.deletingLastPathComponent()
-        while folder.path != "/" {
-            if FileManager.default.fileExists(atPath: folder.appendingPathComponent(".obsidian").path) { return true }
-            folder = folder.deletingLastPathComponent()
-        }
-        return false
+        return true
     }
 
     static func day(_ iso: String) -> String? {

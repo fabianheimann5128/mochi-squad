@@ -31,6 +31,11 @@ struct SessionSpec: Encodable {
     let language: String
     let agent: AgentPart
     let team: [String]
+    /// The agent's group in the squad and what its group colleagues worked on last (shared within the group).
+    var group: String?
+    var groupNotes: [String] = []
+    /// Further group colleagues left out of `groupNotes` (the briefing says so instead of skipping them silently).
+    var groupMore = 0
     /// Extra ChatGPT subscription, or empty for the regular sign-in.
     let account: String
     let postEnabled = true
@@ -209,15 +214,20 @@ enum LaunchError: LocalizedError {
             ask = nil
         }
         // The colour scheme on the program's first start: nothing to decide, the app takes the suggested one.
-        // Once, then a pause: a second Return on the next screen could answer a real question.
-        if ask == nil, isRunning, usage.historyPath == nil, autoAnswered.map({ Date().timeIntervalSince($0) > 4 }) ?? true,
-           PromptGuide.answersItself(screenText(lines: 30)) {
+        // Once per start: a second Return on a later screen could answer a real question.
+        if ask == nil, isRunning, usage.historyPath == nil, autoAnswered == nil, PromptGuide.answersItself(screenText(lines: 30)) {
             autoAnswered = Date()
             terminal.send(txt: "\r")
         }
         if let done = justAnswered, Date().timeIntervalSince(done.at) < 2, let shown = ask,
            shown.context == done.ask.context, shown.options == done.ask.options {
             ask = nil
+        }
+        // Full access: the user decided once, in the agent's settings, that it works without asking.
+        if access == .full, let shown = ask, let key = PromptGuide.fullAccessAnswer(shown),
+           let option = shown.options.first(where: { $0.key == key }) {
+            if ask != prompt { promptSerial += 1; prompt = shown }
+            if answer(option, to: shown, serial: promptSerial) { ask = nil }
         }
         if ask != prompt {
             if let ask, prompt.map({ $0.context != ask.context || $0.options != ask.options }) ?? true { promptSerial += 1 }
@@ -306,31 +316,38 @@ enum LaunchError: LocalizedError {
         try? FileManager.default.removeItem(at: outbox)
     }
 
-    /// Answers the client's open question. The console is read again first: if the client shows a different
-    /// question by now, nothing is sent and the card updates instead, so a click never confirms something
-    /// the user has not seen.
-    func answer(_ option: ClientPrompt.Option) {
-        guard isRunning, let ask = prompt, ask.options.contains(option) else { return }
+    /// Answers the client's open question: `shown` and `serial` are the question the user saw when choosing.
+    /// Nothing is sent unless exactly that question is still open, in the app and on the console; otherwise the card
+    /// updates instead, so a choice never confirms something the user has not seen. `done` learns whether the
+    /// answer really went in (for a menu without numbers only after its delayed Return).
+    @discardableResult
+    func answer(_ option: ClientPrompt.Option, to shown: ClientPrompt, serial: Int, done: ((Bool) -> Void)? = nil) -> Bool {
+        guard isRunning, let ask = prompt, ask == shown, promptSerial == serial, ask.options.contains(option) else {
+            done?(false); return false
+        }
         guard let current = TerminalPromptScanner.scan(terminal), current == ask else {
-            let shown = TerminalPromptScanner.scan(terminal)
-            if shown != nil { promptSerial += 1 }
-            prompt = shown
-            return
+            let now = TerminalPromptScanner.scan(terminal)
+            if now != nil { promptSerial += 1 }
+            prompt = now
+            done?(false); return false
         }
         if let marked = ask.marked, option.key.hasPrefix("pos:"), let target = Int(option.key.dropFirst(4)) {
             terminal.send(txt: String(repeating: target >= marked ? "\u{1b}[B" : "\u{1b}[A", count: abs(target - marked)))
             Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .milliseconds(150))
-                // Return only if the same menu is still there and the mark sits on the chosen line.
-                guard let self, self.isRunning, let now = TerminalPromptScanner.scan(self.terminal),
-                      now.options == ask.options, now.context == ask.context, now.marked == target else { return }
+                // Return only if the same menu of the same occurrence is still there and the mark sits on the chosen line.
+                guard let self, self.isRunning, self.promptSerial == serial, let now = TerminalPromptScanner.scan(self.terminal),
+                      now.options == ask.options, now.context == ask.context, now.marked == target else { done?(false); return }
                 self.terminal.send(txt: "\r")
+                done?(true)
             }
         } else {
             terminal.send(txt: option.key)
+            done?(true)
         }
         justAnswered = (ask, Date())
         prompt = nil
+        return true
     }
 
     /// True while a message that was just pasted still waits for its Return.
@@ -344,8 +361,9 @@ enum LaunchError: LocalizedError {
         let cursor = screen.getCursorLocation()
         guard (1...4).contains(cursor.x), let row = screen.getLine(row: cursor.y),
               TerminalPromptScanner.isInputPrompt(row.translateToString(trimRight: true, startCol: 0, endCol: cursor.x)) else { return false }
+        // The word joiner stays: it keeps typed text from passing for one of the app's headers (RelayedMessage.neutral).
         let clean = String(String.UnicodeScalarView(text.unicodeScalars.filter {
-            !CharacterSet.controlCharacters.contains($0) || $0 == "\n" || $0 == "\t"
+            !CharacterSet.controlCharacters.contains($0) || $0 == "\n" || $0 == "\t" || $0 == "\u{2060}"
         }))
         guard !clean.isEmpty else { return false }
         pendingSubmit = Date()

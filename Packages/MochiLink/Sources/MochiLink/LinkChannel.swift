@@ -13,8 +13,10 @@ public final class LinkChannel: @unchecked Sendable {
     private let cloud: CloudLink?
     public var onCloudAvailability: ((Bool) -> Void)?
     public var onMessage: ((Frame) -> Void)?
-    /// True while the direct connection is up.
+    /// True while the direct connection is up (on the phone: once the Mac proved the pairing on it).
     public var onDirect: ((Bool) -> Void)?
+    /// The phone opened a direct connection that waits for the Mac's first genuine frame: say hello on it.
+    public var onOpen: (() -> Void)?
     public var onTokenChange: ((Data?) -> Void)? {
         didSet { cloud?.onTokenChange = onTokenChange }
     }
@@ -54,13 +56,19 @@ public final class LinkChannel: @unchecked Sendable {
             server.onFrame = { [weak self] data in self?.receive(data) ?? false }
             server.onChange = { [weak self] up in DispatchQueue.main.async { self?.onDirect?(up) } }
         case .client(let client):
-            client.onFrame = { [weak self] in self?.receive($0) }
+            client.onFrame = { [weak self] in self?.receive($0) ?? false }
             client.onChange = { [weak self] up in DispatchQueue.main.async { self?.onDirect?(up) } }
+            client.onOpen = { [weak self] in DispatchQueue.main.async { self?.onOpen?() } }
         }
     }
 
     public var usesCloud: Bool { cloud != nil }
     public var direct: Bool { local.connected }
+    /// The phone has a direct connection open, proved or not yet.
+    public var linked: Bool {
+        if case .client(let client) = local { return client.open }
+        return local.connected
+    }
 
     public func start() {
         switch local {
@@ -77,7 +85,7 @@ public final class LinkChannel: @unchecked Sendable {
         }
     }
 
-    /// Sends a message: directly if the other side is connected, otherwise through iCloud.
+    /// Sends a message: directly if the other side is connected (and proved it), otherwise also through iCloud.
     /// Throws only if it could not be sealed; a message without any way is reported as false.
     @discardableResult
     public func send(_ message: LinkMessage) async throws -> Bool {

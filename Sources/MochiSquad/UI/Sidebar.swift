@@ -167,6 +167,7 @@ struct Sidebar: View {
     let addProject: () -> Void
     let removeProject: (URL) -> Void
     let newAgent: () -> Void
+    let editAgent: (Agent) -> Void
     let hide: () -> Void
 
     @EnvironmentObject private var settings: SettingsStore
@@ -179,13 +180,26 @@ struct Sidebar: View {
     @State private var showArchive = false
     @State private var hovered: UUID?
     @State private var confirmRemoval = false
+    @EnvironmentObject private var routines: RoutineStore
+    @EnvironmentObject private var nav: Navigation
+    /// Groups folded shut in the list.
+    @State private var folded = Set<String>()
+    /// The list shows the archive instead of the squad.
+    @State private var archiveOpen = false
+    /// New chat, archive and delete wait for a yes in a sheet that says what happens.
+    @State private var asking: AgentAction?
+    /// Naming a new group for this agent, or renaming this group.
+    @State private var groupFor: Agent?
+    @State private var renaming: String?
+    @State private var groupName = ""
 
     private var members: [Agent] { agents.agents(in: project) }
     private var crew: [Agent] { members.filter { !$0.isCoordinator } }
     private func matches(_ text: String) -> Bool { search.isEmpty || text.localizedCaseInsensitiveContains(search) }
     /// Chats that belong to no agent (for example held directly in the terminal).
     private var archive: [ChatEntry] {
-        let known = Set(members.flatMap(\.journals))
+        // Archived agents keep their chats: they are not "more chats" of nobody.
+        let known = Set(agents.all(in: project).flatMap(\.journals))
         return chats.entries.filter { !known.contains($0.path) && matches($0.title) }
     }
 
@@ -195,6 +209,7 @@ struct Sidebar: View {
                 projectMenu
                 Spacer(minLength: 6)
                 tool("magnifyingglass", t("Search", "Suchen"), active: searching) { searching.toggle(); if !searching { search = "" } }
+                tool("archivebox", t("Archive", "Archiv"), active: archiveOpen) { archiveOpen.toggle() }
                 tool("sidebar.left", t("Hide chat list", "Chatliste ausblenden"), action: hide)
             }.padding(.leading, 16).padding(.trailing, 10).frame(height: 52)
             if searching {
@@ -204,6 +219,7 @@ struct Sidebar: View {
                 }.padding(.horizontal, 11).frame(height: 34).field().padding(.horizontal, 12).padding(.bottom, 8)
             }
             ScrollView {
+                if archiveOpen { archiveList } else {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     if !crew.isEmpty, matches("Squad") {
                         Button { selection = .team; showProcesses = false } label: {
@@ -213,13 +229,15 @@ struct Sidebar: View {
                             }
                         }.buttonStyle(.press)
                     }
-                    ForEach(members.filter { matches($0.name + " " + $0.jobTitle) }) { agent in
-                        Button { selection = .agent(agent.id); showProcesses = false } label: {
-                            AgentRow(agent: agent, session: manager.liveSession(for: agent.id),
-                                     chosen: selection == .agent(agent.id) && !showProcesses, hovered: hovered == agent.id)
-                        }.buttonStyle(.press)
-                            .modifier(TourMark(step: agent.isCoordinator ? .coordinator : nil))
-                            .onHover { inside in hovered = inside ? agent.id : (hovered == agent.id ? nil : hovered) }
+                    ForEach(members.filter { $0.group == nil && matches($0.name + " " + $0.jobTitle) }) { agent in agentButton(agent) }
+                    ForEach(agents.groups(in: project), id: \.self) { group in
+                        let inside = members.filter { $0.group == group && matches($0.name + " " + $0.jobTitle + " " + group) }
+                        if !inside.isEmpty {
+                            groupHeader(group, count: inside.count)
+                            if !folded.contains(group) || !search.isEmpty {
+                                ForEach(inside) { agent in agentButton(agent).padding(.leading, 10) }
+                            }
+                        }
                     }
                     if crew.isEmpty && search.isEmpty {
                         Button(action: newAgent) {
@@ -254,8 +272,204 @@ struct Sidebar: View {
                         }
                     }
                 }.padding(.horizontal, 10).padding(.bottom, 14)
+                }
             }
         }.frame(maxHeight: .infinity, alignment: .top).background(Desk.canvas)
+        .sheet(item: $asking) { action in AgentActionSheet(action: action, perform: { perform(action) }).dialogStyle() }
+        .alert(groupFor != nil ? t("New group", "Neue Gruppe") : t("Rename group", "Gruppe umbenennen"),
+               isPresented: Binding(get: { groupFor != nil || renaming != nil }, set: { if !$0 { groupFor = nil; renaming = nil } })) {
+            TextField(t("For example Facebook", "Zum Beispiel Facebook"), text: $groupName)
+            Button(t("Cancel", "Abbrechen"), role: .cancel) { groupFor = nil; renaming = nil }
+            Button(groupAction) {
+                if let agent = groupFor { agents.setGroup(agent.id, groupName) }
+                else if let old = renaming { agents.renameGroup(old, to: groupName, in: project, merge: true) }
+                groupFor = nil; renaming = nil
+            }.disabled(groupProblem != nil)
+        } message: {
+            Text([groupProblem, groupFor.map { t("\($0.name) goes into it. Members of a group know what the others worked on last, also when one of them may do more than another.",
+                                                  "\($0.name) kommt hinein. Mitglieder einer Gruppe wissen, woran die anderen zuletzt gearbeitet haben, auch wenn einer mehr darf als ein anderer.") }]
+                .compactMap { $0 }.joined(separator: "\n\n"))
+        }
+    }
+
+    // MARK: Group names
+
+    /// Agents, groups and "@all" share one namespace in the squad chat (AgentStore.checkGroup).
+    private var groupCheck: AgentStore.GroupCheck { agents.checkGroup(groupName, in: project, renaming: renaming) }
+
+    /// The button says what happens: create, join an existing group, rename, or merge two groups.
+    private var groupAction: String {
+        if case .existing(let other) = groupCheck {
+            return groupFor != nil ? t("Join “\(other)”", "„\(other)“ beitreten") : t("Merge with “\(other)”", "Mit „\(other)“ zusammenführen")
+        }
+        return groupFor != nil ? t("Create", "Anlegen") : t("Rename", "Umbenennen")
+    }
+
+    /// Why the typed name cannot be used, or nil.
+    private var groupProblem: String? {
+        switch groupCheck {
+        case .ok: return nil
+        case .empty: return t("Type a name for the group.", "Gib der Gruppe einen Namen.")
+        case .unusable: return t("Pick another name: without @ and not a word like “all”, which calls the whole squad.",
+                                 "Wähle einen anderen Namen: ohne @ und kein Wort wie „alle“, das den ganzen Squad ruft.")
+        case .agentName(let name): return t("“\(name)” is an agent's name: @\(name) must call only that agent. Pick another name for the group.",
+                                            "„\(name)“ ist der Name eines Agenten: @\(name) soll nur diesen Agenten rufen. Wähle einen anderen Gruppennamen.")
+        case .existing(let other):
+            // Joining a group under another spelling of its name is fine; a name that only starts like it is not.
+            let same = AgentStore.groupName(groupName).map { $0.compare(other, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame } == true
+            if groupFor != nil { return same ? nil : t("Too close to the group “\(other)”: @ could not tell them apart.", "Zu nah an der Gruppe „\(other)“: @ könnte sie nicht unterscheiden.") }
+            // Renaming onto another group is allowed as a merge, which the button says in so many words.
+            return nil
+        }
+    }
+
+    // MARK: Agents, groups and the archive
+
+    private func agentButton(_ agent: Agent) -> some View {
+        Button { selection = .agent(agent.id); showProcesses = false } label: {
+            AgentRow(agent: agent, session: manager.liveSession(for: agent.id),
+                     chosen: selection == .agent(agent.id) && !showProcesses, hovered: hovered == agent.id)
+        }.buttonStyle(.press)
+            .modifier(TourMark(step: agent.isCoordinator ? .coordinator : nil))
+            .onHover { inside in hovered = inside ? agent.id : (hovered == agent.id ? nil : hovered) }
+            .contextMenu { agentMenu(agent) }
+    }
+
+    /// Right click on an agent: what is done with it most often first, archiving last.
+    @ViewBuilder private func agentMenu(_ agent: Agent) -> some View {
+        Button(t("New chat …", "Neuer Chat …")) { asking = .fresh(agent) }
+        Button(t("Edit …", "Bearbeiten …")) { editAgent(agent) }
+        Button(t("Schedule as routine …", "Als Routine einplanen …")) { nav.routineDraft = RoutineDraft(agent: agent.id, task: "") }
+        if !agent.isCoordinator {
+            Divider()
+            Menu(t("Group", "Gruppe")) {
+                Button(t("New group …", "Neue Gruppe …")) { groupName = ""; groupFor = agent }
+                let groups = agents.groups(in: project)
+                if !groups.isEmpty { Divider() }
+                ForEach(groups, id: \.self) { group in
+                    Button { agents.setGroup(agent.id, group) } label: {
+                        if agent.group == group { Label(group, systemImage: "checkmark") } else { Text(group) }
+                    }
+                }
+                if agent.group != nil {
+                    Divider()
+                    Button(t("Take out of the group", "Aus der Gruppe nehmen")) { agents.setGroup(agent.id, nil) }
+                }
+            }
+            let others = members.filter { $0.id != agent.id && !$0.isCoordinator }
+            Menu(manager.sharing.contains(agent.id) ? t("Passing knowledge on …", "Wissen wird weitergegeben …") : t("Pass knowledge to", "Wissen weitergeben an")) {
+                ForEach(others) { other in
+                    // Who may not take it (more rights than this agent) is shown, but greyed out, with the reason.
+                    let problem = manager.shareProblem(from: agent, to: other)
+                    Button(problem == nil ? other.name : t("\(other.name) (may do more)", "\(other.name) (darf mehr)")) {
+                        Task { if let problem = await manager.shareKnowledge(from: agent, to: other) { manager.notice = problem } }
+                    }.disabled(problem != nil).help(problem ?? "")
+                }
+            }.disabled(others.isEmpty || manager.latestConversation(of: agent) == nil || manager.sharing.contains(agent.id))
+        }
+        if let live = manager.liveSession(for: agent.id), live.working {
+            Button(t("Stop", "Stoppen")) { manager.close(live) }
+        }
+        if !agent.isCoordinator {
+            Divider()
+            Button(t("Archive …", "Archivieren …")) { asking = .archive(agent) }
+        }
+    }
+
+    /// A group: a heading that folds its members away. In the squad chat "@group" addresses all of them.
+    private func groupHeader(_ group: String, count: Int) -> some View {
+        // While searching, every group stays open so no match hides; the heading then does not pretend to fold.
+        let open = !folded.contains(group) || !search.isEmpty
+        return Button { if folded.remove(group) == nil { folded.insert(group) } } label: {
+            HStack(spacing: 6) {
+                Text(group + " · \(count)").font(.system(size: 12.5, weight: .medium)).lineLimit(1)
+                Image(systemName: open ? "chevron.down" : "chevron.right").font(.system(size: 9.5, weight: .semibold)).accessibilityHidden(true)
+                Spacer(minLength: 0)
+            }.foregroundStyle(Desk.dim).contentShape(Rectangle())
+        }.buttonStyle(.press).disabled(!search.isEmpty).padding(.horizontal, 10).padding(.top, 14).padding(.bottom, 4)
+        .accessibilityLabel(t("Group \(group), \(count) members", "Gruppe \(group), \(count) Mitglieder"))
+        .accessibilityValue(open ? t("expanded", "aufgeklappt") : t("collapsed", "zugeklappt"))
+        .help(search.isEmpty ? "" : t("Groups stay open while you search.", "Beim Suchen bleiben Gruppen offen."))
+        .contextMenu {
+            Button(t("Rename group …", "Gruppe umbenennen …")) { groupName = group; renaming = group }
+            Button(t("Dissolve group", "Gruppe auflösen")) { agents.renameGroup(group, to: nil, in: project) }
+        }
+    }
+
+    /// The archive in place of the list: archived agents, or a word on how to get one there.
+    private var archiveList: some View {
+        let all = agents.archived(in: project)
+        let stored = all.filter { matches($0.name + " " + $0.jobTitle) }
+        return LazyVStack(alignment: .leading, spacing: 2) {
+            Text(t("Archive", "Archiv")).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Desk.dim)
+                .padding(.horizontal, 10).padding(.top, 6).padding(.bottom, 4)
+            if stored.isEmpty, !all.isEmpty {
+                // A search without a hit is not an empty archive.
+                Text(t("No archived agent matches “\(search)”.", "Kein archivierter Agent passt zu „\(search)“."))
+                    .font(.system(size: 12.5)).foregroundStyle(Desk.dim).padding(.horizontal, 10).fixedSize(horizontal: false, vertical: true)
+            } else if stored.isEmpty {
+                Text(t("Nothing archived. Right-click an agent and choose “Archive” to put it here without deleting it.",
+                       "Noch nichts archiviert. Rechtsklick auf einen Agenten › „Archivieren“ legt ihn hier ab, ohne ihn zu löschen."))
+                    .font(.system(size: 12.5)).foregroundStyle(Desk.dim).padding(.horizontal, 10).fixedSize(horizontal: false, vertical: true)
+            } else {
+                ForEach(stored) { agent in archivedRow(agent) }
+                Text(t("Click an agent to bring it back or delete it.", "Klick auf einen Agenten, um ihn zurückzuholen oder zu löschen."))
+                    .font(.system(size: 12)).foregroundStyle(Desk.faint).padding(.horizontal, 10).padding(.top, 8)
+            }
+        }.padding(.horizontal, 10).padding(.bottom, 14)
+    }
+
+    /// An archived agent: a click or a right click offers to bring it back or to delete.
+    private func archivedRow(_ agent: Agent) -> some View {
+        Menu { archivedMenu(agent) } label: {
+            HStack(spacing: 10) {
+                MochiAvatar(key: agent.avatar, size: 26).saturation(0).opacity(0.7)
+                Text(agent.name).font(.system(size: 13)).foregroundStyle(Desk.dim).lineLimit(1)
+                Spacer(minLength: 0)
+            }.padding(.horizontal, 10).frame(height: 36).contentShape(Rectangle())
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+        .contextMenu { archivedMenu(agent) }
+    }
+
+    @ViewBuilder private func archivedMenu(_ agent: Agent) -> some View {
+        Button(t("Bring back", "Zurückholen")) { agents.setArchived(agent.id, false) }
+        Divider()
+        Button(t("Delete chats …", "Chats löschen …")) { asking = .trash(agent) }
+            .disabled(agent.journals.isEmpty && (agent.archivedJournals ?? []).isEmpty && (agent.routineJournals ?? []).isEmpty)
+        Button(t("Delete agent …", "Agent löschen …"), role: .destructive) { asking = .delete(agent) }
+    }
+
+    private func perform(_ action: AgentAction) {
+        switch action {
+        case .fresh(let agent):
+            if let problem = manager.freshChat(agent) { manager.notice = problem }
+            selection = .agent(agent.id); showProcesses = false
+        case .archive(let agent):
+            manager.archive(agent)
+            if selection == .agent(agent.id) { selection = agents.coordinator(in: project).map { .agent($0.id) } }
+        case .trash(let agent):
+            let result = manager.trashChats(of: agent)
+            // Said when not everything went: what another agent still lists stays, and what could not be moved can be tried again.
+            var parts = [String]()
+            if result.failed > 0 {
+                parts.append(t("\(result.failed) of \(agent.name)'s chats could not be moved to the Trash, for example because a drive is not connected. They stay listed; try again later.",
+                               "\(result.failed) Chats von \(agent.name) ließen sich nicht in den Papierkorb legen, zum Beispiel weil eine Festplatte fehlt. Sie bleiben aufgeführt; versuch es später noch einmal."))
+            }
+            if result.kept > 0 {
+                parts.append(t("\(result.kept) chats also belong to another agent and stay where they are.",
+                               "\(result.kept) Chats gehören auch zu einem anderen Agenten und bleiben, wo sie sind."))
+            }
+            if !parts.isEmpty { manager.notice = parts.joined(separator: " ") }
+        case .delete(let agent):
+            remove(agent)
+        }
+    }
+
+    private func remove(_ agent: Agent) {
+        if let live = manager.liveSession(for: agent.id) { manager.close(live) }
+        routines.removeRoutines(of: [agent.id])
+        agents.remove(agent)
     }
 
     private var teamPreview: String {
@@ -391,5 +605,138 @@ private struct AgentRow: View {
                     }
                 }
         }
+    }
+}
+
+/// What a right click asks before it happens.
+enum AgentAction: Identifiable {
+    case fresh(Agent), archive(Agent), trash(Agent), delete(Agent)
+    var agent: Agent { switch self { case .fresh(let a), .archive(let a), .trash(let a), .delete(let a): return a } }
+    var id: String {
+        switch self {
+        case .fresh: return "fresh" + agent.id.uuidString
+        case .archive: return "archive" + agent.id.uuidString
+        case .trash: return "trash" + agent.id.uuidString
+        case .delete: return "delete" + agent.id.uuidString
+        }
+    }
+}
+
+/// The sheet before a new chat, archiving or deleting: the agent, one line on what happens, three points on what it
+/// means, and the two buttons. A red mark where something leaves the squad, a red button where it cannot be undone.
+private struct AgentActionSheet: View {
+    let action: AgentAction
+    let perform: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    private struct Point: Identifiable { let icon, title, text: String; var id: String { title } }
+
+    private var name: String { action.agent.name }
+    private var warns: Bool { if case .fresh = action { return false } else { return true } }
+    private var final: Bool { switch action { case .trash, .delete: return true; default: return false } }
+
+    private var title: String {
+        switch action {
+        case .fresh: return t("New chat with \(name)", "Neuer Chat mit \(name)")
+        case .archive: return t("Archive \(name)?", "\(name) archivieren?")
+        case .trash: return t("Delete \(name)'s chats?", "Chats von \(name) löschen?")
+        case .delete: return t("Delete \(name) for good?", "\(name) endgültig löschen?")
+        }
+    }
+
+    private var subtitle: String {
+        switch action {
+        case .fresh: return t("A fresh start, without the old conversation.", "Ein frischer Start, ohne das alte Gespräch.")
+        case .archive: return t("\(name) is put away, nothing is deleted.", "\(name) wird weggelegt, gelöscht wird nichts.")
+        case .trash: return t("The chat histories go to the Trash.", "Die Verläufe kommen in den Papierkorb.")
+        case .delete: return t("This cannot be undone.", "Das lässt sich nicht rückgängig machen.")
+        }
+    }
+
+    private var points: [Point] {
+        switch action {
+        case .fresh: return [
+            Point(icon: "bolt.fill", title: t("Faster and cheaper", "Schneller und sparsamer"),
+                  text: t("Long chats slow \(name) down and use more of your plan.", "Lange Chats machen \(name) langsamer und verbrauchen mehr vom Abo.")),
+            Point(icon: "person.crop.circle.badge.checkmark", title: t("Everything else stays", "Alles andere bleibt"),
+                  text: t("Name, role, rights, routines and memory.", "Name, Rolle, Rechte, Routinen und Gedächtnis.")),
+            Point(icon: "tray.full", title: t("Nothing is lost", "Nichts geht verloren"),
+                  text: t("The old chat stays under “More chats” in the list.", "Der alte Chat bleibt in der Liste unter „Weitere Chats“."))]
+        case .archive: return [
+            Point(icon: "pause.circle.fill", title: t("Takes a break", "Macht Pause"),
+                  text: t("Its session ends and its routines pause.", "Seine Sitzung endet, seine Routinen pausieren.")),
+            Point(icon: "bubble.left.and.exclamationmark.bubble.right", title: t("Out of reach", "Nicht mehr erreichbar"),
+                  text: t("Not in the squad chat or its group, and Mochi gives it no tasks.", "Nicht im Squad-Chat oder seiner Gruppe, und Mochi gibt ihm keine Aufträge.")),
+            Point(icon: "archivebox", title: t("Back at any time", "Jederzeit zurück"),
+                  text: t("With the archive symbol at the top of the list, chats and settings included.", "Über das Archiv-Symbol oben in der Liste, mit Chats und Einstellungen."))]
+        case .trash: return [
+            Point(icon: "trash", title: t("Chats go to the Trash", "Chats in den Papierkorb"),
+                  text: t("The chat histories of \(name), those of its routine runs included. The routines' run log stays, and so does a chat another agent still lists.",
+                          "Die Verläufe von \(name), auch die seiner Routine-Läufe. Das Ablaufprotokoll der Routinen bleibt, ebenso ein Chat, den noch ein anderer Agent führt.")),
+            Point(icon: "arrow.uturn.backward", title: t("Still in the Trash", "Noch im Papierkorb"),
+                  text: t("Until you empty it, you can get them back from there.", "Bis du ihn leerst, kannst du sie von dort zurückholen.")),
+            Point(icon: "person.fill", title: t("\(name) stays", "\(name) bleibt"),
+                  text: t("In the archive, with name, role and settings.", "Im Archiv, mit Name, Rolle und Einstellungen."))]
+        case .delete: return [
+            Point(icon: "person.fill.xmark", title: t("Agent and routines are removed", "Agent und Routinen werden entfernt"),
+                  text: t("\(name) cannot be brought back afterwards.", "\(name) lässt sich danach nicht zurückholen.")),
+            Point(icon: "tray.full", title: t("Chats stay readable", "Chats bleiben lesbar"),
+                  text: t("Under “More chats”, unless you delete them first.", "Unter „Weitere Chats“, außer du löschst sie vorher.")),
+            Point(icon: "brain", title: t("Memory stays", "Gedächtnis bleibt"),
+                  text: t("What \(name) saved in Mochi Memory remains.", "Was \(name) in Mochi Memory gespeichert hat, bleibt."))]
+        }
+    }
+
+    private var actionTitle: String {
+        switch action {
+        case .fresh: return t("Start new chat", "Neu beginnen")
+        case .archive: return t("Archive", "Archivieren")
+        case .trash: return t("Move to the Trash", "In den Papierkorb")
+        case .delete: return t("Delete for good", "Endgültig löschen")
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            HStack(spacing: 14) {
+                MochiAvatar(key: action.agent.avatar, size: 48).accessibilityHidden(true)
+                    .overlay(alignment: .bottomTrailing) {
+                        if warns {
+                            Image(systemName: "exclamationmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(.white)
+                                .frame(width: 20, height: 20).background(Desk.danger, in: Circle())
+                                .overlay { Circle().strokeBorder(Desk.dialog, lineWidth: 2.5) }
+                                .offset(x: 5, y: 5).accessibilityHidden(true)
+                        }
+                    }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.system(size: 17, weight: .semibold))
+                    Text(subtitle).font(.system(size: 13)).foregroundStyle(final ? Desk.danger : Desk.dim)
+                }
+            }
+            VStack(alignment: .leading, spacing: 14) {
+                ForEach(points) { point in
+                    HStack(alignment: .top, spacing: 12) {
+                        Image(systemName: point.icon).font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(final ? Desk.danger : Desk.accent).frame(width: 20).accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(point.title).font(.system(size: 13.5, weight: .semibold))
+                            Text(point.text).font(.system(size: 12.5)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+            }
+            .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+            .background(Desk.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            HStack(spacing: 10) {
+                Spacer()
+                Button(t("Cancel", "Abbrechen")) { dismiss() }.buttonStyle(.pill).keyboardShortcut(.cancelAction)
+                if final {
+                    Button(actionTitle) { dismiss(); perform() }.buttonStyle(.dangerPill)
+                } else {
+                    Button(actionTitle) { dismiss(); perform() }.buttonStyle(.primaryPill).keyboardShortcut(.defaultAction)
+                }
+            }
+        }
+        .padding(24).frame(width: 420)
     }
 }

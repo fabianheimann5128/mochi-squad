@@ -82,24 +82,63 @@ import Testing
         let client = LocalClient(tag: pairing.tag)
         let phone = Sealer(pairing: pairing, side: .phone)
         let replies = Received()
-        client.onFrame = { data in if let frame = try? phone.open(data) { replies.add(frame.message) } }
+        client.onFrame = { data in
+            guard let frame = try? phone.open(data) else { return false }
+            replies.add(frame.message)
+            return true
+        }
         client.start(endpoint: endpoint)
-        try await wait { client.connected }
-        #expect(client.send(try phone.seal(.hello(device: "iPhone", app: "1.0"))))
+        try await wait { client.open }
+        // Open, but the Mac has not proved itself yet: not connected, and a frame written now does not count as sent.
+        #expect(!client.connected)
+        #expect(!client.send(try phone.seal(.hello(device: "iPhone", app: "1.0"))))
         try await wait { server.connected }
         #expect(received.all == [.hello(device: "iPhone", app: "1.0")])
         #expect(server.send(try mac.seal(.welcome(mac: "Mac", owner: "Alex"))))
         try await wait { !replies.all.isEmpty }
         #expect(replies.all == [.welcome(mac: "Mac", owner: "Alex")])
+        try await wait { client.connected }
+        #expect(client.send(try phone.seal(.refresh)))
 
         // A stranger with another key is dropped and never counts as connected.
         let stranger = LocalClient(tag: pairing.tag)
         stranger.start(endpoint: endpoint)
-        try await wait { stranger.connected }
+        try await wait { stranger.open }
         stranger.send(try Sealer(pairing: Pairing(name: "Other"), side: .phone).seal(.refresh))
-        try await wait { !stranger.connected }
-        #expect(received.all.count == 1)
+        try await wait { !stranger.open }
+        #expect(!stranger.connected)
+        #expect(received.all == [.hello(device: "iPhone", app: "1.0"), .refresh])
         stranger.stop(); client.stop(); server.stop()
+    }
+
+    /// Something that accepts connections but never speaks with the pairing's key is no Mac: the phone does not show
+    /// "same Wi-Fi", does not count what it writes there as sent, and drops the connection after a while.
+    @Test func anOpenPortIsNoMacUntilItProvesThePairing() async throws {
+        let listener = try NWListener(using: .tcp)
+        let silent = Received()
+        listener.newConnectionHandler = { connection in
+            connection.start(queue: .global())
+            silent.add(.refresh)
+        }
+        let ready = Received()
+        listener.stateUpdateHandler = { if case .ready = $0 { ready.add(.refresh) } }
+        listener.start(queue: .global())
+        try await wait { !ready.all.isEmpty }
+        defer { listener.cancel() }
+        let endpoint = NWEndpoint.hostPort(host: "127.0.0.1", port: try #require(listener.port))
+        let pairing = Pairing(name: "Mac")
+        let client = LocalClient(tag: pairing.tag, confirmWithin: 1)
+        let changes = Received()
+        client.onChange = { up in if up { changes.add(.refresh) } }
+        client.onFrame = { _ in false }
+        client.start(endpoint: endpoint)
+        try await wait { client.open }
+        #expect(!client.connected)
+        #expect(!client.send(try Sealer(pairing: pairing, side: .phone).seal(.hello(device: "iPhone", app: "1.0"))))
+        // No genuine frame within the time: dropped (and tried again later); it never counted as connected.
+        try await wait { !client.open }
+        #expect(changes.all.isEmpty && !silent.all.isEmpty)
+        client.stop()
     }
 
     @Test func linkWithoutICloudWorksDirectly() async throws {
@@ -134,8 +173,48 @@ final class Received: @unchecked Sendable {
         #expect(answer.message == .answer(approval: "a1b2", option: "1"))
         let routine = try mac.open(try phone.seal(.saveRoutine(task: "Report", hour: 8, minute: 30, days: [1, 5])))
         #expect(routine.message == .saveRoutine(task: "Report", hour: 8, minute: 30, days: [1, 5]))
-        // Long questions are cut, so a frame stays small.
-        #expect(Approval(id: "x", agent: "A", avatar: "", permission: false, context: String(repeating: "a", count: 9000), options: []).context.count == 2000)
+        // A routine names the squad it was made for; a receipt confirms a message.
+        let named = try mac.open(try phone.seal(.saveRoutine(task: "Report", hour: 8, minute: 30, days: [], squad: "Shop")))
+        #expect(named.message == .saveRoutine(task: "Report", hour: 8, minute: 30, days: [], squad: "Shop"))
+        let id = UUID()
+        #expect(try phone.open(try mac.seal(.receipt(chat: id, read: true))).message == .receipt(chat: id, read: true))
+        // An older phone's routine, without a squad, still reads.
+        let old = #"{"saveRoutine":{"task":"Report","hour":8,"minute":30,"days":[1]}}"#
+        #expect(try JSONDecoder().decode(LinkMessage.self, from: Data(old.utf8)) == .saveRoutine(task: "Report", hour: 8, minute: 30, days: [1]))
+        // Long questions are cut, so a frame stays small, and say so: the phone then does not offer to decide on them.
+        let long = Approval(id: "x", agent: "A", avatar: "", permission: false, context: String(repeating: "a", count: 9000), options: [])
+        #expect(long.context.count == Approval.maxContext && long.shortened == true && !long.complete)
+        let whole = Approval(id: "y", agent: "A", avatar: "", permission: false, context: String(repeating: "a", count: 2500), options: [])
+        #expect(whole.context.count == 2500 && whole.complete)
+        // An older Mac cut at 2,000 characters without saying so: such a question counts as shortened.
+        let older = #"{"id":"z","agent":"A","avatar":"","permission":true,"context":"\#(String(repeating: "b", count: 2000))","options":[],"time":0}"#
+        let decoded = try JSONDecoder().decode(Approval.self, from: Data(older.utf8))
+        #expect(decoded.shortened == nil && !decoded.complete)
+    }
+
+    /// Newer fields are optional both ways: a Mac or phone of the previous version reads them and is read.
+    @Test func newerFieldsKeepOlderPeersReading() throws {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .millisecondsSince1970
+        let welcome = try decoder.decode(LinkMessage.self, from: Data(#"{"welcome":{"mac":"Mac","owner":"Alex"}}"#.utf8))
+        #expect(welcome == .welcome(mac: "Mac", owner: "Alex", inbox: nil))
+        let receipt = try decoder.decode(LinkMessage.self, from: Data(#"{"receipt":{"chat":"9A6B1C52-4D3E-4F5A-8B7C-1D2E3F4A5B6C","read":true}}"#.utf8))
+        #expect(receipt == .receipt(chat: UUID(uuidString: "9A6B1C52-4D3E-4F5A-8B7C-1D2E3F4A5B6C")!, read: true, refused: nil))
+        let line = try decoder.decode(ChatLine.self, from: Data(#"{"id":"9A6B1C52-4D3E-4F5A-8B7C-1D2E3F4A5B6C","kind":"user","from":"","text":"Hi","time":0}"#.utf8))
+        #expect(line.squad == nil && line.text == "Hi")
+        let team = try decoder.decode(TeamSnapshot.self, from: Data(#"{"project":"Shop","coordinator":"Mochi","members":[],"routines":[],"time":0}"#.utf8))
+        #expect(team.squad == nil)
+        // The new fields travel and come back.
+        let pairing = Pairing(name: "Mac")
+        let mac = Sealer(pairing: pairing, side: .mac), phone = Sealer(pairing: pairing, side: .phone)
+        let bound = ChatLine(kind: .user, from: "", text: "Report", squad: SquadID.of(path: "/tmp/A/Shop"))
+        #expect(try mac.open(try phone.seal(.chat(bound))).message == .chat(bound))
+        let save = LinkMessage.saveRoutine(task: "Report", hour: 8, minute: 0, days: [], squad: "Shop", squadID: bound.squad)
+        #expect(try mac.open(try phone.seal(save)).message == save)
+        #expect(try phone.open(try mac.seal(.welcome(mac: "Mac", owner: "Alex", inbox: true))).message == .welcome(mac: "Mac", owner: "Alex", inbox: true))
+        // Two squads with the same folder name have different ids; the same folder always the same one.
+        #expect(SquadID.of(path: "/tmp/A/Shop") != SquadID.of(path: "/tmp/B/Shop"))
+        #expect(SquadID.of(path: "/tmp/A/Shop") == SquadID.of(path: "/tmp/A/./Shop"))
     }
 
     @Test func spokenTextKeepsOnlyTheWords() {

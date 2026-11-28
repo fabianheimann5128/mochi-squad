@@ -3,6 +3,7 @@ import json
 import os
 import re
 import shutil
+import stat
 from pathlib import Path
 
 APP_NAME = "Mochi Squad"
@@ -59,6 +60,9 @@ ACCOUNT_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 
 
 HOME_VARIABLE = {"claude": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME"}
+# The client folders as this process found them, before a further plan points the environment elsewhere: they stay
+# behind the sandbox's read lock either way (launcher.relocated_homes).
+ORIGINAL_HOMES = (claude_home(), codex_home())
 
 
 def account_home(account, root=None, provider="codex"):
@@ -73,20 +77,59 @@ def account_home(account, root=None, provider="codex"):
     return Path(root or DATA / "accounts") / provider / account
 
 
+def checked_account_home(account, provider="codex", create=False, data=None):
+    """The folder of an extra subscription, checked from the app data down. Every step below it (accounts, the
+    program, the plan) must be a real folder, never a link: otherwise sign-in, model fetch or removal could land in
+    another place, such as another program's credentials. Missing steps are created only with `create`, each one
+    only after the steps above it passed. None when a step is wrong or missing; ValueError for an invalid id."""
+    if account_home(account, provider=provider) is None:
+        return None
+    data = Path(data or DATA)
+    if create:
+        data.mkdir(parents=True, exist_ok=True)
+    step = data
+    for part in ("accounts", provider, account):
+        step = step / part
+        try:
+            info = os.lstat(step)
+        except FileNotFoundError:
+            if not create:
+                return None
+            try:
+                os.mkdir(step, 0o700)
+            except FileExistsError:
+                pass
+            info = os.lstat(step)
+        # lstat does not follow a link, so a link to a folder is no folder here.
+        if not stat.S_ISDIR(info.st_mode):
+            return None
+    # Once more as a whole: the resolved folder is exactly the expected one.
+    if os.path.realpath(step) != os.path.join(os.path.realpath(data), "accounts", provider, account):
+        return None
+    return step
+
+
 def use_account(account, env=None, provider="codex"):
     """Points the environment at the chosen subscription and creates its folder."""
     env = os.environ if env is None else env
-    home = account_home(account, provider=provider)
-    if home is not None:
-        home.mkdir(parents=True, exist_ok=True)
+    if account_home(account, provider=provider) is not None:
+        home = checked_account_home(account, provider, create=True)
+        if home is None:
+            raise ValueError(t("Invalid subscription.", "Ungültiges Abo."))
         os.chmod(home, 0o700)
         env[HOME_VARIABLE[provider]] = str(home)
     return env
 
 
-def extra_homes(provider):
-    extra = DATA / "accounts" / provider
-    return sorted(p for p in extra.iterdir() if p.is_dir() and ACCOUNT_ID.fullmatch(p.name)) if extra.is_dir() else []
+def extra_homes(provider, data=None):
+    """The folders of a program's extra subscriptions that pass the same check as checked_account_home."""
+    extra = Path(data or DATA) / "accounts" / provider
+    try:
+        names = sorted(os.listdir(extra)) if stat.S_ISDIR(os.lstat(extra.parent).st_mode) and stat.S_ISDIR(os.lstat(extra).st_mode) else []
+    except OSError:
+        return []
+    return [home for name in names if ACCOUNT_ID.fullmatch(name)
+            for home in [checked_account_home(name, provider, data=data)] if home is not None]
 
 
 def codex_homes():

@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Group chat of a project: the user brings in agents with @name, and they answer for everyone to see.
+/// The squad chat of a project: the user brings in agents with @name (or a whole group with @group), and they answer
+/// for everyone to see. Groups have no chat of their own.
 struct TeamChat: View {
     let project: URL
     @Binding var showRail: Bool
@@ -60,6 +61,10 @@ struct TeamChat: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(members) { chip("@" + $0.name, avatar: $0.avatar, job: $0.jobTitle) }
+                        // "@Facebook" brings in the whole group.
+                        // Only groups whose name calls nobody else (an older group named like an agent or "all" calls nobody).
+                        ForEach(agents.groups(in: project).filter { group in !AgentStore.unusable(group) && !members.contains { AgentStore.clash($0.name, group) } },
+                                id: \.self) { chip("@" + $0, avatar: nil, job: t("Group", "Gruppe")) }
                         if members.count > 1 { chip(t("@all", "@alle"), avatar: nil, job: nil) }
                     }.padding(.horizontal, 4)
                 }

@@ -36,6 +36,8 @@ SEEN_DAYS = 14
 DECLINED_SHOWN = 15
 # Each look costs usage: at most this many a day, however much changes.
 MAX_LOOKS = 12
+# Commits taken in per look; more wait for the next one.
+MAX_COMMITS = 10
 
 
 def utcnow():
@@ -112,40 +114,97 @@ def app_signals(data, project):
     return found
 
 
-def git(project, *args):
+def git_run(project, *args):
+    """(exit code, output) of a git command; None if git could not run at all or took too long."""
     try:
         result = subprocess.run(["/usr/bin/git", "-C", project, *args], capture_output=True, text=True, timeout=20,
-                                env=common.clean_child_env())
+                                env=common.clean_child_env(), errors="surrogateescape")
     except (OSError, subprocess.TimeoutExpired):
         return None
-    return result.stdout if result.returncode == 0 else None
+    return result.returncode, result.stdout
+
+
+def git(project, *args):
+    result = git_run(project, *args)
+    return result[1] if result and result[0] == 0 else None
+
+
+# Files of the working tree that are measured one by one; beyond that only their number counts (and says so).
+MAX_FILES = 2000
+
+
+def changed_files(status):
+    """The paths in `git status --porcelain -z`: one entry per file (also inside a new folder), a rename by its new name."""
+    entries = status.split("\0")
+    files, index = [], 0
+    while index < len(entries):
+        entry = entries[index]
+        index += 1
+        if len(entry) < 4:
+            continue
+        files.append(entry[3:])
+        if entry[0] in "RC":
+            index += 1  # the old name of a rename or copy follows as its own entry
+    return files
 
 
 def project_changes(project, since_head=None):
     """New commits (all since `since_head`, at most ten) and the changed files, each as its own signal (git only).
-    Returns (signals, head)."""
+    Returns (signals, head). A git error that may pass (a timeout, a locked repository) keeps the reading point,
+    so no commit is skipped; only a reading point that is no commit any more starts again at the newest one."""
     found = []
     head = (git(project, "rev-parse", "HEAD") or "").strip()
+    tip = head
+    reached = since_head
     if head and head != since_head:
-        log = git(project, "log", "-n", "10", "--format=%H%x09%s", f"{since_head}..HEAD") if since_head else None
-        if log is None:
-            # First look, or history rewritten: only the newest commit.
-            log = git(project, "log", "-1", "--format=%H%x09%s") or ""
-        for line in reversed(log.splitlines()):
-            commit, _, subject = line.partition("\t")
-            if commit:
-                found.append(signal("commit:" + commit, "commit", t(f"New commit in the project: {subject[:160]}",
-                                                                    f"Neuer Commit im Projekt: {subject[:160]}")))
-    status = git(project, "status", "--porcelain")
+        commits = None
+        if since_head:
+            # Only the hashes of the whole span, oldest first; the subjects are read for the ten taken in now.
+            listed = git(project, "rev-list", "--reverse", f"{since_head}..HEAD")
+            if listed is not None:
+                commits = [line for line in listed.splitlines() if line]
+            else:
+                known = git_run(project, "rev-parse", "--verify", "--quiet", f"{since_head}^{{commit}}")
+                if known is None or known[0] == 0:
+                    # The old reading point still exists (or git could not even tell): try again on the next look.
+                    commits = []
+                    head = ""
+        if commits is None:
+            # First look, or the history was rewritten: only the newest commit.
+            commits = [head]
+        taken = commits[:MAX_COMMITS]
+        subjects = {}
+        if taken:
+            log = git(project, "log", "--no-walk=unsorted", "--format=%H%x09%s", *taken)
+            if log is None:
+                taken, head = [], ""  # read again next time
+            else:
+                subjects = dict(line.partition("\t")[::2] for line in log.splitlines() if line)
+        for commit in taken:
+            subject = subjects.get(commit, "")
+            found.append(signal("commit:" + commit, "commit", t(f"New commit in the project: {subject[:160]}",
+                                                                f"Neuer Commit im Projekt: {subject[:160]}")))
+        if head:
+            # Nothing left to read up to HEAD (also after a reset to an older commit), or the ten read now.
+            reached = taken[-1] if len(commits) > MAX_COMMITS else head
+    status = git(project, "status", "--porcelain", "-z", "--untracked-files=all")
     if status:
-        files = [line[3:] for line in status.splitlines() if len(line) > 3]
-        # The line counts change with every further edit of an already changed file, the status lines do not.
-        numbers = git(project, "diff", "HEAD", "--numstat") if head else git(project, "diff", "--numstat")
-        digest = hashlib.sha256((status + "\0" + (numbers or "")).encode("utf-8", "surrogateescape")).hexdigest()[:16]
+        files = changed_files(status)
+        # Line counts and each changed file's size and time: a further edit of an already changed file is new,
+        # also when the counts happen to stay the same, and also inside a folder git does not know yet.
+        numbers = git(project, "diff", "HEAD", "--numstat") if tip else git(project, "diff", "--numstat")
+        stamps = [f"files:{len(files)}"]
+        for name in files[:MAX_FILES]:
+            try:
+                info = (Path(project) / name).stat()
+                stamps.append(f"{name}:{info.st_size}:{info.st_mtime_ns}")
+            except OSError:
+                stamps.append(name)
+        digest = hashlib.sha256("\0".join([status, numbers or "", *stamps]).encode("utf-8", "surrogateescape")).hexdigest()[:16]
         shown = ", ".join(files[:8]) + (" …" if len(files) > 8 else "")
         found.append(signal("dirty:" + digest, "changes", t(f"{len(files)} files changed and not committed: {shown}",
                                                             f"{len(files)} Dateien geändert und nicht committet: {shown}")))
-    return found, head or since_head
+    return found, reached or None
 
 
 def gather(config, data, since, since_head=None):
@@ -198,12 +257,25 @@ def fresh(signals, seen):
 # MARK: The coordinator's look
 
 def declined(data, project=None):
-    """The latest suggestions the user said no to in this project."""
+    """The latest suggestions the user said no to in this project. An answer saved before answers named their squad
+    takes it from the suggestion it answers; one that cannot be placed is left out."""
     answers = common.read_json(Path(data) / "suggestion-answers.json", {})
     if not isinstance(answers, dict):
         return []
+    squads = {}
+    try:
+        for line in (Path(data) / "suggestions.jsonl").read_text(encoding="utf-8", errors="replace").splitlines()[-2000:]:
+            try:
+                item = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(item, dict) and isinstance(item.get("id"), str):
+                squads[item["id"]] = item.get("project")
+    except OSError:
+        pass
+    answers = {key: dict(value, project=value.get("project") or squads.get(key)) for key, value in answers.items() if isinstance(value, dict)}
     noes = [a for a in answers.values() if isinstance(a, dict) and a.get("answer") == "no" and isinstance(a.get("text"), str)
-             and a.get("project") in (None, project)]
+             and a.get("project") == project]
     noes.sort(key=lambda a: str(a.get("time") or ""))
     return [a["text"][:200] for a in noes[-DECLINED_SHOWN:]]
 

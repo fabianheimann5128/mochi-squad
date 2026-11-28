@@ -61,6 +61,8 @@ struct ProcessesView: View {
         let open: () -> Void
         let stop: () -> Void
         @State private var hovered = false
+        /// The latest step from the history, read every two seconds off the main thread.
+        @State private var step: String?
 
         var body: some View {
             let state = ProcessesView.state(of: session)
@@ -77,10 +79,8 @@ struct ProcessesView: View {
                         chip(state)
                     }
                     // What it does at this very moment, read live from its history.
-                    TimelineView(.periodic(from: .now, by: 2)) { _ in
-                        Text(now(state)).font(.system(size: 13.5)).foregroundStyle(state == .waiting ? Desk.warning : Desk.text)
-                            .lineLimit(1)
-                    }
+                    Text(now(state)).font(.system(size: 13.5)).foregroundStyle(state == .waiting ? Desk.warning : Desk.text)
+                        .lineLimit(1)
                     if !session.task.isEmpty, !RelayedMessage.isTeam(session.task), !session.task.hasPrefix(RelayedMessage.appPrefix) {
                         Text(t("Task: ", "Auftrag: ") + session.task.replacingOccurrences(of: "\n", with: " "))
                             .font(.system(size: 12)).foregroundStyle(Desk.faint).lineLimit(1)
@@ -109,6 +109,13 @@ struct ProcessesView: View {
             }
             .onHover { hovered = $0 }
             .opacity(state == .ended ? 0.7 : 1)
+            .task(id: session.id) {
+                while !Task.isCancelled {
+                    let path = session.usage.historyPath
+                    step = await Task.detached(priority: .utility) { Activity.describe(historyPath: path) }.value
+                    try? await Task.sleep(for: .seconds(2))
+                }
+            }
         }
 
         private func now(_ state: ProcessesView.State) -> String {
@@ -118,7 +125,6 @@ struct ProcessesView: View {
                     : t("Waits for your answer to a question", "Wartet auf deine Antwort auf eine Frage")
             case .ended: return t("Finished", "Fertig")
             case .ready, .working:
-                let step = Activity.describe(historyPath: session.usage.historyPath)
                 if state == .ready { return step.map { t("Last: ", "Zuletzt: ") + $0 } ?? t("Ready for the next task", "Bereit für den nächsten Auftrag") }
                 return step ?? t("Getting started …", "Legt los …")
             }

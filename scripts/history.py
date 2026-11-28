@@ -118,31 +118,35 @@ def archived_chats(project, known, data=None):
     """Conversations the app moved out of an agent's chat in this project that no client index lists (a Codex
     history without a database entry, for example). Only history files of the two clients are taken."""
     agents = common.read_json(Path(data or common.DATA) / "agents.json", []) or []
-    items = []
+    candidates = []
     for agent in agents if isinstance(agents, list) else []:
-        if not isinstance(agent, dict) or not isinstance(agent.get("project"), str):
+        if isinstance(agent, dict) and isinstance(agent.get("project"), str) and os.path.realpath(agent["project"]) == project:
+            candidates += agent.get("archivedJournals") or []
+    # Conversations of agents that were deleted: the app keeps their paths per squad, so they stay readable.
+    kept = common.read_json(Path(data or common.DATA) / "kept-chats.json", []) or []
+    for entry in kept if isinstance(kept, list) else []:
+        if isinstance(entry, dict) and isinstance(entry.get("project"), str) and os.path.realpath(entry["project"]) == project:
+            candidates.append(entry.get("path"))
+    items = []
+    for path in candidates:
+        if not isinstance(path, str) or path in known or not path.endswith(".jsonl") or not os.path.isfile(path):
             continue
-        if os.path.realpath(agent["project"]) != project:
+        provider = "codex" if Path(path).name.startswith("rollout-") else "claude"
+        title = ""
+        try:
+            with open(path, "rb") as f:
+                for message in messages(f, provider, {}, True):
+                    if message["role"] == "user":
+                        title = message["text"]
+                        break
+                    if f.tell() > 2 * 1024 * 1024:
+                        break
+        except OSError:
             continue
-        for path in agent.get("archivedJournals") or []:
-            if not isinstance(path, str) or path in known or not path.endswith(".jsonl") or not os.path.isfile(path):
-                continue
-            provider = "codex" if Path(path).name.startswith("rollout-") else "claude"
-            title = ""
-            try:
-                with open(path, "rb") as f:
-                    for message in messages(f, provider, {}, True):
-                        if message["role"] == "user":
-                            title = message["text"]
-                            break
-                        if f.tell() > 2 * 1024 * 1024:
-                            break
-            except OSError:
-                continue
-            known.add(path)
-            items.append(dict(id=Path(path).stem, path=path, provider=provider,
-                              title=" ".join(title.split())[:120] or ("Codex session" if provider == "codex" else "Claude session"),
-                              modified=os.path.getmtime(path)))
+        known.add(path)
+        items.append(dict(id=Path(path).stem, path=path, provider=provider,
+                          title=" ".join(title.split())[:120] or ("Codex session" if provider == "codex" else "Claude session"),
+                          modified=os.path.getmtime(path)))
     return items
 
 

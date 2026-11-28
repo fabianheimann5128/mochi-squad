@@ -64,6 +64,10 @@ struct AppSettings: Codable, Equatable {
     var alwaysAwake: Bool?
     /// Folder of Mochi Memory; nil means ~/Mochi Memory. The Python helpers read it too.
     var memoryFolder: String?
+    /// The Obsidian vault whose other notes agents may read (never change); nil = not allowed, and then agents
+    /// cannot read the vault Mochi Memory lies in at all. The launcher checks it again: only the usable vault
+    /// (canonical path) that holds the memory folder counts.
+    var obsidianNotes: String?
 
     /// Display name of the user in briefings; a neutral fallback while setup is missing.
     var owner: String { ownerName.trimmingCharacters(in: .whitespaces).isEmpty ? t("the user", "dem Nutzer") : ownerName }
@@ -125,15 +129,20 @@ struct AppSettings: Codable, Equatable {
     func accounts(for provider: Provider) -> [Account] { accounts.filter { $0.program == provider } }
 
     func addAccount(named name: String, provider: Provider = .codex) -> Account {
-        let account = Account(id: Account.makeID(from: name), name: name, provider: provider)
+        // A random part keeps ids apart; one that is taken anyway is drawn again.
+        var id = Account.makeID(from: name)
+        while accounts.contains(where: { $0.id == id }) { id = Account.makeID(from: name) }
+        let account = Account(id: id, name: name, provider: provider)
         value.accounts = accounts + [account]
         return account
     }
 
     /// Removes the subscription together with its sign-in on this Mac.
     func removeAccount(_ account: Account) {
-        value.accounts = accounts.filter { $0.id != account.id }
-        if let home = AppPaths.accountHome(account.id, provider: account.program) { try? FileManager.default.removeItem(at: home) }
+        value.accounts = accounts.filter { !($0.id == account.id && $0.program == account.program) }
+        // Only a valid id leads to a folder or file: a damaged entry removes nothing on disk.
+        guard let home = AppPaths.accountHome(account.id, provider: account.program) else { return }
+        try? FileManager.default.removeItem(at: home)
         // Its limits file goes too, so the usage display does not keep showing a plan that is gone.
         if account.program == .claude { try? FileManager.default.removeItem(at: AppPaths.file("limits-claude-\(account.id).json")) }
     }

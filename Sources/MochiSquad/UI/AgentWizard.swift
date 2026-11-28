@@ -8,6 +8,8 @@ struct AgentWizard: View {
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var agents: AgentStore
     @State private var step = Step.name
+    /// Fetching the Codex model list of the chosen plan did not work.
+    @State private var fetchFailed = false
     @FocusState private var focus: Step?
 
     private enum Step: Int, CaseIterable { case name, job, tasks, manner, engine, rights }
@@ -55,6 +57,16 @@ struct AgentWizard: View {
             }.padding(.horizontal, 22).padding(.vertical, 16)
         }
         .frame(width: 520)
+        // Codex signed in but never run: its model list is fetched first, then the first model is offered.
+        .task(id: agent.provider.rawValue + (agent.account ?? "")) {
+            fetchFailed = false
+            guard agent.provider == .codex, CodexCatalog.missing(account: agent.account) else { return }
+            let fetched = await CodexCatalog.fetchIfMissing(account: agent.account)
+            fetchFailed = !fetched
+            if fetched, agent.model.isEmpty || !agent.models.contains(agent.model) {
+                agent.model = agent.provider.defaultModel(account: agent.account)
+            }
+        }
         .onAppear {
             // A suggestion that is still free in the project.
             if agent.name.isEmpty { agent.name = Self.names.filter { !taken.contains($0.lowercased()) }.randomElement() ?? "" }
@@ -130,6 +142,9 @@ struct AgentWizard: View {
                              options: [("", Self.autoEffort)] + agent.efforts.map { ($0, $0) }, current: agent.effort) { agent.effort = $0 }
                 }
             }
+            if let hint = Self.modelHint(agent, fetchFailed: fetchFailed) {
+                Text(hint).font(.system(size: 12)).foregroundStyle(Desk.dim).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            }
             if !settings.accounts(for: agent.provider).isEmpty {
                 HStack(spacing: 8) {
                     Text(Account.kind(agent.provider)).font(.system(size: 13)).foregroundStyle(Desk.dim)
@@ -174,10 +189,24 @@ struct AgentWizard: View {
         return trimmed.isEmpty ? t("your agent", "dein Agent") : trimmed
     }
 
+    /// One sentence under the model choice when the list is not the plan's own: still the main plan's while the
+    /// plan's list is missing, or the fetch failed. Nil when there is nothing to say.
+    static func modelHint(_ agent: Agent, fetchFailed: Bool) -> String? {
+        guard agent.provider == .codex else { return nil }
+        if fetchFailed {
+            return t("The model list of this plan could not be loaded. Open the dialog again later, or start Codex once with this plan.",
+                     "Die Modellliste dieses Abos ließ sich nicht laden. Öffne den Dialog später noch einmal oder starte Codex einmal mit diesem Abo.")
+        }
+        if CodexCatalog.provisional(account: agent.account) {
+            return t("Models of the main plan, until the list of this plan is there.", "Modelle des Hauptabos, bis die Liste dieses Abos da ist.")
+        }
+        return nil
+    }
+
     // Texts shared with the editor.
     static var nameTakenText: String {
-        t("This name already exists in this squad. In the squad chat it would be unclear who is meant.",
-          "Diesen Namen gibt es in diesem Squad schon. Im Squad-Chat wäre unklar, wer gemeint ist.")
+        t("This name does not work here: it exists already as an agent or group, calls everyone (like “all”) or is too close to another name. In the squad chat it would be unclear who is meant.",
+          "Dieser Name geht hier nicht: Es gibt ihn schon als Agent oder Gruppe, er ruft alle (wie „alle“) oder ähnelt einem anderen Namen zu sehr. Im Squad-Chat wäre unklar, wer gemeint ist.")
     }
     static var jobPlaceholder: String { t("e.g. researcher, developer, editor", "z. B. Researcherin, Entwickler, Lektor") }
     static var autoEffort: String { t("Reasoning depth: automatic", "Denktiefe automatisch") }

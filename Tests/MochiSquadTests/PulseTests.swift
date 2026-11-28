@@ -49,8 +49,8 @@ import Testing
         // The phone shows the task word for word, not only the question.
         #expect(approval.context.contains("Repair the tests"))
         #expect(approval.options.map(\.key) == ["yes", "later", "no"])
-        #expect(approval.allowOption?.key == "yes")
-        #expect(approval.denyOption?.key == "no")
+        // No allow/deny marks: no iPhone, also an older one, offers "Do it" on a shortened notification.
+        #expect(approval.allowOption == nil && approval.denyOption == nil)
         let back = try JSONDecoder().decode(Approval.self, from: JSONEncoder().encode(approval))
         #expect(back.isIdea)
     }

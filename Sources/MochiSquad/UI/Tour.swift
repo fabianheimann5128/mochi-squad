@@ -61,6 +61,10 @@ enum TourStep: Int, CaseIterable, Hashable {
 
     /// Shown once per Mac user after setup; Settings can start it again.
     static let doneKey = "tourDone"
+    /// Mochi's first greeting, sent once ever: a tour seen again ends without a second one. "Pending" while the
+    /// coordinator was not there yet at the end of the tour.
+    static let welcomeKey = "welcomeSent"
+    static let welcomePendingKey = "welcomePending"
 }
 
 /// Where each part of the window lies, collected for the tour.

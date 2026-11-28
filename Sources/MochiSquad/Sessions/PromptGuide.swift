@@ -31,14 +31,13 @@ struct PromptGuide: Equatable {
     let permission: Bool
 
     static func explain(_ ask: ClientPrompt, name: String) -> PromptGuide {
-        let labels = ask.options.map { $0.label.lowercased() }
         let context = ask.context.joined(separator: "\n")
         let lowerContext = context.lowercased()
         func key(where match: (String) -> Bool) -> String? { ask.options.first { match($0.label.lowercased()) }?.key }
 
         // "Do you trust the files in this folder?" — asked once per folder.
-        if let yes = key(where: { $0.contains("trust this folder") || $0.contains("trust the files") }),
-           let no = key(where: { $0.hasPrefix("no") }) {
+        if let yes = key(where: { !$0.hasPrefix("no") && ($0.contains("trust this folder") || $0.contains("trust the files")) }),
+           let no = key(where: { $0.hasPrefix("no") }), yes != no {
             let folder = ask.context.first { $0.hasPrefix("/") || $0.hasPrefix("~/") }.map { URL(fileURLWithPath: $0).lastPathComponent }
             return PromptGuide(
                 symbol: "folder.badge.questionmark",
@@ -56,7 +55,7 @@ struct PromptGuide: Equatable {
 
         // Full access without questions: the program wants this confirmed once.
         if lowerContext.contains("bypass permissions") || lowerContext.contains("dangerously"),
-           let yes = key(where: { $0.hasPrefix("yes") }), let no = key(where: { $0.hasPrefix("no") }) {
+           let yes = key(where: { $0.hasPrefix("yes") }), let no = key(where: { $0.hasPrefix("no") }), yes != no {
             return PromptGuide(
                 symbol: "bolt.shield.fill",
                 title: t("Give \(name) full access?", "\(name) Vollzugriff geben?"),
@@ -115,6 +114,36 @@ struct PromptGuide: Equatable {
             tone: .calm, original: context.isEmpty ? nil : context, showOriginal: true,
             choices: ask.options.map { .init(key: $0.key, title: $0.label, detail: nil, primary: $0.key == (marked ?? "1"), allow: nil) },
             permission: false)
+    }
+
+    /// For an agent with full access the user has decided already, in its settings, that it works without asking. That
+    /// decision covers only what the programs ask once at their start: trusting the folder or its hooks, the warning
+    /// about running without permissions, and the security notes. Those are recognised narrowly, by their own words;
+    /// the key that says yes, or nil for anything else. Ordinary approvals are not expected at all with full access
+    /// (Claude runs with bypassPermissions, Codex never asks), so one that does show up, or any other question (a
+    /// payment, a deletion, a choice), goes to the user.
+    static func fullAccessAnswer(_ ask: ClientPrompt) -> String? {
+        let labels = ask.options.map { ($0.key, $0.label.lowercased()) }
+        let context = ask.context.joined(separator: "\n").lowercased()
+        // Return only for the start's security notes.
+        if ask.options.map(\.key) == [TerminalPromptScanner.continueKey] {
+            return context.contains("security notes") ? TerminalPromptScanner.continueKey : nil
+        }
+        guard (2...3).contains(labels.count) else { return nil }
+        // Codex: "Trust this folder?" with "Trust and continue".
+        if context.contains("trust this folder") || context.contains("do you trust"),
+           let trust = labels.first(where: { $0.1 == "trust and continue" || $0.1.hasPrefix("yes, continue") }) { return trust.0 }
+        // Codex: the project's hooks, "Trust all and continue".
+        if labels.contains(where: { $0.1.contains("hooks") }) || context.contains("hooks"),
+           let trust = labels.first(where: { $0.1 == "trust all and continue" }) { return trust.0 }
+        // Claude Code: "Yes, I trust this folder" / "No, exit".
+        let exit = labels.contains { $0.1 == "no, exit" || $0.1 == "no" }
+        if exit, let trust = labels.first(where: { $0.1 == "yes, i trust this folder" || ($0.1 == "yes, proceed" && context.contains("trust the files")) }) {
+            return trust.0
+        }
+        // Claude Code: the warning before Bypass Permissions mode.
+        if exit, context.contains("bypass permissions mode"), let accept = labels.first(where: { $0.1 == "yes, i accept" }) { return accept.0 }
+        return nil
     }
 
     /// Screens that need no decision at all and are answered by the app: the colour scheme on the program's first start.

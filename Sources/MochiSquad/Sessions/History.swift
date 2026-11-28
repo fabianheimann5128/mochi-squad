@@ -145,7 +145,9 @@ struct ActivityEvent: Decodable, Identifiable, Equatable {
             } else if let model = page.usage.model { usage.model = model }
             // When appending, prepare only the new lines; finished bubbles stay untouched.
             if initial {
-                let own = Self.personal(lines, inTeamRound: false)
+                // A page that starts in the middle of a round does not tell whose round it is: its answers wait, also
+                // those appended later, until the next message of the user or "earlier messages" brings the question.
+                let own = Self.personal(lines, inTeamRound: Self.startsUnknown(lines, older: older))
                 inTeamRound = own.inTeamRound; lastShown = own.shown.last
                 bubbles = Bubble.make(from: own.shown)
             } else {
@@ -163,6 +165,16 @@ struct ActivityEvent: Decodable, Identifiable, Equatable {
 
     /// The lines of the agent's own conversation: a team chat or messenger message and everything the agent says
     /// until the next message of the user belong to the team chat and are left out here.
+    /// The lines from the first message of the user on.
+    nonisolated static func fromFirstQuestion(_ lines: [ChatLine]) -> [ChatLine] {
+        guard let first = lines.firstIndex(where: { $0.role == "user" }) else { return [] }
+        return Array(lines[first...])
+    }
+
+    /// Whose round the first lines belong to is unknown when earlier lines exist and the page does not open with the
+    /// user's message: until a message of the user shows, its answers are held back like those of a squad round.
+    nonisolated static func startsUnknown(_ lines: [ChatLine], older: Bool) -> Bool { older && lines.first?.role != "user" }
+
     nonisolated static func personal(_ lines: [ChatLine], inTeamRound start: Bool) -> (shown: [ChatLine], inTeamRound: Bool) {
         var team = start, shown = [ChatLine]()
         for line in lines {

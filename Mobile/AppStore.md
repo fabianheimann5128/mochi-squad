@@ -11,13 +11,13 @@
 
 Du brauchst Mochi Squad auf deinem Mac (kostenlos auf mochi-squad.com) und Claude Code oder Codex mit eigenem Abo. Zum Ausprobieren reicht die Demo auf deinem iPhone.
 
-Frag deinen Koordinator, wie weit ein Projekt ist, oder gib ihm eine neue Aufgabe. Du siehst den Teamchat vom Mac auf deinem iPhone, erkennst, welche Agenten gerade arbeiten, und kannst gespeicherte Routinen starten. Dein Mac führt die Arbeit aus.
+Frag deinen Koordinator, wie weit ein Squad ist, oder gib ihm eine neue Aufgabe. Du siehst den Squad-Chat vom Mac auf deinem iPhone, erkennst, welche Agenten gerade arbeiten, und kannst gespeicherte Routinen starten. Dein Mac führt die Arbeit aus.
 
 Scanne einmal den QR-Code in den Mac-Einstellungen. Du brauchst kein Mochi-Konto. Im selben WLAN verbinden sich die Geräte direkt. Unterwegs läuft die Verbindung bei aktivierter iCloud-Unterstützung über deine private iCloud. Nachrichten zwischen iPhone und Mac sind Ende-zu-Ende verschlüsselt. Mochi Squad betreibt dafür keinen Server.
 
 ### Hinweise für die App-Prüfung
 
-Auf dem Startbildschirm „Erst mal umschauen“ antippen. Im Chat eine Frage schreiben, unter „Team“ die Agenten ansehen und unter „Routinen“ eine Aufgabe starten. Die Bestätigung erscheint im Chat. Unter „Mac“ lässt sich die Demo beenden. Die Demo funktioniert ohne Mac, Anmeldung und Kamerazugriff.
+Auf dem Startbildschirm „Erst mal umschauen“ antippen. Im Chat eine Frage schreiben, unter „Squad“ die Agenten ansehen und unter „Routinen“ eine Aufgabe starten. Die Bestätigung erscheint im Chat. Unter „Mac“ lässt sich die Demo beenden. Die Demo funktioniert ohne Mac, Anmeldung und Kamerazugriff.
 
 Für die echte Verbindung erzeugt Mochi Squad auf dem Mac unter Einstellungen › Dein Handy einen Kopplungscode. Die Kamera liest diesen QR-Code. Das lokale Netzwerk dient der Erkennung des Macs über Bonjour und dem direkten Nachrichtenaustausch.
 
@@ -32,13 +32,13 @@ Für die echte Verbindung erzeugt Mochi Squad auf dem Mac unter Einstellungen �
 
 Requires Mochi Squad on your Mac (free at mochi-squad.com) and Claude Code or Codex with your own subscription. Try the demo on your iPhone to explore first.
 
-Ask your coordinator how a project is going or give it a task. Follow the conversation from your Mac, see which agents are working, and start a saved routine. Your Mac does the work.
+Ask your coordinator how a squad is going or give it a task. Follow the conversation from your Mac, see which agents are working, and start a saved routine. Your Mac does the work.
 
 Scan the QR code in the Mac app’s settings to pair. There’s no Mochi account to create. On the same Wi-Fi, your devices connect directly. Away from home, builds with iCloud support exchange messages through your private iCloud. Messages between your iPhone and Mac are end-to-end encrypted. Mochi Squad operates no server for this connection.
 
 ### App Review notes
 
-Tap “Look around first” on the welcome screen. Send a chat message, open Team to see the agents, then open Routines and run a task. The confirmation appears in the chat. Choose Mac to end the demo. No Mac, sign-in or camera permission is needed for the demo.
+Tap “Look around first” on the welcome screen. Send a chat message, open Squad to see the agents, then open Routines and run a task. The confirmation appears in the chat. Choose Mac to end the demo. No Mac, sign-in or camera permission is needed for the demo.
 
 For live use, Settings › Your phone on the Mac generates a pairing code. Camera access lets the iPhone scan that QR code. Local network access lets it discover the Mac using Bonjour and exchange messages directly.
 

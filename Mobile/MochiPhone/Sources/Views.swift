@@ -227,11 +227,12 @@ struct ChatScreen: View {
                         LazyVStack(spacing: 10) {
                             if store.lines.isEmpty { empty }
                             ForEach(store.lines) { line in
-                                Bubble(line: line, avatar: store.coordinatorAvatar, receipt: line.kind == .user ? store.receipt(for: line) : nil) { store.retry(line) }
+                                Bubble(line: line, avatar: store.coordinatorAvatar, receipt: line.kind == .user ? store.receipt(for: line) : nil,
+                                       retry: { store.retry(line) }, discard: { store.discard(line) })
                                     .id(line.id)
                                     .contextMenu { menu(for: line) }
                             }
-                            if store.coordinatorWorking || store.awaitingAnswer {
+                            if store.thinking {
                                 Thinking(avatar: store.coordinatorAvatar, name: store.coordinator).id("thinking")
                             }
                             ForEach(store.approvals) { approval in ApprovalCard(approval: approval).id(approval.id) }
@@ -246,7 +247,7 @@ struct ChatScreen: View {
                     })
                     .refreshable { await store.refresh() }
                     .onChange(of: store.lines.last?.id) { _, id in withAnimation { scroller.scrollTo(id, anchor: .bottom) } }
-                    .onChange(of: store.coordinatorWorking || store.awaitingAnswer) { _, on in if on { withAnimation { scroller.scrollTo("thinking", anchor: .bottom) } } }
+                    .onChange(of: store.thinking) { _, on in if on { withAnimation { scroller.scrollTo("thinking", anchor: .bottom) } } }
                     .onChange(of: store.approvals.last?.id) { _, id in if let id { withAnimation { scroller.scrollTo(id, anchor: .bottom) } } }
                     .onAppear { scroller.scrollTo(store.lines.last?.id, anchor: .bottom) }
                 }
@@ -263,13 +264,20 @@ struct ChatScreen: View {
                 }
             }
             .toolbar {
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button { typing = false } label: { Image(systemName: "keyboard.chevron.compact.down") }
-                        .accessibilityLabel(t("Hide keyboard", "Tastatur ausblenden"))
+                // While typing, the button that hides the keyboard sits in the title bar. A bar on top of the keyboard
+                // (placement .keyboard) is laid out once with a negative size when the keyboard comes up: "Invalid
+                // frame dimension" in the console (report point 55), with or without a Spacer in it.
+                ToolbarItem(placement: .primaryAction) {
+                    if typing {
+                        Button { typing = false } label: { Image(systemName: "keyboard.chevron.compact.down") }
+                            .accessibilityLabel(t("Hide keyboard", "Tastatur ausblenden"))
+                    }
                 }
             }
-            .sheet(item: $routineTask) { line in RoutineSheet(task: line.text) }
+            // The squad is taken when the form opens and shown in it: a switch on the Mac meanwhile does not move it.
+            .sheet(item: $routineTask) { line in RoutineSheet(task: line.text, squad: store.team.map { ($0.project, $0.squad) }) }
+            // Leaving the chat (another tab) stops a recording, also a locked one; its text stays as a draft.
+            .onDisappear { voice.suspend(); resetHold() }
             .alert(t("Microphone", "Mikrofon"), isPresented: Binding(get: { voice.problem != nil }, set: { if !$0 { voice.cancel() } })) {
                 // One button: the one that fixes it.
                 if voice.problemInSettings {
@@ -414,13 +422,15 @@ struct ChatScreen: View {
             })
         .animation(.spring(response: 0.25, dampingFraction: 0.8), value: holding)
         .animation(.interactiveSpring, value: drag)
-        // VoiceOver cannot hold and slide: a double tap starts, another one sends.
+        // VoiceOver cannot hold and slide: a double tap starts, another one sends. Until then it records like a locked
+        // recording: neither a pause nor the recogniser's last word sends anything (it would land in the input field).
         .accessibilityElement()
         .accessibilityLabel(voice.listening ? t("Stop and send", "Stoppen und senden") : t("Talk", "Sprechen"))
         .accessibilityAddTraits(.isButton)
         .accessibilityAction {
-            if voice.listening { voice.release() } else { voice.start({ store.send($0) }, interrupted: { draft = $0 }) }
+            if voice.listening { voice.release() } else { voice.start({ store.send($0) }, interrupted: { draft = $0 }, held: true) }
         }
+        .accessibilityAction(named: t("Discard recording", "Aufnahme verwerfen")) { if voice.listening { voice.cancel() } }
     }
 
     private func resetHold() {
@@ -460,14 +470,20 @@ struct RecordingBar: View {
         .accessibilityLabel(t("Recording", "Aufnahme läuft"))
     }
 
+    /// Drawn into whatever room is left, newest on the right: as many bars as fit, so the input line never gets
+    /// wider than the screen (a row of fixed bars did, and pushed the whole chat a little wider while recording).
     private var waveform: some View {
-        HStack(alignment: .center, spacing: 2) {
-            ForEach(Array(voice.levels.enumerated()), id: \.offset) { _, level in
-                Capsule().fill(Desk.accent.opacity(0.85)).frame(width: 3, height: max(3, 20 * level))
+        Canvas { context, size in
+            let step: CGFloat = 5, width: CGFloat = 3
+            let count = min(voice.levels.count, Int((size.width + step - width) / step))
+            for (index, level) in voice.levels.suffix(count).reversed().enumerated() {
+                let height = max(3, size.height * level)
+                let x = size.width - width - CGFloat(index) * step
+                let bar = CGRect(x: x, y: (size.height - height) / 2, width: width, height: height)
+                context.fill(Capsule().path(in: bar), with: .color(Desk.accent.opacity(0.85)))
             }
         }
-        .frame(maxWidth: .infinity, alignment: .trailing)
-        .animation(.linear(duration: 0.08), value: voice.levels)
+        .frame(maxWidth: .infinity, maxHeight: 20)
     }
 
     private func elapsed(at now: Date) -> String {
@@ -480,8 +496,9 @@ struct Bubble: View {
     let line: ChatLine
     let avatar: String
     /// For the user's own messages: where the message is.
-    let receipt: PhoneStore.Receipt?
+    let receipt: Outbox.State?
     let retry: () -> Void
+    var discard: () -> Void = {}
 
     var body: some View {
         switch line.kind {
@@ -494,9 +511,16 @@ struct Bubble: View {
                 Text(line.text).font(.callout).foregroundStyle(.white).textSelection(.enabled)
                     .padding(.horizontal, 14).padding(.vertical, 10)
                     .background(Desk.bubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                if receipt == .failed {
-                    Button(action: retry) { Label(t("Not sent · try again", "Nicht gesendet · nochmal"), systemImage: "exclamationmark.circle") }
-                        .font(.caption).foregroundStyle(Desk.warning)
+                if receipt == .failed || receipt == .refused {
+                    // No word from the Mac (or it did not pass the message on): the user decides, nothing goes again by itself.
+                    HStack(spacing: 14) {
+                        Button(action: retry) {
+                            Label(receipt == .refused ? t("Not passed on · send again", "Nicht weitergegeben · nochmal")
+                                                      : t("Not sent · try again", "Nicht gesendet · nochmal"), systemImage: "exclamationmark.circle")
+                        }
+                        Button(t("Discard", "Verwerfen"), role: .destructive, action: discard)
+                    }
+                    .font(.caption).foregroundStyle(Desk.warning)
                 } else if let receipt {
                     status(receipt)
                 }
@@ -516,7 +540,7 @@ struct Bubble: View {
 
 extension Bubble {
     /// The time it was written and where it is now, like in a messenger: one tick delivered, two blue ticks read.
-    @ViewBuilder func status(_ receipt: PhoneStore.Receipt) -> some View {
+    @ViewBuilder func status(_ receipt: Outbox.State) -> some View {
         let time = { (date: Date?) in date.map { " " + $0.formatted(date: .omitted, time: .shortened) } ?? "" }
         HStack(spacing: 4) {
             Text(line.time.formatted(date: .omitted, time: .shortened))
@@ -532,7 +556,7 @@ extension Bubble {
                 Image(systemName: "checkmark").overlay(alignment: .leading) { Image(systemName: "checkmark").offset(x: 4) }
                     .padding(.trailing, 4).foregroundStyle(Desk.accent)
                 Text(t("Read", "Gelesen") + time(at))
-            case .failed:
+            case .failed, .refused:
                 EmptyView()
             }
         }
@@ -578,6 +602,8 @@ struct ApprovalCard: View {
     @State private var sending: String?
     @State private var failed = false
     @State private var lastKey: String?
+    /// A long text opens in full on request: nothing to decide on stays hidden behind a cut.
+    @State private var expanded = false
 
     private func send(_ key: String) {
         sending = key
@@ -589,37 +615,55 @@ struct ApprovalCard: View {
     }
 
     private var caution: Bool { approval.caution == true }
-    private var tint: Color { approval.isIdea ? Desk.accent : caution ? Desk.warning : Desk.accent }
-    private var headline: String {
-        approval.isIdea ? t("\(approval.agent) has an idea", "\(approval.agent) hat eine Idee")
-            : approval.title ?? (approval.permission ? t("\(approval.agent) needs your permission", "\(approval.agent) braucht deine Erlaubnis")
-                                                    : t("\(approval.agent) has a question", "\(approval.agent) hat eine Rückfrage"))
-    }
-    private var subline: String {
-        approval.isIdea ? t("Nothing happens until you say yes.", "Es passiert nichts, bis du Ja sagst.")
-            : approval.explanation ?? (approval.permission ? t("Read what is planned, then decide.", "Lies kurz, was geplant ist, und entscheide.")
-                                                          : t("Choose an answer.", "Wähle eine Antwort."))
-    }
+    private var tint: Color { caution ? Desk.warning : Desk.accent }
+    /// Longer than this, the text shows its start and a button for the rest.
+    private var long: Bool { approval.context.count > 600 || approval.context.split(separator: "\n", omittingEmptySubsequences: false).count > 10 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 12) {
                 MochiAvatar(key: approval.avatar, size: 38, round: true)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(headline).font(.headline).fixedSize(horizontal: false, vertical: true)
-                    Text(subline).font(.subheadline).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+                    Text(approval.headline).font(.headline).fixedSize(horizontal: false, vertical: true)
+                    Text(approval.subline).font(.subheadline).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
             }
-            if !approval.context.isEmpty {
-                Text(approval.context).font(approval.isIdea ? .callout : .footnote.monospaced()).foregroundStyle(Desk.text.opacity(0.85)).lineLimit(10)
-                    .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+            if let folder = approval.folder {
+                // The whole path: two squads' folders can have the same name.
+                Text(folder).font(.footnote.monospaced()).foregroundStyle(Desk.text.opacity(0.85)).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(12).background(Desk.canvas.opacity(0.6), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
-            ForEach(approval.options) { option in
-                // The careful answer is the main button on a decision with real consequences.
-                let primary = caution ? option.allow == false
-                    : option.allow == true || (approval.allowOption == nil && option.id == approval.options.first?.id)
+            if !approval.context.isEmpty {
+                // Everything there is to decide on can be read here: a suggestion in full ("Do it" sends exactly this
+                // task), a long command or plan after "Show all".
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(approval.context).font(approval.isIdea ? .callout : .footnote.monospaced()).foregroundStyle(Desk.text.opacity(0.85))
+                        .lineLimit(approval.isIdea || expanded || !long ? nil : 10)
+                        .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                    if long, !approval.isIdea {
+                        Button(expanded ? t("Show less", "Weniger zeigen") : t("Show all", "Alles zeigen")) { expanded.toggle() }
+                            .font(.footnote.weight(.semibold))
+                    }
+                }
+                .padding(12).background(Desk.canvas.opacity(0.6), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+            if !approval.complete {
+                // The Mac could not send all of it: deciding on a part is no decision.
+                Label(t("Too long for the iPhone. Answer this question on your Mac.", "Zu lang für das iPhone. Beantworte diese Frage auf deinem Mac."),
+                      systemImage: "laptopcomputer").font(.subheadline).foregroundStyle(Desk.warning)
+            } else if store.isAnswering(approval) {
+                // Sent, not yet taken: the card stays until the Mac's next list closes the question (or brings it back).
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(t("Your answer is on its way to your Mac …", "Deine Antwort ist unterwegs zu deinem Mac …")).font(.subheadline).foregroundStyle(Desk.dim)
+                }
+            }
+            ForEach(approval.complete ? approval.options : []) { option in
+                // The main answer is blue as on the Mac. A careful decision has no highlighted answer: both are read
+                // before one is chosen, and its "yes" is drawn in the warning colour.
+                let primary = !caution && (option.allow == true || (approval.allowOption == nil && option.id == approval.options.first?.id))
                 Button { send(option.key) } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: 1) {
@@ -629,12 +673,11 @@ struct ApprovalCard: View {
                         Spacer(minLength: 0)
                         if sending == option.key { ProgressView().controlSize(.small) }
                     }
-                    .foregroundStyle(primary ? (caution ? Desk.onPrimary : Color.white) : (caution && option.allow == true ? Desk.warning : Desk.text))
+                    .foregroundStyle(primary ? Color.white : (caution && option.id == approval.options.first?.id ? Desk.warning : Desk.text))
                     .padding(.horizontal, 16).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading)
-                    // The main answer is blue as on the Mac; on a careful decision the plain "No" leads instead.
-                    .background(primary ? (caution ? Desk.primary : Desk.accent) : Desk.field, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .background(primary ? Desk.accent : Desk.field, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
-                .buttonStyle(.press).disabled(sending != nil)
+                .buttonStyle(.press).disabled(sending != nil || store.isAnswering(approval))
                 .accessibilityIdentifier("approval-\(option.allow == true ? "allow" : option.allow == false ? "deny" : option.key)")
             }
         }
@@ -643,6 +686,8 @@ struct ApprovalCard: View {
         .overlay { RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(caution ? Desk.warning.opacity(0.4) : tint.opacity(0.18)) }
         .alert(t("Couldn’t send to your Mac", "Mac nicht erreicht"), isPresented: $failed) {
             Button(t("Send again", "Nochmal senden")) { if let key = lastKey { send(key) } }
+            // The question stays open here and on the Mac; it can be answered once the Mac is back.
+            Button(t("Not now", "Später"), role: .cancel) {}
         } message: { Text(t("Your answer did not arrive, your Mac is not reachable right now.", "Deine Antwort kam nicht an, dein Mac ist gerade nicht erreichbar.")) }
     }
 }
@@ -650,6 +695,8 @@ struct ApprovalCard: View {
 /// A task from the chat becomes a routine: the coordinator does it again at the chosen time.
 struct RoutineSheet: View {
     let task: String
+    /// The squad shown when the form opened (name, id): the routine is made for it, whatever the Mac shows by now.
+    let squad: (name: String, id: String?)?
     @EnvironmentObject private var store: PhoneStore
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
@@ -662,8 +709,18 @@ struct RoutineSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section(t("Task", "Auftrag")) {
+                Section {
                     TextField(t("What should \(store.coordinator) do?", "Was soll \(store.coordinator) tun?"), text: $text, axis: .vertical).lineLimit(2...8)
+                } header: { Text(t("Task", "Auftrag")) } footer: {
+                    // The same limit as on the Mac, said before saving instead of cutting the task afterwards.
+                    if tooLong {
+                        Text(t("At most \(TeamSnapshot.maxRoutineTask) characters; this task has \(trimmed.count). Shorten it to save it.",
+                               "Höchstens \(TeamSnapshot.maxRoutineTask) Zeichen; dieser Auftrag hat \(trimmed.count). Kürze ihn, um ihn zu speichern."))
+                            .foregroundStyle(Desk.warning)
+                    }
+                }
+                if let squad {
+                    Section(t("Squad", "Squad")) { Text(squad.name) }
                 }
                 Section {
                     DatePicker(t("Time", "Uhrzeit"), selection: $time, displayedComponents: .hourAndMinute)
@@ -692,12 +749,12 @@ struct RoutineSheet: View {
                         saving = true
                         let parts = Calendar.current.dateComponents([.hour, .minute], from: time)
                         Task {
-                            let ok = await store.saveRoutine(task: text.trimmingCharacters(in: .whitespacesAndNewlines), hour: parts.hour ?? 8,
-                                                             minute: parts.minute ?? 0, days: days.count == 7 ? [] : days.sorted())
+                            let ok = await store.saveRoutine(task: trimmed, hour: parts.hour ?? 8, minute: parts.minute ?? 0,
+                                                             days: days.count == 7 ? [] : days.sorted(), squad: squad)
                             saving = false
                             if ok { dismiss() } else { failed = true }
                         }
-                    }.disabled(saving || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }.disabled(saving || trimmed.isEmpty || tooLong)
                 }
             }
             .alert(t("Couldn’t send to your Mac", "Mac nicht erreicht"), isPresented: $failed) { Button("OK") {} }
@@ -705,6 +762,9 @@ struct RoutineSheet: View {
         }
         .presentationDetents([.medium, .large])
     }
+
+    private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var tooLong: Bool { trimmed.count > TeamSnapshot.maxRoutineTask }
 }
 
 func UIPasteboardCopy(_ text: String) {

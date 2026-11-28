@@ -13,7 +13,7 @@ let link = LinkChannel(pairing: pairing, side: .phone, useCloud: false)
 link.onDirect = { up in print(up ? "connected directly" : "disconnected") }
 link.onMessage = { frame in
     switch frame.message {
-    case .welcome(let mac, let owner): print("welcome from \(mac) (\(owner))")
+    case .welcome(let mac, let owner, _): print("welcome from \(mac) (\(owner))")
     case .history(let lines): print("history: \(lines.count) lines" + (lines.last.map { ", last: \($0.from): \($0.text.prefix(80))" } ?? ""))
     case .snapshot(let team): print("team \(team.project): " + team.members.map { "\($0.name)\($0.working ? " (working)" : "")" }.joined(separator: ", ") + "; routines: \(team.routines.count)")
     case .chat(let line): print("chat [\(line.kind.rawValue)] \(line.from): \(line.text.prefix(200))")
@@ -23,7 +23,7 @@ link.onMessage = { frame in
 }
 link.start()
 Task {
-    for _ in 0..<100 where !link.direct { try? await Task.sleep(for: .milliseconds(100)) }
+    for _ in 0..<100 where !link.linked { try? await Task.sleep(for: .milliseconds(100)) }
     _ = try? await link.send(.hello(device: "Probe iPhone", app: "probe"))
     if !message.isEmpty {
         try? await Task.sleep(for: .seconds(1))

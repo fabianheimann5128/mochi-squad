@@ -123,12 +123,19 @@ public final class LocalClient: @unchecked Sendable {
     private var connection: NWConnection?
     private var target: NWEndpoint?
     private let tag: String
-    public var onFrame: ((Data) -> Void)?
-    /// Called with true once a connection is ready, with false when it is gone.
+    /// Every received frame, with a way to say whether it was genuine (sealed by the paired Mac).
+    public var onFrame: ((Data) -> Bool)?
+    /// Called with true once the Mac proved the pairing on a connection, with false when it is gone.
     public var onChange: ((Bool) -> Void)?
+    /// Called when a connection opened and waits for the Mac to prove itself: the moment to say hello.
+    public var onOpen: (() -> Void)?
     private var running = false
+    /// Whatever answers at the address counts as the Mac only after its first genuine frame.
+    private var confirmed = false
+    /// Without that frame within this time the connection is dropped and tried again.
+    let confirmWithin: TimeInterval
 
-    public init(tag: String) { self.tag = tag }
+    public init(tag: String, confirmWithin: TimeInterval = 8) { self.tag = tag; self.confirmWithin = confirmWithin }
 
     /// Starts looking for the Mac; `endpoint` connects to a known address instead (for tests).
     public func start(endpoint: NWEndpoint? = nil) {
@@ -158,17 +165,23 @@ public final class LocalClient: @unchecked Sendable {
             running = false
             browser?.cancel(); browser = nil
             connection?.cancel(); connection = nil
+            confirmed = false
         }
     }
 
-    public var connected: Bool { queue.sync { connection?.state == .ready } }
+    /// True while the paired Mac is connected and has proved it with a genuine frame.
+    public var connected: Bool { queue.sync { confirmed && connection?.state == .ready } }
+    /// True while a connection is open, also before the other end has proved anything.
+    public var open: Bool { queue.sync { connection?.state == .ready } }
 
+    /// Writes a frame into an open connection. True only if the paired Mac is known to be at the other end: before
+    /// that, the caller also takes the other way (iCloud), since an open connection alone proves nothing.
     @discardableResult
     public func send(_ data: Data) -> Bool {
         queue.sync {
             guard let connection, connection.state == .ready else { return false }
             connection.send(content: Framing.pack(data), completion: .contentProcessed { _ in })
-            return true
+            return confirmed
         }
     }
 
@@ -181,9 +194,25 @@ public final class LocalClient: @unchecked Sendable {
             guard let self, let connection else { return }
             switch state {
             case .ready:
-                self.onChange?(true)
-                Framing.receive(on: connection, { [weak self] in self?.onFrame?($0) }, ended: { [weak self] in self?.lost(connection) })
+                self.confirmed = false
+                Framing.receive(on: connection, { [weak self, weak connection] data in
+                    guard let self, let connection, self.connection === connection else { return }
+                    if self.onFrame?(data) == true, !self.confirmed {
+                        self.confirmed = true
+                        self.onChange?(true)
+                    }
+                }, ended: { [weak self] in self?.lost(connection) })
+                self.onOpen?()
+                // Something answers but never proves to be the Mac: try again instead of waiting for ever.
+                self.queue.asyncAfter(deadline: .now() + self.confirmWithin) { [weak self, weak connection] in
+                    guard let self, let connection, self.connection === connection, !self.confirmed else { return }
+                    self.lost(connection)
+                }
             case .failed, .cancelled:
+                self.lost(connection)
+            case .waiting:
+                // The Mac is not listening (yet), e.g. right after it restarted: a waiting connection would
+                // stay put until the network changes, so it is dropped and tried again shortly.
                 self.lost(connection)
             default: break
             }
@@ -196,9 +225,11 @@ public final class LocalClient: @unchecked Sendable {
         guard connection === old else { return }
         old.cancel()
         connection = nil
-        onChange?(false)
+        let was = confirmed
+        confirmed = false
+        if was { onChange?(false) }
         guard running, let target else { return }
-        queue.asyncAfter(deadline: .now() + 2) { [weak self] in
+        queue.asyncAfter(deadline: .now() + 3) { [weak self] in
             guard let self, self.running, self.connection == nil else { return }
             self.connect(target)
         }

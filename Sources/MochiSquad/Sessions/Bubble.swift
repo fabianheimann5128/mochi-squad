@@ -183,6 +183,39 @@ enum RelayedMessage {
     private static let legacyTeamPrefix = "Team-Chat · "
     private static let legacyCuts = ["\n\n[Verlauf im Team-Chat]", "\n[Hinweis] "]
 
+    /// Put in front of text the user typed when it starts like one of the app's own headers: an invisible word joiner,
+    /// so that typed or quoted text can never pass for a squad chat, messenger, post or app message. Only the app
+    /// writes those headers, which is what routing and the chat filter rely on.
+    static let neutralMark = "\u{2060}"
+
+    /// A name as it stands in a header: no colons or line breaks, at most 40 characters (the parsers' limit).
+    static func headerName(_ name: String) -> String {
+        let flat = name.components(separatedBy: CharacterSet(charactersIn: ":").union(.newlines)).joined(separator: " ")
+            .trimmingCharacters(in: .whitespaces)
+        return String((flat.isEmpty ? "User" : flat).prefix(40))
+    }
+
+    /// A job title as it stands in a post header: without what ends the name part ("(", ")", ":") or a line, and short.
+    static func headerJob(_ job: String) -> String {
+        let flat = job.components(separatedBy: CharacterSet(charactersIn: ":()").union(.newlines)).joined(separator: " ")
+            .trimmingCharacters(in: .whitespaces)
+        return String(flat.prefix(40))
+    }
+
+    /// Wrappers the history reader takes off a user message before the chat and the router see it (history.user_text):
+    /// pasted-content tags, the session line and the briefing. Text starting with one of them is neutralised as well,
+    /// otherwise taking the wrapper off would uncover a header inside it.
+    static let briefingMark = "[Mochi Squad · Briefing]"
+    static let readerWrappers = ["<pasted_content", "</pasted_content", briefingMark]
+
+    static func neutral(_ text: String) -> String {
+        let start = text.drop { $0.isWhitespace }
+        let headers = [teamPrefix, legacyTeamPrefix, messengerPrefix, appPrefix, postPrefix, legacyPostPrefix] + readerWrappers
+        // A session line counts only with a briefing after it, as in the reader.
+        let session = (start.hasPrefix("Session ") || start.hasPrefix("Sitzung ")) && text.contains(briefingMark)
+        return session || headers.contains(where: { start.hasPrefix($0) }) ? neutralMark + text : text
+    }
+
     static func parse(_ text: String) -> (sender: String, body: String, via: String)? {
         if let remote = parseMessenger(text) {
             let via = remote.channel == "iPhone" ? t("from the iPhone", "vom iPhone") : t("via \(remote.channel)", "über \(remote.channel)")
@@ -192,7 +225,8 @@ enum RelayedMessage {
         guard let prefix = [postPrefix, legacyPostPrefix].first(where: text.hasPrefix), let colon = text.firstIndex(of: ":") else { return nil }
         let head = text[text.index(text.startIndex, offsetBy: prefix.count)..<colon]
         let name = head.split(separator: "(").first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
-        guard !name.isEmpty, name.count < 40 else { return nil }
+        // The same limit as headerName, which writes these headers.
+        guard !name.isEmpty, name.count <= 40 else { return nil }
         return (name, text[text.index(after: colon)...].trimmingCharacters(in: .whitespacesAndNewlines), t("via agent post", "über Agenten-Post"))
     }
 

@@ -99,7 +99,9 @@ struct MemoryNote: Identifiable, Equatable {
     @Published private(set) var folder: URL
     static let profileTitle = "About me"
     static let profileIntro = "What your agents remember about you. You can change or delete any line."
-    static let projectIntro = "What the team remembers about this project. About the person: [[\(profileTitle)]]"
+    static let projectIntro = "What your agents remember about this squad. About the person: [[\(profileTitle)]]"
+    /// Intros earlier versions wrote: notes that still carry one hold nothing but the app's own lines as well.
+    static let earlierIntros = ["What the team remembers about this project. About the person: [[\(profileTitle)]]"]
 
     enum Failure: LocalizedError {
         case empty, tooLong, secret, duplicate, unwritable, full, changed
@@ -323,7 +325,7 @@ struct MemoryNote: Identifiable, Equatable {
         return lines[head.body...].allSatisfy { line in
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             return trimmed.isEmpty || trimmed.hasPrefix("# ") || trimmed == profileIntro || trimmed == projectIntro
-                || parse(line: line, index: 0) != nil
+                || earlierIntros.contains(trimmed) || parse(line: line, index: 0) != nil
         }
     }
 
@@ -363,6 +365,12 @@ struct MemoryNote: Identifiable, Equatable {
     private static func clean(_ raw: String) -> String {
         raw.components(separatedBy: .newlines).joined(separator: " ").replacingOccurrences(of: "%%", with: "%")
             .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// The note about the user, so a freshly connected vault opens on something.
+    func ensureProfile() throws {
+        _ = try ensureNote(project: nil)
+        reload()
     }
 
     /// The note for a project (or the user), created with its properties on first use.

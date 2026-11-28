@@ -63,23 +63,77 @@ enum CodexCatalog {
     }
 
     private static let lock = NSLock()
-    private static var cache = [String: (stamp: Date, models: [Model])]()
-
-    /// The list of the given subscription, or the standard one while that subscription has none yet.
-    static func models(account: String? = nil) -> [Model] {
-        let standard = URL(fileURLWithPath: ProcessInfo.processInfo.environment["CODEX_HOME"] ?? NSHomeDirectory() + "/.codex")
-        let homes = [account.flatMap { AppPaths.accountHome($0, provider: .codex) }, standard].compactMap { $0 }
-        return homes.lazy.map { load($0.appendingPathComponent("models_cache.json")) }.first { !$0.isEmpty } ?? []
+    private static var cache = [String: (stamp: Date, size: Int, models: [Model])]()
+    /// Fetches under way, per subscription ("" = the regular one): a second caller waits for the same one.
+    private static var fetches = [String: Task<Bool, Never>]()
+    /// Folders looked in; tests point them at scratch folders.
+    static var standardHome: () -> URL = {
+        URL(fileURLWithPath: ProcessInfo.processInfo.environment["CODEX_HOME"] ?? NSHomeDirectory() + "/.codex")
+    }
+    static var accountHome: (String) -> URL? = { AppPaths.accountHome($0, provider: .codex) }
+    /// The helper that fetches a list (scripts/codex_models.py); tests put a fake in.
+    static var fetcher: (String?) async -> Void = { account in
+        struct Result: Decodable { let ok: Bool }
+        _ = try? await PythonTool.run("codex_models", [account ?? ""], as: Result.self)
     }
 
-    /// Re-read only when the file changed: Codex refreshes it after sign-in and plan changes.
+    /// The list of the given subscription, or the standard one while that subscription has none yet
+    /// (`provisional` says so; fetchIfMissing then fetches the subscription's own).
+    static func models(account: String? = nil) -> [Model] {
+        let mine = own(account: account)
+        return !mine.isEmpty || account == nil ? mine : own(account: nil)
+    }
+
+    /// Only the subscription's own list, without falling back to the standard one.
+    static func own(account: String?) -> [Model] {
+        let home: URL?
+        if let account { home = accountHome(account) } else { home = standardHome() }
+        return home.map { load($0.appendingPathComponent("models_cache.json")) } ?? []
+    }
+
+    /// The subscription has no usable list of its own yet; what `models` shows comes from the regular plan.
+    static func provisional(account: String?) -> Bool { account != nil && own(account: account).isEmpty }
+
+    /// Whether the subscription's own list has to be fetched: missing, empty or unreadable. An extra plan counts on
+    /// its own, even while the regular plan's list stands in for it.
+    static func missing(account: String? = nil) -> Bool {
+        if let account, accountHome(account) == nil { return false }
+        return own(account: account).isEmpty
+    }
+
+    /// A freshly signed-in Codex has no model list yet: it is fetched once (free, no model runs). True if there is one.
+    /// Calls for the same subscription at the same time share one fetch.
+    @discardableResult
+    static func fetchIfMissing(account: String? = nil) async -> Bool {
+        guard missing(account: account) else { return true }
+        let key = account ?? ""
+        let task = lock.withLock {
+            let task = fetches[key] ?? Task { await fetcher(account); return !own(account: account).isEmpty }
+            fetches[key] = task
+            return task
+        }
+        let ok = await task.value
+        lock.withLock { if fetches[key] == task { fetches[key] = nil } }
+        return ok
+    }
+
+    /// Re-read only when the file changed: Codex refreshes it after sign-in and plan changes. Entries that cannot be
+    /// read are skipped on their own, so one odd entry does not hide the whole list.
     private static func load(_ file: URL) -> [Model] {
-        struct Cache: Decodable { let models: [Model] }
-        let stamp = (try? FileManager.default.attributesOfItem(atPath: file.path)[.modificationDate] as? Date) ?? .distantPast
+        struct Lenient: Decodable {
+            let model: Model?
+            init(from decoder: Decoder) throws { model = try? Model(from: decoder) }
+        }
+        struct Cache: Decodable { let models: [Lenient] }
+        let attributes = try? FileManager.default.attributesOfItem(atPath: file.path)
+        let stamp = attributes?[.modificationDate] as? Date ?? .distantPast
+        let size = (attributes?[.size] as? NSNumber)?.intValue ?? -1
         lock.lock(); defer { lock.unlock() }
-        if let known = cache[file.path], known.stamp == stamp { return known.models }
-        let models = (JSONFile.load(Cache.self, from: file)?.models ?? []).filter { $0.visibility == "list" }
-        cache[file.path] = (stamp, models)
+        if let known = cache[file.path], known.stamp == stamp, known.size == size { return known.models }
+        let data = AppPaths.readSmallFile(file, limit: 16_000_000)
+        let models = (data.flatMap { try? JSONDecoder().decode(Cache.self, from: $0) }?.models ?? [])
+            .compactMap(\.model).filter { $0.visibility == "list" && !$0.slug.isEmpty }
+        cache[file.path] = (stamp, size, models)
         return models
     }
 }
@@ -112,11 +166,21 @@ struct Agent: Codable, Identifiable, Hashable {
     /// Conversations moved out of the chat by tidying up. "More chats" lists them even where the client keeps no
     /// index entry for them (some Codex histories).
     var archivedJournals: [String]?
+    /// Group inside the squad ("Facebook"), at most one per agent; nil = none. A group exists while it has members.
+    var group: String?
+    /// Moved to the archive: out of the list, the squad chat and the coordinator's reach, nothing deleted.
+    var archived: Bool?
     var lastTask = ""
     var lastLine: String?
+    /// What the session that wrote `lastTask` and `lastLine` could do ("read", "edit", "full", with "+computer"), so a
+    /// group briefing judges those texts by the rights they were written with, not by today's settings. Nil: unknown.
+    var lastReach: String?
     var updated: Date?
 
     static let journalLimit = 8
+
+    /// "edit+computer" for these rights.
+    static func reach(_ access: Access, computer: Bool) -> String { access.rawValue + (computer ? "+computer" : "") }
 
     /// How far an agent may reach, in three levels.
     enum Access: String, CaseIterable, Identifiable {
@@ -227,7 +291,92 @@ struct AgentTemplate: Identifiable {
         agents = (loaded ?? []).map { $0.withModel() }
     }
 
-    func agents(in project: URL) -> [Agent] { agents.filter { $0.project == project.path } }
+    /// The squad's agents at work: archived ones are left out everywhere they could be reached.
+    func agents(in project: URL) -> [Agent] { agents.filter { $0.project == project.path && $0.archived != true } }
+    /// Every agent of a squad, archived ones included (for removing the squad).
+    func all(in project: URL) -> [Agent] { agents.filter { $0.project == project.path } }
+    /// The archive of a squad, newest change first.
+    func archived(in project: URL) -> [Agent] {
+        agents.filter { $0.project == project.path && $0.archived == true }.sorted { ($0.updated ?? .distantPast) > ($1.updated ?? .distantPast) }
+    }
+    /// The squad's groups by name, in the order they were first used.
+    func groups(in project: URL) -> [String] {
+        var seen = [String]()
+        for agent in agents(in: project) { if let group = agent.group, !seen.contains(group) { seen.append(group) } }
+        return seen
+    }
+
+    /// A group name as stored: one line, trimmed, short; empty means none.
+    static func groupName(_ raw: String) -> String? {
+        // No colon or "·": "@group" is written in squad chat messages, whose headers end at a colon.
+        let flat = raw.components(separatedBy: .newlines).joined(separator: " ").replacingOccurrences(of: ":", with: "").replacingOccurrences(of: "·", with: "")
+        let name = String(flat.trimmingCharacters(in: .whitespaces).prefix(30))
+        return name.isEmpty ? nil : name
+    }
+
+    /// Two names the squad chat cannot tell apart: equal ignoring case and accents, or one is the start of the
+    /// other up to a word boundary as the mention parser sees it ("Fox" and "Fox Jr" or "Fox-Jr": "@Fox-Jr" also calls Fox).
+    nonisolated static func clash(_ a: String, _ b: String) -> Bool {
+        let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
+        if a.compare(b, options: options) == .orderedSame { return true }
+        func starts(_ long: String, with short: String) -> Bool {
+            guard !short.isEmpty, let range = long.range(of: short, options: options.union(.anchored)), range.upperBound < long.endIndex else { return false }
+            // Mention ends a name at anything that is not a letter or digit.
+            return !long[range.upperBound].isLetter && !long[range.upperBound].isNumber
+        }
+        return starts(a, with: b) || starts(b, with: a)
+    }
+
+    /// What is wrong with a group name in a squad. Agents, groups and the words for everyone share one namespace:
+    /// "@Nora" must never call an agent and a group at once, and "@alle" always means the whole squad.
+    enum GroupCheck: Equatable { case ok(String), empty, unusable, agentName(String), existing(String) }
+
+    func checkGroup(_ raw: String, in project: URL, renaming old: String? = nil) -> GroupCheck {
+        guard let name = Self.groupName(raw) else { return .empty }
+        if Self.unusable(name) || name.contains("@") { return .unusable }
+        if let agent = all(in: project).first(where: { Self.clash($0.name, name) }) { return .agentName(agent.name) }
+        // The group being renamed does not count: "Dev" may become "dev".
+        if let other = groups(in: project).first(where: { $0 != old && Self.clash($0, name) }) { return .existing(other) }
+        return .ok(name)
+    }
+
+    /// Puts an agent into a group (or none). The coordinator stays outside groups: it serves the whole squad.
+    /// False if the name cannot be used (see checkGroup); an existing group is joined whatever the spelling of its case.
+    @discardableResult
+    func setGroup(_ id: UUID, _ name: String?) -> Bool {
+        guard let agent = agent(id), !agent.isCoordinator else { return false }
+        guard let name, AgentStore.groupName(name) != nil else { update(id) { $0.group = nil }; return true }
+        let project = URL(fileURLWithPath: agent.project)
+        switch checkGroup(name, in: project) {
+        case .ok(let clean): update(id) { $0.group = clean }
+        case .existing(let group) where Self.groupName(name).map({ $0.compare(group, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }) == true:
+            update(id) { $0.group = group }
+        default: return false
+        }
+        return true
+    }
+
+    /// Renames a group (nil or empty: the group is dissolved, its members stay in the squad). A name that belongs to an
+    /// agent or another group is refused unless `merge` says the user chose to join the two groups. False if refused.
+    @discardableResult
+    func renameGroup(_ old: String, to new: String?, in project: URL, merge: Bool = false) -> Bool {
+        var clean: String?
+        if let new, AgentStore.groupName(new) != nil {
+            switch checkGroup(new, in: project, renaming: old) {
+            case .ok(let name): clean = name
+            case .existing(let other) where merge: clean = other
+            default: return false
+            }
+        }
+        for agent in agents(in: project) where agent.group == old { update(agent.id) { $0.group = clean } }
+        return true
+    }
+
+    /// Archives or brings back an agent; the coordinator stays.
+    func setArchived(_ id: UUID, _ archived: Bool) {
+        guard agent(id)?.isCoordinator == false else { return }
+        update(id) { $0.archived = archived ? true : nil; if archived { $0.group = nil } }
+    }
     func agent(_ id: UUID?) -> Agent? { id.flatMap { id in agents.first { $0.id == id } } }
     func coordinator(in project: URL) -> Agent? { agents.first { $0.project == project.path && $0.isCoordinator } }
 
@@ -243,6 +392,9 @@ struct AgentTemplate: Identifiable {
     @discardableResult
     func restore(from routines: [Routine]) -> Int {
         var restored = 0
+        // An agent whose routines sleep was in the archive: it comes back there, so nothing starts that the user put away.
+        // Where its routines disagree, the archive wins until the user brings it back.
+        let asleep = Set(routines.filter { $0.sleeping == true }.map(\.agentID))
         for routine in routines where agent(routine.agentID) == nil {
             guard let provider = Provider(rawValue: routine.provider) else { continue }
             let snapshot = routine.agent
@@ -253,6 +405,7 @@ struct AgentTemplate: Identifiable {
                               project: routine.project, isCoordinator: lead, canEdit: snapshot.canEdit)
             agent.account = snapshot.account
             if lead { agent.avatar = MochiLook.coordinator.key }
+            if !lead, asleep.contains(routine.agentID) { agent.archived = true }
             agents.append(agent.withModel())
             restored += 1
         }
@@ -276,10 +429,11 @@ struct AgentTemplate: Identifiable {
         return changed
     }
 
-    /// Agents of a removed subscription work with the regular sign-in again.
-    func releaseAccount(_ id: String) {
+    /// Agents of a removed subscription work with the regular sign-in again. Ids are unique only per program: older
+    /// data may hold a Codex and a Claude plan with the same id, and removing one must leave the other alone.
+    func releaseAccount(_ id: String, provider: Provider) {
         // Back on the regular sign-in: model and reasoning depth are checked against what that plan offers.
-        for index in agents.indices where agents[index].account == id {
+        for index in agents.indices where agents[index].account == id && agents[index].provider == provider {
             agents[index].account = nil
             agents[index] = agents[index].withModel()
         }
@@ -287,15 +441,42 @@ struct AgentTemplate: Identifiable {
     }
 
     /// Does another agent in the same project already carry this name? Compared like delivery does: ignoring case and accents.
+    /// A name the squad chat could not tell apart: taken, a word that calls everyone (@all), containing what the chat
+    /// reads as structure (@, colons, line breaks, control characters), the start of another name up to a word boundary
+    /// ("Fox" next to "Fox Jr" or "Fox-Jr", where "@Fox-Jr" would also call Fox), or the name of a group.
     func nameTaken(_ name: String, by agent: Agent) -> Bool {
         let wanted = name.trimmingCharacters(in: .whitespaces)
-        return agents.contains { $0.project == agent.project && $0.id != agent.id
-            && $0.name.compare(wanted, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }
+        if Self.unusable(wanted) { return true }
+        let project = URL(fileURLWithPath: agent.project)
+        if groups(in: project).contains(where: { Self.clash($0, wanted) }) { return true }
+        return agents.contains { other in
+            other.project == agent.project && other.id != agent.id && Self.clash(other.name, wanted)
+        }
     }
 
-    func renameCoordinators(to name: String) {
-        for index in agents.indices where agents[index].isCoordinator { agents[index].name = name }
+    /// Words and characters no agent name may have. Longer than 40 characters it would not fit the headers of the
+    /// squad chat and the agent post (RelayedMessage.headerName), which cut it there.
+    nonisolated static func unusable(_ name: String) -> Bool {
+        let structure = CharacterSet(charactersIn: "@:").union(.newlines).union(.controlCharacters).union(.illegalCharacters)
+        return !name.isEmpty && (name.count > 40 || name.rangeOfCharacter(from: structure) != nil
+            || Mention.everyone.contains { $0.compare(name, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame })
+    }
+
+    /// Can every squad's coordinator be called this? The same rules as for any agent, checked in every squad.
+    func coordinatorNameUsable(_ name: String) -> Bool {
+        let wanted = name.trimmingCharacters(in: .whitespaces)
+        guard !wanted.isEmpty, wanted.count <= 40 else { return false }
+        return !agents.filter(\.isCoordinator).contains { nameTaken(wanted, by: $0) } && !Self.unusable(wanted)
+    }
+
+    /// Renames the coordinators of all squads. False (nothing changed) if the name clashes in any of them.
+    @discardableResult
+    func renameCoordinators(to name: String) -> Bool {
+        guard coordinatorNameUsable(name) else { return false }
+        let wanted = name.trimmingCharacters(in: .whitespaces)
+        for index in agents.indices where agents[index].isCoordinator { agents[index].name = wanted }
         persist()
+        return true
     }
 
     /// Stores what the user edited. What the app tracks on its own (history files, previews) is kept from the stored
@@ -305,7 +486,12 @@ struct AgentTemplate: Identifiable {
         if let index = agents.firstIndex(where: { $0.id == agent.id }) {
             let stored = agents[index]
             agent.journals = stored.journals; agent.routineJournals = stored.routineJournals
-            agent.lastTask = stored.lastTask; agent.lastLine = stored.lastLine; agent.updated = stored.updated
+            // "New chat" or "Tidy up" may have moved conversations meanwhile; only the store knows where they are now.
+            agent.archivedJournals = stored.archivedJournals
+            agent.lastTask = stored.lastTask; agent.lastLine = stored.lastLine; agent.lastReach = stored.lastReach
+            agent.updated = stored.updated
+            // Group and archive are set from the list, not in the editor: an editor open meanwhile keeps them.
+            agent.group = stored.group; agent.archived = stored.archived
             agents[index] = agent
         } else {
             agents.append(agent)
@@ -322,8 +508,23 @@ struct AgentTemplate: Identifiable {
 
     func remove(_ agent: Agent) {
         guard !agent.isCoordinator else { return }
+        // "More chats" finds some conversations only through the agent's record (Codex histories without an index
+        // entry): they move to the squad's own list first, so the dialog's "chats stay readable" holds.
+        if let stored = self.agent(agent.id) { keep(stored.journals + (stored.routineJournals ?? []) + (stored.archivedJournals ?? []), project: stored.project) }
         agents.removeAll { $0.id == agent.id }
         persist()
+    }
+
+    /// Conversations of deleted agents, per squad (kept-chats.json, read by history.py list).
+    struct KeptChat: Codable, Equatable { let project: String; let path: String }
+    var keptFile: URL { file.deletingLastPathComponent().appendingPathComponent("kept-chats.json") }
+
+    private func keep(_ paths: [String], project: String) {
+        guard !paths.isEmpty else { return }
+        var kept = JSONFile.load([KeptChat].self, from: keptFile) ?? []
+        for path in paths where !kept.contains(KeptChat(project: project, path: path)) { kept.append(KeptChat(project: project, path: path)) }
+        let list = Array(kept.suffix(2000))
+        SaveGuard.save(t("chat list", "Chatliste")) { [keptFile] in try JSONFile.save(list, to: keptFile) }
     }
 
     func removeProject(_ project: URL) {
@@ -358,7 +559,10 @@ struct AgentTemplate: Identifiable {
             $0.routineJournals = Array((($0.routineJournals ?? []) + [journal]).suffix(60))
             $0.journals.append(journal)
             if $0.journals.count > Agent.journalLimit { $0.journals.removeFirst($0.journals.count - Agent.journalLimit) }
-            if finished > ($0.updated ?? .distantPast) { $0.lastLine = lastLine; $0.updated = finished }
+            // Routines run in the sandbox, without full access or the computer (launcher.validate_spec, unattended).
+            if finished > ($0.updated ?? .distantPast) {
+                $0.lastLine = lastLine; $0.updated = finished; $0.lastReach = Agent.reach($0.canEdit ? .edit : .read, computer: false)
+            }
         }
     }
 

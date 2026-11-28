@@ -25,16 +25,17 @@
 - **A coordinator.** Through built-in tools it knows the state of all squads and agents and hands out work for you. It runs with Claude Code or Codex.
 - **Chat instead of terminal.** Every session runs in the real client. You see it as a chat and can switch to the console at any time. You answer the client's questions with a click, attach images and files, and dictate through the microphone.
 - **Squad chat.** Just write: without a mention your coordinator answers, with `@name` you bring in a specific agent, with `@all` everyone. Agents can bring in colleagues themselves.
-- **From your phone.** Connect Telegram or WhatsApp and write to your coordinator on the go. It knows what every agent is doing and hands out work; its answers come back to the messenger.
+- **From your phone.** The Mochi app for iPhone pairs with your Mac through a QR code: write or talk to your coordinator, answer your agents' questions, start routines and see your squad in a widget. Or connect Telegram or WhatsApp. Your coordinator knows what every agent is doing and hands out work; its answers come back to your phone.
 - **Computer view.** Watch live what an agent is working on and which files it touched last.
 - **Operate the computer.** If you allow it, an agent takes over screen, mouse and keyboard: Codex through its computer control, Claude through its desktop control and the Chrome extension.
-- **Mochi Memory.** Agents remember lasting facts about you and your squads and know them from their next start. The notes are plain Markdown in `~/Mochi Memory` (or your Obsidian vault); you correct or delete anything in the app or in Obsidian.
+- **Mochi Memory.** Agents remember lasting facts about you and your squads and know them from their next start. The notes are plain Markdown in `~/Mochi Memory`; "Connect to Obsidian" moves them into your vault. You correct or delete anything in the app or in Obsidian, and you decide whether restricted agents may read your other notes there (read only).
+- **Groups and archive.** Right-click an agent to put it into a group inside the squad (`@group` in the squad chat reaches all members), pass its knowledge to a colleague, start a new chat, or archive it: archived agents and their routines rest until you bring them back.
 - **Plan usage.** A gauge shows how much of your Claude and ChatGPT plans is used and warns at 80 % and 95 %.
 - **Tidy up long chats.** One click summarises a long conversation and continues in a fresh chat: faster answers, less usage, nothing lost.
 - **Skills.** Teach your agents how you want a kind of work done. Every skill you have in Claude Code or Codex is linked automatically and stays up to date; drop a skill folder or .zip into the app for more, or leave one out. A skill works for Claude and Codex agents alike and is for all agents unless you narrow it down.
 - **Several Claude and ChatGPT plans.** Add more of your own plans in Settings and choose per agent which one it works with.
 - **Routines.** Tasks at fixed times, every few hours or when a folder changes (through the macOS scheduler, even when the app is closed), when you send a keyword such as `#report` from your phone, or from a start link you open in Shortcuts, Raycast or a script. Results arrive as a notification and on your phone; quiet routines speak up only when there is something new.
-- **Clear rights.** Three levels per agent: read only, edit in the folder, or full access. In the first two the agent runs in a sandbox with locked credentials; full access is something you switch on deliberately. Details in [SECURITY.md](SECURITY.md).
+- **Clear rights.** Three levels per agent: read only, edit in the folder, or full access. In the first two the agent runs in a sandbox with locked credentials; full access is something you switch on deliberately, and such an agent then works without asking (except before anything that costs money). Details in [SECURITY.md](SECURITY.md).
 - **English and German.** The interface comes in both languages. Agents answer in whatever language you write to them.
 
 ## Requirements
@@ -91,7 +92,8 @@ Mochi Squad stores everything it keeps on your Mac and runs no server of its own
 
 - **Your tasks and the files your agents read** go to Anthropic or OpenAI, through Claude Code or Codex, exactly as when you use those programs directly.
 - **Dictation** stays on the Mac where macOS offers on-device recognition; otherwise Apple processes the audio.
-- **Messengers**, if you connect them: what you write and what your team answers there travels through Telegram or WhatsApp.
+- **Messengers**, if you connect them: what you write and what your squad answers there travels through Telegram or WhatsApp.
+- **The iPhone app**, if you pair it: in the same Wi-Fi the iPhone talks to your Mac directly; elsewhere, with iCloud switched on, through your own private iCloud. Messages between the two are end-to-end encrypted, and Mochi Squad runs no server for it. The iPhone keeps the recent conversation, the squad overview and your answers' receipts on the device; dictation there is recognised on the iPhone itself.
 
 | What | Where |
 |---|---|
@@ -125,7 +127,7 @@ swift build             # build
 | Path | Content |
 |---|---|
 | `Sources/MochiSquad/Core` | Data model, storage, language |
-| `Sources/MochiSquad/Sessions` | Sessions, agent post, team chat, routines, tool server, messengers |
+| `Sources/MochiSquad/Sessions` | Sessions, agent post, squad chat, routines, tool server, messengers |
 | `Sources/MochiSquad/UI` | Interface and Mochi avatars |
 | `scripts/` | Python helpers (standard library only): starting the clients, rights, histories, routines, Telegram |
 | `scripts/whatsapp/` | Node helper for the optional WhatsApp link |

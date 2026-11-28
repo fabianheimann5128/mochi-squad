@@ -29,7 +29,8 @@ struct GlanceData: Codable, Equatable {
 
     /// After this long without the Mac, the widget no longer claims who is working.
     static let staleAfter: TimeInterval = 30 * 60
-    func stale(at now: Date) -> Bool { paired && heard.map { now.timeIntervalSince($0) > Self.staleAfter } ?? false }
+    /// Without a known contact (also a state saved by an older version) nothing is claimed either.
+    func stale(at now: Date) -> Bool { paired && (heard.map { now.timeIntervalSince($0) > Self.staleAfter } ?? true) }
 
     static let group = "group.dev.mochisquad.phone"
 
@@ -47,13 +48,14 @@ struct GlanceData: Codable, Equatable {
         try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
-    /// For the widget gallery: the same made-up team as the app's demo.
-    static let placeholder = GlanceData(
+    /// For the widget gallery: the same made-up team as the app's demo, heard from just now (a gallery preview is no
+    /// Mac out of reach).
+    static var placeholder: GlanceData { GlanceData(
         paired: true, project: "Shop", coordinator: "Mochi", coordinatorAvatar: MochiLook.coordinator.key,
         members: [.init(name: "Mochi", job: t("Coordinator", "Koordinator"), avatar: MochiLook.coordinator.key, working: false, coordinator: true),
                   .init(name: "Mira", job: t("Research", "Recherche"), avatar: MochiLook(build: .classic, top: .bunny, eyes: .happy, extra: .glasses, hex: "FFC43D").key, working: true, coordinator: false),
                   .init(name: "Otto", job: t("Developer", "Entwickler"), avatar: MochiLook(build: .chubby, top: .propeller, eyes: .wink, extra: .none, hex: "9B7BFF").key, working: false, coordinator: false)],
-        waiting: 0, waitingAgent: nil, time: Date())
+        waiting: 0, waitingAgent: nil, time: Date(), heard: Date()) }
 }
 
 #if canImport(ActivityKit) && os(iOS)

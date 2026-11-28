@@ -32,6 +32,8 @@ import Speech
     private var finished: ((String) -> Void)?
     /// Gets what was understood when listening broke off: it goes back into the input field instead of out.
     private var interrupted: ((String) -> Void)?
+    /// Numbers the recordings: a late permission answer, recognition result or timer of an earlier one does nothing.
+    private var recording = 0
 
     private var locale: Locale { Locale(identifier: (Locale.preferredLanguages.first ?? "en").hasPrefix("de") ? "de-DE" : "en-US") }
 
@@ -44,15 +46,33 @@ import Speech
         held = hold
         released = false
         finishing = false
+        recording += 1
+        let id = recording
         Task {
-            guard await Self.allowed() else {
+            let allowed = await Self.allowed()
+            // Meanwhile the finger may have let go, or a newer recording begun: then this one never starts.
+            guard id == recording, !released else { return }
+            guard allowed else {
                 problemInSettings = true
                 problem = t("Allow the microphone and speech recognition for Mochi in Settings.",
                             "Erlaube Mikrofon und Spracherkennung für Mochi in den Einstellungen.")
                 return
             }
-            begin()
+            begin(id)
         }
+    }
+
+    /// The chat is left or the app goes to the background: the recording stops, nothing is sent, and what was
+    /// understood stays in the input field.
+    func suspend() {
+        released = true
+        guard listening else { finished = nil; interrupted = nil; return }
+        let text = heard.trimmingCharacters(in: .whitespacesAndNewlines)
+        let keep = interrupted
+        end()
+        finished = nil
+        interrupted = nil
+        if !text.isEmpty { keep?(text) }
     }
 
     /// Stops listening and hands on what was said.
@@ -77,9 +97,10 @@ import Speech
         let code = (error as NSError).code
         // Nothing said, or the recognition was ended on purpose: no message needed.
         if [1110, 216, 301].contains(code) { return }
-        // 201: recognition on the device needs the iPhone's own dictation to be switched on.
+        // 201: recognition on the device needs the iPhone's own dictation to be switched on. iOS lets no app open that
+        // page, so the message names the way and has only OK.
         if code == 201 {
-            problemInSettings = true
+            problemInSettings = false
             problem = t("Turn on dictation: Settings › General › Keyboard › Enable Dictation. Then try again.",
                         "Schalte die Diktierfunktion ein: Einstellungen › Allgemein › Tastatur › Diktierfunktion aktivieren. Dann noch einmal versuchen.")
             return
@@ -114,7 +135,7 @@ import Speech
         return await AVAudioApplication.requestRecordPermission()
     }
 
-    private func begin() {
+    private func begin(_ id: Int) {
         guard let recognizer = SFSpeechRecognizer(locale: locale), recognizer.isAvailable else {
             problem = t("Speech recognition is not available right now.", "Spracherkennung ist gerade nicht verfügbar.")
             return
@@ -125,6 +146,8 @@ import Speech
                         "Dieses iPhone kann Sprache nicht auf dem Gerät erkennen, darum ist Diktieren aus.")
             return
         }
+        // Checked once more right before the microphone switches on.
+        guard id == recording, !released else { return }
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playAndRecord, mode: .measurement, options: [.duckOthers, .defaultToSpeaker, .allowBluetoothHFP])
@@ -150,11 +173,13 @@ import Speech
             listening = true
             task = recognizer.recognitionTask(with: request) { [weak self] result, error in
                 Task { @MainActor in
-                    guard let self, self.listening else { return }
+                    guard let self, self.listening, self.recording == id else { return }
                     if let result {
                         self.heard = result.bestTranscription.formattedString
                         if !self.held { self.waitForSilence() }
-                        if result.isFinal { self.stop() }
+                        // Sending is the finger's decision: while it is still down (or the recording is locked) a final
+                        // result only ends the recording and leaves the text in the input field.
+                        if result.isFinal { if !self.held || self.finishing { self.stop() } else { self.suspend() } }
                     } else if let error {
                         // After letting go, the end of the audio can come back as an error: what was heard goes out.
                         if self.finishing { self.stop() } else { self.breakOff(error) }

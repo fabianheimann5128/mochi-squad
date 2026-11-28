@@ -49,6 +49,52 @@ def folder(settings=None, home=None):
     return Path(home or common.HOME) / DEFAULT_FOLDER
 
 
+def usable_vault(vault, home=None):
+    """A real vault folder (a folder ".obsidian" in it), and not the home folder or anything above it: that would
+    hand far too much to agents that may read the notes. The same rule as Obsidian.usable in the app."""
+    vault = Path(os.path.realpath(vault))
+    home = Path(os.path.realpath(home or common.HOME))
+    return (vault / ".obsidian").is_dir() and vault != home and vault not in home.parents
+
+
+def vault_of(path, home=None):
+    """The vault a folder lies in, by its canonical path, or None (as Obsidian.vault(containing:) in the app). The
+    nearest folder with ".obsidian" decides; if that one is not usable, there is none."""
+    path = Path(os.path.realpath(path))
+    for candidate in (path, *path.parents):
+        if (candidate / ".obsidian").is_dir():
+            return str(candidate) if usable_vault(candidate, home) else None
+    return None
+
+
+def connected_vault(settings=None, home=None):
+    """The vault Mochi Memory lies in: the one the switch "Agents may read my other notes" is about. Its paths,
+    canonical first, then the way the settings reach it if that differs (a link): rules name both."""
+    settings = settings if isinstance(settings, dict) else common.read_json(common.DATA / "settings.json", {}) or {}
+    memory_folder = folder(settings, home)
+    vault = vault_of(memory_folder, home)
+    if not vault:
+        return []
+    forms = [vault]
+    for candidate in (memory_folder, *memory_folder.parents):
+        if os.path.realpath(candidate) == vault:
+            if str(candidate) != vault:
+                forms.append(str(candidate))
+            break
+    return forms
+
+
+def readable_vault(settings=None, home=None):
+    """The vault whose other notes agents may read, if the user allowed it (settings "obsidianNotes"). Checked here
+    again, whatever the settings say: only the usable vault Mochi Memory lies in counts."""
+    settings = settings if isinstance(settings, dict) else common.read_json(common.DATA / "settings.json", {}) or {}
+    chosen = settings.get("obsidianNotes")
+    if not isinstance(chosen, str) or not chosen.startswith("/"):
+        return None
+    vault = connected_vault(settings, home)
+    return vault[0] if vault and os.path.realpath(chosen) == vault[0] else None
+
+
 def unquoted(raw):
     """A property value: one pair of outer quotes removed, the escapes the app writes undone (as in Core/Memory.swift)."""
     value = raw.strip()

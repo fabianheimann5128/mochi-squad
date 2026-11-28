@@ -434,22 +434,28 @@ enum Keychain {
     /// The coordinator session whose sign-in the phone was already told about.
     private var loginNoticeFor: UUID?
 
-    init(manager: SessionManager, settings: SettingsStore, team: TeamLog) {
+    init(manager: SessionManager, settings: SettingsStore, team: TeamLog, phoneInbox: URL = AppPaths.file("phone-inbox.json")) {
         self.manager = manager
         self.settings = settings
         self.team = team
         telegram = TelegramLink(settings: settings)
         whatsapp = WhatsAppLink(settings: settings)
-        phone = PhoneLink(settings: settings)
+        phone = PhoneLink(settings: settings, inbox: phoneInbox)
         telegram.onMessage = { [weak self] text in self?.receive(text, from: "Telegram") }
         whatsapp.onMessage = { [weak self] text in self?.receive(text, from: "WhatsApp") }
-        phone.onMessage = { [weak self] line in self?.receive(line.text, from: "iPhone", id: line.id) }
+        // The phone link has noted the message and sent "delivered"; "read" follows once the coordinator takes it up.
+        phone.onMessage = { [weak self] line in self?.receive(line.text, from: "iPhone", id: line.id, squad: line.squad) }
+        // Only messages the phone sent get a receipt (PhoneLink.mark ignores every other squad chat line).
+        manager.onTaken = { [weak self] id in self?.phone.mark(id, .handed) }
+        manager.onLost = { [weak self] id in self?.phone.mark(id, .failed) }
         phone.onStartRoutine = { [weak self] id in self?.startFromPhone(id) }
         phone.history = { [weak self] in self?.phoneHistory() ?? [] }
         phone.snapshot = { [weak self] in self?.teamSnapshot() }
         phone.approvals = { [weak self] in self?.waitingApprovals() ?? [] }
         phone.onAnswer = { [weak self] id, option in self?.answerFromPhone(id, option: option) }
-        phone.onSaveRoutine = { [weak self] task, hour, minute, days in self?.saveRoutineFromPhone(task, hour: hour, minute: minute, days: days) }
+        phone.onSaveRoutine = { [weak self] task, hour, minute, days, squad in
+            self?.saveRoutineFromPhone(task, hour: hour, minute: minute, days: days, squad: squad)
+        }
         team.onAppend = { [weak self] line, project in self?.forward(line, project: project) }
         watchers = [telegram.$state.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.flush("Telegram") },
                     whatsapp.$state.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.flush("WhatsApp") }]
@@ -457,6 +463,11 @@ enum Keychain {
 
     func start() {
         telegram.start(); whatsapp.start(); phone.start()
+        // What the phone sent while the Mac was about to quit is handed on now, unless it has become too old for that.
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            self?.resumePhoneMessages()
+        }
         // The phone shows who is working and what waits for an answer: changes go out within a few seconds.
         snapshotTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor in
@@ -495,17 +506,24 @@ enum Keychain {
             TeamSnapshot.Member(id: agent.id, name: agent.name, job: agent.jobTitle, avatar: agent.avatar,
                                 working: manager.liveSession(for: agent.id)?.working == true, coordinator: agent.isCoordinator)
         }
-        let routines = (routines?.routines ?? []).filter { $0.project == project.path && $0.active }.map { routine in
+        let routines = phoneRoutines(in: project).map { routine in
             TeamSnapshot.Routine(id: routine.id, agent: routine.agent.name, summary: routine.summary,
                                  task: String(routine.task.prefix(200)), running: self.routines?.testing.contains(routine.id) == true)
         }
-        return TeamSnapshot(project: project.lastPathComponent, coordinator: coordinator?.name ?? "Mochi", members: members, routines: routines)
+        return TeamSnapshot(project: project.lastPathComponent, coordinator: coordinator?.name ?? "Mochi", members: members, routines: routines,
+                            squad: SquadID.of(path: project.path))
+    }
+
+    /// The routines the phone may start: active, not asleep, and of an agent that is still in the squad (not archived).
+    func phoneRoutines(in project: URL) -> [Routine] {
+        let present = Set(manager.agents.agents(in: project).map(\.id))
+        return (routines?.routines ?? []).filter { $0.project == project.path && $0.awake && present.contains($0.agentID) }
     }
 
     private func sendSnapshotIfChanged() {
         guard phone.paired, let fresh = teamSnapshot() else { return }
         func same(_ a: TeamSnapshot?, _ b: TeamSnapshot) -> Bool {
-            a.map { $0.project == b.project && $0.members == b.members && $0.routines == b.routines } ?? false
+            a.map { $0.project == b.project && $0.squad == b.squad && $0.members == b.members && $0.routines == b.routines } ?? false
         }
         guard !same(lastSnapshot, fresh) else { return }
         lastSnapshot = fresh
@@ -529,10 +547,12 @@ enum Keychain {
     private var coordinatorName: String { messengerCoordinator?.name ?? "Mochi" }
     private var coordinatorAvatar: String { messengerCoordinator?.avatar ?? MochiLook.coordinator.key }
 
-    /// The pulse's suggestions for the messenger project.
+    /// The pulse's suggestions for the messenger project, without those whose agent has left the squad (archived,
+    /// deleted): "Do it" could not start them, so they are not offered.
     func openIdeas() -> [Idea] {
-        guard let project = settings.messengerProject?.path else { return [] }
-        return Pulse.shared.ideas.filter { $0.project == project }
+        guard let project = settings.messengerProject else { return [] }
+        let present = Set(manager.agents.agents(in: project).map(\.id.uuidString))
+        return Pulse.shared.ideas.filter { $0.project == project.path && present.contains($0.agent) }
     }
 
     /// Every question of these agents' programs that waits for the user right now.
@@ -548,13 +568,31 @@ enum Keychain {
     /// `serial` tells apart the same question asked twice: each time it is a question of its own.
     static func approval(_ ask: ClientPrompt, agent: Agent, session: UUID, serial: Int = 0, since: Date?) -> Approval {
         let guide = PromptGuide.explain(ask, name: agent.name)
-        let options = guide.choices.map { Approval.Option(key: $0.key, title: $0.title, detail: $0.detail, allow: $0.allow) }
         let fingerprint = ([session.uuidString, String(serial)] + ask.context + ask.options.map { $0.key + "\u{1}" + $0.label }).joined(separator: "\u{0}")
         let id = SHA256.hash(data: Data(fingerprint.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
         // Known questions travel in plain words; the program's text goes along only where it is what to decide on.
+        let context = guide.showOriginal ? ask.context.joined(separator: "\n") : ""
+        // "May it work in this folder?": the whole path, since two squads' folders can have the same name.
+        let folder = guide.symbol == Self.folderSymbol ? ask.context.first { $0.hasPrefix("/") || $0.hasPrefix("~/") } : nil
+        let kind = guide.symbol == Self.folderSymbol ? "folder" : guide.tone == .caution ? "fullAccess" : nil
+        // Allow/deny marks are what the phone (also an older one) turns into quick actions on the lock screen. They
+        // travel only for an everyday approval whose notification shows all there is to decide on: not for a decision
+        // with real consequences, and not when the text is longer than a notification shows.
+        let body = context.isEmpty ? guide.text : context
+        let quick = guide.permission && guide.tone != .caution && Self.fitsNotification(body) && Self.fitsNotification(guide.title)
+            && context.count <= Approval.maxContext
+        let options = guide.choices.map { Approval.Option(key: $0.key, title: $0.title, detail: $0.detail, allow: quick ? $0.allow : nil) }
         return Approval(id: id, agent: agent.name, avatar: agent.avatar, permission: guide.permission,
-                        context: guide.showOriginal ? ask.context.joined(separator: "\n") : "", options: options, time: since ?? Date(),
-                        title: guide.title, explanation: guide.text, caution: guide.tone == .caution)
+                        context: context, options: options, time: since ?? Date(),
+                        title: guide.title, explanation: guide.text, caution: guide.tone == .caution, folder: folder, kind: kind)
+    }
+
+    private static let folderSymbol = "folder.badge.questionmark"
+
+    /// Whether a notification shows this text whole: older phones cut after 300 characters, and the lock screen shows
+    /// only a few lines.
+    static func fitsNotification(_ text: String) -> Bool {
+        text.count <= Approval.notificationLimit && text.split(separator: "\n", omittingEmptySubsequences: false).count <= 4
     }
 
     private func sendApprovalsIfChanged() {
@@ -573,7 +611,9 @@ enum Keychain {
     private func answerFromPhone(_ id: String, option key: String) {
         guard let project = settings.messengerProject?.path else { return }
         if id.hasPrefix("idea-") {
-            if let answer = Pulse.Answer(rawValue: key), openIdeas().contains(where: { $0.id == id }),
+            // "Do it" counts only for a suggestion the phone could show whole (an older phone may offer it anyway).
+            if let answer = Pulse.Answer(rawValue: key), let idea = openIdeas().first(where: { $0.id == id }),
+               Pulse.approval(idea, coordinator: coordinatorName, avatar: coordinatorAvatar).options.contains(where: { $0.key == key }),
                self.answer(idea: id, answer, from: "iPhone") { return }
             phone.send(PhoneLine(kind: .notice, from: "", text: t("That suggestion is no longer open.", "Dieser Vorschlag ist nicht mehr offen.")))
             lastApprovals = []
@@ -581,13 +621,29 @@ enum Keychain {
             return
         }
         for agent in phoneAgents() {
-            guard let session = manager.liveSession(for: agent.id), session.isRunning, let ask = session.prompt,
-                  Self.approval(ask, agent: agent, session: session.id, serial: session.promptSerial, since: nil).id == id,
-                  let option = ask.options.first(where: { $0.key == key }) else { continue }
-            let title = Self.approval(ask, agent: agent, session: session.id, serial: session.promptSerial, since: nil).options.first { $0.key == key }?.title ?? option.label
-            session.answer(option)
-            team.notice(t("📱 \(agent.name): “\(title)” from the iPhone", "📱 \(agent.name): „\(title)“ vom iPhone"), project: project)
-            sendApprovalsIfChanged()
+            guard let session = manager.liveSession(for: agent.id), session.isRunning, let ask = session.prompt else { continue }
+            let shown = Self.approval(ask, agent: agent, session: session.id, serial: session.promptSerial, since: nil)
+            guard shown.id == id, let option = ask.options.first(where: { $0.key == key }) else { continue }
+            // Too long for the phone to show whole: decided on the Mac only (an older phone still offers the buttons).
+            guard shown.complete else {
+                phone.send(PhoneLine(kind: .notice, from: "", text: t(
+                    "This question is too long to show on the iPhone. Answer it on your Mac.",
+                    "Diese Frage ist zu lang für das iPhone. Beantworte sie auf deinem Mac.")))
+                return
+            }
+            let title = shown.options.first { $0.key == key }?.title ?? option.label
+            // Logged only once the key really went in; a question that changed meanwhile gets the "no longer open" note.
+            session.answer(option, to: ask, serial: session.promptSerial) { [weak self] went in
+                guard let self else { return }
+                if went {
+                    self.team.notice(t("📱 \(agent.name): “\(title)” from the iPhone", "📱 \(agent.name): „\(title)“ vom iPhone"), project: project)
+                } else {
+                    self.phone.send(PhoneLine(kind: .notice, from: "", text: t("That question changed meanwhile; have a look at it again.",
+                                                                           "Die Frage hat sich inzwischen geändert; schau sie dir noch einmal an.")))
+                    self.lastApprovals = []
+                }
+                self.sendApprovalsIfChanged()
+            }
             return
         }
         // The question was answered on the Mac or has changed: the phone gets the current list again.
@@ -678,20 +734,42 @@ enum Keychain {
     }
 
     /// A task from the phone becomes a routine of the coordinator at the chosen time.
-    private func saveRoutineFromPhone(_ task: String, hour: Int, minute: Int, days: [Int]) {
+    private func saveRoutineFromPhone(_ task: String, hour: Int, minute: Int, days: [Int], squad: PhoneLink.SquadTag) {
         guard let project = settings.messengerProject?.path, let routines, let coordinator = messengerCoordinator else { return }
+        let name = URL(fileURLWithPath: project).lastPathComponent
+        // Made for the squad the phone showed: if the Mac has switched squads since, nothing lands in the wrong one.
+        // The id tells apart two squads with the same folder name; a phone without it names the folder.
+        if squad.id.map({ $0 != SquadID.of(path: project) }) ?? squad.name.map({ $0 != name }) ?? false {
+            phone.send(PhoneLine(kind: .notice, from: "", text: t(
+                "The routine was not saved: your Mac switched to another squad meanwhile. Save it again if you still want it there.",
+                "Die Routine wurde nicht gespeichert: Dein Mac ist inzwischen in einem anderen Squad. Speichere sie noch einmal, wenn du sie dort willst.")))
+            return
+        }
+        // The whole task or nothing: a part of it would be confirmed as if it were the task.
+        guard task.count <= TeamSnapshot.maxRoutineTask else {
+            phone.send(PhoneLine(kind: .notice, from: "", text: t(
+                "The routine was not saved: its task is longer than \(TeamSnapshot.maxRoutineTask) characters. Shorten it and save it again.",
+                "Die Routine wurde nicht gespeichert: Ihr Auftrag ist länger als \(TeamSnapshot.maxRoutineTask) Zeichen. Kürze ihn und speichere sie noch einmal.")))
+            return
+        }
         var routine = Routine(agent: coordinator)
         routine.task = task; routine.hour = hour; routine.minute = minute; routine.days = days.count == 7 ? [] : days.sorted()
         routine.active = true
         routines.save(routine, agent: coordinator)
-        team.notice(t("🗓 New routine: \(coordinator.name) · \(routine.summary). You can change it on the Mac.",
-                      "🗓 Neue Routine: \(coordinator.name) · \(routine.summary). Ändern kannst du sie auf dem Mac."), project: project)
+        // The squad is named: an older phone cannot say which one it meant.
+        team.notice(t("🗓 New routine in “\(name)”: \(coordinator.name) · \(routine.summary). You can change it on the Mac.",
+                      "🗓 Neue Routine in „\(name)“: \(coordinator.name) · \(routine.summary). Ändern kannst du sie auf dem Mac."), project: project)
         sendSnapshotIfChanged()
     }
 
     private func startFromPhone(_ id: String) {
-        guard let project = settings.messengerProject?.path, let routines,
-              let routine = routines.routines.first(where: { $0.id == id && $0.project == project }) else { return }
+        guard let project = settings.messengerProject, let routines else { return }
+        // Only what the phone was offered: an archived agent's routine is not started from an old list.
+        guard let routine = phoneRoutines(in: project).first(where: { $0.id == id }) else {
+            phone.send(PhoneLine(kind: .notice, from: "", text: t("That routine can no longer be started from here.",
+                                                                   "Diese Routine lässt sich von hier nicht mehr starten.")))
+            return sendSnapshotIfChanged()
+        }
         let what = routine.agent.name + " · " + routine.summary
         let text: String
         switch routines.start(routine) {
@@ -699,7 +777,7 @@ enum Keychain {
         case .alreadyRunning: text = t("\(what) is still running from before.", "\(what) läuft noch vom letzten Mal.")
         case .failed: text = t("The routine could not be started.", "Die Routine ließ sich nicht starten.")
         }
-        team.notice(text, project: project)
+        team.notice(text, project: project.path)
         sendSnapshotIfChanged()
     }
 
@@ -767,16 +845,29 @@ enum Keychain {
         }
     }
 
-    private func receive(_ text: String, from channel: String, id: UUID? = nil) {
+    /// `id` and `squad` come with a message of the iPhone: its line id and the squad it was written to.
+    /// `resume`: it arrived before the Mac quit and was not handed on then.
+    private func receive(_ text: String, from channel: String, id: UUID? = nil, squad: String? = nil, resume: Bool = false) {
         guard settings.value.onboarded, let project = settings.messengerProject else {
+            if let id { phone.mark(id, .failed) }
             return send(t("Mochi Squad is not set up yet. Open the app on your Mac first.", "Mochi Squad ist noch nicht eingerichtet. Öffne zuerst die App auf deinem Mac."), to: channel)
+        }
+        // Written to another squad than the one the Mac talks with now (it switched meanwhile): not passed on, so the
+        // task does not reach a team it was not meant for. Older phones send no squad; theirs goes to the current one.
+        if let id, let squad, squad != SquadID.of(path: project.path) {
+            phone.mark(id, .refused)
+            return send(t("Your message was written to another squad than the one your Mac is in now (“\(project.lastPathComponent)”), so it was not passed on. Send it again if it is meant for this squad.",
+                          "Deine Nachricht war für einen anderen Squad als den, in dem dein Mac jetzt ist („\(project.lastPathComponent)“), darum wurde sie nicht weitergegeben. Schick sie noch einmal, wenn sie für diesen Squad ist."), to: channel)
         }
         // The iPhone app always gets the conversation (see forward); the messengers only for a while after writing.
         if channel != "iPhone" { lastHeard[channel] = Date() }
         // "#keyword …" starts the routine with that keyword instead of going to the coordinator.
         if let routines, let (routine, input) = routines.match(message: text, project: project.path) {
             let what = routine.agent.name + " · " + routine.summary
-            switch routines.start(routine, input: input.isEmpty ? nil : input) {
+            let result = routines.start(routine, input: input.isEmpty ? nil : input)
+            // Noted before anything else: a copy of this message never starts the routine a second time.
+            if let id { phone.mark(id, result == .started ? .handed : .failed) }
+            switch result {
             case .started:
                 send(routine.quiet == true
                      ? t("▶︎ Started: \(what). You hear back only if there is something new.", "▶︎ Gestartet: \(what). Du hörst nur etwas, wenn es Neues gibt.")
@@ -788,7 +879,22 @@ enum Keychain {
             }
             return
         }
-        manager.sendToTeam(text, project: project, via: channel, id: id ?? UUID())
+        manager.sendToTeam(text, project: project, via: channel, id: id ?? UUID(), resume: resume)
+    }
+
+    /// After a start: messages of the phone that had arrived but were not handed on yet. Young ones go to the
+    /// coordinator now (once: the inbox notes them as handed); older ones are not started this late, the phone says so.
+    func resumePhoneMessages(now: Date = Date()) {
+        for entry in phone.unfinished() {
+            guard let text = entry.text, now.timeIntervalSince(entry.time) < PhoneInbox.resumeWithin else {
+                phone.mark(entry.id, .failed)
+                let quoted = SessionManager.oneLine(entry.text ?? "", 80)
+                send(t("A message from your iPhone had not been passed on when your Mac stopped: “\(quoted)”. Send it again if you still need it.",
+                       "Eine Nachricht von deinem iPhone war noch nicht weitergegeben, als dein Mac aufhörte: „\(quoted)“. Schick sie noch einmal, wenn du sie noch brauchst."), to: "iPhone")
+                continue
+            }
+            receive(text, from: "iPhone", id: entry.id, squad: entry.squad, resume: true)
+        }
     }
 
     /// Answers and notices of the messenger project go to every messenger the user wrote from recently.

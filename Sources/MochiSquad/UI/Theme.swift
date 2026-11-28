@@ -37,12 +37,15 @@ enum Desk {
 /// Button as a pill. `primary` is white like Rakazo's main buttons.
 struct PillButtonStyle: ButtonStyle {
     var primary = false
+    /// For what cannot be undone: red.
+    var danger = false
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.system(size: 13, weight: primary ? .semibold : .medium)).lineLimit(1).fixedSize()
-            .foregroundStyle(primary ? Desk.onPrimary : Desk.text)
+        let strong = primary || danger
+        return configuration.label.font(.system(size: 13, weight: strong ? .semibold : .medium)).lineLimit(1).fixedSize()
+            .foregroundStyle(danger ? Color.white : (primary ? Desk.onPrimary : Desk.text))
             .padding(.horizontal, 13).frame(minHeight: 30)
-            .background(primary ? Desk.primary : Desk.hover, in: Capsule())
-            .overlay { if !primary { Capsule().strokeBorder(Desk.edge) } }
+            .background(danger ? Desk.danger : (primary ? Desk.primary : Desk.hover), in: Capsule())
+            .overlay { if !strong { Capsule().strokeBorder(Desk.edge) } }
             .opacity(configuration.isPressed ? 0.85 : 1)
             .contentShape(Capsule())
             .pressFeel(configuration.isPressed)
@@ -52,6 +55,7 @@ struct PillButtonStyle: ButtonStyle {
 extension ButtonStyle where Self == PillButtonStyle {
     static var pill: PillButtonStyle { PillButtonStyle() }
     static var primaryPill: PillButtonStyle { PillButtonStyle(primary: true) }
+    static var dangerPill: PillButtonStyle { PillButtonStyle(danger: true) }
 }
 
 /// A button that looks as plain as `.plain` but answers the press: it gives a little and springs back,

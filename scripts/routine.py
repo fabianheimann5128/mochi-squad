@@ -282,20 +282,40 @@ def main(argv):
         return
     if not routine or (routine.get("active") is not True and not manual):
         return
+    # Its agent is in the archive: nothing runs until the user brings it back.
+    if routine.get("sleeping") is True:
+        return
     lock = single_run(routine_id) if common.ACCOUNT_ID.fullmatch(routine_id) else None
     try:
+        if lock is not None:
+            # Read again under the lock: the user may have archived the agent or removed the routine while waiting.
+            routine = still_runnable(routine_id, manual)
+            if routine is None:
+                return
         if watched and not manual:
             # The folder is looked at under the lock: a change while another run works is not used up here; that run
             # looks again when it is done. A watch that fires without a real change does nothing.
             if lock is None or not folder_changed(routine_id, routine["folder"]):
                 return
         run(routine_id, routine, lock, manual, given, source)
-        # What changed in the folder while this run worked gets one more run.
-        if watched and not manual and lock is not None and folder_changed(routine_id, routine["folder"]):
-            run(routine_id, find_routine(routine_id) or routine, lock, False, "", source)
+        # What changed in the folder while this run worked gets one more run, if the routine is still there and awake.
+        if watched and not manual and lock is not None:
+            follow = still_runnable(routine_id, False)
+            if follow is not None and follow.get("trigger") == "folder" and Path(str(follow.get("folder") or "")).is_dir() \
+                    and folder_changed(routine_id, follow["folder"]):
+                run(routine_id, follow, lock, False, "", source)
     finally:
         if lock is not None:
             lock.close()
+
+
+def still_runnable(routine_id, manual, path=None):
+    """The routine as stored now, or None if it is gone, sleeps (its agent is archived) or was paused (unless the
+    user started it by hand)."""
+    routine = find_routine(routine_id, path)
+    if not routine or routine.get("sleeping") is True or (routine.get("active") is not True and not manual):
+        return None
+    return routine
 
 
 def run(routine_id, routine, lock, manual, given, source):

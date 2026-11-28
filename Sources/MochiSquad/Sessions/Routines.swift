@@ -25,6 +25,8 @@ struct Routine: Codable, Identifiable, Equatable {
     /// 1 = Monday … 7 = Sunday; empty = daily.
     var days: [Int] = []
     var active = false
+    /// Its agent is archived: the routine keeps its settings but does not run until the agent comes back.
+    var sleeping: Bool?
     var allowWeb = false
     /// What starts the routine; nil means a fixed time.
     var trigger: Trigger?
@@ -42,6 +44,9 @@ struct Routine: Codable, Identifiable, Equatable {
     enum Trigger: String, Codable, CaseIterable { case time, hours, folder, keyword, link }
     static let hourChoices = [1, 2, 3, 4, 6, 12]
     var kind: Trigger { trigger ?? .time }
+    /// Switched on and its agent not in the archive: the one meaning of "runs" for schedules, wakes, keywords,
+    /// start links, lists and starts alike.
+    var awake: Bool { active && sleeping != true }
     var hours: Int { Self.hourChoices.contains(every ?? 0) ? every! : 1 }
 
     init(agent: Agent) {
@@ -151,16 +156,27 @@ struct RoutineRun: Decodable, Identifiable {
     func routines(for agent: UUID) -> [Routine] { routines.filter { $0.agentID == agent } }
     func runs(for routine: String) -> [RoutineRun] { runs.filter { $0.routine == routine } }
 
-    /// Stores task and schedule. Rights, model and subscription always come from `agent` as it is now:
-    /// a form that was open for a while must not bring back what the user has changed since.
-    func save(_ routine: Routine, agent: Agent) {
+    /// The agent as the agent store has it now (set by the app). A routine form only knows the agent as it was when
+    /// it opened; rights, archive and owner are taken from here.
+    var currentAgent: ((UUID) -> Agent?)?
+
+    /// Stores task and schedule. Rights, model, subscription and whether the agent sleeps in the archive always come
+    /// from the agent as it is now: a form that was open for a while must not bring back what the user has changed
+    /// since, nor wake a routine whose agent went into the archive. False if its agent is gone.
+    @discardableResult
+    func save(_ routine: Routine, agent given: Agent) -> Bool {
+        let id = routines.first { $0.id == routine.id }?.agentID ?? given.id
+        guard let agent = currentAgent.map({ $0(id) }) ?? (id == given.id ? given : nil) else { return false }
         var routine = routine
+        routine.agentID = agent.id
         routine.agent = Routine.AgentSnapshot(agent)
         routine.provider = agent.provider.rawValue
         routine.project = agent.project
+        routine.sleeping = agent.archived == true ? true : nil
         if let index = routines.firstIndex(where: { $0.id == routine.id }) { routines[index] = routine } else { routines.append(routine) }
         persist()
         install(routine)
+        return true
     }
 
     func remove(_ routine: Routine) {
@@ -176,8 +192,10 @@ struct RoutineRun: Decodable, Identifiable {
         for (index, routine) in routines.enumerated() {
             guard let agent = agents.first(where: { $0.id == routine.agentID }) else { continue }
             let snapshot = Routine.AgentSnapshot(agent)
-            if routine.agent != snapshot || routine.provider != agent.provider.rawValue {
-                routines[index].agent = snapshot; routines[index].provider = agent.provider.rawValue; changed = true
+            let sleeping: Bool? = agent.archived == true ? true : nil
+            if routine.agent != snapshot || routine.provider != agent.provider.rawValue || routine.sleeping != sleeping {
+                routines[index].agent = snapshot; routines[index].provider = agent.provider.rawValue
+                routines[index].sleeping = sleeping; changed = true
                 install(routines[index])
             }
         }
@@ -205,6 +223,7 @@ struct RoutineRun: Decodable, Identifiable {
     func start(_ routine: Routine, input: String? = nil, fromLink: Bool = false) -> Start {
         // A start the app made itself counts as running at once, before the helper has taken its lock.
         if testing.contains(routine.id) || Self.isRunning(routine.id) { return .alreadyRunning }
+        if routines.first(where: { $0.id == routine.id })?.sleeping == true { return .failed }
         guard let script = AppPaths.script("routine") else { return .failed }
         let process = Process()
         process.executableURL = AppPaths.python
@@ -244,7 +263,8 @@ struct RoutineRun: Decodable, Identifiable {
         let text = message.trimmingCharacters(in: .whitespacesAndNewlines)
         let first = text.split(maxSplits: 1, whereSeparator: { $0.isWhitespace || $0.isNewline }).first.map { String($0).lowercased() } ?? ""
         guard first.hasPrefix("#"),
-              let routine = routines.first(where: { $0.active && $0.kind == .keyword && Routine.normalized(keyword: $0.keyword) == first
+              // A sleeping routine (its agent is archived) is no match, so it cannot hide an awake one with the same word.
+              let routine = routines.first(where: { $0.awake && $0.kind == .keyword && Routine.normalized(keyword: $0.keyword) == first
                                                     && (project == nil || $0.project == project) }) else { return nil }
         return (routine, String(text.dropFirst(first.count)).trimmingCharacters(in: .whitespacesAndNewlines))
     }
@@ -255,7 +275,7 @@ struct RoutineRun: Decodable, Identifiable {
         guard url.scheme == "mochisquad", url.host == "run", let parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
         let value = { (name: String) in parts.queryItems?.first { $0.name == name }?.value }
         guard let id = value("routine"), let key = value("key"),
-              let routine = routines.first(where: { $0.id == id && $0.active && $0.kind == .link }),
+              let routine = routines.first(where: { $0.id == id && $0.awake && $0.kind == .link }),
               let expected = routine.key, Self.same(key, expected) else { return nil }
         return start(routine, input: value("text"), fromLink: true) == .started ? routine : nil
     }
@@ -329,7 +349,7 @@ struct RoutineRun: Decodable, Identifiable {
 
     private func install(_ routine: Routine) {
         // A keyword or a start link starts the routine through the app; macOS has nothing to schedule.
-        guard routine.active, routine.kind != .keyword, routine.kind != .link, let script = AppPaths.script("routine") else {
+        guard routine.awake, routine.kind != .keyword, routine.kind != .link, let script = AppPaths.script("routine") else {
             uninstall(routine.id); return
         }
         let valid = routine.days.filter { (1...7).contains($0) }
@@ -373,7 +393,7 @@ struct RoutineRun: Decodable, Identifiable {
         }
         let domain = "gui/\(getuid())", path = target.path, service = label + id
         let watch = routine.kind == .folder && !unchanged ? script : nil
-        Task.detached(priority: .utility) { [weak self] in
+        schedule(id) { [weak self] in
             // A new or moved folder watch: its state is noted before macOS starts watching, so the first real change counts.
             if let watch { Self.baseline(id, script: watch) }
             // An unchanged file is no proof that the job is loaded: ask launchd, and load it if it is missing.
@@ -392,11 +412,32 @@ struct RoutineRun: Decodable, Identifiable {
     private func uninstall(_ id: String) {
         scheduleIssues[id] = nil
         let target = plist(id)
-        guard FileManager.default.fileExists(atPath: target.path) else { return }
+        let existed = FileManager.default.fileExists(atPath: target.path)
+        // Without a file there may still be a job this run loaded (an install whose bootstrap is still under way):
+        // it is unloaded too. A routine never scheduled in this run starts no launchctl at all.
+        guard existed || jobs[id] != nil else { return }
         let domain = "gui/\(getuid())", service = label + id
         try? FileManager.default.removeItem(at: target)
-        Task.detached(priority: .utility) { Self.launchctl(["bootout", domain + "/" + service]) }
+        schedule(id) { Self.launchctl(["bootout", domain + "/" + service]) }
     }
+
+    /// The launchd work of each routine, one step after the other: archiving and bringing back quickly must not let
+    /// an old bootout land after a new bootstrap, which would leave the plist on disk but the job unloaded.
+    private var jobs = [String: Task<Void, Never>]()
+
+    func schedule(_ id: String, _ work: @escaping @Sendable () async -> Void) {
+        let previous = jobs[id]
+        jobs[id] = Task.detached(priority: .utility) {
+            await previous?.value
+            await work()
+        }
+    }
+
+    /// Waits until the launchd work queued so far for this routine is done (for tests).
+    func settled(_ id: String) async { await jobs[id]?.value }
+
+    /// Stands in for /bin/launchctl in tests, so nothing reaches launchd. Nil: the real one.
+    nonisolated(unsafe) static var launchctlStandIn: (([String]) -> Bool)?
 
     /// Notes a watched folder's state through the helper (scripts/routine.py --baseline), waiting at most ten seconds.
     nonisolated private static func baseline(_ id: String, script: URL) {
@@ -415,6 +456,7 @@ struct RoutineRun: Decodable, Identifiable {
     /// Runs launchctl; true if it reported success.
     @discardableResult
     nonisolated private static func launchctl(_ args: [String]) -> Bool {
+        if let standIn = launchctlStandIn { return standIn(args) }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/launchctl")
         process.arguments = args

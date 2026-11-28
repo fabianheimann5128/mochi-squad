@@ -157,8 +157,9 @@ struct Idea: Codable, Identifiable, Equatable {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         guard let data = try? encoder.encode(value), data != last else { return }
+        // Remembered only once it is on disk: a failed write is tried again on the next refresh.
+        guard (try? data.write(to: folder.appendingPathComponent(name), options: .atomic)) != nil else { return }
         last = data
-        try? data.write(to: folder.appendingPathComponent(name), options: .atomic)
     }
 
     /// Reads the suggestions again when the file grew, and works out which ones still wait.
@@ -212,11 +213,17 @@ struct Idea: Codable, Identifiable, Equatable {
     }
 
     /// How the phone shows a suggestion: like a question, with "Do it", "Later" and "No", and the full task.
+    /// The answers carry no allow/deny marks: those would give an older iPhone quick actions on a notification that
+    /// shows only the start of the task. And "Do it" is offered only if the phone gets the whole task, word for word
+    /// as it is handed over; otherwise only "Later" and "No" (the Mac checks the same before it starts anything).
     static func approval(_ idea: Idea, coordinator: String, avatar: String) -> Approval {
-        Approval(id: idea.id, agent: coordinator, avatar: avatar, permission: false, context: idea.text + "\n\n" + handover(idea),
-                 options: [.init(key: Answer.yes.rawValue, title: t("Do it", "Mach"), allow: true),
-                           .init(key: Answer.later.rawValue, title: t("Later", "Später")),
-                           .init(key: Answer.no.rawValue, title: t("No", "Nein"), allow: false)],
-                 time: Timestamp.date(idea.time) ?? Date(), idea: true)
+        // The squad it is for, then the question, then the task word for word.
+        let squad = idea.project.map { "Squad: " + URL(fileURLWithPath: $0).lastPathComponent + "\n\n" } ?? ""
+        let context = squad + idea.text + "\n\n" + handover(idea)
+        let whole = context.count <= Approval.maxContext
+        let options: [Approval.Option] = (whole ? [.init(key: Answer.yes.rawValue, title: t("Do it", "Mach"))] : [])
+            + [.init(key: Answer.later.rawValue, title: t("Later", "Später")), .init(key: Answer.no.rawValue, title: t("No", "Nein"))]
+        return Approval(id: idea.id, agent: coordinator, avatar: avatar, permission: false, context: context,
+                        options: options, time: Timestamp.date(idea.time) ?? Date(), idea: true)
     }
 }

@@ -50,10 +50,12 @@ struct AgentChat: View {
                 TranscriptList(agentName: agent.name, peers: peers, loadEarlier: { Task { await refresh(more: true) } }) {
                     if session == nil, transcript.bubbles.isEmpty, !transcript.loading { EmptyChat(agent: agent) { draft = $0 } }
                     // Until the client has written the new message into its history, it is shown here, below the earlier chat.
-                    if let session, !sent(session) { pending(session.task) }
+                    // The start preview shows only what the user wrote here; squad chat, messenger and app cues stay out.
+                    if let session, !sent(session), !RelayedMessage.isTeam(session.task), !session.task.hasPrefix(RelayedMessage.appPrefix),
+                       RelayedMessage.parse(session.task) == nil { pending(session.task) }
                     if let session {
                         SessionNotice(session: session, name: agent.name, openConsole: { console = true },
-                                      restart: { manager.restart(agent) }, openSettings: { nav.showSettings = true })
+                                      restart: { manager.retryStart(session) }, openSettings: { nav.showSettings = true })
                         LiveExtras(session: session, name: agent.name) { console = true }
                     }
                 }
@@ -81,7 +83,10 @@ struct AgentChat: View {
         .task(id: session?.id) { await follow() }
         .onChange(of: transcript.lastLine) { _, line in
             guard let line, line.role != "user" else { return }
-            agents.update(agent.id) { $0.lastLine = String(line.text.prefix(160)) }
+            // The preview also reaches group colleagues: it carries the rights of the session that wrote it, or none
+            // known for an older chat read without one (see SessionManager.mayReach(writtenBy:)).
+            let reach = (session?.usage.historyPath == shownHistory ? session : nil).map { Agent.reach($0.access, computer: $0.computerUse) }
+            agents.update(agent.id) { $0.lastLine = String(line.text.prefix(160)); $0.lastReach = reach }
         }
         .onDisappear { manager.pinned.subtract(manager.sessions.filter { $0.agentID == agent.id }.map(\.id)) }
     }
@@ -122,7 +127,11 @@ struct AgentChat: View {
         let journals = fresh.journals.filter { FileManager.default.fileExists(atPath: $0) }
         // A session that has just started has no history file yet: until it has, the agent's earlier chat stays on screen.
         let live = manager.latestSession(for: agent.id)?.usage.historyPath
-        guard let current = live.flatMap({ FileManager.default.fileExists(atPath: $0) ? $0 : nil }) ?? journals.last else { return }
+        guard let current = live.flatMap({ FileManager.default.fileExists(atPath: $0) ? $0 : nil }) ?? journals.last else {
+            // Nothing to show any more ("New chat" moved the conversation away): the old bubbles go as well.
+            if shownHistory != nil || !transcript.bubbles.isEmpty { shownHistory = nil; transcript.reset() }
+            return
+        }
         shownHistory = current
         // The history belongs to the program that wrote it, even if the agent has switched provider since.
         let writer: Provider = URL(fileURLWithPath: current).lastPathComponent.hasPrefix("rollout-") ? .codex : .claude
@@ -398,7 +407,7 @@ struct PromptCard: View {
                         .padding(.horizontal, 12).padding(.vertical, 10)
                         .background(Desk.canvas.opacity(0.55), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
-                choices(guide)
+                choices(guide, shown: ask, serial: session.promptSerial)
                 HStack(spacing: 14) {
                     if guide.original != nil, !guide.showOriginal {
                         Button { withAnimation(.easeOut(duration: 0.15)) { showOriginal.toggle() } } label: {
@@ -420,22 +429,23 @@ struct PromptCard: View {
     }
 
     /// Two short answers sit side by side, the main one on the right; longer lists stack.
-    @ViewBuilder private func choices(_ guide: PromptGuide) -> some View {
+    @ViewBuilder private func choices(_ guide: PromptGuide, shown: ClientPrompt, serial: Int) -> some View {
         let side = guide.choices.count == 2 && guide.choices.allSatisfy { $0.detail == nil && $0.title.count <= 22 }
         if side {
             HStack(spacing: 8) {
                 Spacer(minLength: 0)
-                ForEach(guide.choices.sorted { !$0.primary && $1.primary }, id: \.key) { button($0, guide: guide, wide: false) }
+                ForEach(guide.choices.sorted { !$0.primary && $1.primary }, id: \.key) { button($0, guide: guide, wide: false, shown: shown, serial: serial) }
             }
         } else {
-            VStack(spacing: 6) { ForEach(guide.choices, id: \.key) { button($0, guide: guide, wide: true) } }
+            VStack(spacing: 6) { ForEach(guide.choices, id: \.key) { button($0, guide: guide, wide: true, shown: shown, serial: serial) } }
         }
     }
 
-    private func button(_ choice: PromptGuide.Choice, guide: PromptGuide, wide: Bool) -> some View {
+    private func button(_ choice: PromptGuide.Choice, guide: PromptGuide, wide: Bool, shown: ClientPrompt, serial: Int) -> some View {
         Button {
-            guard let option = session.prompt?.options.first(where: { $0.key == choice.key }) else { return }
-            session.answer(option)
+            // The question this card shows, not whatever is open by the time of the click.
+            guard let option = shown.options.first(where: { $0.key == choice.key }) else { return }
+            session.answer(option, to: shown, serial: serial)
         } label: {
             VStack(alignment: .leading, spacing: 1) {
                 Text(choice.title).font(.system(size: 13.5, weight: .semibold))
@@ -639,7 +649,8 @@ private struct Composer: View {
         let text: String
         do {
             let staged = try Attachments.stage(files, in: URL(fileURLWithPath: agent.project))
-            text = Attachments.message(draft.trimmingCharacters(in: .whitespacesAndNewlines), files: staged)
+            // Typed by the user: it may never pass for a header of the app (squad chat, messenger, app cue).
+            text = RelayedMessage.neutral(Attachments.message(draft.trimmingCharacters(in: .whitespacesAndNewlines), files: staged))
             // From here on the copies are in the project; the text carries the references in case sending has to wait.
             if !files.isEmpty { files = []; draft = text }
         } catch { hint = error.localizedDescription; return }

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Wakes a sleeping Mac a minute before its routines, so they run on time instead of when someone opens the lid.
@@ -17,13 +18,21 @@ enum MacWake {
     static var installed: Bool {
         FileManager.default.fileExists(atPath: daemon.path) && FileManager.default.fileExists(atPath: folder.appendingPathComponent("wake.sh").path)
     }
+
+    /// A helper of an earlier version is in place: it keeps working, but without the fixes of this one. Settings then
+    /// offer to set it up again (with the admin password).
+    static var outdated: Bool {
+        guard installed, let data = FileManager.default.contents(atPath: folder.appendingPathComponent("wake.sh").path) else { return false }
+        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() != helperSHA256
+    }
     static var enabled: Bool { UserDefaults.standard.bool(forKey: enabledKey) && installed }
 
     /// The next wakes for these routines: a minute before each run at a fixed time, for the coming week.
     /// Routines every few hours or on a folder are left out; macOS runs those after the next wake anyway.
     static func times(for routines: [Routine], now: Date = Date(), calendar: Calendar = .current) -> [Int] {
         var result = Set<Int>()
-        for routine in routines where routine.active && routine.kind == .time {
+        // A sleeping routine (its agent is in the archive) wakes nobody.
+        for routine in routines where routine.awake && routine.kind == .time {
             for offset in 0...7 {
                 guard let day = calendar.date(byAdding: .day, value: offset, to: calendar.startOfDay(for: now)),
                       let run = calendar.date(bySettingHour: routine.hour, minute: routine.minute, second: 0, of: day) else { continue }
@@ -47,7 +56,7 @@ enum MacWake {
 
     /// Switches waking on or off. Switching on installs the helper the first time, which asks for the admin password.
     @MainActor static func set(_ on: Bool, routines: [Routine]) async -> Bool {
-        if on, !installed {
+        if on, !installed || outdated {
             guard await install() else { return false }
         }
         UserDefaults.standard.set(on, forKey: enabledKey)
@@ -60,6 +69,7 @@ enum MacWake {
     static func installScript(helper: URL, times: URL) -> String {
         func quoted(_ text: String) -> String { "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'" }
         let script = folder.appendingPathComponent("wake.sh").path
+        let staged = folder.appendingPathComponent(".wake.sh.new").path
         let state = folder.appendingPathComponent("wake-state").path
         let plist: [String: Any] = [
             "Label": label,
@@ -75,9 +85,11 @@ enum MacWake {
             "mkdir -p \(quoted(folder.path))",
             "chown root:wheel \(quoted(folder.path))",
             "chmod 755 \(quoted(folder.path))",
-            "install -o root -g wheel -m 755 \(quoted(helper.path)) \(quoted(script))",
-            // Checked where only root can write: whatever the app's folder held, only the known helper stays.
-            "if [ \"$(/usr/bin/shasum -a 256 \(quoted(script)) | /usr/bin/cut -d ' ' -f 1)\" != \(quoted(helperSHA256)) ]; then rm -f \(quoted(script)); exit 1; fi",
+            // Copied first to a root-owned temporary file and checked there: the running job never sees anything but
+            // the known helper, which then replaces the old one in a single step.
+            "install -o root -g wheel -m 755 \(quoted(helper.path)) \(quoted(staged))",
+            "if [ \"$(/usr/bin/shasum -a 256 \(quoted(staged)) | /usr/bin/cut -d ' ' -f 1)\" != \(quoted(helperSHA256)) ]; then rm -f \(quoted(staged)); exit 1; fi",
+            "mv -f \(quoted(staged)) \(quoted(script))",
             "printf '%s' \(quoted(xml)) > \(quoted(daemon.path))",
             "chown root:wheel \(quoted(daemon.path))",
             "chmod 644 \(quoted(daemon.path))",

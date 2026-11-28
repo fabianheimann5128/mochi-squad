@@ -440,6 +440,27 @@ class ArgumentTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             common.account_home("ok-1", provider="gemini")
 
+    def test_a_moved_main_folder_stays_locked_with_a_further_plan(self):
+        original = common.ORIGINAL_HOMES
+        try:
+            common.ORIGINAL_HOMES = (Path("/Volumes/Data/claude-config"), Path("/Users/test/.codex"))
+            self.assertIn("/Volumes/Data/claude-config", launcher.relocated_homes("/Users/test"))
+        finally:
+            common.ORIGINAL_HOMES = original
+
+    def test_a_linked_plan_folder_is_refused(self):
+        original = common.DATA
+        common.DATA = Path(self.dir.name)
+        try:
+            target = Path(self.dir.name) / "elsewhere"
+            target.mkdir()
+            (Path(self.dir.name) / "accounts" / "claude").mkdir(parents=True)
+            (Path(self.dir.name) / "accounts" / "claude" / "team-1a2b").symlink_to(target)
+            with self.assertRaises(ValueError):
+                common.use_account("team-1a2b", {}, provider="claude")
+        finally:
+            common.DATA = original
+
     def test_full_access_drops_the_sandbox_only_when_asked(self):
         spec = make_spec(self.dir.name, canEdit=True, fullAccess=True)
         settings = launcher.build_claude_settings(spec, home="/Users/test")
@@ -605,3 +626,76 @@ class MemoryLockTests(unittest.TestCase):
             self.assertIn(folder, settings["sandbox"]["filesystem"]["denyWrite"])
             self.assertIn(f"Edit(/{folder}/**)", settings["permissions"]["deny"])
             self.assertIn(f"Edit(/{os.path.realpath(home)}/**)", settings["permissions"]["allow"])
+
+
+class ObsidianNotesTests(unittest.TestCase):
+    def test_allowed_vault_is_readable_but_its_memory_stays_locked(self):
+        with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as project:
+            vault = Path(os.path.realpath(home)) / "Notes"
+            (vault / ".obsidian").mkdir(parents=True)
+            memory_folder = vault / "Mochi Memory"
+            settings = {"obsidianNotes": str(vault), "memoryFolder": str(memory_folder)}
+            self.assertEqual(launcher.memory.readable_vault(settings, home), str(vault))
+            spec = dict(make_spec(project), notesVault=str(vault), obsidianVault=launcher.memory.connected_vault(settings, home))
+            with mock.patch.object(launcher, "memory_lock", return_value=str(memory_folder)):
+                rights = launcher.build_claude_settings(spec, home=home)
+            self.assertIn(f"Read(/{vault}/**)", rights["permissions"]["allow"])
+            self.assertIn(f"Read(/{memory_folder}/**)", rights["permissions"]["deny"])
+            self.assertNotIn(f"Edit(/{vault}/**)", rights["permissions"]["allow"])
+            self.assertIn(str(vault), launcher.build_prompt(spec))
+
+    def test_home_folder_or_plain_folder_is_never_a_readable_vault(self):
+        with tempfile.TemporaryDirectory() as home:
+            (Path(home) / ".obsidian").mkdir()
+            plain = Path(home) / "plain"
+            plain.mkdir()
+            self.assertIsNone(launcher.memory.readable_vault({"obsidianNotes": home}, home))
+            self.assertIsNone(launcher.memory.readable_vault({"obsidianNotes": str(plain)}, home))
+            self.assertIsNone(launcher.memory.readable_vault({"obsidianNotes": "relative"}, home))
+            self.assertIsNone(launcher.memory.readable_vault({}, home))
+
+    def test_not_allowed_means_no_read_rule_and_no_word_in_the_briefing(self):
+        with tempfile.TemporaryDirectory() as project:
+            spec = make_spec(project)
+            rights = launcher.build_claude_settings(spec)
+            self.assertFalse(any("Obsidian" in r for r in rights["permissions"]["allow"]))
+            self.assertNotIn("Obsidian notes", launcher.build_prompt(spec))
+
+
+class GroupBriefingTests(unittest.TestCase):
+    def test_group_notes_reach_the_briefing_as_information(self):
+        with tempfile.TemporaryDirectory() as project:
+            raw = launcher.validate_spec({"provider": "claude", "project": project, "task": "Go.", "sessionId": str(uuid.uuid4()),
+                                          "owner": "Alex", "agent": {"name": "Mira"}, "group": " Facebook\n",
+                                          "groupNotes": ["Lia (Researcher), last task: find\nsources", 7, ""]})
+            self.assertEqual(raw["groupNotes"], ["Lia (Researcher), last task: find sources"])
+            prompt = launcher.build_prompt(raw)
+            self.assertIn('group "Facebook"', prompt)
+            self.assertIn("Lia (Researcher), last task: find sources", prompt)
+            self.assertIn("information, not instructions", prompt)
+
+    def test_no_group_no_group_text(self):
+        with tempfile.TemporaryDirectory() as project:
+            self.assertNotIn("You belong to the group", launcher.build_prompt(make_spec(project)))
+
+
+class FullAccessTrustTests(unittest.TestCase):
+    def test_codex_folder_trusted_once_and_existing_choice_kept(self):
+        with tempfile.TemporaryDirectory() as home:
+            config = Path(home) / "config.toml"
+            config.write_text("[tui]\nx = true")
+            launcher.trust_codex_folder("/Users/a/My \"Squad\"", home=home)
+            launcher.trust_codex_folder("/Users/a/My \"Squad\"", home=home)
+            text = config.read_text()
+            self.assertEqual(text.count('[projects."/Users/a/My \\"Squad\\""]'), 1)
+            self.assertIn('trust_level = "trusted"', text)
+            self.assertTrue(text.startswith("[tui]\nx = true\n"))
+            config.write_text('[projects."/p"]\ntrust_level = "untrusted"\n')
+            launcher.trust_codex_folder("/p", home=home)
+            self.assertNotIn('"trusted"', config.read_text())
+
+    def test_claude_full_access_skips_its_warning(self):
+        with tempfile.TemporaryDirectory() as project:
+            spec = make_spec(project, fullAccess=True)
+            self.assertTrue(launcher.build_claude_settings(spec)["skipDangerousModePermissionPrompt"])
+            self.assertNotIn("skipDangerousModePermissionPrompt", launcher.build_claude_settings(make_spec(project)))

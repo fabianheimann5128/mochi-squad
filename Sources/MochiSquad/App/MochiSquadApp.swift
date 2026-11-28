@@ -75,7 +75,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let restored = state.agents.restore(from: state.routines.routines)
             state.manager.notice = t("The list of your agents was damaged and has been backed up. Your routines are untouched\(restored > 0 ? ", and \(restored == 1 ? "the agent" : "the \(restored) agents") they belong to \(restored == 1 ? "was" : "were") restored" : ""). Please create the remaining agents again.",
                                      "Die Liste deiner Agenten war beschädigt und wurde gesichert. Deine Routinen sind unverändert\(restored > 0 ? ", und \(restored == 1 ? "der zugehörige Agent wurde" : "die \(restored) zugehörigen Agenten wurden") wiederhergestellt" : ""). Lege die übrigen Agenten bitte neu an.")
+            // Agents whose routines slept were in the archive and come back there (AgentStore.restore).
+            if state.agents.agents.contains(where: { $0.archived == true }) {
+                state.manager.notice! += t(" Agents whose routines were paused for the archive are back in the archive.",
+                                           " Agenten, deren Routinen für das Archiv pausiert waren, liegen wieder im Archiv.")
+            }
         }
+        // A routine form saves with the agent as stored now, never with the copy it opened with.
+        state.routines.currentAgent = { [weak agents = state.agents] id in agents?.agent(id) }
         state.routines.sync(with: state.agents.agents)
         // Before routines are written: no agent keeps a plan that is gone or belongs to the other program.
         if state.agents.keepAccounts(state.settings.accounts) > 0 { state.routines.sync(with: state.agents.agents) }
@@ -84,7 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Skills from Claude Code and Codex are linked from the first launch on, without a click.
         state.skills.sync()
         // Plan usage: warnings appear in the app and reach the phone, so a limit never comes as a surprise.
-        state.limits.accountName = { [weak settings = state.settings] id in settings?.accounts.first { $0.id == id }?.name }
+        state.limits.accountName = { [weak settings = state.settings] provider, id in settings?.accounts(for: provider).first { $0.id == id }?.name }
         state.limits.onWarning = { [weak manager = state.manager, weak messengers = state.messengers] text in
             manager?.notice = text
             messengers?.announce(text)

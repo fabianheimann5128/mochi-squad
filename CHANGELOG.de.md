@@ -2,15 +2,22 @@
 
 ## Nächste Version
 
-- **Mochi auf dem iPhone.** Per QR-Code koppeln, mit dem Koordinator schreiben, Rückfragen deiner Agenten beantworten, einen Auftrag als Routine speichern und dein Team im Widget und in einer Live-Aktivität sehen.
+- **Mochi auf dem iPhone.** Per QR-Code koppeln, mit dem Koordinator schreiben, Rückfragen deiner Agenten beantworten, einen Auftrag als Routine speichern und deinen Squad im Widget und in einer Live-Aktivität sehen.
 - **Halten zum Sprechen.** Mikrofon halten wie bei einer Sprachnachricht, loslassen schickt ab, wischen bricht ab, nach oben ziehen rastet ein.
 - **Rückfragen in einfachen Worten.** Fragt das Programm eines Agenten etwas (Ordner vertrauen, Vollzugriff, ein Befehl), liest du es in einfachen Worten mit klaren Knöpfen, am Mac und auf dem iPhone.
-- **Mochi schaut nach deinen Projekten.** In den Einstellungen einschalten: Mochi bemerkt eine fehlgeschlagene Routine, einen hängenden Agenten oder eine wartende Frage und schlägt etwas vor; es passiert nichts ohne dein Ja.
+- **Mochi schaut nach deinen Squads.** In den Einstellungen einschalten: Mochi bemerkt eine fehlgeschlagene Routine, einen hängenden Agenten oder eine wartende Frage und schlägt etwas vor; es passiert nichts ohne dein Ja.
 - **Agenten aus dem Chat.** Bitte deinen Koordinator um einen neuen Agenten mit Name, Rolle und Modell; er legt ihn an, und der Neue stellt sich im Squad-Chat vor.
 - **Mehrere Claude-Abos.** Wie ChatGPT-Abos lassen sich weitere Claude-Abos anlegen und pro Agent wählen; die Verbrauchsanzeige zeigt jedes Abo.
 - **Deine Sprache.** Bis du eine wählst, folgt die App deinem Mac: Deutsch für jedes Deutsch, sonst Englisch.
 - **Für Routinen aufwecken.** Auf Wunsch weckt sich der Mac eine Minute vor einer Routine.
 - **Squads.** Ein Team aus Agenten mit seinem Ordner heißt jetzt überall Squad, der Team-Chat Squad-Chat.
+- **Rechtsklick auf einen Agenten.** Neuer Chat, Bearbeiten, als Routine einplanen, in eine Gruppe stecken, sein Wissen an einen Kollegen weitergeben, stoppen oder archivieren. Jeder Schritt erklärt in einem Fenster, was passiert.
+- **Gruppen im Squad.** Steck Agenten in eine Gruppe wie „Facebook“; die Mitglieder wissen, woran die anderen zuletzt gearbeitet haben, und `@Facebook` im Squad-Chat erreicht alle.
+- **Archiv.** Ein archivierter Agent verschwindet aus der Liste, dem Squad-Chat und der Reichweite des Koordinators, seine Routinen pausieren. Über das Archiv-Symbol oben in der Liste holst du ihn jederzeit zurück oder löschst seine Chats (in den Papierkorb) oder den Agenten.
+- **Mochi Memory in Obsidian.** „Mit Obsidian verbinden“ findet deinen Vault von selbst und legt das Gedächtnis dort in einen Ordner „Mochi Memory“. Ein Schalter lässt eingeschränkte Agenten deine anderen Notizen in diesem Vault lesen, nur lesen, nie schreiben; er ist aus, bis du ihn einschaltest.
+- **Vollzugriff heißt: keine Rückfragen.** Agenten mit Vollzugriff arbeiten ohne nachzufragen, in Claude Code wie in Codex; vor allem, was Geld kostet, fragen sie trotzdem. Der Koordinator kann für einen neuen Agenten Vollzugriff anfragen; du bestätigst mit einem Klick.
+- **ChatGPT-Modelle direkt nach der Anmeldung.** Ein frisch angemeldetes Codex bietet seine Modelle sofort an.
+- **Stabilere Verbindung zum iPhone.** Nachrichten vom iPhone bleiben auf dem Mac gespeichert, bis sie erledigt sind, laufen nie doppelt und landen immer im Squad, für den sie geschrieben wurden; „Zugestellt“ und „Gelesen“ erscheinen nur, wenn es stimmt.
 - Mochi liest Antworten nicht mehr vor; Diktieren bleibt.
 
 ## 0.2.1

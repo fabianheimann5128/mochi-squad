@@ -67,8 +67,11 @@ struct TeamWidgetView: View {
         }
     }
 
+    /// When the Mac was last heard from; without a known contact (a state saved by an older version) it says so
+    /// instead of showing the time of the app's last start.
     private func lastSeen(_ data: GlanceData) -> String {
-        (data.heard ?? data.time).formatted(date: .omitted, time: .shortened)
+        guard let heard = data.heard else { return t("Last contact unknown", "Letzter Kontakt unbekannt") }
+        return t("Last seen \(heard.formatted(date: .omitted, time: .shortened))", "Zuletzt \(heard.formatted(date: .omitted, time: .shortened))")
     }
 
     private func headline(_ data: GlanceData) -> String {
@@ -93,7 +96,7 @@ struct TeamWidgetView: View {
             }
             Spacer(minLength: 0)
             Text(headline(data)).font(.headline).foregroundStyle(data.waiting > 0 ? Desk.warning : Desk.text).lineLimit(2)
-            Text(data.stale(at: entry.date) ? t("Last seen \(lastSeen(data))", "Zuletzt \(lastSeen(data))") : data.project)
+            Text(data.stale(at: entry.date) ? lastSeen(data) : data.project)
                 .font(.caption).foregroundStyle(Desk.dim).lineLimit(1)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -112,7 +115,10 @@ struct TeamWidgetView: View {
                     Text(member.name).font(.subheadline.weight(.semibold)).lineLimit(1)
                     Text(member.job).font(.caption).foregroundStyle(Desk.dim).lineLimit(1)
                     Spacer()
-                    if member.working && !data.stale(at: entry.date) {
+                    if data.stale(at: entry.date) {
+                        // Without contact nobody is claimed to be working or free.
+                        EmptyView()
+                    } else if member.working {
                         Circle().fill(Desk.working).frame(width: 7, height: 7)
                         Text(t("working", "arbeitet")).font(.caption2.weight(.medium)).foregroundStyle(Desk.working)
                     } else {

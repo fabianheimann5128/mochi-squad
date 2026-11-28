@@ -50,17 +50,21 @@ import Testing
         #expect(times == times.sorted())
     }
 
-    @Test func helperIsInstalledFromARootOnlyCopy() {
+    @Test func helperIsInstalledFromARootOnlyCopy() throws {
         let script = MacWake.installScript(helper: URL(fileURLWithPath: "/Applications/Mochi Squad.app/Contents/Resources/wake.sh"),
                                            times: URL(fileURLWithPath: "/Users/o'neil/Library/Application Support/Mochi Squad/wake-times"))
         // The helper runs from a root-owned folder, never from the app bundle the user can change.
-        #expect(script.contains("install -o root -g wheel -m 755 '/Applications/Mochi Squad.app/Contents/Resources/wake.sh' '/Library/Application Support/Mochi Squad/wake.sh'"))
+        #expect(script.contains("install -o root -g wheel -m 755 '/Applications/Mochi Squad.app/Contents/Resources/wake.sh' '/Library/Application Support/Mochi Squad/.wake.sh.new'"))
+        // Only the checked copy replaces the helper, in one step.
+        #expect(script.contains("mv -f '/Library/Application Support/Mochi Squad/.wake.sh.new' '/Library/Application Support/Mochi Squad/wake.sh'"))
         #expect(script.contains("<string>/Library/Application Support/Mochi Squad/wake.sh</string>"))
         // Quotes in a path cannot break out of the shell quoting.
         #expect(script.contains("o'\\''neil"))
         #expect(script.contains("launchctl bootstrap system '/Library/LaunchDaemons/dev.mochisquad.wake.plist'"))
         // The copy is checked as root against the known helper before anything runs it.
-        #expect(script.contains("shasum -a 256 '/Library/Application Support/Mochi Squad/wake.sh'"))
+        #expect(script.contains("shasum -a 256 '/Library/Application Support/Mochi Squad/.wake.sh.new'"))
+        let check = try #require(script.range(of: "shasum")), move = try #require(script.range(of: "mv -f"))
+        #expect(check.lowerBound < move.lowerBound)
         #expect(script.contains(MacWake.helperSHA256))
     }
 

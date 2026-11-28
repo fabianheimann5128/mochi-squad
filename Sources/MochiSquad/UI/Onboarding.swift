@@ -115,6 +115,12 @@ private struct LoginTerminal: NSViewRepresentable {
     }
 }
 
+/// Shown under the coordinator's name when it cannot be used.
+var coordinatorNameRule: String {
+    t("Pick another name: at most 40 characters, without @ or colons, not a word like “all”, and not the name or the start of the name of an agent or group in one of your squads.",
+      "Wähle einen anderen Namen: höchstens 40 Zeichen, ohne @ und Doppelpunkt, kein Wort wie „alle“ und nicht der Name oder Namensanfang eines Agenten oder einer Gruppe in einem deiner Squads.")
+}
+
 /// First setup in four steps: language and name, project, agent programs, and the phone.
 struct Onboarding: View {
     @EnvironmentObject private var settings: SettingsStore
@@ -178,8 +184,12 @@ struct Onboarding: View {
             if toolsMissing { toolsCard }
             field(t("What is your name?", "Wie heißt du?"), t("Your first name", "Dein Vorname"), $name)
             field(t("What should your coordinator be called?", "Wie soll dein Koordinator heißen?"), "Mochi", $coordinator)
+            // The coordinator is called with @name in the squad chat: the same rules as for every agent's name.
+            if !agents.coordinatorNameUsable(coordinatorName) {
+                Text(coordinatorNameRule).font(.system(size: 12.5)).foregroundStyle(Desk.warning).fixedSize(horizontal: false, vertical: true)
+            }
             Button(t("Continue", "Weiter")) { step = 1 }.buttonStyle(.primaryPill).keyboardShortcut(.defaultAction)
-                .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || toolsMissing)
+                .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || toolsMissing || !agents.coordinatorNameUsable(coordinatorName))
         }
     }
 
@@ -360,6 +370,10 @@ struct SettingsView: View {
             }
             line(t("Your name", "Dein Name")) { TextField(t("First name", "Vorname"), text: $name).textFieldStyle(.plain).padding(.horizontal, 12).frame(height: 32).field(8) }
             line(t("Coordinator", "Koordinator")) { TextField("Mochi", text: $coordinator).textFieldStyle(.plain).padding(.horizontal, 12).frame(height: 32).field(8) }
+            if coordinatorRefused {
+                Text(coordinatorNameRule + " " + t("Until then the name stays “\(settings.value.coordinatorName)”.", "Bis dahin bleibt der Name „\(settings.value.coordinatorName)“."))
+                    .font(.system(size: 12.5)).foregroundStyle(Desk.warning).fixedSize(horizontal: false, vertical: true)
+            }
             line(t("Language", "Sprache")) {
                 PillPicker(selection: Binding(get: { settings.language }, set: { chosen in apply(); settings.value.language = chosen }),
                            options: Language.allCases.map { ($0, $0.title) }).frame(maxWidth: .infinity, alignment: .leading)
@@ -405,9 +419,9 @@ struct SettingsView: View {
             Button(t("Remove plan and its chat histories", "Abo und seine Verläufe entfernen"), role: .destructive) {
                 guard let account = removing else { return }
                 // First close the sessions that were started with this plan, whatever their agent is set to now.
-                manager.closeSessions(using: account.id)
+                manager.closeSessions(using: account.id, provider: account.program)
                 settings.removeAccount(account)
-                agents.releaseAccount(account.id)
+                agents.releaseAccount(account.id, provider: account.program)
                 removing = nil
             }
             Button(t("Cancel", "Abbrechen"), role: .cancel) { removing = nil }
@@ -442,6 +456,17 @@ struct SettingsView: View {
             Text(t("A sleeping Mac wakes a minute before each routine at a fixed time and goes back to sleep afterwards.\n\nThe first time, macOS asks for your admin password: only the system may wake the Mac.\n\nWith the lid of a MacBook closed this works only on power with an external display.",
                    "Ein schlafender Mac wacht eine Minute vor jeder Routine mit fester Uhrzeit auf und schläft danach wieder ein.\n\nBeim ersten Mal fragt macOS nach deinem Admin-Passwort: Nur das System darf den Mac wecken.\n\nBei zugeklapptem MacBook klappt das nur mit Netzteil und externem Bildschirm."))
                 .explanation(12)
+            if wakeOn, MacWake.outdated {
+                HStack(spacing: 10) {
+                    Label(t("The wake helper is from an earlier version.", "Der Weck-Helfer stammt aus einer früheren Version."), systemImage: "exclamationmark.triangle.fill")
+                        .font(.system(size: 12)).foregroundStyle(Desk.warning)
+                    Spacer(minLength: 0)
+                    Button(t("Update", "Aktualisieren")) {
+                        Task { if await !MacWake.set(true, routines: AppState.shared.routines.routines) { wakeIssue = true } }
+                    }.buttonStyle(.pill)
+                }
+            }
+            Color.clear.frame(height: 0)
                 .alert(t("Waking was not switched on", "Aufwecken wurde nicht eingeschaltet"), isPresented: $wakeIssue) {
                     Button("OK") {}
                 } message: {
@@ -514,10 +539,16 @@ struct SettingsView: View {
     private func apply() {
         let owner = name.trimmingCharacters(in: .whitespaces), lead = coordinator.trimmingCharacters(in: .whitespaces)
         if !owner.isEmpty { settings.value.ownerName = owner }
-        if !lead.isEmpty, lead != settings.value.coordinatorName {
+        // Checked in every squad first: a name that clashes anywhere changes nothing (the field says why).
+        if !lead.isEmpty, lead != settings.value.coordinatorName, agents.renameCoordinators(to: lead) {
             settings.value.coordinatorName = lead
-            agents.renameCoordinators(to: lead)
         }
+    }
+
+    /// The typed coordinator name cannot be used in every squad.
+    private var coordinatorRefused: Bool {
+        let lead = coordinator.trimmingCharacters(in: .whitespaces)
+        return !lead.isEmpty && lead != settings.value.coordinatorName && !agents.coordinatorNameUsable(lead)
     }
 
     private func line<Field: View>(_ title: String, @ViewBuilder _ field: () -> Field) -> some View {

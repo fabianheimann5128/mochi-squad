@@ -824,3 +824,26 @@ class CommonTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CodexModelsTests(unittest.TestCase):
+    def test_fetches_the_list_once_signed_in_and_leaves_an_existing_one(self):
+        import codex_models
+        with tempfile.TemporaryDirectory() as root:
+            home, bin_dir = Path(root) / "codex", Path(root) / "bin"
+            home.mkdir(); bin_dir.mkdir()
+            fake = bin_dir / "codex"
+            listed = '{"models":[{"slug":"m1","visibility":"list","supported_reasoning_levels":[]}]}'
+            fake.write_text(f'#!/bin/sh\n[ "$1 $2" = "debug models" ] && echo \'{listed}\' > "$CODEX_HOME/models_cache.json"\n')
+            fake.chmod(0o755)
+            with mock.patch.object(codex_models.common, "codex_home", return_value=home), \
+                 mock.patch.object(codex_models.common, "find_client", return_value=str(fake)):
+                self.assertFalse(codex_models.ensure())  # not signed in: nothing runs
+                self.assertFalse((home / "models_cache.json").exists())
+                (home / "auth.json").write_text("{}")
+                self.assertTrue(codex_models.ensure())
+                # A list the app can use is left alone (an unusable one is fetched again, see test_vault_fixes).
+                keep = '{"models":[{"slug":"keep","visibility":"list","supported_reasoning_levels":[]}]}'
+                (home / "models_cache.json").write_text(keep)
+                self.assertTrue(codex_models.ensure())
+                self.assertEqual((home / "models_cache.json").read_text(), keep)

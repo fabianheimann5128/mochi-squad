@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Which end of a link wrote a frame.
@@ -15,13 +16,17 @@ public struct ChatLine: Codable, Equatable, Identifiable, Sendable {
     public let from: String
     public let text: String
     public let time: Date
+    /// For the user's own lines: the squad they were written to (`SquadID`), so a Mac that has switched squads
+    /// meanwhile does not hand them to the wrong one. Optional, so older phones and Macs keep reading each other.
+    public let squad: String?
 
-    public init(id: UUID = UUID(), kind: Kind, from: String, text: String, time: Date = Date()) {
+    public init(id: UUID = UUID(), kind: Kind, from: String, text: String, time: Date = Date(), squad: String? = nil) {
         self.id = id
         self.kind = kind
         self.from = from
         self.text = String(text.prefix(ChatLine.maxText))
         self.time = time.millisecond
+        self.squad = squad
     }
 
     public static func merging(history: [Self], local: [Self], pending: Set<UUID>) -> [Self] {
@@ -63,8 +68,21 @@ public struct TeamSnapshot: Codable, Equatable, Sendable {
     public let members: [Member]
     public let routines: [Routine]
     public let time: Date
-    public init(project: String, coordinator: String, members: [Member], routines: [Routine], time: Date = Date()) {
+    /// The squad's stable id (`SquadID`): two squads may have the same folder name. Nil from older Macs.
+    public let squad: String?
+    public init(project: String, coordinator: String, members: [Member], routines: [Routine], time: Date = Date(), squad: String? = nil) {
         self.project = project; self.coordinator = coordinator; self.members = members; self.routines = routines; self.time = time.millisecond
+        self.squad = squad
+    }
+    /// The longest task a routine takes; both apps say so instead of cutting it.
+    public static let maxRoutineTask = 4000
+}
+
+/// A squad's stable id: its folder's full path, hashed. The folder name alone can be the same for two squads.
+public enum SquadID {
+    public static func of(path: String) -> String {
+        let canonical = URL(fileURLWithPath: path).standardizedFileURL.path
+        return SHA256.hash(data: Data(canonical.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
     }
 }
 
@@ -102,16 +120,35 @@ public struct Approval: Codable, Equatable, Identifiable, Sendable {
     public let explanation: String?
     /// A decision with real consequences (full access): drawn in the warning colour.
     public let caution: Bool?
+    /// True if `context` had to be cut for the trip: then the phone does not offer to decide on it. Nil from older
+    /// Macs, which cut at 2,000 characters without saying so.
+    public let shortened: Bool?
+    /// The full path of the folder a "may it work in this folder?" question is about (two folders can share a name).
+    public let folder: String?
+    /// What kind of question it is, so the phone can word it in its own language: "folder", "fullAccess"; nil otherwise.
+    public let kind: String?
     public init(id: String, agent: String, avatar: String, permission: Bool, context: String, options: [Option], time: Date = Date(),
-                idea: Bool? = nil, title: String? = nil, explanation: String? = nil, caution: Bool? = nil) {
+                idea: Bool? = nil, title: String? = nil, explanation: String? = nil, caution: Bool? = nil,
+                folder: String? = nil, kind: String? = nil) {
         self.id = id; self.agent = agent; self.avatar = avatar; self.permission = permission
-        self.context = String(context.prefix(2000)); self.options = Array(options.prefix(8)); self.time = time.millisecond
+        self.context = String(context.prefix(Self.maxContext)); self.options = Array(options.prefix(8)); self.time = time.millisecond
+        self.shortened = context.count > Self.maxContext || explanation.map { $0.count > Self.maxExplanation } == true
         self.idea = idea == true ? true : nil
         self.title = title.map { String($0.prefix(200)) }
-        self.explanation = explanation.map { String($0.prefix(600)) }
+        self.explanation = explanation.map { String($0.prefix(Self.maxExplanation)) }
         self.caution = caution == true ? true : nil
+        self.folder = folder.map { String($0.prefix(1000)) }
+        self.kind = kind
     }
     public var isIdea: Bool { idea == true }
+
+    /// Longest text that travels; a longer question is marked as shortened.
+    public static let maxContext = 8000
+    public static let maxExplanation = 600
+    /// What older phones put into a notification before cutting it.
+    public static let notificationLimit = 300
+    /// The phone has everything there is to decide on. An older Mac cut at 2,000 characters without saying so.
+    public var complete: Bool { shortened.map { !$0 } ?? (context.count < 2000) }
 
     public var allowOption: Option? { options.first { $0.allow == true } }
     public var denyOption: Option? { options.first { $0.allow == false } }
@@ -121,8 +158,9 @@ public struct Approval: Codable, Equatable, Identifiable, Sendable {
 public enum LinkMessage: Codable, Equatable, Sendable {
     /// The phone introduces itself (sent on every connection, so the Mac knows the device's name).
     case hello(device: String, app: String)
-    /// The Mac confirms the pairing and says how it is called.
-    case welcome(mac: String, owner: String)
+    /// The Mac confirms the pairing and says how it is called. `inbox`: it remembers every message of the phone
+    /// across restarts, so sending one again is safe (older Macs: nil, and the phone only resends what never went out).
+    case welcome(mac: String, owner: String, inbox: Bool? = nil)
     /// A line of the conversation: from the user on the phone, or from the coordinator on the Mac.
     case chat(ChatLine)
     /// The latest lines, when the phone opens or reconnects.
@@ -139,7 +177,13 @@ public enum LinkMessage: Codable, Equatable, Sendable {
     /// The phone answers a waiting question with one of its options.
     case answer(approval: String, option: String)
     /// The phone makes a routine out of a task: the coordinator does it daily at this time (days 1 = Monday … 7; empty = daily).
-    case saveRoutine(task: String, hour: Int, minute: Int, days: [Int])
+    /// `squad` names the squad the phone showed, `squadID` is its stable id (`SquadID`); the Mac refuses the routine
+    /// if its messenger squad has changed since. Optional, so older phones and Macs keep reading each other.
+    case saveRoutine(task: String, hour: Int, minute: Int, days: [Int], squad: String? = nil, squadID: String? = nil)
+    /// The Mac confirms a message of the phone: received (read false), or taken up by the coordinator (read true).
+    /// `refused`: it arrived but was not passed on (it was written for another squad); nil from older Macs.
+    /// The time is the frame's.
+    case receipt(chat: UUID, read: Bool, refused: Bool? = nil)
 }
 
 /// A message as it is sealed: with an id against duplicates and replays, and the time it was written.

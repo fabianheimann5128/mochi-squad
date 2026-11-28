@@ -2,15 +2,22 @@
 
 ## Next version
 
-- **Mochi on your iPhone.** Pair with a QR code, talk to your coordinator, answer your agents' questions, save a task as a routine and see your team in a widget and a Live Activity.
+- **Mochi on your iPhone.** Pair with a QR code, talk to your coordinator, answer your agents' questions, save a task as a routine and see your squad in a widget and a Live Activity.
 - **Hold to talk.** Hold the microphone like a voice message, let go to send, slide to cancel or up to keep talking.
 - **Questions in plain words.** When an agent's program asks something (trust this folder, full access, a command), you read it in simple words with clear buttons, on the Mac and on the phone.
-- **Mochi looks after your projects.** Switch it on in Settings: Mochi notices a failed routine, a stuck agent or a waiting question and suggests what to do; nothing happens until you say yes.
+- **Mochi looks after your squads.** Switch it on in Settings: Mochi notices a failed routine, a stuck agent or a waiting question and suggests what to do; nothing happens until you say yes.
 - **Agents from the chat.** Ask your coordinator for a new agent with a name, role and model; it creates it, and the newcomer introduces itself in the squad chat.
 - **Several Claude plans.** Like ChatGPT plans, further Claude plans can be added and chosen per agent; the usage gauge shows each plan.
 - **Your language.** Until you pick one, the app follows your Mac: German for any German, English for everything else.
 - **Wake for routines.** Optionally the Mac wakes a minute before a routine.
 - **Squads.** A team of agents with its folder is now called a squad everywhere, and the team chat the squad chat.
+- **Right-click an agent.** New chat, edit, schedule as routine, put it in a group, pass its knowledge to a colleague, stop it, or archive it. Each step explains in one sheet what happens.
+- **Groups inside a squad.** Put agents into a group such as "Facebook"; members know what the others worked on last, and `@Facebook` in the squad chat reaches all of them.
+- **Archive.** An archived agent leaves the list, the squad chat and the coordinator's reach, and its routines pause. Bring it back at any time, or delete its chats (to the Trash) or the agent from the archive symbol at the top of the list.
+- **Mochi Memory in Obsidian.** "Connect to Obsidian" finds your vault by itself and moves the memory into a folder "Mochi Memory" there. A switch lets restricted agents read your other notes in that vault, read only, never write; it is off until you turn it on.
+- **Full access means no questions.** Agents you gave full access work without asking, in Claude Code and Codex alike; they still ask before anything that costs money. The coordinator can ask for full access for a new agent; you confirm it with one click.
+- **ChatGPT models right after sign-in.** A freshly signed-in Codex offers its models at once.
+- **Sturdier phone link.** Messages from the iPhone are kept on the Mac until they are handled, never run twice and always reach the squad they were written for; the phone shows "delivered" and "read" only when that is true.
 - Mochi no longer reads answers aloud; dictation stays.
 
 ## 0.2.1

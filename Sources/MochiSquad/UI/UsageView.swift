@@ -65,22 +65,28 @@ struct UsagePanel: View {
                 }
                 .padding(12).background(Desk.card.opacity(0.6), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
+            // Claude reports its numbers only to open chats (its status line); routines leave none behind.
+            Text(t("Claude plans report their numbers during chats. A plan that only runs routines shows none here.",
+                   "Claude-Abos melden ihre Zahlen während eines Chats. Ein Abo, das nur Routinen ausführt, erscheint hier nicht."))
+                .font(.system(size: 11)).foregroundStyle(Desk.faint).fixedSize(horizontal: false, vertical: true)
         }
         .padding(18).frame(width: 300)
         .task { await limits.refresh() }
     }
 
     private func bar(_ title: String, _ window: PlanLimit.Window) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
+        // After its reset a window counts as empty until the client reports again (the note below says so).
+        let used = PlanLimit.current(window)
+        return VStack(alignment: .leading, spacing: 5) {
             HStack {
                 Text(title).font(.system(size: 12)).foregroundStyle(Desk.dim)
                 Spacer()
-                Text("\(Int(window.percent.rounded())) %").font(.system(size: 12, weight: .semibold).monospacedDigit())
+                Text("\(Int(used.rounded())) %").font(.system(size: 12, weight: .semibold).monospacedDigit())
             }
             GeometryReader { area in
                 ZStack(alignment: .leading) {
                     Capsule().fill(Color.white.opacity(0.08))
-                    Capsule().fill(usageColor(window.percent)).frame(width: max(4, area.size.width * min(1, window.percent / 100)))
+                    Capsule().fill(usageColor(used)).frame(width: max(4, area.size.width * min(1, used / 100)))
                 }
             }.frame(height: 5)
             if let resets = window.resets {

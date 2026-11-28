@@ -9,13 +9,9 @@ final class MochiPhoneUITests: XCTestCase {
         continueAfterFailure = false
         app = XCUIApplication()
         app.launchArguments = ["-MochiDemo", "-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
+        // The demo asks for no permission (notifications are requested only when pairing), so the tests never have to
+        // touch a system dialog.
         app.launch()
-        // After a fresh install iOS asks once about notifications; the system dialog covers the app.
-        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        for title in ["Erlauben", "Allow"] where springboard.buttons[title].waitForExistence(timeout: 2) {
-            springboard.buttons[title].tap()
-            break
-        }
     }
 
     private func shot(_ name: String) {

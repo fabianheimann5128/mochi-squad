@@ -14,6 +14,9 @@ import WidgetKit
     private var last: GlanceData?
     private var team: TeamSnapshot?
     private var approvals = [Approval]()
+    /// When the Live Activity was last really updated: also an unchanged one is renewed now and then, so its stale
+    /// date moves on while the Mac is still in touch.
+    private var pushed = Date.distantPast
 
     private init() {
         #if os(iOS)
@@ -24,15 +27,26 @@ import WidgetKit
         #endif
     }
 
-    func update(team: TeamSnapshot?, approvals: [Approval]) {
+    /// At the app's start: what the widget showed so far. The questions waiting are not known before the Mac's next
+    /// list, so their number stays as it was instead of turning to zero.
+    func restore() {
+        if last == nil { last = GlanceData.load() }
+    }
+
+    /// `approvals` nil: unknown yet, the last known number stays.
+    func update(team: TeamSnapshot?, approvals list: [Approval]?) {
         self.team = team
-        self.approvals = approvals
+        if let list { approvals = list }
+        let waiting = list.map(\.count) ?? (team == nil ? 0 : last?.waiting ?? 0)
+        let waitingAgent = list.map { $0.first?.agent } ?? last?.waitingAgent
         let data = GlanceData(
             paired: team != nil, project: team?.project ?? "", coordinator: team?.coordinator ?? "Mochi",
             coordinatorAvatar: team?.members.first(where: \.coordinator)?.avatar ?? MochiLook.coordinator.key,
             members: (team?.members ?? []).map { .init(name: $0.name, job: $0.job, avatar: $0.avatar, working: $0.working, coordinator: $0.coordinator) },
-            waiting: approvals.count, waitingAgent: approvals.first?.agent, time: last?.sameTeam(as: team, approvals) == true ? last!.time : Date(),
-            heard: team == nil ? nil : (last?.heard ?? Date()))
+            waiting: waiting, waitingAgent: team == nil ? nil : waitingAgent,
+            time: last?.sameTeam(as: team, waiting: waiting) == true ? last!.time : Date(),
+            // Only a real contact counts (Glance.contact); a fresh start of the app proves nothing.
+            heard: team == nil ? nil : last?.heard)
         guard data != last else { return refreshActivity() }
         last = data
         data.save()
@@ -42,7 +56,8 @@ import WidgetKit
         refreshActivity()
     }
 
-    /// The Mac was heard from. Written at most every five minutes: often enough for the widget to tell a stale state.
+    /// The Mac was heard from (the time it wrote its frame). Written at most every five minutes: often enough for the
+    /// widget to tell a stale state.
     func contact(at now: Date = Date()) {
         guard var data = last, data.paired else { return }
         if let heard = data.heard, now.timeIntervalSince(heard) < 300 { return }
@@ -52,6 +67,7 @@ import WidgetKit
         #if os(iOS)
         WidgetCenter.shared.reloadAllTimelines()
         #endif
+        refreshActivity()
     }
 
     /// The app came to the front: a Live Activity that could not start in the background starts now.
@@ -63,8 +79,10 @@ import WidgetKit
         let busy = !data.working.isEmpty || data.waiting > 0
         let state = TeamActivity.ContentState(working: data.working.map(\.name), avatars: data.working.map(\.avatar),
                                               waiting: data.waiting, waitingAgent: data.waitingAgent, since: data.time)
-        // If the Mac stops reporting (asleep, out of reach), the system greys the activity out after a while.
-        let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(30 * 60))
+        // If the Mac stops reporting (asleep, out of reach), the system greys the activity out: half an hour after the
+        // last real contact, not after the app's start.
+        let now = Date()
+        let content = ActivityContent(state: state, staleDate: LiveTiming.staleDate(heard: data.heard, now: now))
         var running = Activity<TeamActivity>.activities
         // Another project now: its name is fixed in the activity, so that one ends and a new one starts.
         let other = running.filter { $0.attributes.project != data.project || $0.attributes.coordinator != data.coordinator }
@@ -74,13 +92,19 @@ import WidgetKit
         }
         if busy {
             if running.isEmpty {
+                // Only from a fresh report: yesterday's working agents are not put on the lock screen as news.
                 guard UIApplication.shared.applicationState == .active, ActivityAuthorizationInfo().areActivitiesEnabled,
-                      UserDefaults.standard.object(forKey: Self.enabledKey) as? Bool ?? true else { return }
-                _ = try? Activity.request(attributes: TeamActivity(project: data.project, coordinator: data.coordinator,
+                      UserDefaults.standard.object(forKey: Self.enabledKey) as? Bool ?? true,
+                      LiveTiming.mayStart(heard: data.heard, now: now) else { return }
+                if (try? Activity.request(attributes: TeamActivity(project: data.project, coordinator: data.coordinator,
                                                                    coordinatorAvatar: data.coordinatorAvatar),
-                                          content: content, pushType: nil)
+                                          content: content, pushType: nil)) != nil { pushed = now }
             } else {
-                for activity in running where activity.content.state != state { Task { await activity.update(content) } }
+                // Renewed now and then also without a change, so the stale date follows the contact; the time of the
+                // last push moves only when an update really went out.
+                let due = running.filter { LiveTiming.push(changed: $0.content.state != state, pushed: pushed, now: now) }
+                for activity in due { Task { await activity.update(content) } }
+                if !due.isEmpty { pushed = now }
             }
         } else {
             // Everyone is done: the activity says so for a few minutes, then leaves the lock screen.
@@ -103,7 +127,7 @@ import WidgetKit
 
 private extension GlanceData {
     /// Same people working and same questions: the "since" time stays.
-    func sameTeam(as team: TeamSnapshot?, _ approvals: [Approval]) -> Bool {
-        working.map(\.name) == (team?.members ?? []).filter(\.working).map(\.name) && waiting == approvals.count
+    func sameTeam(as team: TeamSnapshot?, waiting count: Int) -> Bool {
+        working.map(\.name) == (team?.members ?? []).filter(\.working).map(\.name) && waiting == count
     }
 }

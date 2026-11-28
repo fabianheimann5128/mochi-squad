@@ -8,6 +8,8 @@ struct AgentEditor: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var settings: SettingsStore
     @State private var confirmRemove = false
+    /// Fetching the Codex model list of the chosen plan did not work.
+    @State private var fetchFailed = false
 
     private var look: MochiLook { MochiLook(key: agent.avatar) }
     @EnvironmentObject private var agents: AgentStore
@@ -70,6 +72,9 @@ struct AgentEditor: View {
                                options: [("", AgentWizard.autoEffort)] + agent.efforts.map { ($0, $0) }, current: agent.effort) { agent.effort = $0 }
                     }
                 }
+                if let hint = AgentWizard.modelHint(agent, fetchFailed: fetchFailed) {
+                    Text(hint).font(.system(size: 12)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+                }
                 if !settings.accounts(for: agent.provider).isEmpty {
                     row(Account.kind(agent.provider)) {
                         PillMenu(title: settings.accounts(for: agent.provider).first { $0.id == agent.account }?.name ?? AgentWizard.mainPlan,
@@ -121,6 +126,16 @@ struct AgentEditor: View {
             }.padding(.horizontal, 24).padding(.vertical, 16)
         }
         .frame(width: 560)
+        // Codex signed in but never run: its model list is fetched first, then the first model is offered.
+        .task(id: agent.provider.rawValue + (agent.account ?? "")) {
+            fetchFailed = false
+            guard agent.provider == .codex, CodexCatalog.missing(account: agent.account) else { return }
+            let fetched = await CodexCatalog.fetchIfMissing(account: agent.account)
+            fetchFailed = !fetched
+            if fetched, agent.model.isEmpty || !agent.models.contains(agent.model) {
+                agent.model = agent.provider.defaultModel(account: agent.account)
+            }
+        }
     }
 
     private var divider: some View { Rectangle().fill(Desk.rule).frame(height: 1).padding(.horizontal, 24).padding(.vertical, 18) }
