@@ -18,6 +18,21 @@ import UIKit
     @Published private(set) var lines = [ChatLine]()
     /// Lines written here that could not be sent yet.
     @Published private(set) var unsent = Set<UUID>()
+    /// When the Mac took a message, and when the coordinator took it up (began working on it).
+    @Published private(set) var deliveredAt = [UUID: Date]()
+    @Published private(set) var readAt = [UUID: Date]()
+
+    /// Under the user's own messages, like in a messenger: on its way, delivered to the Mac, read by the coordinator.
+    enum Receipt: Equatable { case sending, failed, delivered(Date?), read(Date?) }
+
+    func receipt(for line: ChatLine) -> Receipt {
+        if unsent.contains(line.id) { return .failed }
+        if pending.contains(line.id) && deliveredAt[line.id] == nil { return .sending }
+        // Read: the coordinator answered after it, or started working on it.
+        if let answer = lines.first(where: { $0.kind == .coordinator && $0.time > line.time }) { return .read(readAt[line.id] ?? answer.time) }
+        if let read = readAt[line.id] { return .read(read) }
+        return .delivered(deliveredAt[line.id])
+    }
     @Published private(set) var team: TeamSnapshot?
     /// Questions of the agents' programs that wait for an answer.
     @Published private(set) var approvals = [Approval]()
@@ -195,7 +210,7 @@ import UIKit
         guard let link else { unsent.insert(line.id); persist(); return }
         let ok = (try? await link.send(.chat(line))) ?? false
         guard self.link === link, pending.contains(line.id) else { return }
-        if ok { unsent.remove(line.id) } else { unsent.insert(line.id) }
+        if ok { unsent.remove(line.id); deliveredAt[line.id] = Date() } else { unsent.insert(line.id) }
         persist()
     }
 
@@ -241,6 +256,11 @@ import UIKit
             if !active, line.kind != .user { notify(line) }
         case .snapshot(let snapshot):
             team = snapshot
+            // The coordinator took up the latest message: it counts as read from now on.
+            if coordinatorWorking, let last = lines.last(where: { $0.kind != .notice }), last.kind == .user,
+               readAt[last.id] == nil, !pending.contains(last.id) || deliveredAt[last.id] != nil {
+                readAt[last.id] = Date()
+            }
             persist()
             Glance.shared.update(team: snapshot, approvals: approvals)
         case .approvals(let list):

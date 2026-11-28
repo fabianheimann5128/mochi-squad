@@ -227,7 +227,7 @@ struct ChatScreen: View {
                         LazyVStack(spacing: 10) {
                             if store.lines.isEmpty { empty }
                             ForEach(store.lines) { line in
-                                Bubble(line: line, avatar: store.coordinatorAvatar, unsent: store.unsent.contains(line.id)) { store.retry(line) }
+                                Bubble(line: line, avatar: store.coordinatorAvatar, receipt: line.kind == .user ? store.receipt(for: line) : nil) { store.retry(line) }
                                     .id(line.id)
                                     .contextMenu { menu(for: line) }
                             }
@@ -479,7 +479,8 @@ struct RecordingBar: View {
 struct Bubble: View {
     let line: ChatLine
     let avatar: String
-    let unsent: Bool
+    /// For the user's own messages: where the message is.
+    let receipt: PhoneStore.Receipt?
     let retry: () -> Void
 
     var body: some View {
@@ -493,9 +494,11 @@ struct Bubble: View {
                 Text(line.text).font(.callout).foregroundStyle(.white).textSelection(.enabled)
                     .padding(.horizontal, 14).padding(.vertical, 10)
                     .background(Desk.bubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                if unsent {
+                if receipt == .failed {
                     Button(action: retry) { Label(t("Not sent · try again", "Nicht gesendet · nochmal"), systemImage: "exclamationmark.circle") }
                         .font(.caption).foregroundStyle(Desk.warning)
+                } else if let receipt {
+                    status(receipt)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .trailing).padding(.leading, 50)
@@ -508,6 +511,33 @@ struct Bubble: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 40)
         }
+    }
+}
+
+extension Bubble {
+    /// The time it was written and where it is now, like in a messenger: one tick delivered, two blue ticks read.
+    @ViewBuilder func status(_ receipt: PhoneStore.Receipt) -> some View {
+        let time = { (date: Date?) in date.map { " " + $0.formatted(date: .omitted, time: .shortened) } ?? "" }
+        HStack(spacing: 4) {
+            Text(line.time.formatted(date: .omitted, time: .shortened))
+            Text("·")
+            switch receipt {
+            case .sending:
+                Image(systemName: "clock")
+                Text(t("Sending …", "Wird gesendet …"))
+            case .delivered(let at):
+                Image(systemName: "checkmark")
+                Text(t("Delivered", "Zugestellt") + time(at))
+            case .read(let at):
+                Image(systemName: "checkmark").overlay(alignment: .leading) { Image(systemName: "checkmark").offset(x: 4) }
+                    .padding(.trailing, 4).foregroundStyle(Desk.accent)
+                Text(t("Read", "Gelesen") + time(at))
+            case .failed:
+                EmptyView()
+            }
+        }
+        .font(.caption2).foregroundStyle(Desk.dim)
+        .accessibilityElement(children: .combine)
     }
 }
 

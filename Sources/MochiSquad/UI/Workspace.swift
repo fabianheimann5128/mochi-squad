@@ -71,8 +71,7 @@ struct Workspace: View {
                 if !list {
                     // The chat list is folded away: the Mochis move into a strip of their own beside the rail.
                     Rectangle().fill(Desk.rule).frame(width: 1)
-                    AgentStrip(project: current, selection: $nav.selection, showProcesses: $showProcesses,
-                               showList: width >= Self.listFrom ? { withAnimation(.easeInOut(duration: 0.2)) { showRail = true } } : nil)
+                    AgentStrip(project: current, selection: $nav.selection, showProcesses: $showProcesses)
                 }
                 if list {
                     Sidebar(project: current, selection: $nav.selection, showProcesses: $showProcesses,

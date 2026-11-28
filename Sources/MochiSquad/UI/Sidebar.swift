@@ -65,27 +65,19 @@ struct IconRail: View {
 }
 
 /// While the chat list is hidden: the squad and its Mochis as a strip of avatars beside the icon rail, so every chat
-/// stays one click away without crowding the rail's functions. The arrow at the top brings the chat list back.
+/// stays one click away without crowding the rail's functions. The chat's own header brings the chat list back.
 struct AgentStrip: View {
     static let width: CGFloat = 64
 
     let project: URL
     @Binding var selection: Selection?
     @Binding var showProcesses: Bool
-    /// Nil while the window is too narrow for the chat list.
-    let showList: (() -> Void)?
     @EnvironmentObject private var agents: AgentStore
 
     private var members: [Agent] { agents.agents(in: project) }
 
     var body: some View {
         VStack(spacing: 10) {
-            if let showList {
-                Button(action: showList) {
-                    Image(systemName: "sidebar.left").font(.system(size: 13, weight: .medium)).foregroundStyle(Desk.dim)
-                        .frame(width: 32, height: 32).contentShape(Rectangle())
-                }.buttonStyle(.press).help(t("Show chat list", "Chatliste einblenden")).accessibilityLabel(t("Show chat list", "Chatliste einblenden"))
-            }
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 10) {
                     if members.count > 1 {
@@ -106,6 +98,7 @@ struct AgentStrip: View {
                 }.padding(.vertical, 4)
             }
         }
+        // The first Mochi sits level with the rail's first button.
         .padding(.top, 48).padding(.bottom, 14)
         .frame(width: Self.width).frame(maxHeight: .infinity).background(Desk.canvas)
     }
