@@ -97,11 +97,19 @@ public struct Approval: Codable, Equatable, Identifiable, Sendable {
     /// A suggestion the coordinator made on its own ("Do it", "Later", "No"), not a question of a program.
     /// Optional, so older Macs and phones read each other's messages.
     public let idea: Bool?
+    /// The question in plain words ("May Mochi work in this folder?") with a short explanation; nil from older Macs.
+    public let title: String?
+    public let explanation: String?
+    /// A decision with real consequences (full access): drawn in the warning colour.
+    public let caution: Bool?
     public init(id: String, agent: String, avatar: String, permission: Bool, context: String, options: [Option], time: Date = Date(),
-                idea: Bool? = nil) {
+                idea: Bool? = nil, title: String? = nil, explanation: String? = nil, caution: Bool? = nil) {
         self.id = id; self.agent = agent; self.avatar = avatar; self.permission = permission
         self.context = String(context.prefix(2000)); self.options = Array(options.prefix(8)); self.time = time.millisecond
         self.idea = idea == true ? true : nil
+        self.title = title.map { String($0.prefix(200)) }
+        self.explanation = explanation.map { String($0.prefix(600)) }
+        self.caution = caution == true ? true : nil
     }
     public var isIdea: Bool { idea == true }
 

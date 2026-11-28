@@ -360,31 +360,38 @@ struct ApprovalCard: View {
     @State private var sending: String?
     @State private var failed = false
 
+    private var caution: Bool { approval.caution == true }
+    private var tint: Color { approval.isIdea ? Desk.accent : caution ? Desk.warning : Desk.accent }
+    private var headline: String {
+        approval.isIdea ? t("\(approval.agent) has an idea", "\(approval.agent) hat eine Idee")
+            : approval.title ?? (approval.permission ? t("\(approval.agent) needs your permission", "\(approval.agent) braucht deine Erlaubnis")
+                                                    : t("\(approval.agent) has a question", "\(approval.agent) hat eine Rückfrage"))
+    }
+    private var subline: String {
+        approval.isIdea ? t("Nothing happens until you say yes.", "Es passiert nichts, bis du Ja sagst.")
+            : approval.explanation ?? (approval.permission ? t("Read what is planned, then decide.", "Lies kurz, was geplant ist, und entscheide.")
+                                                          : t("Choose an answer.", "Wähle eine Antwort."))
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                MochiAvatar(key: approval.avatar, size: 34, round: true)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(approval.isIdea ? t("\(approval.agent) has an idea", "\(approval.agent) hat eine Idee")
-                         : approval.permission ? t("\(approval.agent) needs your permission", "\(approval.agent) braucht deine Erlaubnis")
-                                             : t("\(approval.agent) has a question", "\(approval.agent) hat eine Rückfrage"))
-                        .font(.callout.weight(.semibold))
-                    Text(approval.isIdea ? t("Nothing happens until you say yes.", "Es passiert nichts, bis du Ja sagst.")
-                         : approval.permission ? t("Read what is planned, then decide.", "Lies kurz, was geplant ist, und entscheide.")
-                                             : t("Choose an answer.", "Wähle eine Antwort."))
-                        .font(.caption).foregroundStyle(Desk.dim)
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 12) {
+                MochiAvatar(key: approval.avatar, size: 38, round: true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(headline).font(.headline).fixedSize(horizontal: false, vertical: true)
+                    Text(subline).font(.subheadline).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
-                Image(systemName: approval.isIdea ? "lightbulb.fill" : approval.permission ? "hand.raised.fill" : "questionmark.bubble.fill")
-                    .foregroundStyle(approval.isIdea ? Desk.accent : Desk.warning)
             }
             if !approval.context.isEmpty {
                 Text(approval.context).font(approval.isIdea ? .callout : .footnote.monospaced()).foregroundStyle(Desk.text.opacity(0.85)).lineLimit(10)
                     .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(10).background(Desk.canvas.opacity(0.7), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .padding(12).background(Desk.canvas.opacity(0.6), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
             ForEach(approval.options) { option in
-                let primary = option.allow == true || (approval.allowOption == nil && option.id == approval.options.first?.id)
+                // The careful answer is the main button on a decision with real consequences.
+                let primary = caution ? option.allow == false
+                    : option.allow == true || (approval.allowOption == nil && option.id == approval.options.first?.id)
                 Button {
                     sending = option.key
                     Task {
@@ -394,14 +401,14 @@ struct ApprovalCard: View {
                 } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(option.title).font(.subheadline.weight(.semibold))
+                            Text(option.title).font(.body.weight(.semibold))
                             if let detail = option.detail { Text(detail).font(.caption2).opacity(0.7).lineLimit(2) }
                         }
                         Spacer(minLength: 0)
                         if sending == option.key { ProgressView().controlSize(.small) }
                     }
-                    .foregroundStyle(primary ? Desk.onPrimary : (option.allow == false ? Desk.warning : Desk.text))
-                    .padding(.horizontal, 14).padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading)
+                    .foregroundStyle(primary ? Desk.onPrimary : (caution && option.allow == true ? Desk.warning : Desk.text))
+                    .padding(.horizontal, 16).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading)
                     .background(primary ? Desk.primary : Desk.field, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
                 .buttonStyle(.plain).disabled(sending != nil)
@@ -410,7 +417,7 @@ struct ApprovalCard: View {
         }
         .padding(16)
         .background(Desk.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Desk.warning.opacity(0.35)) }
+        .overlay { RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(caution ? Desk.warning.opacity(0.4) : tint.opacity(0.18)) }
         .alert(t("Couldn’t send to your Mac", "Mac nicht erreicht"), isPresented: $failed) {
             Button("OK") {}
         } message: { Text(t("Your answer did not arrive. Try again when your Mac is connected.", "Deine Antwort kam nicht an. Versuch es nochmal, sobald dein Mac verbunden ist.")) }

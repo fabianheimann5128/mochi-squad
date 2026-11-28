@@ -1,0 +1,58 @@
+import Foundation
+import MochiLink
+import Testing
+@testable import MochiSquad
+
+/// The program's technical questions in plain words, from the screens Claude Code shows on its first start.
+@MainActor @Suite struct PromptGuideTests {
+    @Test func trustingTheFolderIsAskedInPlainWords() throws {
+        let screen = ["Accessing workspace:", "", "/Users/alex/Projects/Shop", "",
+                      "Quick safety check: Is this a project you created or one you trust? (Like your own",
+                      "code, a well-known open source project, or work from your team). If not, take a",
+                      "moment to review what's in this folder first.", "",
+                      "Claude Code'll be able to read, edit, and execute files here.", "", "Security guide", "",
+                      "❯ No, exit", "Yes, I trust this folder", "", "Enter to confirm · Esc to cancel"]
+        let ask = try #require(TerminalPromptScanner.parse(screen))
+        let guide = PromptGuide.explain(ask, name: "Mochi")
+        #expect(guide.title.contains("Mochi"))
+        #expect(guide.text.contains("Shop"))
+        #expect(guide.tone == .calm)
+        #expect(!guide.showOriginal)
+        let yes = try #require(guide.choices.first { $0.allow == true })
+        #expect(yes.primary)
+        #expect(ask.options.first { $0.key == yes.key }?.label == "Yes, I trust this folder")
+        // The phone gets the same plain words and no technical text.
+        let agent = Agent.coordinator(name: "Mochi", project: "/Users/alex/Projects/Shop", provider: .claude)
+        let approval = MessengerHub.approval(ask, agent: agent, session: UUID(), since: nil)
+        #expect(approval.title == guide.title)
+        #expect(approval.context.isEmpty)
+        #expect(approval.allowOption?.key == yes.key)
+    }
+
+    @Test func fullAccessIsACarefulDecision() {
+        let ask = ClientPrompt(context: ["WARNING: Claude Code running in Bypass Permissions mode",
+                                         "In Bypass Permissions mode, Claude Code will not ask for your approval before running potentially dangerous commands."],
+                               options: [.init(key: "1", label: "No, exit"), .init(key: "2", label: "Yes, I accept")])
+        let guide = PromptGuide.explain(ask, name: "Otto")
+        #expect(guide.tone == .caution)
+        // The careful answer is the main button.
+        #expect(guide.choices.first { $0.primary }?.allow == false)
+        let agent = Agent.coordinator(name: "Otto", project: "/tmp/x", provider: .claude)
+        #expect(MessengerHub.approval(ask, agent: agent, session: UUID(), since: nil).caution == true)
+    }
+
+    @Test func noticesAndEverydayApprovals() {
+        let notes = ClientPrompt(context: ["Security notes:", "1. Claude can make mistakes"], options: [.init(key: TerminalPromptScanner.continueKey, label: "Continue")])
+        #expect(PromptGuide.explain(notes, name: "Mochi").choices.map(\.title) == [t("Got it", "Verstanden")])
+        let command = ClientPrompt(context: ["Bash command", "npm test"], options: [.init(key: "1", label: "Yes"), .init(key: "2", label: "No")])
+        let guide = PromptGuide.explain(command, name: "Mochi")
+        #expect(guide.permission && guide.showOriginal)
+        #expect(guide.original?.contains("npm test") == true)
+        #expect(guide.choices.first?.allow == true)
+    }
+
+    @Test func theColourSchemeIsAnsweredByTheApp() {
+        #expect(PromptGuide.answersItself("Let's get started.\nChoose the text style that looks best with your terminal\nTo change this later, run /theme"))
+        #expect(!PromptGuide.answersItself("Choose an option"))
+    }
+}

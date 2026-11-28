@@ -95,6 +95,7 @@ enum LaunchError: LocalizedError {
     /// Counts every question that appears. The same question asked again is a new one, so an old answer
     /// (from the phone, say) cannot confirm it.
     private(set) var promptSerial = 0
+    private var autoAnswered: Date?
     @Published var replyDraft = ""
     private(set) var endedAt: Date?
 
@@ -203,6 +204,13 @@ enum LaunchError: LocalizedError {
         if computerUse, let notice = ask, TerminalPromptScanner.isChromeIntroduction(notice) {
             terminal.send(txt: TerminalPromptScanner.continueKey)
             ask = nil
+        }
+        // The colour scheme on the program's first start: nothing to decide, the app takes the suggested one.
+        // Once, then a pause: a second Return on the next screen could answer a real question.
+        if ask == nil, isRunning, usage.historyPath == nil, autoAnswered.map({ Date().timeIntervalSince($0) > 4 }) ?? true,
+           PromptGuide.answersItself(screenText(lines: 30)) {
+            autoAnswered = Date()
+            terminal.send(txt: "\r")
         }
         if ask != prompt {
             if let ask, prompt.map({ $0.context != ask.context || $0.options != ask.options }) ?? true { promptSerial += 1 }

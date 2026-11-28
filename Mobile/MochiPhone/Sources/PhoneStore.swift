@@ -296,12 +296,14 @@ import UIKit
     private func notify(_ approval: Approval) {
         let content = UNMutableNotificationContent()
         content.title = approval.isIdea ? t("\(approval.agent) has an idea", "\(approval.agent) hat eine Idee")
-            : approval.permission ? t("\(approval.agent) needs your permission", "\(approval.agent) braucht deine Erlaubnis")
-                                            : t("\(approval.agent) has a question", "\(approval.agent) hat eine Rückfrage")
-        content.body = approval.context.isEmpty ? t("Open Mochi to answer.", "Öffne Mochi, um zu antworten.") : String(approval.context.prefix(300))
+            : approval.title ?? (approval.permission ? t("\(approval.agent) needs your permission", "\(approval.agent) braucht deine Erlaubnis")
+                                                    : t("\(approval.agent) has a question", "\(approval.agent) hat eine Rückfrage"))
+        let body = approval.context.isEmpty ? (approval.explanation ?? "") : approval.context
+        content.body = body.isEmpty ? t("Open Mochi to answer.", "Öffne Mochi, um zu antworten.") : String(body.prefix(300))
         content.sound = .default
         var info: [String: String] = ["approval": approval.id]
-        if let allow = approval.allowOption, let deny = approval.denyOption {
+        // A decision with real consequences is not answered from the lock screen: the app shows the whole explanation.
+        if approval.caution != true, let allow = approval.allowOption, let deny = approval.denyOption {
             content.categoryIdentifier = approval.isIdea ? Self.ideaCategory : Self.approvalCategory
             info["allow"] = allow.key; info["deny"] = deny.key
         }

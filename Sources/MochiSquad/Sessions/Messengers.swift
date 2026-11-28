@@ -431,6 +431,8 @@ enum Keychain {
     private var approvalSeen = [String: Date]()
     /// Since when each agent has been working without a pause, for the pulse.
     private var busySince = [UUID: Date]()
+    /// The coordinator session whose sign-in the phone was already told about.
+    private var loginNoticeFor: UUID?
 
     init(manager: SessionManager, settings: SettingsStore, team: TeamLog) {
         self.manager = manager
@@ -459,6 +461,7 @@ enum Keychain {
         snapshotTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.pulseTick()
+                self?.tellPhoneAboutSignIn()
                 self?.sendApprovalsIfChanged()
                 self?.sendSnapshotIfChanged()
             }
@@ -544,22 +547,14 @@ enum Keychain {
     /// The question as the phone shows it. Approvals get the same short wording as the card in the app.
     /// `serial` tells apart the same question asked twice: each time it is a question of its own.
     static func approval(_ ask: ClientPrompt, agent: Agent, session: UUID, serial: Int = 0, since: Date?) -> Approval {
-        let labels = ask.options.map(\.label)
-        let permission = PromptCard.isPermission(labels)
-        let notice = ask.options.map(\.key) == [TerminalPromptScanner.continueKey]
-        let options = ask.options.map { option -> Approval.Option in
-            if notice { return .init(key: option.key, title: t("Continue", "Weiter")) }
-            guard permission else { return .init(key: option.key, title: option.label) }
-            let text = PromptCard.wording(option.label)
-            let lower = option.label.lowercased()
-            let allow: Bool? = ["yes", "yes, proceed", "allow"].contains(lower) ? true
-                : (lower == "no" || lower == "deny" || lower.hasPrefix("no,") || lower.hasPrefix("no ")) ? false : nil
-            return .init(key: option.key, title: text.title, detail: text.detail, allow: allow)
-        }
+        let guide = PromptGuide.explain(ask, name: agent.name)
+        let options = guide.choices.map { Approval.Option(key: $0.key, title: $0.title, detail: $0.detail, allow: $0.allow) }
         let fingerprint = ([session.uuidString, String(serial)] + ask.context + ask.options.map { $0.key + "\u{1}" + $0.label }).joined(separator: "\u{0}")
         let id = SHA256.hash(data: Data(fingerprint.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
-        return Approval(id: id, agent: agent.name, avatar: agent.avatar, permission: permission,
-                        context: ask.context.joined(separator: "\n"), options: options, time: since ?? Date())
+        // Known questions travel in plain words; the program's text goes along only where it is what to decide on.
+        return Approval(id: id, agent: agent.name, avatar: agent.avatar, permission: guide.permission,
+                        context: guide.showOriginal ? ask.context.joined(separator: "\n") : "", options: options, time: since ?? Date(),
+                        title: guide.title, explanation: guide.text, caution: guide.tone == .caution)
     }
 
     private func sendApprovalsIfChanged() {
@@ -599,6 +594,17 @@ enum Keychain {
         phone.send(PhoneLine(kind: .notice, from: "", text: t("That question is no longer open.", "Diese Frage ist nicht mehr offen.")))
         lastApprovals = []
         sendApprovalsIfChanged()
+    }
+
+    /// Without this the phone only sees silence: the coordinator waits for a sign-in on the Mac.
+    private func tellPhoneAboutSignIn() {
+        guard phone.paired, let coordinator = messengerCoordinator, let session = manager.liveSession(for: coordinator.id),
+              session.needsLogin else { return }
+        guard loginNoticeFor != session.id else { return }
+        loginNoticeFor = session.id
+        phone.send(PhoneLine(kind: .notice, from: "", text: t(
+            "\(coordinator.name) has to sign in on the Mac first. Open Mochi Squad there, then send your message again.",
+            "\(coordinator.name) muss sich erst am Mac anmelden. Öffne dort Mochi Squad und schick deine Nachricht danach noch einmal.")))
     }
 
     // MARK: Pulse

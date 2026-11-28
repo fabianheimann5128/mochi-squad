@@ -382,56 +382,78 @@ struct PromptCard: View {
     let name: String
     /// Opens the console where that is possible; otherwise the link is left out.
     var openConsole: (() -> Void)?
+    @State private var showOriginal = false
 
     var body: some View {
         if let ask = session.prompt {
-            // Only real approvals (yes/no) get our own wording; other questions of the client stay as they are.
-            let permission = Self.isPermission(ask.options.map(\.label))
-            let notice = ask.options.map(\.key) == [TerminalPromptScanner.continueKey]
+            let guide = PromptGuide.explain(ask, name: name)
+            let tint = guide.tone == .caution ? Desk.warning : Desk.accent
             VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: 10) {
-                    Image(systemName: permission ? "hand.raised.fill" : "questionmark.bubble.fill").font(.system(size: 13)).foregroundStyle(Desk.warning)
-                        .frame(width: 30, height: 30).background(Desk.warning.opacity(0.15), in: Circle())
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(permission ? t("\(name) needs your permission", "\(name) braucht deine Erlaubnis")
-                             : notice ? t("\(name)'s program shows a notice", "Das Programm von \(name) zeigt einen Hinweis")
-                             : t("\(name) has a question", "\(name) hat eine Rückfrage")).font(.system(size: 14.5, weight: .semibold))
-                        Text(permission ? t("Read what is planned, then decide.", "Lies kurz, was geplant ist, und entscheide.")
-                             : notice ? t("Confirm it so the work can go on.", "Bestätige ihn, damit es weitergeht.") : t("Choose an answer.", "Wähle eine Antwort.")).font(.system(size: 12)).foregroundStyle(Desk.dim)
+                HStack(alignment: .top, spacing: 12) {
+                    Image(systemName: guide.symbol).font(.system(size: 15, weight: .semibold)).foregroundStyle(tint)
+                        .frame(width: 36, height: 36).background(tint.opacity(0.14), in: Circle())
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(guide.title).font(.system(size: 15, weight: .semibold)).foregroundStyle(Desk.text)
+                        Text(guide.text).font(.system(size: 13)).foregroundStyle(Desk.dim).lineSpacing(2)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                if !ask.context.isEmpty {
-                    Text(ask.context.joined(separator: "\n")).font(.system(size: 13)).foregroundStyle(Desk.text.opacity(0.85))
-                        .lineSpacing(3).lineLimit(8).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                if let original = guide.original, guide.showOriginal || showOriginal {
+                    Text(original).font(.system(size: 12, design: .monospaced)).foregroundStyle(Desk.text.opacity(0.8))
+                        .lineSpacing(3).lineLimit(10).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 12).padding(.vertical, 10)
-                        .background(Desk.canvas.opacity(0.6), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Desk.edge) }
+                        .background(Desk.canvas.opacity(0.55), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
-                VStack(spacing: 6) {
-                    ForEach(ask.options) { option in
-                        let primary = notice || option.key == "1" || option.key == "pos:\(ask.marked ?? -1)"
-                        let text = notice ? (title: t("Continue", "Weiter"), detail: nil) : permission ? Self.wording(option.label) : (title: option.label, detail: nil)
-                        Button { session.answer(option) } label: {
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(text.title).font(.system(size: 13.5, weight: .semibold))
-                                if let detail = text.detail { Text(detail).font(.system(size: 11.5)).opacity(0.7).lineLimit(2) }
-                            }
-                            .multilineTextAlignment(.leading).foregroundStyle(primary ? Color.white : Desk.text)
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.vertical, 9)
-                            .background(primary ? Desk.accent : Desk.pillSelected, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            .contentShape(Rectangle())
+                choices(guide)
+                HStack(spacing: 14) {
+                    if guide.original != nil, !guide.showOriginal {
+                        Button { withAnimation(.easeOut(duration: 0.15)) { showOriginal.toggle() } } label: {
+                            Label(showOriginal ? t("Hide original", "Original ausblenden") : t("Show original", "Original anzeigen"),
+                                  systemImage: showOriginal ? "chevron.up" : "text.alignleft")
                         }.buttonStyle(.plain)
                     }
+                    if let openConsole {
+                        Button(action: openConsole) { Label(t("Console", "Konsole"), systemImage: "terminal") }.buttonStyle(.plain)
+                    }
                 }
-                if let openConsole {
-                    Button(action: openConsole) { Label(t("View in the console", "In der Konsole ansehen"), systemImage: "terminal") }
-                        .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Desk.dim)
-                }
+                .font(.system(size: 12)).foregroundStyle(Desk.faint)
             }
             .padding(18).frame(maxWidth: 560, alignment: .leading)
             .background(Desk.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Desk.warning.opacity(0.25)) }
+            .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(guide.tone == .caution ? Desk.warning.opacity(0.35) : Desk.edge) }
+            .onChange(of: ask) { showOriginal = false }
         }
+    }
+
+    /// Two short answers sit side by side, the main one on the right; longer lists stack.
+    @ViewBuilder private func choices(_ guide: PromptGuide) -> some View {
+        let side = guide.choices.count == 2 && guide.choices.allSatisfy { $0.detail == nil && $0.title.count <= 22 }
+        if side {
+            HStack(spacing: 8) {
+                Spacer(minLength: 0)
+                ForEach(guide.choices.sorted { !$0.primary && $1.primary }, id: \.key) { button($0, guide: guide, wide: false) }
+            }
+        } else {
+            VStack(spacing: 6) { ForEach(guide.choices, id: \.key) { button($0, guide: guide, wide: true) } }
+        }
+    }
+
+    private func button(_ choice: PromptGuide.Choice, guide: PromptGuide, wide: Bool) -> some View {
+        Button {
+            guard let option = session.prompt?.options.first(where: { $0.key == choice.key }) else { return }
+            session.answer(option)
+        } label: {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(choice.title).font(.system(size: 13.5, weight: .semibold))
+                if let detail = choice.detail { Text(detail).font(.system(size: 11.5)).opacity(0.7).lineLimit(2) }
+            }
+            .multilineTextAlignment(.leading).foregroundStyle(choice.primary ? Color.white : Desk.text)
+            .frame(maxWidth: wide ? .infinity : nil, alignment: .leading)
+            .padding(.horizontal, 16).padding(.vertical, 9)
+            .background(choice.primary ? (guide.tone == .caution ? Desk.pillSelected : Desk.accent) : Desk.pillSelected.opacity(choice.primary ? 1 : 0.7),
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain)
     }
 
     /// An approval is recognised by yes and no answers.

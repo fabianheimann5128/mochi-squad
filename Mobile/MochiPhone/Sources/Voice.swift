@@ -60,18 +60,29 @@ import Speech
         interrupted = nil
     }
 
-    /// Recognition failed midway: half a sentence is no task. It stays as a draft for the user to check.
-    private func breakOff() {
+    /// Recognition failed midway: half a sentence is no task. It stays in the input field for the user to check
+    /// and send; only when nothing was understood at all does a message say so.
+    private func breakOff(_ error: Error) {
         let text = heard.trimmingCharacters(in: .whitespacesAndNewlines)
         let keep = interrupted
         end()
         finished = nil
         interrupted = nil
-        problem = t("Listening stopped. What was understood is in the input field.", "Zuhören abgebrochen. Was verstanden wurde, steht im Eingabefeld.")
-        if !text.isEmpty { keep?(text) }
+        if !text.isEmpty { return keep?(text) ?? () }
+        let code = (error as NSError).code
+        // Nothing said, or the recognition was ended on purpose: no message needed.
+        if [1110, 216, 301].contains(code) { return }
+        // 201: recognition on the device needs the iPhone's own dictation to be switched on.
+        if code == 201 {
+            problem = t("Turn on dictation: Settings › General › Keyboard › Enable Dictation. Then try again.",
+                        "Schalte die Diktierfunktion ein: Einstellungen › Allgemein › Tastatur › Diktierfunktion aktivieren. Dann noch einmal versuchen.")
+            return
+        }
+        problem = t("Listening stopped (error \(code)). Please try again.", "Zuhören abgebrochen (Fehler \(code)). Bitte versuch es noch mal.")
     }
 
-    func cancel() { end(); finished = nil }
+    /// Closes the message too: otherwise it would come straight back.
+    func cancel() { end(); finished = nil; interrupted = nil; problem = nil }
 
     private static func allowed() async -> Bool {
         let speech = await withCheckedContinuation { done in SFSpeechRecognizer.requestAuthorization { done.resume(returning: $0 == .authorized) } }
@@ -114,8 +125,8 @@ import Speech
                         self.heard = result.bestTranscription.formattedString
                         self.waitForSilence()
                         if result.isFinal { self.stop() }
-                    } else if error != nil {
-                        self.breakOff()
+                    } else if let error {
+                        self.breakOff(error)
                     }
                 }
             }
