@@ -467,6 +467,20 @@ import Foundation
         return true
     }
 
+    /// A new agent says hello in the team chat: two sentences on who it is and what it does.
+    func introduce(_ agent: Agent) {
+        let project = URL(fileURLWithPath: agent.project, isDirectory: true)
+        guard !agent.isCoordinator, agents.agents(in: project).contains(where: { $0.id == agent.id }) else { return }
+        team.notice(t("👋 \(agent.name) joined the team.", "👋 \(agent.name) ist neu im Team."), project: project.path)
+        let voices = agents.agents(in: project).filter { $0.id == agent.id }
+        let message = RelayedMessage.teamPrefix + settings.value.owner + ": "
+            + "You have just joined this team. Introduce yourself to everyone in two short, friendly sentences: "
+            + "who you are and what you will take care of here. Mention nobody with @ and start no work."
+            + team.context(project: project.path, owner: settings.value.owner, voices: voices) + RelayedMessage.teamHint
+            + "Answer in the language \(settings.value.owner) uses (\(L10n.language.rawValue))."
+        track(hand(message, to: agent), agent: agent)
+    }
+
     /// Passes a team message on to everyone addressed with @name. `origin` is the writing agent, nil for the user.
     /// `remote` marks a message of the user that came in through a messenger.
     @discardableResult

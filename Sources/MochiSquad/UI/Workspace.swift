@@ -117,7 +117,11 @@ struct Workspace: View {
                 nav.selection = .agent(saved.id); showProcesses = false
             }
             if agents.agent(agent.id) == nil {
-                AgentWizard(agent: agent, save: store).dialogStyle()
+                AgentWizard(agent: agent, save: { saved in
+                    store(saved)
+                    // The little welcome: the new agent introduces itself in the team chat.
+                    manager.introduce(saved)
+                }).dialogStyle()
             } else {
                 AgentEditor(agent: agent, save: store) {
                     if let live = manager.liveSession(for: agent.id) { manager.close(live) }
