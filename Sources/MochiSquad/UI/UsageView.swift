@@ -44,7 +44,7 @@ struct UsagePanel: View {
                 Text(t("Plan usage", "Abo-Verbrauch")).font(.system(size: 16, weight: .semibold))
                 Text(t("What your agents used of your subscriptions. You get a warning at 80 % and 95 %.",
                        "Was deine Agenten von deinen Abos verbraucht haben. Bei 80 % und 95 % bekommst du eine Warnung."))
-                    .font(.system(size: 12)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+                    .explanation(12)
             }
             if limits.limits.isEmpty {
                 Text(t("The numbers appear after your agents' first answers.", "Die Zahlen erscheinen nach den ersten Antworten deiner Agenten."))

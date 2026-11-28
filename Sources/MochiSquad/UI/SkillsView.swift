@@ -42,7 +42,8 @@ struct SkillsView: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        // Title and buttons on one line, the explanation below with room above and below it.
+        VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
                 Text("Skills").font(.system(size: 22, weight: .semibold))
                 if !store.skills.isEmpty {
@@ -53,10 +54,11 @@ struct SkillsView: View {
                 Button { choose() } label: { Label(t("Add skill …", "Skill hinzufügen …"), systemImage: "plus") }.buttonStyle(.pill)
                 Button(t("Done", "Fertig")) { dismiss() }.buttonStyle(.primaryPill).keyboardShortcut(.cancelAction)
             }
-            Text(t("Your agents use a skill on their own when a task fits it. Skills you have in Claude Code or Codex are linked automatically and stay up to date, for Claude and Codex agents alike.",
-                   "Deine Agenten nutzen einen Skill von selbst, wenn eine Aufgabe dazu passt. Skills, die du in Claude Code oder Codex hast, werden automatisch verknüpft und bleiben aktuell, für Claude- und Codex-Agenten gleichermaßen."))
-                .font(.system(size: 12.5)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+            Text(t("Your agents use a skill on their own when a task fits it.\n\nSkills you have in Claude Code or Codex are linked automatically and stay up to date, for Claude and Codex agents alike.",
+                   "Deine Agenten nutzen einen Skill von selbst, wenn eine Aufgabe dazu passt.\n\nSkills, die du in Claude Code oder Codex hast, werden automatisch verknüpft und bleiben aktuell, für Claude- und Codex-Agenten gleichermaßen."))
+                .explanation()
         }
+        .padding(.bottom, 8)
     }
 
     private var filters: some View {

@@ -206,8 +206,8 @@ private struct ComputerView: View {
                         .toggleStyle(.switch).controlSize(.mini).labelsHidden()
                 }.font(.system(size: 12.5))
                 if agent.computerUse == true {
-                    Text(agent.provider == .claude ? t("Takes over screen, mouse and keyboard in any app, and controls Chrome through the Claude extension. macOS asks once to allow Mochi Squad under Accessibility and Screen Recording. Chrome is opened for you; if the extension does not connect the first time, quit and reopen Chrome once.",
-                                                    "Übernimmt Bildschirm, Maus und Tastatur in jedem Programm und steuert Chrome über die Claude-Erweiterung. macOS fragt einmal, ob Mochi Squad unter Bedienungshilfen und Bildschirmaufnahme erlaubt wird. Chrome wird für dich geöffnet; verbindet sich die Erweiterung beim ersten Mal nicht, Chrome einmal beenden und neu öffnen.")
+                    Text(agent.provider == .claude ? t("Takes over screen, mouse and keyboard in any app, and controls Chrome through the Claude extension.\n\nmacOS asks once to allow Mochi Squad under Accessibility and Screen Recording.\n\nChrome is opened for you; if the extension does not connect the first time, quit and reopen Chrome once.",
+                                                    "Übernimmt Bildschirm, Maus und Tastatur in jedem Programm und steuert Chrome über die Claude-Erweiterung.\n\nmacOS fragt einmal, ob Mochi Squad unter Bedienungshilfen und Bildschirmaufnahme erlaubt wird.\n\nChrome wird für dich geöffnet; verbindet sich die Erweiterung beim ersten Mal nicht, Chrome einmal beenden und neu öffnen.")
                          : t("Takes over screen, apps and browser through Codex's computer control.", "Übernimmt Bildschirm, Programme und Browser über die Computersteuerung von Codex."))
                         .font(.system(size: 11.5)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
                 }
@@ -265,8 +265,8 @@ private struct TidyUp: View {
             .buttonStyle(.pill).disabled(busy || manager.latestConversation(of: agent) == nil)
             Text(full ? t("The context is getting full. Tidying up makes \(agent.name) faster and saves usage; the old chat stays under “More chats”.",
                           "Der Kontext wird voll. Aufräumen macht \(agent.name) schneller und spart Verbrauch; der alte Chat bleibt unter „Weitere Chats“.")
-                      : t("Long chats get slower and use more of your plan. This writes a short summary and continues in a fresh chat; the old one stays under “More chats”.",
-                          "Lange Chats werden langsamer und verbrauchen mehr vom Abo. Das schreibt eine kurze Zusammenfassung und macht in einem frischen Chat weiter; der alte bleibt unter „Weitere Chats“."))
+                      : t("Long chats get slower and use more of your plan.\n\nThis writes a short summary and continues in a fresh chat; the old one stays under “More chats”.",
+                          "Lange Chats werden langsamer und verbrauchen mehr vom Abo.\n\nDas schreibt eine kurze Zusammenfassung und macht in einem frischen Chat weiter; der alte bleibt unter „Weitere Chats“."))
                 .font(.system(size: 12)).foregroundStyle(full ? Desk.warning : Desk.dim).fixedSize(horizontal: false, vertical: true)
             if let issue {
                 Label(issue, systemImage: "exclamationmark.triangle.fill").font(.system(size: 12)).foregroundStyle(Desk.warning).fixedSize(horizontal: false, vertical: true)
@@ -289,7 +289,7 @@ private struct ContextView: View {
             Button(action: openConnectors) { Label(t("Manage connectors", "Konnektoren verwalten"), systemImage: "puzzlepiece.extension") }.buttonStyle(.pill).padding(.top, 6)
             Text(t("Connectors are services (MCP servers) your agents may use. They are set up in the respective client.",
                    "Konnektoren sind Dienste (MCP-Server), die deine Agenten nutzen dürfen. Sie werden im jeweiligen Client eingerichtet."))
-                .font(.system(size: 12)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+                .explanation(12)
         }
     }
 
@@ -416,9 +416,9 @@ private struct RoutinePanel: View {
             }
             if let shown { form(shown) } else {
                 Text(t("No routine", "Keine Routine")).font(.system(size: 15, weight: .semibold))
-                Text(t("So far \(agent.name) only works when asked. A routine runs at a fixed time, every few hours or when a folder changes, through macOS, even when Mochi Squad is closed. You get the result as a notification and on Telegram or WhatsApp.",
-                       "\(agent.name) arbeitet bisher nur auf Zuruf. Eine Routine läuft zur festen Zeit, alle paar Stunden oder wenn sich ein Ordner ändert, über macOS, auch wenn Mochi Squad geschlossen ist. Das Ergebnis bekommst du als Mitteilung und per Telegram oder WhatsApp."))
-                    .font(.system(size: 12.5)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+                Text(t("So far \(agent.name) only works when asked.\n\nA routine runs at a fixed time, every few hours or when a folder changes, through macOS, even when Mochi Squad is closed.\n\nYou get the result as a notification and on Telegram or WhatsApp.",
+                       "\(agent.name) arbeitet bisher nur auf Zuruf.\n\nEine Routine läuft zur festen Zeit, alle paar Stunden oder wenn sich ein Ordner ändert, über macOS, auch wenn Mochi Squad geschlossen ist.\n\nDas Ergebnis bekommst du als Mitteilung und per Telegram oder WhatsApp."))
+                    .explanation()
             }
             if !isNew {
                 Button { var fresh = Routine(agent: agent); fresh.active = true; draft = fresh } label: {
@@ -573,8 +573,8 @@ private struct RoutinePanel: View {
                         }.buttonStyle(.pill)
                     }
                 }
-                Text(t("Open this link from Shortcuts, Raycast, a Stream Deck or a script to start the routine; add “&text=…” to give it a task. Mochi Squad opens if it is closed. Anyone with the link can start the routine, so keep it to yourself.",
-                       "Öffne diesen Link aus Kurzbefehlen, Raycast, einem Stream Deck oder einem Skript, um die Routine zu starten; mit „&text=…“ gibst du ihr einen Auftrag mit. Mochi Squad öffnet sich, wenn es zu ist. Wer den Link hat, kann die Routine starten, also behalte ihn für dich."))
+                Text(t("Open this link from Shortcuts, Raycast, a Stream Deck or a script to start the routine; add “&text=…” to give it a task. Mochi Squad opens if it is closed.\n\nAnyone with the link can start the routine, so keep it to yourself.",
+                       "Öffne diesen Link aus Kurzbefehlen, Raycast, einem Stream Deck oder einem Skript, um die Routine zu starten; mit „&text=…“ gibst du ihr einen Auftrag mit. Mochi Squad öffnet sich, wenn es zu ist.\n\nWer den Link hat, kann die Routine starten, also behalte ihn für dich."))
                     .font(.system(size: 11.5)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
                 Button(t("New link (the old one stops working)", "Neuer Link (der alte geht dann nicht mehr)")) { var c = routine; c.key = Routine.newKey(); draft = c }
                     .buttonStyle(.press).font(.system(size: 11.5, weight: .medium)).foregroundStyle(Desk.accent)

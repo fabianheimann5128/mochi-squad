@@ -66,7 +66,7 @@ struct LoginSheet: View {
             }
             Text(t("Your browser opens in a moment. Confirm the sign-in with your subscription there; if a code is asked for, paste it below.",
                    "Gleich öffnet sich dein Browser. Bestätige dort die Anmeldung mit deinem Abo; falls ein Code verlangt wird, füge ihn unten ein."))
-                .font(.system(size: 12.5)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+                .explanation()
             LoginTerminal(provider: provider, account: account) { dismiss(); done() }
                 .frame(width: 640, height: 300).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }.padding(20).dialogStyle()
@@ -208,8 +208,8 @@ struct Onboarding: View {
     private var clients: some View {
         VStack(spacing: 14) {
             title(t("Sign in with your subscription", "Mit deinem Abo anmelden"),
-                  t("Mochi Squad uses Claude Code and Codex with your existing Claude or ChatGPT subscription. One of the two is enough; every agent, the coordinator included, can run on either.",
-                    "Mochi Squad nutzt Claude Code und Codex mit deinem bestehenden Claude- oder ChatGPT-Abo. Eines von beiden genügt; jeder Agent, auch der Koordinator, kann mit beiden laufen."))
+                  t("Mochi Squad uses Claude Code and Codex with your existing Claude or ChatGPT subscription.\n\nOne of the two is enough; every agent, the coordinator included, can run on either.",
+                    "Mochi Squad nutzt Claude Code und Codex mit deinem bestehenden Claude- oder ChatGPT-Abo.\n\nEines von beiden genügt; jeder Agent, auch der Koordinator, kann mit beiden laufen."))
             ForEach(Provider.allCases) { provider in
                 ClientRow(provider: provider, entry: status?.entry(provider)) { login = provider }
             }
@@ -377,7 +377,7 @@ struct SettingsView: View {
             }
             Text(t("You sign in inside the respective program with your subscription. Mochi Squad stores no credentials.",
                    "Angemeldet wird im jeweiligen Programm mit deinem Abo. Mochi Squad speichert keine Zugangsdaten."))
-                .font(.system(size: 12)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+                .explanation(12)
             Rectangle().fill(Desk.rule).frame(height: 1)
             accountsSection
             Rectangle().fill(Desk.rule).frame(height: 1)
@@ -428,9 +428,9 @@ struct SettingsView: View {
             })) {
                 Text(t("Keep this Mac awake while Mochi Squad is open", "Diesen Mac wach halten, solange Mochi Squad offen ist")).font(.system(size: 13))
             }.toggleStyle(.switch).controlSize(.small)
-            Text(t("While an agent works, the Mac stays awake anyway; the screen may turn off. Switch this on for a Mac that runs your agents around the clock, so routines and messages from your phone always find it awake. A MacBook still sleeps when its lid is closed on battery; plug it in with an external display or use a Mac mini.",
-                   "Solange ein Agent arbeitet, bleibt der Mac ohnehin wach; der Bildschirm darf ausgehen. Schalte das für einen Mac ein, der deine Agenten rund um die Uhr laufen lässt, damit Routinen und Nachrichten vom Handy ihn immer wach antreffen. Ein zugeklapptes MacBook im Akkubetrieb schläft trotzdem; dafür Netzteil und externen Bildschirm nutzen oder einen Mac mini."))
-                .font(.system(size: 12)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+            Text(t("While an agent works, the Mac stays awake anyway; the screen may turn off.\n\nSwitch this on for a Mac that runs your agents around the clock, so routines and messages from your phone always find it awake.\n\nA MacBook still sleeps when its lid is closed on battery; plug it in with an external display or use a Mac mini.",
+                   "Solange ein Agent arbeitet, bleibt der Mac ohnehin wach; der Bildschirm darf ausgehen.\n\nSchalte das für einen Mac ein, der deine Agenten rund um die Uhr laufen lässt, damit Routinen und Nachrichten vom Handy ihn immer wach antreffen.\n\nEin zugeklapptes MacBook im Akkubetrieb schläft trotzdem; dafür Netzteil und externen Bildschirm nutzen oder einen Mac mini."))
+                .explanation(12)
             Toggle(isOn: Binding(get: { wakeOn }, set: { on in
                 Task {
                     let routines = AppState.shared.routines.routines
@@ -439,9 +439,9 @@ struct SettingsView: View {
             })) {
                 Text(t("Wake this Mac for routines", "Diesen Mac für Routinen aufwecken")).font(.system(size: 13))
             }.toggleStyle(.switch).controlSize(.small).padding(.top, 6)
-            Text(t("A sleeping Mac wakes a minute before each routine at a fixed time and goes back to sleep afterwards. The first time, macOS asks for your admin password: only the system may wake the Mac. With the lid of a MacBook closed this works only on power with an external display.",
-                   "Ein schlafender Mac wacht eine Minute vor jeder Routine mit fester Uhrzeit auf und schläft danach wieder ein. Beim ersten Mal fragt macOS nach deinem Admin-Passwort: Nur das System darf den Mac wecken. Bei zugeklapptem MacBook klappt das nur mit Netzteil und externem Bildschirm."))
-                .font(.system(size: 12)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+            Text(t("A sleeping Mac wakes a minute before each routine at a fixed time and goes back to sleep afterwards.\n\nThe first time, macOS asks for your admin password: only the system may wake the Mac.\n\nWith the lid of a MacBook closed this works only on power with an external display.",
+                   "Ein schlafender Mac wacht eine Minute vor jeder Routine mit fester Uhrzeit auf und schläft danach wieder ein.\n\nBeim ersten Mal fragt macOS nach deinem Admin-Passwort: Nur das System darf den Mac wecken.\n\nBei zugeklapptem MacBook klappt das nur mit Netzteil und externem Bildschirm."))
+                .explanation(12)
                 .alert(t("Waking was not switched on", "Aufwecken wurde nicht eingeschaltet"), isPresented: $wakeIssue) {
                     Button("OK") {}
                 } message: {
@@ -459,9 +459,9 @@ struct SettingsView: View {
                     Button(t("Start again", "Neu starten")) { pulse.setEnabled(false); pulse.setEnabled(true) }.buttonStyle(.pill)
                 }
             }
-            Text(t("Every 15 minutes Mochi checks without AI whether something happened: a routine failed, an agent seems stuck, a question has been waiting for an hour, the squad's folder changed. Only then does the coordinator take a look, and it only suggests: nothing happens until you tap “Do it” here or on your iPhone. Quiet from 10 pm to 7 am, at most 3 suggestions a day, paused from 80 % usage of your plan.",
-                   "Alle 15 Minuten prüft Mochi ohne KI, ob etwas passiert ist: eine Routine ist fehlgeschlagen, ein Agent hängt, eine Frage wartet seit einer Stunde, im Squad-Ordner hat sich etwas geändert. Nur dann schaut der Koordinator hin, und er schlägt nur vor: Es passiert nichts, bis du hier oder auf dem iPhone auf „Mach“ tippst. Ruhe von 22 bis 7 Uhr, höchstens 3 Vorschläge am Tag, Pause ab 80 % Abo-Verbrauch."))
-                .font(.system(size: 12)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+            Text(t("Every 15 minutes Mochi checks without AI whether something happened: a routine failed, an agent seems stuck, a question has been waiting for an hour, the squad's folder changed.\n\nOnly then does the coordinator take a look, and it only suggests: nothing happens until you tap “Do it” here or on your iPhone.\n\nQuiet from 10 pm to 7 am, at most 3 suggestions a day, paused from 80 % usage of your plan.",
+                   "Alle 15 Minuten prüft Mochi ohne KI, ob etwas passiert ist: eine Routine ist fehlgeschlagen, ein Agent hängt, eine Frage wartet seit einer Stunde, im Squad-Ordner hat sich etwas geändert.\n\nNur dann schaut der Koordinator hin, und er schlägt nur vor: Es passiert nichts, bis du hier oder auf dem iPhone auf „Mach“ tippst.\n\nRuhe von 22 bis 7 Uhr, höchstens 3 Vorschläge am Tag, Pause ab 80 % Abo-Verbrauch."))
+                .explanation(12)
         }
     }
 
@@ -472,7 +472,7 @@ struct SettingsView: View {
             plans(.codex)
             Text(t("Add a second or third plan here and choose per agent which one it works with. That spreads the usage across several plans.",
                    "Lege hier ein zweites oder drittes Abo an und wähle beim Agenten, mit welchem er arbeitet. So verteilst du die Nutzung auf mehrere Abos."))
-                .font(.system(size: 12)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+                .explanation(12)
         }
     }
 

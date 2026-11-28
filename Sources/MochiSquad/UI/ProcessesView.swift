@@ -96,9 +96,11 @@ struct ConnectorsView: View {
                 Spacer()
                 Button(t("Done", "Fertig")) { dismiss() }.buttonStyle(.primaryPill).keyboardShortcut(.cancelAction)
             }
-            Text(t("Services (MCP servers) set up in the respective program; they also apply outside Mochi Squad. Claude agents can use them and ask first. Codex agents get them only with full access; the coordinator works with its own tools.",
-                   "Dienste (MCP-Server), die im jeweiligen Programm eingerichtet sind; sie gelten auch außerhalb von Mochi Squad. Claude-Agenten können sie nutzen und fragen vorher nach. Codex-Agenten bekommen sie nur mit Vollzugriff, der Koordinator arbeitet mit seinen eigenen Werkzeugen."))
-                .font(.system(size: 12.5)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+            .padding(.bottom, -2)
+            Text(t("Services (MCP servers) set up in the respective program; they also apply outside Mochi Squad.\n\nClaude agents can use them and ask first. Codex agents get them only with full access; the coordinator works with its own tools.",
+                   "Dienste (MCP-Server), die im jeweiligen Programm eingerichtet sind; sie gelten auch außerhalb von Mochi Squad.\n\nClaude-Agenten können sie nutzen und fragen vorher nach. Codex-Agenten bekommen sie nur mit Vollzugriff, der Koordinator arbeitet mit seinen eigenen Werkzeugen."))
+                .explanation()
+                .padding(.bottom, 8)
             PillPicker(selection: $provider, options: Provider.allCases.map { ($0, $0.title) }).disabled(busy)
             ScrollView {
                 VStack(spacing: 8) {

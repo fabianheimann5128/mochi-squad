@@ -28,7 +28,7 @@ struct MessengerSection: View {
             }
             Text(t("Write to your coordinator from your phone. It knows what every agent is working on and hands out work for you; its answers come back to the messenger.",
                    "Schreib deinem Koordinator vom Handy aus. Er weiß, woran jeder Agent arbeitet, und verteilt Aufgaben für dich; seine Antworten kommen im Messenger an."))
-                .font(.system(size: 12)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+                .explanation(12)
         }
         .sheet(item: $setup) { channel in
             Group {
@@ -176,7 +176,7 @@ struct TelegramSetup: View {
             }.padding(.leading, 30)
             Text(t("The token stays in your Mac's keychain. Mochi Squad asks Telegram for new messages itself; no server is involved.",
                    "Das Token bleibt im Schlüsselbund deines Macs. Mochi Squad fragt Telegram selbst nach neuen Nachrichten; ein Server ist nicht beteiligt."))
-                .font(.system(size: 12)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+                .explanation(12)
         }
     }
 
@@ -232,7 +232,7 @@ struct TelegramSetup: View {
             }
             Text(t("Write to your bot in Telegram. Only your account is answered; messages from anyone else are ignored.",
                    "Schreib deinem Bot in Telegram. Nur dein Konto bekommt Antworten; Nachrichten von anderen werden ignoriert."))
-                .font(.system(size: 12.5)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+                .explanation()
             remove
         }
     }
@@ -267,9 +267,9 @@ struct WhatsAppSetup: View {
                 Button(t("Done", "Fertig")) { if !link.linked { link.cancel() }; dismiss() }.buttonStyle(.primaryPill).keyboardShortcut(.defaultAction)
             }
             content
-            Label(t("WhatsApp offers no official way to do this for private accounts. Mochi Squad connects like WhatsApp Web through an unofficial library; WhatsApp does not allow that in its terms, and there is a small risk that it blocks a number for it.",
-                    "WhatsApp bietet dafür keinen offiziellen Weg für private Konten. Mochi Squad verbindet sich wie WhatsApp Web über eine inoffizielle Bibliothek; WhatsApp erlaubt das in seinen Bedingungen nicht, und es besteht ein kleines Risiko, dass eine Nummer dafür gesperrt wird."),
-                  systemImage: "exclamationmark.triangle").font(.system(size: 12)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+            Label(t("WhatsApp offers no official way to do this for private accounts.\n\nMochi Squad connects like WhatsApp Web through an unofficial library; WhatsApp does not allow that in its terms, and there is a small risk that it blocks a number for it.",
+                    "WhatsApp bietet dafür keinen offiziellen Weg für private Konten.\n\nMochi Squad verbindet sich wie WhatsApp Web über eine inoffizielle Bibliothek; WhatsApp erlaubt das in seinen Bedingungen nicht, und es besteht ein kleines Risiko, dass eine Nummer dafür gesperrt wird."),
+                  systemImage: "exclamationmark.triangle").explanation(12)
         }
         .padding(22).frame(width: 460)
     }
@@ -309,7 +309,7 @@ struct WhatsAppSetup: View {
                 Label(t("Connected with +\(number)", "Verbunden mit +\(number)"), systemImage: "checkmark.circle.fill").font(.system(size: 13.5)).foregroundStyle(Desk.success)
                 Text(t("Open the “Message yourself” chat in WhatsApp (your own number at the top of the chat list) and write there.",
                        "Öffne in WhatsApp den Chat „Nachricht an mich selbst“ (deine eigene Nummer oben in der Chatliste) und schreib dort."))
-                    .font(.system(size: 12.5)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+                    .explanation()
                 remove
             }
         case .failed(let reason):
@@ -364,7 +364,7 @@ struct PhoneSetup: View {
                 }.buttonStyle(.pill).padding(.leading, 30)
                 Label(t("The code and link both contain your pairing key. Keep them private.",
                         "Code und Link enthalten deinen Kopplungsschlüssel. Halte beide geheim."),
-                      systemImage: "lock.fill").font(.system(size: 12)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+                      systemImage: "lock.fill").explanation(12)
                 Button(t("Cancel", "Abbrechen")) { link.forget() }.buttonStyle(.pill)
             case .paired(let device, let direct):
                 Label(t("Connected with \(device)", "Verbunden mit \(device)"), systemImage: "checkmark.circle.fill")
@@ -373,7 +373,7 @@ struct PhoneSetup: View {
                      : link.iCloud ? t("Away from your Wi-Fi, messages go through your own iCloud and take a few seconds.",
                                        "Außerhalb deines WLANs gehen Nachrichten über deine eigene iCloud und brauchen ein paar Sekunden.")
                      : t("This build reaches the phone only in the same Wi-Fi.", "Diese Version erreicht das Handy nur im selben WLAN."))
-                    .font(.system(size: 12.5)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+                    .explanation()
                 HStack {
                     Button(t("Connect another iPhone", "Anderes iPhone verbinden")) { link.beginPairing() }.buttonStyle(.pill)
                     Button(t("Remove", "Entfernen")) { confirmRemove = true }.buttonStyle(.pill)
@@ -381,7 +381,7 @@ struct PhoneSetup: View {
             }
             Label(t("Everything is encrypted between your Mac and your iPhone. Mochi Squad has no server; nobody else can read along.",
                     "Alles ist zwischen deinem Mac und deinem iPhone verschlüsselt. Mochi Squad hat keinen Server; niemand sonst kann mitlesen."),
-                  systemImage: "checkmark.shield").font(.system(size: 12)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+                  systemImage: "checkmark.shield").explanation(12)
         }
         .padding(22).frame(width: 460)
         .confirmationDialog(t("Remove the iPhone?", "iPhone entfernen?"), isPresented: $confirmRemove) {

@@ -84,6 +84,12 @@ private struct PressFeel: ViewModifier {
 }
 
 extension View {
+    /// Explanatory text: dim, a little air between the lines, short enough lines to read comfortably.
+    func explanation(_ size: CGFloat = 12.5) -> some View {
+        font(.system(size: size)).foregroundStyle(Desk.dim).lineSpacing(3)
+            .fixedSize(horizontal: false, vertical: true).frame(maxWidth: 560, alignment: .leading)
+    }
+
     /// The press of a button: a small give and a spring back.
     func pressFeel(_ pressed: Bool) -> some View { modifier(PressFeel(pressed: pressed)) }
 }
