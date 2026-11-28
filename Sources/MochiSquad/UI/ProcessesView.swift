@@ -17,7 +17,7 @@ struct ProcessesView: View {
                         Image(systemName: "chevron.left").font(.system(size: 13, weight: .semibold)).foregroundStyle(Desk.dim)
                             .frame(width: 32, height: 32).background(Desk.card, in: Circle()).overlay { Circle().strokeBorder(Desk.edge) }
                             .contentShape(Circle())
-                    }.buttonStyle(.plain).keyboardShortcut(.cancelAction).help(t("Back to the chat", "Zurück zum Chat")).accessibilityLabel(t("Back to the chat", "Zurück zum Chat"))
+                    }.buttonStyle(.press).keyboardShortcut(.cancelAction).help(t("Back to the chat", "Zurück zum Chat")).accessibilityLabel(t("Back to the chat", "Zurück zum Chat"))
                     Text(t("Processes", "Prozesse")).font(.system(size: 22, weight: .semibold))
                 }.padding(.top, 40).padding(.bottom, 6)
                 if manager.sessions.isEmpty {

@@ -65,7 +65,7 @@ struct SkillsView: View {
                 Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(Desk.faint)
                 TextField(t("Search skills", "Skills suchen"), text: $search).textFieldStyle(.plain).font(.system(size: 13))
                 if !search.isEmpty {
-                    Button { search = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Desk.faint) }.buttonStyle(.plain)
+                    Button { search = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Desk.faint) }.buttonStyle(.press)
                         .accessibilityLabel(t("Clear search", "Suche leeren"))
                 }
             }.padding(.horizontal, 12).frame(height: 32).field(10)
@@ -178,7 +178,7 @@ struct SkillsView: View {
         } label: {
             Image(systemName: "ellipsis").font(.system(size: 13, weight: .semibold)).foregroundStyle(Desk.dim)
                 .frame(width: 28, height: 28).contentShape(Rectangle())
-        }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        }.menuStyle(.button).buttonStyle(.press).menuIndicator(.hidden).fixedSize()
             .accessibilityLabel(t("More for \(skill.name)", "Mehr zu \(skill.name)"))
     }
 
@@ -212,7 +212,7 @@ struct SkillsView: View {
                 Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold))
             }.foregroundStyle(Desk.dim).padding(.horizontal, 9).frame(height: 24).background(Desk.selected, in: Capsule())
                 .overlay { Capsule().strokeBorder(Desk.edge) }.contentShape(Capsule())
-        }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        }.menuStyle(.button).buttonStyle(.press).menuIndicator(.hidden).fixedSize()
             .accessibilityLabel(t("Agents that get \(skill.name): \(label)", "Agenten mit \(skill.name): \(label)"))
     }
 
@@ -228,7 +228,7 @@ struct SkillsView: View {
             let restorable = store.restorable()
             if restorable > 0 {
                 Button(t("Bring back \(restorable) hidden", "\(restorable) ausgeblendete zurückholen")) { store.showHidden() }
-                    .buttonStyle(.plain).font(.system(size: 11.5, weight: .medium)).foregroundStyle(Desk.accent).fixedSize()
+                    .buttonStyle(.press).font(.system(size: 11.5, weight: .medium)).foregroundStyle(Desk.accent).fixedSize()
             }
         }
     }

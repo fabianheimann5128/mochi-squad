@@ -57,12 +57,12 @@ struct IconRail: View {
                                 GroupAvatar(keys: members.prefix(3).map(\.avatar), size: 40, round: true).scaleEffect(0.74)
                                     .frame(width: 40, height: 40).background(Desk.card, in: Circle()).clipShape(Circle())
                                     .avatarRing(selection == .team && !showProcesses)
-                            }.buttonStyle(.plain).help("Squad").accessibilityLabel("Squad")
+                            }.buttonStyle(.press).help("Squad").accessibilityLabel("Squad")
                         }
                         ForEach(members) { agent in
                             Button { selection = .agent(agent.id); showProcesses = false } label: {
                                 MochiAvatar(key: agent.avatar, size: 40, round: true).avatarRing(selection == .agent(agent.id) && !showProcesses)
-                            }.buttonStyle(.plain).help(agent.name + " · " + agent.jobTitle).accessibilityLabel(agent.name)
+                            }.buttonStyle(.press).help(agent.name + " · " + agent.jobTitle).accessibilityLabel(agent.name)
                                 .modifier(TourMark(step: agent.isCoordinator ? .coordinator : nil))
                         }
                     }.padding(.vertical, 2)
@@ -105,7 +105,7 @@ private struct RailButton<Glyph: View>: View {
                 .overlay { Circle().strokeBorder(Color(white: 0.96).opacity(active ? 0.18 : 0.06)) }
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain).help(label).accessibilityLabel(label).onHover { hovered = $0 }
+        .buttonStyle(.press).help(label).accessibilityLabel(label).onHover { hovered = $0 }
     }
 }
 
@@ -196,13 +196,13 @@ struct Sidebar: View {
                                 chosen: selection == .team && !showProcesses, hoverID: nil) {
                                 GroupAvatar(keys: members.prefix(3).map(\.avatar), size: 38)
                             }
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(.press)
                     }
                     ForEach(members.filter { matches($0.name + " " + $0.jobTitle) }) { agent in
                         Button { selection = .agent(agent.id); showProcesses = false } label: {
                             AgentRow(agent: agent, session: manager.liveSession(for: agent.id),
                                      chosen: selection == .agent(agent.id) && !showProcesses, hovered: hovered == agent.id)
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(.press)
                             .modifier(TourMark(step: agent.isCoordinator ? .coordinator : nil))
                             .onHover { inside in hovered = inside ? agent.id : (hovered == agent.id ? nil : hovered) }
                     }
@@ -212,7 +212,7 @@ struct Sidebar: View {
                                 .frame(maxWidth: .infinity).frame(height: 40)
                                 .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Desk.edge) }
                                 .contentShape(Rectangle())
-                        }.buttonStyle(.plain).padding(.top, 8)
+                        }.buttonStyle(.press).padding(.top, 8)
                         Text(t("Your coordinator is ready. Create agents for the work you want to hand off.",
                                "Dein Koordinator ist startklar. Lege Agenten für die Aufgaben an, die du abgeben willst."))
                             .font(.system(size: 12.5)).foregroundStyle(Desk.dim).padding(.horizontal, 4).padding(.top, 8)
@@ -223,7 +223,7 @@ struct Sidebar: View {
                                 Text(t("More chats", "Weitere Chats")).font(.system(size: 12.5, weight: .medium))
                                 Image(systemName: showArchive ? "chevron.down" : "chevron.right").font(.system(size: 9.5, weight: .semibold))
                             }.foregroundStyle(Desk.dim).contentShape(Rectangle())
-                        }.buttonStyle(.plain).padding(.horizontal, 10).padding(.top, 16).padding(.bottom, 6)
+                        }.buttonStyle(.press).padding(.horizontal, 10).padding(.top, 16).padding(.bottom, 6)
                         if showArchive || !search.isEmpty {
                             ForEach(archive.prefix(60)) { entry in
                                 Button { selection = .archive(entry); showProcesses = false } label: {
@@ -234,7 +234,7 @@ struct Sidebar: View {
                                     }.font(.system(size: 13)).padding(.horizontal, 10).frame(minHeight: 40)
                                         .background { if selection == .archive(entry) { RoundedRectangle(cornerRadius: 10).fill(Desk.selected) } }
                                         .contentShape(Rectangle())
-                                }.buttonStyle(.plain)
+                                }.buttonStyle(.press)
                             }
                         }
                     }
@@ -269,7 +269,7 @@ struct Sidebar: View {
                 Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Desk.dim)
             }.foregroundStyle(Desk.text).contentShape(Rectangle())
         }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().accessibilityLabel(t("Squad", "Squad"))
+        .menuStyle(.button).buttonStyle(.press).menuIndicator(.hidden).fixedSize().accessibilityLabel(t("Squad", "Squad"))
         .confirmationDialog(t("Remove “\(project.lastPathComponent)” from Mochi Squad?", "„\(project.lastPathComponent)“ aus Mochi Squad entfernen?"),
                             isPresented: $confirmRemoval) {
             Button(t("Remove squad", "Squad entfernen"), role: .destructive) { removeProject(project) }
@@ -286,7 +286,7 @@ struct Sidebar: View {
                 .frame(width: 30, height: 30)
                 .background { if active { RoundedRectangle(cornerRadius: 8).fill(Desk.selected) } }
                 .contentShape(Rectangle())
-        }.buttonStyle(.plain).help(label).accessibilityLabel(label)
+        }.buttonStyle(.press).help(label).accessibilityLabel(label)
     }
 }
 

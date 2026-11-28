@@ -12,6 +12,7 @@ struct AgentChat: View {
     @EnvironmentObject private var agents: AgentStore
     @EnvironmentObject private var transcript: TranscriptStore
     @EnvironmentObject private var manager: SessionManager
+    @EnvironmentObject private var nav: Navigation
     @State private var draft = ""
     @State private var console = false
     /// History file the transcript currently shows.
@@ -28,7 +29,7 @@ struct AgentChat: View {
                         Text(agent.name).font(.system(size: 15, weight: .medium)).lineLimit(1)
                         if let session { SessionStatus(session: session) }
                     }
-                }.buttonStyle(.plain).help(t("Edit agent", "Agent bearbeiten"))
+                }.buttonStyle(.press).help(t("Edit agent", "Agent bearbeiten"))
             } trailing: {
                 if let session {
                     SessionControls(session: session, console: $console) { manager.close(session); console = false }
@@ -41,7 +42,7 @@ struct AgentChat: View {
                     Image(systemName: "display").font(.system(size: 14)).foregroundStyle(showPanel ? Desk.text : Desk.dim)
                         .frame(width: 36, height: 36).background(Desk.glass, in: Circle())
                         .overlay { Circle().strokeBorder(Desk.glassStroke) }.contentShape(Circle())
-                }.buttonStyle(.plain).help(t("The agent's computer", "Computer des Agenten"))
+                }.buttonStyle(.press).help(t("The agent's computer", "Computer des Agenten"))
             }
             if console, let session {
                 SessionTerminal(session: session).padding(.horizontal, 12).padding(.bottom, 12)
@@ -51,7 +52,8 @@ struct AgentChat: View {
                     // Until the client has written the new message into its history, it is shown here, below the earlier chat.
                     if let session, !sent(session) { pending(session.task) }
                     if let session {
-                        SessionNotice(session: session, name: agent.name) { console = true }
+                        SessionNotice(session: session, name: agent.name, openConsole: { console = true },
+                                      restart: { manager.restart(agent) }, openSettings: { nav.showSettings = true })
                         LiveExtras(session: session, name: agent.name) { console = true }
                     }
                 }
@@ -172,7 +174,7 @@ struct ChatHeader<Title: View, Trailing: View>: View {
                 if !showRail {
                     Button { withAnimation(.easeInOut(duration: 0.2)) { showRail = true } } label: {
                         Image(systemName: "sidebar.left").font(.system(size: 15)).foregroundStyle(Desk.dim).frame(width: 30, height: 30).contentShape(Rectangle())
-                    }.buttonStyle(.plain).help(t("Show chat list", "Chatliste einblenden")).accessibilityLabel(t("Show chat list", "Chatliste einblenden"))
+                    }.buttonStyle(.press).help(t("Show chat list", "Chatliste einblenden")).accessibilityLabel(t("Show chat list", "Chatliste einblenden"))
                 }
                 Spacer()
                 trailing()
@@ -203,7 +205,7 @@ private struct SessionControls: View {
         PillPicker(selection: $console, options: [(false, "Chat"), (true, t("Console", "Konsole"))])
         Button(action: close) {
             Image(systemName: "xmark").font(.system(size: 13)).foregroundStyle(Desk.dim).frame(width: 28, height: 28).contentShape(Rectangle())
-        }.buttonStyle(.plain).help(session.isRunning ? t("End session", "Sitzung beenden") : t("Close session", "Sitzung schließen"))
+        }.buttonStyle(.press).help(session.isRunning ? t("End session", "Sitzung beenden") : t("Close session", "Sitzung schließen"))
     }
 }
 
@@ -284,7 +286,7 @@ struct AttachmentPreview: View {
                 .background(Desk.card, in: RoundedRectangle(cornerRadius: compact ? 9 : 12, style: .continuous))
                 .overlay { RoundedRectangle(cornerRadius: compact ? 9 : 12, style: .continuous).strokeBorder(Desk.edge) }
             }
-        }.buttonStyle(.plain).help(file.lastPathComponent)
+        }.buttonStyle(.press).help(file.lastPathComponent)
     }
 
     static func fitted(_ size: CGSize) -> CGSize {
@@ -402,10 +404,10 @@ struct PromptCard: View {
                         Button { withAnimation(.easeOut(duration: 0.15)) { showOriginal.toggle() } } label: {
                             Label(showOriginal ? t("Hide original", "Original ausblenden") : t("Show original", "Original anzeigen"),
                                   systemImage: showOriginal ? "chevron.up" : "text.alignleft")
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(.press)
                     }
                     if let openConsole {
-                        Button(action: openConsole) { Label(t("Console", "Konsole"), systemImage: "terminal") }.buttonStyle(.plain)
+                        Button(action: openConsole) { Label(t("Console", "Konsole"), systemImage: "terminal") }.buttonStyle(.press)
                     }
                 }
                 .font(.system(size: 12)).foregroundStyle(Desk.faint)
@@ -445,7 +447,7 @@ struct PromptCard: View {
             .background(choice.primary ? (guide.tone == .caution ? Desk.pillSelected : Desk.accent) : Desk.pillSelected.opacity(choice.primary ? 1 : 0.7),
                         in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .contentShape(Rectangle())
-        }.buttonStyle(.plain)
+        }.buttonStyle(.press)
     }
 
     /// An approval is recognised by yes and no answers.
@@ -468,39 +470,65 @@ struct PromptCard: View {
     }
 }
 
-/// Tells in the chat when a session cannot work: sign-in needed or failed at start.
+/// Tells in the chat when a session cannot work: sign-in needed or failed at start. One sentence on what is
+/// wrong and one button that fixes it; the program's own output only on request.
 private struct SessionNotice: View {
     @ObservedObject var session: AgentSession
     let name: String
     let openConsole: () -> Void
+    let restart: () -> Void
+    let openSettings: () -> Void
+    @State private var details = false
 
     var body: some View {
         if session.needsLogin {
-            card("person.crop.circle.badge.exclamationmark", t("\(name) is waiting for you to sign in", "\(name) wartet auf deine Anmeldung"),
-                 t("This agent's program is not signed in yet. Open the console and sign in with your subscription.",
-                   "Das Programm dieses Agenten ist noch nicht angemeldet. Öffne die Konsole und melde dich mit deinem Abo an."), nil)
+            card("person.crop.circle.badge.exclamationmark", t("\(name) is waiting for your sign-in", "\(name) wartet auf deine Anmeldung"),
+                 t("Sign in with your plan in the browser window that just opened.",
+                   "Melde dich im Browserfenster, das sich gerade geöffnet hat, mit deinem Abo an."),
+                 button: (t("Show sign-in", "Anmeldung zeigen"), openConsole), output: nil)
         } else if !session.isRunning, session.failed, !(session.usage.historyPath.map(FileManager.default.fileExists(atPath:)) ?? false) {
-            card("exclamationmark.triangle.fill", t("\(name) could not start", "\(name) konnte nicht starten"),
-                 t("The session ended before it could work.", "Die Sitzung ist beendet, bevor sie arbeiten konnte."), session.screenText(lines: 6))
+            let output = session.screenText(lines: 6)
+            if Self.programMissing(output) {
+                card("exclamationmark.triangle.fill", t("\(name) could not start", "\(name) konnte nicht starten"),
+                     t("The program \(name) runs on is not installed on this Mac yet.", "Das Programm, mit dem \(name) arbeitet, ist auf diesem Mac noch nicht installiert."),
+                     button: (t("Set it up", "Einrichten"), openSettings), output: output)
+            } else {
+                card("exclamationmark.triangle.fill", t("\(name) could not start", "\(name) konnte nicht starten"),
+                     t("Something went wrong at the start; trying again usually helps.", "Beim Start ist etwas schiefgegangen; ein neuer Versuch hilft meistens."),
+                     button: (t("Try again", "Nochmal versuchen"), restart), output: output)
+            }
         }
     }
 
-    private func card(_ symbol: String, _ title: String, _ text: String, _ output: String?) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                Image(systemName: symbol).font(.system(size: 13)).foregroundStyle(Desk.warning)
-                    .frame(width: 30, height: 30).background(Desk.warning.opacity(0.15), in: Circle())
-                VStack(alignment: .leading, spacing: 1) {
+    /// The launcher says so in its own words when the client is missing (see launcher.run).
+    static func programMissing(_ output: String) -> Bool {
+        let lower = output.lowercased()
+        return lower.contains("is not installed") || lower.contains("nicht installiert")
+    }
+
+    private func card(_ symbol: String, _ title: String, _ text: String, button: (String, () -> Void), output: String?) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: symbol).font(.system(size: 14, weight: .semibold)).foregroundStyle(Desk.warning)
+                    .frame(width: 34, height: 34).background(Desk.warning.opacity(0.15), in: Circle())
+                VStack(alignment: .leading, spacing: 3) {
                     Text(title).font(.system(size: 14.5, weight: .semibold))
-                    Text(text).font(.system(size: 12.5)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+                    Text(text).font(.system(size: 13)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
                 }
             }
-            if let output, !output.isEmpty {
-                Text(output).font(.system(size: 12.5)).foregroundStyle(Desk.text.opacity(0.85)).lineLimit(6).textSelection(.enabled)
+            HStack(spacing: 14) {
+                Button(button.0, action: button.1).buttonStyle(.primaryPill)
+                if let output, !output.isEmpty {
+                    Button(details ? t("Hide details", "Details ausblenden") : t("Details", "Details")) {
+                        withAnimation(.easeOut(duration: 0.15)) { details.toggle() }
+                    }.buttonStyle(.press).font(.system(size: 12)).foregroundStyle(Desk.faint)
+                }
+            }
+            if details, let output, !output.isEmpty {
+                Text(output).font(.system(size: 12, design: .monospaced)).foregroundStyle(Desk.text.opacity(0.8)).lineLimit(8).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.vertical, 10)
                     .background(Desk.canvas.opacity(0.6), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
-            Button(action: openConsole) { Label(t("Open console", "Konsole öffnen"), systemImage: "terminal") }.buttonStyle(.pill)
         }
         .padding(18).frame(maxWidth: 560, alignment: .leading)
         .background(Desk.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -542,7 +570,7 @@ private struct EmptyChat: View {
                         .padding(.horizontal, 14).frame(height: 44)
                         .background(hovered == example.text ? Desk.pillSelected.opacity(0.5) : .clear)
                         .contentShape(Rectangle())
-                    }.buttonStyle(.plain).onHover { hovered = $0 ? example.text : (hovered == example.text ? nil : hovered) }
+                    }.buttonStyle(.press).onHover { hovered = $0 ? example.text : (hovered == example.text ? nil : hovered) }
                 }
             }
             .background(Desk.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -578,7 +606,7 @@ private struct Composer: View {
                                         Button { files.removeAll { $0 == file } } label: {
                                             Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).foregroundStyle(.white)
                                                 .frame(width: 16, height: 16).background(Color.black.opacity(0.75), in: Circle())
-                                        }.buttonStyle(.plain).offset(x: 5, y: -5).help(t("Remove attachment", "Anhang entfernen"))
+                                        }.buttonStyle(.press).offset(x: 5, y: -5).help(t("Remove attachment", "Anhang entfernen"))
                                     }
                             }
                         }.padding(.horizontal, 4).padding(.top, 6)
@@ -586,12 +614,12 @@ private struct Composer: View {
                 }
                 HStack(alignment: .bottom, spacing: 8) {
                     Button { files += Attachments.choose().filter { !files.contains($0) } } label: { RoundGlyph(name: "paperclip") }
-                        .buttonStyle(.plain).help(t("Attach images or files", "Bilder oder Dateien anhängen")).accessibilityLabel(t("Attach images or files", "Bilder oder Dateien anhängen"))
+                        .buttonStyle(.press).help(t("Attach images or files", "Bilder oder Dateien anhängen")).accessibilityLabel(t("Attach images or files", "Bilder oder Dateien anhängen"))
                     TextField(t("Message \(agent.name)", "Nachricht an \(agent.name)"), text: $draft, axis: .vertical)
                         .textFieldStyle(.plain).lineLimit(1...6).font(.system(size: 15)).focused($focused).onSubmit(send)
                         .padding(.vertical, 8).frame(minHeight: 34)
                     MicControl(draft: $draft)
-                    Button(action: send) { SendGlyph() }.buttonStyle(.plain)
+                    Button(action: send) { SendGlyph() }.buttonStyle(.press)
                         .keyboardShortcut(.return, modifiers: .command).disabled(empty).accessibilityLabel(t("Send", "Senden"))
                 }
             }
@@ -628,7 +656,7 @@ private struct Composer: View {
         do {
             try manager.launch(agent, task: text, parentChat: manager.resumableChat(for: agent))
             draft = ""
-        } catch { manager.notice = error.localizedDescription }
+        } catch { manager.report(error) { send() } }
     }
 }
 

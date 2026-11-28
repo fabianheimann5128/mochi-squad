@@ -69,7 +69,7 @@ struct TeamChat: View {
                         .textFieldStyle(.plain).lineLimit(1...6).font(.system(size: 15)).focused($focused).onSubmit(send)
                         .padding(.vertical, 8).frame(minHeight: 34)
                     MicControl(draft: $draft)
-                    Button(action: send) { SendGlyph() }.buttonStyle(.plain).keyboardShortcut(.return, modifiers: .command)
+                    Button(action: send) { SendGlyph() }.buttonStyle(.press).keyboardShortcut(.return, modifiers: .command)
                         .accessibilityLabel(t("Send", "Senden"))
                         .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }.composerCapsule()
@@ -109,7 +109,7 @@ struct TeamChat: View {
                 if let job { Text(job).font(.system(size: 12)).foregroundStyle(Desk.faint) }
             }.padding(.leading, avatar == nil ? 12 : 6).padding(.trailing, 12).frame(height: 30)
                 .background(Desk.card, in: Capsule()).overlay { Capsule().strokeBorder(Desk.edge) }.contentShape(Capsule())
-        }.buttonStyle(.plain)
+        }.buttonStyle(.press)
     }
 
     private func send() {

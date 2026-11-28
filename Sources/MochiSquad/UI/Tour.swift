@@ -30,8 +30,8 @@ enum TourStep: Int, CaseIterable, Hashable {
             return t("Here you hire an agent yourself. Or simply ask Mochi to do it.",
                      "Hier stellst du selbst einen Agenten an. Oder du bittest einfach Mochi darum.")
         case .processes:
-            return t("Here you see what your Mochis are working on right now.",
-                     "Hier siehst du, woran deine Mochis gerade arbeiten.")
+            return t("Here you see what your Mochi squad is working on right now.",
+                     "Hier siehst du, woran dein Mochi-Squad gerade arbeitet.")
         case .connectors:
             return t("Services such as your calendar or e-mail that your agents may use.",
                      "Dienste wie Kalender oder E-Mail, die deine Agenten nutzen dürfen.")
@@ -176,7 +176,7 @@ struct TourOverlay: View {
             }
             HStack(spacing: 12) {
                 if !centered {
-                    Button(t("Skip tour", "Tour überspringen"), action: skip).buttonStyle(.plain)
+                    Button(t("Skip tour", "Tour überspringen"), action: skip).buttonStyle(.press)
                         .font(.system(size: 12.5, weight: .medium)).foregroundStyle(Desk.faint)
                         .lineLimit(1).fixedSize()
                     Spacer(minLength: 0)
@@ -191,7 +191,7 @@ struct TourOverlay: View {
                     .background(Desk.accent, in: Capsule())
                     .shadow(color: Desk.accent.opacity(0.45), radius: 10, y: 3)
                 }
-                .buttonStyle(.plain).keyboardShortcut(.defaultAction)
+                .buttonStyle(.press).keyboardShortcut(.defaultAction)
                 .accessibilityIdentifier("tour-next")
             }
             .padding(.top, 4)

@@ -89,7 +89,7 @@ struct MemoryView: View {
             .padding(.horizontal, 8).frame(height: 42)
             .background(chosen ? Desk.selected : .clear, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
             .contentShape(Rectangle())
-        }.buttonStyle(.plain)
+        }.buttonStyle(.press)
     }
 
     // MARK: Entries
@@ -164,7 +164,7 @@ struct MemoryView: View {
                         Button { confirm(entry) } label: {
                             Label(t("Confirm", "Bestätigen"), systemImage: "checkmark")
                                 .font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Desk.accent)
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(.press)
                             .help(t("Confirmed facts reach every agent, also those with more rights and, for facts about you, agents of other squads.",
                                     "Bestätigte Einträge erreichen jeden Agenten, auch solche mit mehr Rechten und bei Einträgen über dich die Agenten anderer Squads."))
                     }
@@ -183,7 +183,7 @@ struct MemoryView: View {
                     Button(role: .destructive) { change(entry, to: nil) } label: { Label(t("Forget", "Vergessen"), systemImage: "trash") }
                 } label: {
                     Image(systemName: "ellipsis").font(.system(size: 12, weight: .semibold)).foregroundStyle(Desk.dim).frame(width: 26, height: 26).contentShape(Rectangle())
-                }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                }.menuStyle(.button).buttonStyle(.press).menuIndicator(.hidden).fixedSize()
                     .accessibilityLabel(t("Correct or forget", "Korrigieren oder vergessen"))
             }
         }
@@ -207,7 +207,7 @@ struct MemoryView: View {
         HStack(spacing: 8) {
             Image(systemName: "folder").font(.system(size: 11)).foregroundStyle(Desk.faint)
             Text(memory.folder.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")).font(.system(size: 11.5)).foregroundStyle(Desk.faint).lineLimit(1).truncationMode(.head)
-            Button(t("Change folder …", "Ordner ändern …"), action: chooseFolder).buttonStyle(.plain).font(.system(size: 11.5, weight: .medium)).foregroundStyle(Desk.accent)
+            Button(t("Change folder …", "Ordner ändern …"), action: chooseFolder).buttonStyle(.press).font(.system(size: 11.5, weight: .medium)).foregroundStyle(Desk.accent)
             Spacer()
             Text(t("Anything that looks like a password, key or token is refused. Do not add such things yourself.",
                    "Was nach Passwort, Schlüssel oder Token aussieht, wird abgelehnt. Trag so etwas auch selbst nicht ein."))

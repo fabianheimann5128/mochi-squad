@@ -28,7 +28,7 @@ struct UsageGauge: View {
             .background(Color(white: 0.96).opacity(open ? 0.14 : hovered ? 0.09 : 0.05), in: Circle())
             .contentShape(Circle())
         }
-        .buttonStyle(.plain).onHover { hovered = $0 }
+        .buttonStyle(.press).onHover { hovered = $0 }
         .help(t("Plan usage", "Abo-Verbrauch")).accessibilityLabel(t("Plan usage", "Abo-Verbrauch") + (highest.map { ": \(Int($0.rounded())) %" } ?? ""))
         .popover(isPresented: $open, arrowEdge: .trailing) { UsagePanel().environmentObject(limits) }
     }

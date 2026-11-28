@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// Design tokens (dark theme, modelled on Rakazo's packages/ui-tokens, see NOTICE).
@@ -42,14 +43,49 @@ struct PillButtonStyle: ButtonStyle {
             .padding(.horizontal, 13).frame(minHeight: 30)
             .background(primary ? Desk.primary : Desk.hover, in: Capsule())
             .overlay { if !primary { Capsule().strokeBorder(Desk.edge) } }
-            .opacity(configuration.isPressed ? 0.75 : 1)
+            .opacity(configuration.isPressed ? 0.85 : 1)
             .contentShape(Capsule())
+            .pressFeel(configuration.isPressed)
     }
 }
 
 extension ButtonStyle where Self == PillButtonStyle {
     static var pill: PillButtonStyle { PillButtonStyle() }
     static var primaryPill: PillButtonStyle { PillButtonStyle(primary: true) }
+}
+
+/// A button that looks as plain as `.plain` but answers the press: it gives a little and springs back,
+/// with a faint tap on a Force Touch trackpad. Every plain button in the app uses it.
+struct PressButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.9 : 1)
+            .pressFeel(configuration.isPressed)
+    }
+}
+
+extension ButtonStyle where Self == PressButtonStyle {
+    static var press: PressButtonStyle { PressButtonStyle() }
+}
+
+private struct PressFeel: ViewModifier {
+    let pressed: Bool
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(pressed && !still ? 0.96 : 1)
+            .animation(still ? nil : .spring(response: 0.22, dampingFraction: 0.6), value: pressed)
+            .onChange(of: pressed) { _, down in
+                // Only where a Force Touch trackpad can feel it; elsewhere macOS ignores it.
+                if down { NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now) }
+            }
+    }
+}
+
+extension View {
+    /// The press of a button: a small give and a spring back.
+    func pressFeel(_ pressed: Bool) -> some View { modifier(PressFeel(pressed: pressed)) }
 }
 
 /// Picker made of grey pills inside a capsule.
@@ -66,7 +102,7 @@ struct PillPicker<Value: Hashable>: View {
                         .padding(.horizontal, 11).frame(height: 26)
                         .background { if chosen { Capsule().fill(Desk.pillSelected) } }
                         .contentShape(Capsule())
-                }.buttonStyle(.plain).accessibilityAddTraits(chosen ? .isSelected : [])
+                }.buttonStyle(.press).accessibilityAddTraits(chosen ? .isSelected : [])
             }
         }.padding(3).background(Desk.card, in: Capsule()).overlay { Capsule().strokeBorder(Desk.edge) }.fixedSize()
     }
@@ -170,7 +206,7 @@ struct PillMenu: View {
             }
             .foregroundStyle(Desk.text).padding(.horizontal, 12).frame(height: 32)
             .background(Desk.card, in: Capsule()).overlay { Capsule().strokeBorder(Desk.edge) }.contentShape(Capsule())
-        }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        }.menuStyle(.button).buttonStyle(.press).menuIndicator(.hidden).fixedSize()
     }
 }
 

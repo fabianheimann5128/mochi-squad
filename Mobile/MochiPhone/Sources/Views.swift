@@ -131,7 +131,37 @@ struct PrimaryButton: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(.body.weight(.semibold)).foregroundStyle(Desk.onPrimary)
             .padding(.vertical, 16).background(Desk.primary.opacity(configuration.isPressed ? 0.8 : 1), in: Capsule())
+            .pressFeel(configuration.isPressed)
     }
+}
+
+/// A plain button that answers the press: it gives a little, springs back and taps lightly.
+struct PressButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.9 : 1).pressFeel(configuration.isPressed)
+    }
+}
+
+extension ButtonStyle where Self == PressButtonStyle {
+    static var press: PressButtonStyle { PressButtonStyle() }
+}
+
+private struct PressFeel: ViewModifier {
+    let pressed: Bool
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(pressed && !still ? 0.96 : 1)
+            .animation(still ? nil : .spring(response: 0.22, dampingFraction: 0.6), value: pressed)
+            .onChange(of: pressed) { _, down in
+                if down { UIImpactFeedbackGenerator(style: .soft).impactOccurred(intensity: 0.7) }
+            }
+    }
+}
+
+extension View {
+    func pressFeel(_ pressed: Bool) -> some View { modifier(PressFeel(pressed: pressed)) }
 }
 
 // MARK: Main
@@ -241,7 +271,14 @@ struct ChatScreen: View {
             }
             .sheet(item: $routineTask) { line in RoutineSheet(task: line.text) }
             .alert(t("Microphone", "Mikrofon"), isPresented: Binding(get: { voice.problem != nil }, set: { if !$0 { voice.cancel() } })) {
-                Button("OK", role: .cancel) {}
+                // One button: the one that fixes it.
+                if voice.problemInSettings {
+                    Button(t("Open Settings", "Einstellungen öffnen")) {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                    }
+                } else {
+                    Button("OK", role: .cancel) {}
+                }
             } message: { Text(voice.problem ?? "") }
         }
     }
@@ -261,8 +298,11 @@ struct ChatScreen: View {
                 .font(.subheadline).foregroundStyle(Desk.dim).multilineTextAlignment(.center)
             ForEach([t("What is the status of my squads?", "Wie ist der Stand meiner Squads?"),
                      t("What should I do next?", "Was sollte ich als Nächstes tun?")], id: \.self) { idea in
-                Button(idea) { store.send(idea) }.font(.subheadline).padding(.horizontal, 14).padding(.vertical, 10)
-                    .background(Desk.card, in: Capsule())
+                Button { store.send(idea) } label: {
+                    // The whole capsule gives on a press, not only its text.
+                    Text(idea).font(.subheadline).foregroundStyle(Desk.accent).padding(.horizontal, 14).padding(.vertical, 10)
+                        .background(Desk.card, in: Capsule())
+                }.buttonStyle(.press)
             }
         }.padding(.top, 80).padding(.horizontal, 20)
     }
@@ -295,6 +335,7 @@ struct ChatScreen: View {
                     Image(systemName: "arrow.up").font(.body.weight(.bold)).foregroundStyle(.white)
                         .frame(width: 40, height: 40).background(Desk.accent, in: Circle())
                 }
+                .buttonStyle(.press)
                 .accessibilityLabel(t("Send", "Senden"))
             } else if empty || voice.listening || holding {
                 micButton
@@ -307,6 +348,7 @@ struct ChatScreen: View {
                     Image(systemName: "arrow.up").font(.body.weight(.bold)).foregroundStyle(Desk.onPrimary)
                         .frame(width: 40, height: 40).background(Desk.primary, in: Circle())
                 }
+                .buttonStyle(.press)
                 .accessibilityLabel(t("Send", "Senden"))
             }
         }
@@ -505,6 +547,16 @@ struct ApprovalCard: View {
     @EnvironmentObject private var store: PhoneStore
     @State private var sending: String?
     @State private var failed = false
+    @State private var lastKey: String?
+
+    private func send(_ key: String) {
+        sending = key
+        lastKey = key
+        Task {
+            if await !store.answer(approval.id, option: key) { failed = true }
+            sending = nil
+        }
+    }
 
     private var caution: Bool { approval.caution == true }
     private var tint: Color { approval.isIdea ? Desk.accent : caution ? Desk.warning : Desk.accent }
@@ -538,13 +590,7 @@ struct ApprovalCard: View {
                 // The careful answer is the main button on a decision with real consequences.
                 let primary = caution ? option.allow == false
                     : option.allow == true || (approval.allowOption == nil && option.id == approval.options.first?.id)
-                Button {
-                    sending = option.key
-                    Task {
-                        if await !store.answer(approval.id, option: option.key) { failed = true }
-                        sending = nil
-                    }
-                } label: {
+                Button { send(option.key) } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(option.title).font(.body.weight(.semibold))
@@ -558,7 +604,7 @@ struct ApprovalCard: View {
                     // The main answer is blue as on the Mac; on a careful decision the plain "No" leads instead.
                     .background(primary ? (caution ? Desk.primary : Desk.accent) : Desk.field, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
-                .buttonStyle(.plain).disabled(sending != nil)
+                .buttonStyle(.press).disabled(sending != nil)
                 .accessibilityIdentifier("approval-\(option.allow == true ? "allow" : option.allow == false ? "deny" : option.key)")
             }
         }
@@ -566,8 +612,8 @@ struct ApprovalCard: View {
         .background(Desk.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .overlay { RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(caution ? Desk.warning.opacity(0.4) : tint.opacity(0.18)) }
         .alert(t("Couldn’t send to your Mac", "Mac nicht erreicht"), isPresented: $failed) {
-            Button("OK") {}
-        } message: { Text(t("Your answer did not arrive. Try again when your Mac is connected.", "Deine Antwort kam nicht an. Versuch es nochmal, sobald dein Mac verbunden ist.")) }
+            Button(t("Send again", "Nochmal senden")) { if let key = lastKey { send(key) } }
+        } message: { Text(t("Your answer did not arrive, your Mac is not reachable right now.", "Deine Antwort kam nicht an, dein Mac ist gerade nicht erreichbar.")) }
     }
 }
 
@@ -600,7 +646,7 @@ struct RoutineSheet: View {
                                 Text(names[day - 1]).font(.caption.weight(on ? .semibold : .regular))
                                     .foregroundStyle(on ? Desk.onPrimary : Desk.dim)
                                     .frame(maxWidth: .infinity).frame(height: 30).background(on ? Desk.primary : Desk.field, in: Capsule())
-                            }.buttonStyle(.plain)
+                            }.buttonStyle(.press)
                         }
                     }
                 } header: { Text(t("When", "Wann")) } footer: {

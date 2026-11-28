@@ -144,7 +144,7 @@ struct AgentEditor: View {
                 .padding(.horizontal, 13).frame(height: 30).background(Desk.hover, in: Capsule()).overlay { Capsule().strokeBorder(Desk.edge) }
                 .contentShape(Capsule())
         }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .menuStyle(.button).buttonStyle(.press).menuIndicator(.hidden).fixedSize()
         .help(t("Customise look", "Aussehen anpassen")).accessibilityLabel(t("Customise look", "Aussehen anpassen"))
     }
 

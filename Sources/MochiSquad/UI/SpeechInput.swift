@@ -240,7 +240,7 @@ struct MicControl: View {
                     .frame(width: 32, height: 32).background(speech.listening ? Desk.accent : Desk.card, in: Circle())
                     .overlay { Circle().strokeBorder(speech.listening ? Color.clear : Desk.edge) }.contentShape(Circle())
             }
-            .buttonStyle(.plain).help(speech.listening ? t("Stop recording", "Aufnahme beenden") : t("Dictate a message", "Nachricht einsprechen"))
+            .buttonStyle(.press).help(speech.listening ? t("Stop recording", "Aufnahme beenden") : t("Dictate a message", "Nachricht einsprechen"))
             .accessibilityLabel(speech.listening ? t("Stop recording", "Aufnahme beenden") : t("Dictate a message", "Nachricht einsprechen"))
         }
         .animation(.spring(response: 0.3, dampingFraction: 0.8), value: speech.listening)

@@ -42,7 +42,7 @@ struct IdeaCard: View {
                 .padding(.horizontal, 16).padding(.vertical, 8)
                 .background(primary ? Desk.accent : Desk.pillSelected, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .accessibilityIdentifier("idea-" + answer.rawValue)
     }
 }

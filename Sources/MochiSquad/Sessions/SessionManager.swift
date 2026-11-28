@@ -15,8 +15,34 @@ import Foundation
     @Published private(set) var sessions = [AgentSession]()
     /// Who is writing in a project's team chat right now (names).
     @Published private(set) var teamTyping = [String: [String]]()
-    /// Error message for the user.
-    @Published var notice: String?
+    /// Message for the user: one sentence on what happened. A new message forgets the fix of the previous one.
+    @Published var notice: String? { didSet { if notice != oldValue { noticeFix = nil } } }
+    /// The one button that fixes what the notice is about; nil when there is nothing to fix (then "OK").
+    @Published var noticeFix: Fix?
+
+    /// What the button under a notice does.
+    enum Fix {
+        case retry(() -> Void)
+        case processes
+        case settings
+
+        var title: String {
+            switch self {
+            case .retry: return t("Try again", "Nochmal versuchen")
+            case .processes: return t("Show processes", "Prozesse anzeigen")
+            case .settings: return t("Open settings", "Einstellungen öffnen")
+            }
+        }
+    }
+
+    /// A start that failed: the sentence and the button that helps.
+    func report(_ error: Error, retry: @escaping () -> Void) {
+        notice = error.localizedDescription
+        switch error as? SessionError {
+        case .tooMany: noticeFix = .processes
+        default: noticeFix = .retry(retry)
+        }
+    }
     /// Sessions the interface is showing are not cleaned up.
     var pinned = Set<UUID>()
 
@@ -112,7 +138,7 @@ import Foundation
         // Only Claude agents continue their chat; Codex begins a new one.
         let task = RelayedMessage.postPrefix + AppPaths.appName + ": Your settings were just changed (model \(agent.model), access \(agent.access.rawValue)). Confirm that briefly in one sentence"
             + (agent.provider == .claude ? " and then carry on where we were." : ".")
-        do { try launch(agent, task: task, parentChat: resumableChat(for: agent)) } catch { notice = error.localizedDescription }
+        do { try launch(agent, task: task, parentChat: resumableChat(for: agent)) } catch { report(error) { [weak self] in self?.restart(agent) } }
     }
 
     /// After a change to the agent: if it now has fewer rights than its running session, that session ends at once.
@@ -772,11 +798,12 @@ enum SessionError: LocalizedError {
     case projectMissing, tooMany, toolsNotReady
     var errorDescription: String? {
         switch self {
-        case .toolsNotReady: return t("The coordinator's tools are still starting. Try again in a few seconds.",
-                                      "Die Werkzeuge des Koordinators starten noch. Versuch es in ein paar Sekunden noch einmal.")
-        case .projectMissing: return t("The squad's folder cannot be reached.", "Der Ordner des Squads ist nicht erreichbar.")
-        case .tooMany: return t("\(SessionManager.maxRunning) sessions are already running. End one of them first.",
-                                "Es laufen schon \(SessionManager.maxRunning) Sitzungen. Beende zuerst eine davon.")
+        case .toolsNotReady: return t("Mochi is still getting ready. Try again in a moment.",
+                                      "Mochi macht sich gerade noch bereit. Versuch es gleich noch einmal.")
+        case .projectMissing: return t("The squad's folder cannot be reached right now, for example because a drive is not connected.",
+                                       "Der Ordner des Squads ist gerade nicht erreichbar, zum Beispiel weil eine Festplatte fehlt.")
+        case .tooMany: return t("\(SessionManager.maxRunning) Mochis are already working. End one of them first.",
+                                "Es arbeiten schon \(SessionManager.maxRunning) Mochis gleichzeitig. Beende zuerst einen davon.")
         }
     }
 }

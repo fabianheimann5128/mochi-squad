@@ -29,7 +29,7 @@ struct SaveAsRoutine: ViewModifier {
                     Label(t("Save as routine", "Als Routine speichern"), systemImage: "clock.arrow.circlepath")
                         .font(.system(size: 11.5)).foregroundStyle(Desk.dim).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).opacity(hover ? 1 : 0).frame(height: 15)
+                .buttonStyle(.press).opacity(hover ? 1 : 0).frame(height: 15)
                 .help(t("Have this done again and again, at a time you choose", "Das immer wieder erledigen lassen, zu einer Zeit deiner Wahl"))
                 .accessibilityHidden(!hover)
             }

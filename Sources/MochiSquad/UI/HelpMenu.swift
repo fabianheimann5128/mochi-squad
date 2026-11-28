@@ -140,7 +140,7 @@ struct WhatsNew: View {
                     Text(t("Earlier versions", "Frühere Versionen")).font(.system(size: 12.5, weight: .medium))
                     Image(systemName: showEarlier ? "chevron.down" : "chevron.right").font(.system(size: 9.5, weight: .semibold))
                 }.foregroundStyle(Desk.dim).contentShape(Rectangle())
-            }.buttonStyle(.plain)
+            }.buttonStyle(.press)
             if showEarlier {
                 ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
                     VStack(alignment: .leading, spacing: 6) {

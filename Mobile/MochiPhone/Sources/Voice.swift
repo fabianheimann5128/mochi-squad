@@ -16,6 +16,8 @@ import Speech
     @Published private(set) var startedAt: Date?
     static let levelCount = 36
     @Published private(set) var problem: String?
+    /// The problem is fixed in the iPhone's Settings: the message then offers to open them.
+    @Published private(set) var problemInSettings = false
 
     private let engine = AVAudioEngine()
     private var request: SFSpeechAudioBufferRecognitionRequest?
@@ -44,6 +46,7 @@ import Speech
         finishing = false
         Task {
             guard await Self.allowed() else {
+                problemInSettings = true
                 problem = t("Allow the microphone and speech recognition for Mochi in Settings.",
                             "Erlaube Mikrofon und Spracherkennung für Mochi in den Einstellungen.")
                 return
@@ -76,15 +79,17 @@ import Speech
         if [1110, 216, 301].contains(code) { return }
         // 201: recognition on the device needs the iPhone's own dictation to be switched on.
         if code == 201 {
+            problemInSettings = true
             problem = t("Turn on dictation: Settings › General › Keyboard › Enable Dictation. Then try again.",
                         "Schalte die Diktierfunktion ein: Einstellungen › Allgemein › Tastatur › Diktierfunktion aktivieren. Dann noch einmal versuchen.")
             return
         }
-        problem = t("Listening stopped (error \(code)). Please try again.", "Zuhören abgebrochen (Fehler \(code)). Bitte versuch es noch mal.")
+        problem = t("Listening did not work this time. Hold the microphone and try once more.",
+                    "Das Zuhören hat diesmal nicht geklappt. Halt das Mikrofon und versuch es noch einmal.")
     }
 
     /// Closes the message too: otherwise it would come straight back.
-    func cancel() { released = true; end(); finished = nil; interrupted = nil; problem = nil }
+    func cancel() { released = true; end(); finished = nil; interrupted = nil; problem = nil; problemInSettings = false }
 
     /// The finger let go: the recording ends, and once the last words are recognised (at most a moment later)
     /// the message goes out.

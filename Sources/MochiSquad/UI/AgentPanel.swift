@@ -20,13 +20,13 @@ struct AgentPanel: View {
                             .padding(.horizontal, 11).frame(height: 28)
                             .background { if tab == item { Capsule().fill(Desk.selected) } }
                             .contentShape(Capsule())
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(.press)
                 }
                 Spacer(minLength: 4)
                 Button(action: close) {
                     Image(systemName: "xmark").font(.system(size: 12, weight: .medium)).foregroundStyle(Desk.dim)
                         .frame(width: 28, height: 28).contentShape(Rectangle())
-                }.buttonStyle(.plain).help(t("Hide column", "Spalte ausblenden"))
+                }.buttonStyle(.press).help(t("Hide column", "Spalte ausblenden"))
             }.padding(.horizontal, 14).frame(height: 60)
             ScrollView {
                 Group {
@@ -103,7 +103,7 @@ private struct ComputerView: View {
                                 Text(url.lastPathComponent).font(.system(size: 13)).lineLimit(1).truncationMode(.middle)
                                 Spacer(minLength: 0)
                             }.contentShape(Rectangle())
-                        }.buttonStyle(.plain).help(t("Show in Finder", "Im Finder zeigen"))
+                        }.buttonStyle(.press).help(t("Show in Finder", "Im Finder zeigen"))
                     }
                 }
             }
@@ -410,7 +410,7 @@ private struct RoutinePanel: View {
                             }.padding(.horizontal, 10).frame(height: 36)
                                 .background(shown?.id == routine.id ? Desk.selected : .clear, in: RoundedRectangle(cornerRadius: 10))
                                 .contentShape(Rectangle())
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(.press)
                     }
                 }
             }
@@ -426,7 +426,7 @@ private struct RoutinePanel: View {
                         .frame(maxWidth: .infinity).frame(height: 40)
                         .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Desk.edge) }
                         .contentShape(Rectangle())
-                }.buttonStyle(.plain)
+                }.buttonStyle(.press)
             }
         }
         .onChange(of: agent.id) { _, _ in draft = nil; takeDraft() }
@@ -521,7 +521,7 @@ private struct RoutinePanel: View {
                         Text(day.1).font(.system(size: 11.5, weight: on ? .semibold : .regular)).foregroundStyle(on ? Desk.onPrimary : Desk.dim)
                             .frame(maxWidth: .infinity).frame(height: 26).background(on ? Desk.primary : Desk.selected, in: Capsule())
                             .contentShape(Capsule())
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(.press)
                 }
             }
             case .hours:
@@ -577,7 +577,7 @@ private struct RoutinePanel: View {
                        "Öffne diesen Link aus Kurzbefehlen, Raycast, einem Stream Deck oder einem Skript, um die Routine zu starten; mit „&text=…“ gibst du ihr einen Auftrag mit. Mochi Squad öffnet sich, wenn es zu ist. Wer den Link hat, kann die Routine starten, also behalte ihn für dich."))
                     .font(.system(size: 11.5)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
                 Button(t("New link (the old one stops working)", "Neuer Link (der alte geht dann nicht mehr)")) { var c = routine; c.key = Routine.newKey(); draft = c }
-                    .buttonStyle(.plain).font(.system(size: 11.5, weight: .medium)).foregroundStyle(Desk.accent)
+                    .buttonStyle(.press).font(.system(size: 11.5, weight: .medium)).foregroundStyle(Desk.accent)
             }
         }.padding(12).overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Desk.edge) }
         Toggle(isOn: Binding(get: { routine.quiet == true }, set: { var c = routine; c.quiet = $0 ? true : nil; draft = c })) {

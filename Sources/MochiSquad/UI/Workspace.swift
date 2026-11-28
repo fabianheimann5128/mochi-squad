@@ -147,7 +147,19 @@ struct Workspace: View {
         .sheet(isPresented: $showSkills) { SkillsView().dialogStyle() }
         .sheet(isPresented: $showMemory) { MemoryView().dialogStyle() }
         .alert(AppPaths.appName, isPresented: Binding(get: { manager.notice != nil }, set: { if !$0 { manager.notice = nil } })) {
-            Button("OK") { manager.notice = nil }
+            // One button: the one that fixes it, or OK when there is nothing to fix.
+            if let fix = manager.noticeFix {
+                Button(fix.title) {
+                    manager.notice = nil
+                    switch fix {
+                    case .retry(let again): again()
+                    case .processes: showProcesses = true
+                    case .settings: nav.showSettings = true
+                    }
+                }
+            } else {
+                Button("OK") { manager.notice = nil }
+            }
         } message: { Text(manager.notice ?? "") }
     }
 
