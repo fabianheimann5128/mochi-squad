@@ -121,4 +121,25 @@ final class Received: @unchecked Sendable {
     private var messages = [LinkMessage]()
     func add(_ message: LinkMessage) { lock.lock(); messages.append(message); lock.unlock() }
     var all: [LinkMessage] { lock.lock(); defer { lock.unlock() }; return messages }
+
+    @Test func questionsAnswersAndRoutinesTravelSealed() throws {
+        let pairing = Pairing(name: "Mac")
+        let mac = Sealer(pairing: pairing, side: .mac), phone = Sealer(pairing: pairing, side: .phone)
+        let approval = Approval(id: "a1b2", agent: "Otto", avatar: "mochi:x", permission: true, context: "npm test",
+                                options: [.init(key: "1", title: "Allow", allow: true), .init(key: "3", title: "Deny", detail: "No, and tell Claude", allow: false)])
+        let sent = try phone.open(try mac.seal(.approvals([approval])))
+        guard case .approvals(let list) = sent.message else { Issue.record("not approvals"); return }
+        #expect(list == [approval] && list[0].allowOption?.key == "1" && list[0].denyOption?.key == "3")
+        let answer = try mac.open(try phone.seal(.answer(approval: "a1b2", option: "1")))
+        #expect(answer.message == .answer(approval: "a1b2", option: "1"))
+        let routine = try mac.open(try phone.seal(.saveRoutine(task: "Report", hour: 8, minute: 30, days: [1, 5])))
+        #expect(routine.message == .saveRoutine(task: "Report", hour: 8, minute: 30, days: [1, 5]))
+        // Long questions are cut, so a frame stays small.
+        #expect(Approval(id: "x", agent: "A", avatar: "", permission: false, context: String(repeating: "a", count: 9000), options: []).context.count == 2000)
+    }
+
+    @Test func spokenTextKeepsOnlyTheWords() {
+        #expect(SpokenText.plain("**Fertig.** Siehe [den Bericht](https://x.y/z) und https://a.b/c\n```\ncode\n```\n- Punkt") == "Fertig. Siehe den Bericht und - Punkt")
+        #expect(SpokenText.plain("   ") == "")
+    }
 }

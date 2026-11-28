@@ -34,6 +34,40 @@
           }
         }
       }
+    },
+    "NSMicrophoneUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mochi listens when you tap the microphone, so you can talk to your coordinator."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mochi hört zu, wenn du auf das Mikrofon tippst, damit du mit deinem Koordinator sprechen kannst."
+          }
+        }
+      }
+    },
+    "NSSpeechRecognitionUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mochi turns what you say into text for your coordinator, on this iPhone."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mochi macht aus dem Gesprochenen Text für deinen Koordinator, auf diesem iPhone."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

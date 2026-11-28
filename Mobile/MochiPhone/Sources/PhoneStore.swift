@@ -19,6 +19,8 @@ import UIKit
     /// Lines written here that could not be sent yet.
     @Published private(set) var unsent = Set<UUID>()
     @Published private(set) var team: TeamSnapshot?
+    /// Questions of the agents' programs that wait for an answer.
+    @Published private(set) var approvals = [Approval]()
     /// True while the phone talks to the Mac directly in the same Wi-Fi.
     @Published private(set) var direct = false
     @Published private(set) var cloudAvailable = false
@@ -30,6 +32,8 @@ import UIKit
     @Published private(set) var demo = false
 
     private var pending = Set<UUID>()
+    /// Questions a notification was shown for, so each is announced once.
+    private var announced = Set(UserDefaults.standard.stringArray(forKey: "announcedApprovals") ?? [])
     private var delivering = Set<UUID>()
     private var link: LinkChannel?
     private var active = true
@@ -38,6 +42,7 @@ import UIKit
 
     init() {
         restore()
+        Glance.shared.update(team: team, approvals: [])
         if let pairing = Self.loadPairing() { open(pairing) }
         // For the App Store screenshots: `-MochiDemo` opens the demo right away.
         else if ProcessInfo.processInfo.arguments.contains("-MochiDemo") { startDemo() }
@@ -135,8 +140,9 @@ import UIKit
         Self.deletePairing()
         UserDefaults.standard.removeObject(forKey: Self.tokenKey)
         pairing = nil
-        lines = []; team = nil; pending = []; unsent = []; direct = false; heard = nil; macName = ""
+        lines = []; team = nil; approvals = []; pending = []; unsent = []; direct = false; heard = nil; macName = ""
         persist()
+        Glance.shared.update(team: nil, approvals: [])
     }
 
     // MARK: Life cycle
@@ -225,9 +231,13 @@ import UIKit
             lines.sort { $0.time < $1.time }
             persist()
             if !active, line.kind != .user { notify(line) }
+            if active, line.kind == .coordinator { Voice.shared.answered(line.text) }
         case .snapshot(let snapshot):
             team = snapshot
             persist()
+            Glance.shared.update(team: snapshot, approvals: approvals)
+        case .approvals(let list):
+            receive(approvals: list)
         case .unpair:
             let old = link
             forget()
@@ -237,6 +247,67 @@ import UIKit
             break
         }
     }
+
+    private func receive(approvals list: [Approval]) {
+        approvals = list
+        let ids = Set(list.map(\.id))
+        let center = UNUserNotificationCenter.current()
+        center.removeDeliveredNotifications(withIdentifiers: announced.subtracting(ids).map { "approval-" + $0 })
+        // While the app is open the card in the chat shows the question; a notification is for when it is not.
+        if !active { for approval in list where !announced.contains(approval.id) { notify(approval) } }
+        announced = ids
+        UserDefaults.standard.set(Array(ids), forKey: "announcedApprovals")
+        Glance.shared.update(team: team, approvals: list)
+    }
+
+    /// Answers a waiting question. False if the Mac could not be reached; the question then stays.
+    func answer(_ approval: String, option: String) async -> Bool {
+        guard let item = approvals.first(where: { $0.id == approval }) else {
+            // Answered from a notification before the list arrived: the Mac decides whether it is still open.
+            guard !demo else { return false }
+            return (try? await link?.send(.answer(approval: approval, option: option))) == true
+        }
+        if demo {
+            approvals.removeAll { $0.id == approval }
+            let title = item.options.first { $0.key == option }?.title ?? option
+            lines.append(ChatLine(kind: .notice, from: "", text: t("📱 \(item.agent): “\(title)” from the iPhone", "📱 \(item.agent): „\(title)“ vom iPhone")))
+            Glance.shared.update(team: team, approvals: approvals)
+            return true
+        }
+        guard let link, (try? await link.send(.answer(approval: approval, option: option))) == true else { return false }
+        approvals.removeAll { $0.id == approval }
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["approval-" + approval])
+        Glance.shared.update(team: team, approvals: approvals)
+        return true
+    }
+
+    /// Makes a routine of a task: the coordinator does it at this time (days 1 = Monday … 7; empty = daily).
+    func saveRoutine(task: String, hour: Int, minute: Int, days: [Int]) async -> Bool {
+        if demo {
+            let summary = String(format: "%02d:%02d", hour, minute)
+            lines.append(ChatLine(kind: .notice, from: "", text: t("🗓 New routine: \(coordinator) · daily at \(summary). You can change it on the Mac.",
+                                                                   "🗓 Neue Routine: \(coordinator) · täglich um \(summary). Ändern kannst du sie auf dem Mac.")))
+            return true
+        }
+        return (try? await link?.send(.saveRoutine(task: task, hour: hour, minute: minute, days: days))) == true
+    }
+
+    private func notify(_ approval: Approval) {
+        let content = UNMutableNotificationContent()
+        content.title = approval.permission ? t("\(approval.agent) needs your permission", "\(approval.agent) braucht deine Erlaubnis")
+                                            : t("\(approval.agent) has a question", "\(approval.agent) hat eine Rückfrage")
+        content.body = approval.context.isEmpty ? t("Open Mochi to answer.", "Öffne Mochi, um zu antworten.") : String(approval.context.prefix(300))
+        content.sound = .default
+        var info: [String: String] = ["approval": approval.id]
+        if let allow = approval.allowOption, let deny = approval.denyOption {
+            content.categoryIdentifier = Self.approvalCategory
+            info["allow"] = allow.key; info["deny"] = deny.key
+        }
+        content.userInfo = info
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "approval-" + approval.id, content: content, trigger: nil))
+    }
+
+    static let approvalCategory = "mochi.approval"
 
     /// The Mac's history is the truth; lines written here that it does not have yet stay.
     private func merge(_ history: [ChatLine]) {
@@ -270,25 +341,33 @@ import UIKit
             .init(id: "demo1", agent: "Mira", summary: t("daily at 08:00", "täglich um 08:00"), task: t("Check the competitors' prices", "Preise der Konkurrenz prüfen"), running: false),
             .init(id: "demo2", agent: "Otto", summary: t("every 6 hours", "alle 6 Stunden"), task: t("Run the shop's tests", "Die Tests des Shops ausführen"), running: false),
         ])
+        approvals = [Approval(id: "demo-approval", agent: "Otto", avatar: team?.members.last?.avatar ?? MochiLook.coordinator.key, permission: true,
+                              context: t("Run the shop's tests: npm test", "Die Tests des Shops ausführen: npm test"),
+                              options: [.init(key: "1", title: t("Allow", "Erlauben"), allow: true),
+                                        .init(key: "3", title: t("Deny", "Ablehnen"), allow: false)])]
         lines = [
             ChatLine(kind: .user, from: owner, text: t("How far is the new product page?", "Wie weit ist die neue Produktseite?"), time: now.addingTimeInterval(-600)),
             ChatLine(kind: .coordinator, from: "Mochi", text: t("Otto finished the layout an hour ago. Mira is checking the texts against the competitors right now; I'll tell you when she is done.",
                                                                "Otto hat das Layout vor einer Stunde fertig gemacht. Mira prüft gerade die Texte gegen die Konkurrenz; ich sag dir Bescheid, wenn sie fertig ist."),
                      time: now.addingTimeInterval(-590)),
         ]
+        Glance.shared.update(team: team, approvals: approvals)
     }
 
     func endDemo() {
         demo = false
-        lines = []; team = nil; owner = ""; macName = ""
+        lines = []; team = nil; approvals = []; owner = ""; macName = ""
+        Glance.shared.update(team: nil, approvals: [])
     }
 
     private func demoAnswer(to text: String) {
         Task {
             try? await Task.sleep(for: .seconds(1.2))
             guard demo else { return }
-            lines.append(ChatLine(kind: .coordinator, from: "Mochi", text: t("This is the demo. Once your Mac is connected, I answer here for real and hand out the work to your agents.",
-                                                                            "Das ist die Demo. Sobald dein Mac verbunden ist, antworte ich hier wirklich und verteile die Arbeit an deine Agenten.")))
+            let answer = t("This is the demo. Once your Mac is connected, I answer here for real and hand out the work to your agents.",
+                           "Das ist die Demo. Sobald dein Mac verbunden ist, antworte ich hier wirklich und verteile die Arbeit an deine Agenten.")
+            lines.append(ChatLine(kind: .coordinator, from: "Mochi", text: answer))
+            Voice.shared.answered(answer)
         }
     }
 
@@ -343,7 +422,7 @@ import UIKit
     private static func deletePairing() { SecItemDelete(query() as CFDictionary) }
 }
 
-/// The phone's name as the user sees it on the Mac ("Fabian's iPhone" needs an entitlement; the model name does not).
+/// The phone's name as the user sees it on the Mac ("Alex's iPhone" needs an entitlement; the model name does not).
 enum UIDeviceName {
     static var current: String {
         #if os(iOS)

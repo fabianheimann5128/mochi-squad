@@ -1,0 +1,68 @@
+import Foundation
+#if canImport(ActivityKit)
+import ActivityKit
+#endif
+
+/// What the widget shows: the team at a glance. The app writes it into the shared app group whenever the Mac reports
+/// a change; the widget only reads it. Nothing in here leaves the phone.
+struct GlanceData: Codable, Equatable {
+    struct Member: Codable, Equatable, Hashable {
+        let name: String
+        let job: String
+        let avatar: String
+        let working: Bool
+        let coordinator: Bool
+    }
+    var paired: Bool
+    var project: String
+    var coordinator: String
+    var coordinatorAvatar: String
+    var members: [Member]
+    /// Questions waiting for the user, and whose the first one is.
+    var waiting: Int
+    var waitingAgent: String?
+    var time: Date
+
+    var working: [Member] { members.filter(\.working) }
+
+    static let group = "group.dev.mochisquad.phone"
+
+    private static var file: URL? {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)?.appendingPathComponent("glance.json")
+    }
+
+    static func load() -> GlanceData? {
+        guard let file, let data = try? Data(contentsOf: file) else { return nil }
+        return try? JSONDecoder().decode(GlanceData.self, from: data)
+    }
+
+    func save() {
+        guard let file = Self.file, let data = try? JSONEncoder().encode(self) else { return }
+        try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    /// For the widget gallery: the same made-up team as the app's demo.
+    static let placeholder = GlanceData(
+        paired: true, project: "Shop", coordinator: "Mochi", coordinatorAvatar: MochiLook.coordinator.key,
+        members: [.init(name: "Mochi", job: t("Coordinator", "Koordinator"), avatar: MochiLook.coordinator.key, working: false, coordinator: true),
+                  .init(name: "Mira", job: t("Research", "Recherche"), avatar: MochiLook(build: .classic, top: .bunny, eyes: .happy, extra: .glasses, hex: "FFC43D").key, working: true, coordinator: false),
+                  .init(name: "Otto", job: t("Developer", "Entwickler"), avatar: MochiLook(build: .chubby, top: .propeller, eyes: .wink, extra: .none, hex: "9B7BFF").key, working: false, coordinator: false)],
+        waiting: 0, waitingAgent: nil, time: Date())
+}
+
+#if canImport(ActivityKit) && os(iOS)
+/// The Live Activity on the lock screen and in the Dynamic Island while agents work or a question waits.
+struct TeamActivity: ActivityAttributes {
+    struct ContentState: Codable, Hashable {
+        /// Names and avatars of the agents working right now.
+        var working: [String]
+        var avatars: [String]
+        var waiting: Int
+        var waitingAgent: String?
+        var since: Date
+    }
+    var project: String
+    var coordinator: String
+    var coordinatorAvatar: String
+}
+#endif

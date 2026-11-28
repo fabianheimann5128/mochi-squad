@@ -1,5 +1,8 @@
 import MochiLink
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 struct RootView: View {
     @EnvironmentObject private var store: PhoneStore
@@ -172,7 +175,9 @@ struct ConnectionLine: View {
 struct ChatScreen: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @EnvironmentObject private var store: PhoneStore
+    @ObservedObject private var voice = Voice.shared
     @State private var draft = ""
+    @State private var routineTask: ChatLine?
     @FocusState private var typing: Bool
 
     var body: some View {
@@ -185,14 +190,17 @@ struct ChatScreen: View {
                             ForEach(store.lines) { line in
                                 Bubble(line: line, avatar: store.coordinatorAvatar, unsent: store.unsent.contains(line.id)) { store.retry(line) }
                                     .id(line.id)
+                                    .contextMenu { menu(for: line) }
                             }
                             if store.coordinatorWorking { Thinking(avatar: store.coordinatorAvatar).id("thinking") }
+                            ForEach(store.approvals) { approval in ApprovalCard(approval: approval).id(approval.id) }
                         }
                         .padding(.horizontal, 14).padding(.vertical, 12)
                     }
                     .scrollDismissesKeyboard(.interactively)
                     .refreshable { await store.refresh() }
                     .onChange(of: store.lines.last?.id) { _, id in withAnimation { scroller.scrollTo(id, anchor: .bottom) } }
+                    .onChange(of: store.approvals.last?.id) { _, id in if let id { withAnimation { scroller.scrollTo(id, anchor: .bottom) } } }
                     .onAppear { scroller.scrollTo(store.lines.last?.id, anchor: .bottom) }
                 }
                 composer
@@ -206,7 +214,27 @@ struct ChatScreen: View {
                         ConnectionLine()
                     }
                 }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { voice.readAloud.toggle() } label: {
+                        Image(systemName: voice.readAloud ? "speaker.wave.2.fill" : "speaker.slash")
+                    }
+                    .accessibilityLabel(voice.readAloud ? t("Stop reading answers aloud", "Antworten nicht mehr vorlesen") : t("Read answers aloud", "Antworten vorlesen"))
+                }
             }
+            .sheet(item: $routineTask) { line in RoutineSheet(task: line.text) }
+            .alert(t("Microphone", "Mikrofon"), isPresented: Binding(get: { voice.problem != nil }, set: { if !$0 { voice.cancel() } })) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(voice.problem ?? "") }
+        }
+    }
+
+    @ViewBuilder private func menu(for line: ChatLine) -> some View {
+        Button { UIPasteboardCopy(line.text) } label: { Label(t("Copy", "Kopieren"), systemImage: "doc.on.doc") }
+        if line.kind == .user {
+            Button { routineTask = line } label: { Label(t("Save as routine", "Als Routine speichern"), systemImage: "clock.arrow.circlepath") }
+        }
+        if line.kind == .coordinator {
+            Button { voice.speak(line.text) } label: { Label(t("Read aloud", "Vorlesen"), systemImage: "speaker.wave.2") }
         }
     }
 
@@ -225,23 +253,45 @@ struct ChatScreen: View {
     }
 
     private var composer: some View {
-        HStack(alignment: .bottom, spacing: 10) {
-            TextField(typeSize.isAccessibilitySize ? t("Message", "Nachricht") : t("Message \(store.coordinator)", "Nachricht an \(store.coordinator)"), text: $draft, axis: .vertical)
-                .lineLimit(1...6).focused($typing)
-                .padding(.horizontal, 16).padding(.vertical, 11)
-                .background(Desk.field, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .overlay { RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Desk.edge) }
-            Button {
-                store.send(draft)
-                draft = ""
-                typing = false
-            } label: {
-                Image(systemName: "arrow.up").font(.body.weight(.bold)).foregroundStyle(Desk.onPrimary)
-                    .frame(width: 40, height: 40).background(Desk.primary, in: Circle())
+        let empty = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return HStack(alignment: .bottom, spacing: 10) {
+            Group {
+                if voice.listening {
+                    HStack(spacing: 8) {
+                        Image(systemName: "waveform").foregroundStyle(Desk.accent).symbolEffect(.variableColor.iterative, isActive: true)
+                        Text(voice.heard.isEmpty ? t("Listening …", "Ich höre zu …") : voice.heard)
+                            .foregroundStyle(voice.heard.isEmpty ? Desk.dim : Desk.text).lineLimit(1...6)
+                        Spacer(minLength: 0)
+                    }
+                } else {
+                    TextField(typeSize.isAccessibilitySize ? t("Message", "Nachricht") : t("Message \(store.coordinator)", "Nachricht an \(store.coordinator)"), text: $draft, axis: .vertical)
+                        .lineLimit(1...6).focused($typing)
+                }
             }
-            .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            .opacity(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.4 : 1)
-            .accessibilityLabel(t("Send", "Senden"))
+            .padding(.horizontal, 16).padding(.vertical, 11)
+            .background(Desk.field, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(voice.listening ? Desk.accent.opacity(0.6) : Desk.edge) }
+            if empty || voice.listening {
+                // Nothing typed: the button talks. Tap, speak, pause: the message goes out and the answer is read aloud.
+                Button {
+                    if voice.listening { voice.stop() } else { typing = false; voice.start { store.send($0) } }
+                } label: {
+                    Image(systemName: voice.listening ? "stop.fill" : "mic.fill").font(.body.weight(.bold))
+                        .foregroundStyle(voice.listening ? Color.white : Desk.onPrimary)
+                        .frame(width: 40, height: 40).background(voice.listening ? Desk.accent : Desk.primary, in: Circle())
+                }
+                .accessibilityLabel(voice.listening ? t("Stop and send", "Stoppen und senden") : t("Talk", "Sprechen"))
+            } else {
+                Button {
+                    store.send(draft)
+                    draft = ""
+                    typing = false
+                } label: {
+                    Image(systemName: "arrow.up").font(.body.weight(.bold)).foregroundStyle(Desk.onPrimary)
+                        .frame(width: 40, height: 40).background(Desk.primary, in: Circle())
+                }
+                .accessibilityLabel(t("Send", "Senden"))
+            }
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
         .background(Desk.canvas)
@@ -303,6 +353,132 @@ struct Thinking: View {
     }
 }
 
+/// A question of an agent's program, answered right here.
+struct ApprovalCard: View {
+    let approval: Approval
+    @EnvironmentObject private var store: PhoneStore
+    @State private var sending: String?
+    @State private var failed = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                MochiAvatar(key: approval.avatar, size: 34, round: true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(approval.permission ? t("\(approval.agent) needs your permission", "\(approval.agent) braucht deine Erlaubnis")
+                                             : t("\(approval.agent) has a question", "\(approval.agent) hat eine Rückfrage"))
+                        .font(.callout.weight(.semibold))
+                    Text(approval.permission ? t("Read what is planned, then decide.", "Lies kurz, was geplant ist, und entscheide.")
+                                             : t("Choose an answer.", "Wähle eine Antwort."))
+                        .font(.caption).foregroundStyle(Desk.dim)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: approval.permission ? "hand.raised.fill" : "questionmark.bubble.fill").foregroundStyle(Desk.warning)
+            }
+            if !approval.context.isEmpty {
+                Text(approval.context).font(.footnote.monospaced()).foregroundStyle(Desk.text.opacity(0.85)).lineLimit(10)
+                    .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10).background(Desk.canvas.opacity(0.7), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+            ForEach(approval.options) { option in
+                let primary = option.allow == true || (approval.allowOption == nil && option.id == approval.options.first?.id)
+                Button {
+                    sending = option.key
+                    Task {
+                        if await !store.answer(approval.id, option: option.key) { failed = true }
+                        sending = nil
+                    }
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(option.title).font(.subheadline.weight(.semibold))
+                            if let detail = option.detail { Text(detail).font(.caption2).opacity(0.7).lineLimit(2) }
+                        }
+                        Spacer(minLength: 0)
+                        if sending == option.key { ProgressView().controlSize(.small) }
+                    }
+                    .foregroundStyle(primary ? Desk.onPrimary : (option.allow == false ? Desk.warning : Desk.text))
+                    .padding(.horizontal, 14).padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(primary ? Desk.primary : Desk.field, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                .buttonStyle(.plain).disabled(sending != nil)
+            }
+        }
+        .padding(16)
+        .background(Desk.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Desk.warning.opacity(0.35)) }
+        .alert(t("Couldn’t send to your Mac", "Mac nicht erreicht"), isPresented: $failed) {
+            Button("OK") {}
+        } message: { Text(t("Your answer did not arrive. Try again when your Mac is connected.", "Deine Antwort kam nicht an. Versuch es nochmal, sobald dein Mac verbunden ist.")) }
+    }
+}
+
+/// A task from the chat becomes a routine: the coordinator does it again at the chosen time.
+struct RoutineSheet: View {
+    let task: String
+    @EnvironmentObject private var store: PhoneStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+    @State private var time = Calendar.current.date(bySettingHour: 8, minute: 0, second: 0, of: Date()) ?? Date()
+    @State private var days = Set(1...7)
+    @State private var saving = false
+    @State private var failed = false
+    private let names = t("Mo Tu We Th Fr Sa Su", "Mo Di Mi Do Fr Sa So").split(separator: " ").map(String.init)
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section(t("Task", "Auftrag")) {
+                    TextField(t("What should \(store.coordinator) do?", "Was soll \(store.coordinator) tun?"), text: $text, axis: .vertical).lineLimit(2...8)
+                }
+                Section {
+                    DatePicker(t("Time", "Uhrzeit"), selection: $time, displayedComponents: .hourAndMinute)
+                    HStack(spacing: 6) {
+                        ForEach(1...7, id: \.self) { day in
+                            let on = days.contains(day)
+                            Button {
+                                if on, days.count > 1 { days.remove(day) } else { days.insert(day) }
+                            } label: {
+                                Text(names[day - 1]).font(.caption.weight(on ? .semibold : .regular))
+                                    .foregroundStyle(on ? Desk.onPrimary : Desk.dim)
+                                    .frame(maxWidth: .infinity).frame(height: 30).background(on ? Desk.primary : Desk.field, in: Capsule())
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                } header: { Text(t("When", "Wann")) } footer: {
+                    Text(t("\(store.coordinator) does this on your Mac at that time, even when Mochi Squad is closed. The result comes here.",
+                           "\(store.coordinator) erledigt das zu dieser Zeit auf deinem Mac, auch wenn Mochi Squad geschlossen ist. Das Ergebnis kommt hierher."))
+                }
+            }
+            .navigationTitle(t("Save as routine", "Als Routine speichern")).inlineTitle()
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(t("Cancel", "Abbrechen")) { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(t("Save", "Speichern")) {
+                        saving = true
+                        let parts = Calendar.current.dateComponents([.hour, .minute], from: time)
+                        Task {
+                            let ok = await store.saveRoutine(task: text.trimmingCharacters(in: .whitespacesAndNewlines), hour: parts.hour ?? 8,
+                                                             minute: parts.minute ?? 0, days: days.count == 7 ? [] : days.sorted())
+                            saving = false
+                            if ok { dismiss() } else { failed = true }
+                        }
+                    }.disabled(saving || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            .alert(t("Couldn’t send to your Mac", "Mac nicht erreicht"), isPresented: $failed) { Button("OK") {} }
+            .onAppear { text = task }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
+func UIPasteboardCopy(_ text: String) {
+    #if os(iOS)
+    UIPasteboard.general.string = text
+    #endif
+}
+
 // MARK: Team
 
 struct TeamScreen: View {
@@ -325,7 +501,9 @@ struct TeamScreen: View {
                                     Text(member.job).font(.subheadline).foregroundStyle(Desk.dim)
                                 }
                                 if !typeSize.isAccessibilitySize { Spacer() }
-                                if member.working {
+                                if store.approvals.contains(where: { $0.agent == member.name }) {
+                                    Label(t("waits for you", "wartet auf dich"), systemImage: "hand.raised.fill").labelStyle(StatusLabel()).foregroundStyle(Desk.warning)
+                                } else if member.working {
                                     Label(t("working", "arbeitet"), systemImage: "circle.fill").labelStyle(StatusLabel()).foregroundStyle(Desk.working)
                                 } else {
                                     Text(t("idle", "frei")).font(.footnote).foregroundStyle(Desk.faint)
@@ -438,7 +616,9 @@ struct RoutinesScreen: View {
 
 struct SettingsScreen: View {
     @EnvironmentObject private var store: PhoneStore
+    @ObservedObject private var voice = Voice.shared
     @State private var confirm = false
+    @State private var liveActivity = UserDefaults.standard.object(forKey: Glance.enabledKey) as? Bool ?? true
 
     var body: some View {
         NavigationStack {
@@ -454,6 +634,11 @@ struct SettingsScreen: View {
                     if let heard = store.heard {
                         LabeledContent(t("Last contact", "Zuletzt erreicht"), value: heard.formatted(.relative(presentation: .named)))
                     }
+                }
+                Section(t("On this iPhone", "Auf diesem iPhone")) {
+                    Toggle(t("Read answers aloud", "Antworten vorlesen"), isOn: $voice.readAloud)
+                    Toggle(t("Live Activity while agents work", "Live-Aktivität, solange Agenten arbeiten"), isOn: Binding(
+                        get: { liveActivity }, set: { liveActivity = $0; Glance.shared.setEnabled($0) }))
                 }
                 Section {
                     Text(t("In the same Wi-Fi your iPhone talks to your Mac directly. Elsewhere, messages go through your own iCloud and take a few seconds. Everything is encrypted; Mochi Squad has no server.",

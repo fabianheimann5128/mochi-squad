@@ -388,6 +388,7 @@ private struct UsageNumbers: View {
 private struct RoutinePanel: View {
     let agent: Agent
     @EnvironmentObject private var store: RoutineStore
+    @EnvironmentObject private var nav: Navigation
     @State private var draft: Routine?
     @State private var confirmDelete = false
     private var days: [(Int, String)] { (1...7).map { ($0, Routine.dayNames[$0]) } }
@@ -428,7 +429,19 @@ private struct RoutinePanel: View {
                 }.buttonStyle(.plain)
             }
         }
-        .onChange(of: agent.id) { _, _ in draft = nil }
+        .onChange(of: agent.id) { _, _ in draft = nil; takeDraft() }
+        .onChange(of: nav.routineDraft) { _, _ in takeDraft() }
+        .onAppear(perform: takeDraft)
+    }
+
+    /// A task sent here with "Save as routine": a new routine with that task, waiting for its time to be chosen.
+    private func takeDraft() {
+        guard let request = nav.routineDraft, request.agent == agent.id else { return }
+        nav.routineDraft = nil
+        var fresh = Routine(agent: agent)
+        fresh.task = request.task
+        fresh.active = true
+        draft = fresh
     }
 
     /// The routine being edited: the draft, otherwise the first saved one.

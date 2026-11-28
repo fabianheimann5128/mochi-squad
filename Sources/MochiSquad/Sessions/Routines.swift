@@ -320,6 +320,7 @@ struct RoutineRun: Decodable, Identifiable {
 
     private func persist() {
         SaveGuard.save(t("routines", "Routinen")) { [routines, file] in try JSONFile.save(routines, to: file) }
+        MacWake.update(routines)
     }
 
     private func plist(_ id: String) -> URL {
@@ -340,7 +341,8 @@ struct RoutineRun: Decodable, Identifiable {
         }
         var content: [String: Any] = [
             "Label": label + routine.id,
-            "ProgramArguments": [AppPaths.python.path, "-B", script.path, routine.id],
+            // caffeinate keeps the Mac from falling asleep again while the run is under way (after a wake, for example).
+            "ProgramArguments": ["/usr/bin/caffeinate", "-i", AppPaths.python.path, "-B", script.path, routine.id],
             "StandardErrorPath": AppPaths.file("routine-\(routine.id).log").path,
             // The helper finds the app's data through HOME: it gets the home the app itself uses.
             "EnvironmentVariables": ["HOME": FileManager.default.homeDirectoryForCurrentUser.path, "MOCHI_LANG": L10n.language.rawValue],

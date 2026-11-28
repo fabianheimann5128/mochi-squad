@@ -21,6 +21,12 @@ typealias PhoneLine = MochiLink.ChatLine
     /// What the user writes on the phone.
     var onMessage: ((PhoneLine) -> Void)?
     var onStartRoutine: ((String) -> Void)?
+    /// The phone answers a waiting question of an agent's program.
+    var onAnswer: ((_ approval: String, _ option: String) -> Void)?
+    /// The phone makes a routine out of a task.
+    var onSaveRoutine: ((_ task: String, _ hour: Int, _ minute: Int, _ days: [Int]) -> Void)?
+    /// Questions that wait for the user, filled in by the hub.
+    var approvals: () -> [Approval] = { [] }
     /// History and team for the phone, filled in by the hub.
     var history: () -> [PhoneLine] = { [] }
     var snapshot: () -> TeamSnapshot? = { nil }
@@ -137,6 +143,12 @@ typealias PhoneLine = MochiLink.ChatLine
             sendState()
         case .startRoutine(let id):
             onStartRoutine?(id)
+        case .answer(let approval, let option):
+            onAnswer?(approval, option)
+        case .saveRoutine(let task, let hour, let minute, let days):
+            let text = task.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty, (0..<24).contains(hour), (0..<60).contains(minute) else { return }
+            onSaveRoutine?(String(text.prefix(4000)), hour, minute, days.filter { (1...7).contains($0) })
         case .unpair:
             forget(tellPhone: false)
         default:
@@ -148,7 +160,11 @@ typealias PhoneLine = MochiLink.ChatLine
     func sendState() {
         send(.history(history()))
         if let team = snapshot() { send(.snapshot(team)) }
+        send(.approvals(approvals()))
     }
+
+    /// The waiting questions, sent whenever they change.
+    func send(approvals list: [Approval]) { send(.approvals(list)) }
 
     func send(_ line: PhoneLine) { send(.chat(line)) }
 

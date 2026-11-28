@@ -20,6 +20,8 @@ enum PanelTab: String, CaseIterable, Identifiable {
     @Published var project: URL?
     @Published var selection: Selection?
     @Published var showSettings = false
+    /// A task from a chat on its way into the routines panel.
+    @Published var routineDraft: RoutineDraft?
 }
 
 /// Main window: icon rail, chat list, chat or processes, right column.
@@ -94,12 +96,20 @@ struct Workspace: View {
             while !Task.isCancelled {
                 routines.readRuns()
                 attachRoutineRuns()
+                // As days pass, the next week's wakes move on.
+                MacWake.update(routines.routines)
                 // Keeps "More chats" current as well, for example after an agent was removed.
                 if current != Self.placeholder { await chats.refresh(current) }
                 try? await Task.sleep(for: .seconds(20))
             }
         }
         .onChange(of: agents.agents) { _, list in routines.sync(with: list) }
+        .onChange(of: nav.routineDraft) { _, draft in
+            // "Save as routine" in a chat: that agent's chat with its routines panel, the task already filled in.
+            guard let draft, agents.agent(draft.agent) != nil else { return }
+            nav.selection = .agent(draft.agent); showProcesses = false
+            panelTab = .routines; showPanel = true; narrowPanel = true
+        }
         .sheet(item: $editing) { agent in
             let store: (Agent) -> Void = { saved in
                 agents.save(saved)

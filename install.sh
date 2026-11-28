@@ -38,7 +38,7 @@ cp Resources/Info.plist "$new/Contents/Info.plist"
 cp Resources/AppIcon.icns "$resources/"
 # Language folders: macOS shows its standard menus and permission dialogs in English or German.
 cp -R Resources/en.lproj Resources/de.lproj "$resources/"
-cp scripts/*.py "$resources/"
+cp scripts/*.py scripts/wake.sh "$resources/"
 cp scripts/whatsapp/bridge.mjs scripts/whatsapp/package.json "$resources/whatsapp/"
 cp LICENSE NOTICE CHANGELOG.md CHANGELOG.de.md "$resources/"
 install -m 644 .build/checkouts/SwiftTerm/LICENSE "$resources/SwiftTerm-LICENSE.txt"

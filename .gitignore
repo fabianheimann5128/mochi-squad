@@ -16,3 +16,8 @@ node_modules/
 dist/
 
 /Resources/MochiSquad.provisionprofile
+
+# The iPhone app's project is part of the source; personal Xcode state is not.
+!Mobile/MochiPhone.xcodeproj/
+Mobile/MochiPhone.xcodeproj/xcuserdata/
+Mobile/MochiPhone.xcodeproj/project.xcworkspace/xcuserdata/

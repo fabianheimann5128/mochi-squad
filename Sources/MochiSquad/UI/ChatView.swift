@@ -30,6 +30,7 @@ struct AgentChat: View {
                     }
                 }.buttonStyle(.plain).help(t("Edit agent", "Agent bearbeiten"))
             } trailing: {
+                SpeakerToggle()
                 if let session {
                     SessionControls(session: session, console: $console) { manager.close(session); console = false }
                 }
@@ -74,7 +75,15 @@ struct AgentChat: View {
             }
         }
         .background(Desk.canvas)
+        .background {
+            if let session {
+                AnswerReader(session: session, chat: agent.id.uuidString) {
+                    transcript.lastLine.flatMap { $0.role == "user" ? nil : $0.text }
+                }
+            }
+        }
         .environment(\.projectFolder, URL(fileURLWithPath: agent.project, isDirectory: true))
+        .environment(\.routineAgent, agent.id)
         .task(id: session?.id) { await follow() }
         .onChange(of: transcript.lastLine) { _, line in
             guard let line, line.role != "user" else { return }
@@ -213,6 +222,7 @@ struct TranscriptList<Extras: View>: View {
     var loadEarlier: (() -> Void)?
     @ViewBuilder let extras: () -> Extras
     @EnvironmentObject private var transcript: TranscriptStore
+    @Environment(\.routineAgent) private var routineAgent
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -225,7 +235,9 @@ struct TranscriptList<Extras: View>: View {
                     if transcript.loading && transcript.bubbles.isEmpty { ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.top, 40) }
                     ForEach(transcript.bubbles) { bubble in
                         if let day = bubble.day { NoticeLine(text: day).padding(.top, bubble.gap == 0 ? 0 : 22).padding(.bottom, 4) }
-                        BubbleView(bubble: bubble, avatar: bubble.relayedFrom.flatMap { peers[$0] }).equatable().padding(.top, bubble.gap)
+                        BubbleView(bubble: bubble, avatar: bubble.relayedFrom.flatMap { peers[$0] }).equatable()
+                            .saveAsRoutine(bubble.kind == .user && bubble.relayedFrom == nil ? bubble.plain : "", agent: routineAgent)
+                            .padding(.top, bubble.gap)
                     }
                     VStack(alignment: .leading, spacing: 12) { extras() }.padding(.top, 14)
                     Color.clear.frame(height: 1).id("end")
@@ -590,7 +602,7 @@ private struct Composer: View {
             if !files.isEmpty { files = []; draft = text }
         } catch { hint = error.localizedDescription; return }
         if let live = manager.liveSession(for: agent.id) {
-            if live.send(text) { draft = "" }
+            if live.send(text) { draft = ""; Speaker.shared.sent(in: agent.id.uuidString) }
             else if live.submitPending {
                 Task { @MainActor in try? await Task.sleep(for: .seconds(1.3)); send() }
             } else {
@@ -602,6 +614,7 @@ private struct Composer: View {
         do {
             try manager.launch(agent, task: text, parentChat: manager.resumableChat(for: agent))
             draft = ""
+            Speaker.shared.sent(in: agent.id.uuidString)
         } catch { manager.notice = error.localizedDescription }
     }
 }

@@ -25,7 +25,7 @@ struct TeamChat: View {
                             .font(.system(size: 12)).foregroundStyle(Desk.success).lineLimit(1)
                     }
                 }
-            } trailing: { EmptyView() }
+            } trailing: { SpeakerToggle() }
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
@@ -33,7 +33,9 @@ struct TeamChat: View {
                         ForEach(Array(team.lines.enumerated()), id: \.element.id) { index, line in
                             let head = index == 0 || team.lines[index - 1].from != line.from || team.lines[index - 1].kind != line.kind
                             TeamLineView(line: line, agent: author(of: line), names: members.map(\.name), head: head)
-                                .equatable().padding(.top, head ? 14 : 4)
+                                .equatable()
+                                .saveAsRoutine(line.kind == .user ? line.text : "", agent: line.kind == .user ? routineAgent(for: line.text)?.id : nil)
+                                .padding(.top, head ? 14 : 4)
                         }
                         ForEach(manager.teamPrompts(project: project)) { session in
                             PromptCard(session: session, name: agents.agent(session.agentID)?.name ?? "Agent").padding(.top, 12)
@@ -43,6 +45,9 @@ struct TeamChat: View {
                     }.frame(maxWidth: 960, alignment: .leading).padding(.horizontal, 24).padding(.vertical, 18).frame(maxWidth: .infinity)
                 }
                 .defaultScrollAnchor(.bottom)
+                .onChange(of: team.lines.last?.id) { _, _ in
+                    if let line = team.lines.last, line.kind == .agent { Speaker.shared.answer(line.text, in: project.path) }
+                }
                 .onChange(of: team.lines.count) { _, _ in
                     Task { @MainActor in
                         try? await Task.sleep(for: .milliseconds(150))
@@ -69,6 +74,11 @@ struct TeamChat: View {
                 }.composerCapsule()
             }.frame(maxWidth: 960).padding(.horizontal, 24).padding(.top, 6).padding(.bottom, 24).frame(maxWidth: .infinity)
         }.background(Desk.canvas)
+    }
+
+    /// Who would do this task again: the agent it names first, otherwise the coordinator.
+    private func routineAgent(for text: String) -> Agent? {
+        members.first { !$0.isCoordinator && Mention.contains(text, $0.name) } ?? members.first
     }
 
     /// The agent that wrote a line: by its id, or by name for lines from before ids were stored.
@@ -103,6 +113,7 @@ struct TeamChat: View {
 
     private func send() {
         manager.sendToTeam(draft, project: project)
+        Speaker.shared.sent(in: project.path)
         draft = ""
     }
 }

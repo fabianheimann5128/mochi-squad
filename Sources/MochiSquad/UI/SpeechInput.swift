@@ -232,7 +232,10 @@ struct MicControl: View {
                 Waveform(levels: speech.levels).frame(width: CGFloat(SpeechInput.bars) * 4 - 2, height: 24)
                     .transition(.opacity.combined(with: .scale(scale: 0.6, anchor: .trailing)))
             }
-            Button { speech.toggle(text: $draft) } label: {
+            Button {
+                if !speech.listening { Speaker.shared.dictated = true }
+                speech.toggle(text: $draft)
+            } label: {
                 Image(systemName: speech.listening ? "stop.fill" : "mic").font(.system(size: speech.listening ? 11 : 14, weight: .medium))
                     .foregroundStyle(speech.listening ? Color.white : Desk.dim)
                     .frame(width: 32, height: 32).background(speech.listening ? Desk.accent : Desk.card, in: Circle())

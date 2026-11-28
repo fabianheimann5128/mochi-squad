@@ -344,6 +344,8 @@ struct SettingsView: View {
     @State private var removing: Account?
     @EnvironmentObject private var manager: SessionManager
     @State private var newAccount = ""
+    @State private var wakeOn = MacWake.enabled
+    @State private var wakeIssue = false
 
     var body: some View {
         ScrollView {
@@ -420,6 +422,23 @@ struct SettingsView: View {
             Text(t("While an agent works, the Mac stays awake anyway; the screen may turn off. Switch this on for a Mac that runs your agents around the clock, so routines and messages from your phone always find it awake. A MacBook still sleeps when its lid is closed on battery; plug it in with an external display or use a Mac mini.",
                    "Solange ein Agent arbeitet, bleibt der Mac ohnehin wach; der Bildschirm darf ausgehen. Schalte das für einen Mac ein, der deine Agenten rund um die Uhr laufen lässt, damit Routinen und Nachrichten vom Handy ihn immer wach antreffen. Ein zugeklapptes MacBook im Akkubetrieb schläft trotzdem; dafür Netzteil und externen Bildschirm nutzen oder einen Mac mini."))
                 .font(.system(size: 12)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+            Toggle(isOn: Binding(get: { wakeOn }, set: { on in
+                Task {
+                    let routines = AppState.shared.routines.routines
+                    if await MacWake.set(on, routines: routines) { wakeOn = on } else { wakeIssue = true }
+                }
+            })) {
+                Text(t("Wake this Mac for routines", "Diesen Mac für Routinen aufwecken")).font(.system(size: 13))
+            }.toggleStyle(.switch).controlSize(.small).padding(.top, 6)
+            Text(t("A sleeping Mac wakes a minute before each routine at a fixed time and goes back to sleep afterwards. The first time, macOS asks for your admin password: only the system may wake the Mac. With the lid of a MacBook closed this works only on power with an external display.",
+                   "Ein schlafender Mac wacht eine Minute vor jeder Routine mit fester Uhrzeit auf und schläft danach wieder ein. Beim ersten Mal fragt macOS nach deinem Admin-Passwort: Nur das System darf den Mac wecken. Bei zugeklapptem MacBook klappt das nur mit Netzteil und externem Bildschirm."))
+                .font(.system(size: 12)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+                .alert(t("Waking was not switched on", "Aufwecken wurde nicht eingeschaltet"), isPresented: $wakeIssue) {
+                    Button("OK") {}
+                } message: {
+                    Text(t("Without the admin password macOS does not let Mochi Squad wake the Mac. Your routines still run, as soon as the Mac is awake.",
+                           "Ohne Admin-Passwort lässt macOS Mochi Squad den Mac nicht wecken. Deine Routinen laufen trotzdem, sobald der Mac wach ist."))
+                }
         }
     }
 

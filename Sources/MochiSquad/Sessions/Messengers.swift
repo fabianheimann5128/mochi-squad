@@ -1,3 +1,4 @@
+import CryptoKit
 import Combine
 import Foundation
 import MochiLink
@@ -425,6 +426,9 @@ enum Keychain {
     let phone: PhoneLink
     private var lastSnapshot: TeamSnapshot?
     private var snapshotTimer: Timer?
+    /// The questions the phone was told about last, and when each was first seen.
+    private var lastApprovals = [String]()
+    private var approvalSeen = [String: Date]()
 
     init(manager: SessionManager, settings: SettingsStore, team: TeamLog) {
         self.manager = manager
@@ -439,6 +443,9 @@ enum Keychain {
         phone.onStartRoutine = { [weak self] id in self?.startFromPhone(id) }
         phone.history = { [weak self] in self?.phoneHistory() ?? [] }
         phone.snapshot = { [weak self] in self?.teamSnapshot() }
+        phone.approvals = { [weak self] in self?.waitingApprovals() ?? [] }
+        phone.onAnswer = { [weak self] id, option in self?.answerFromPhone(id, option: option) }
+        phone.onSaveRoutine = { [weak self] task, hour, minute, days in self?.saveRoutineFromPhone(task, hour: hour, minute: minute, days: days) }
         team.onAppend = { [weak self] line, project in self?.forward(line, project: project) }
         watchers = [telegram.$state.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.flush("Telegram") },
                     whatsapp.$state.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.flush("WhatsApp") }]
@@ -446,9 +453,12 @@ enum Keychain {
 
     func start() {
         telegram.start(); whatsapp.start(); phone.start()
-        // The phone shows who is working: a changed team goes out within a few seconds.
-        snapshotTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.sendSnapshotIfChanged() }
+        // The phone shows who is working and what waits for an answer: changes go out within a few seconds.
+        snapshotTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.sendApprovalsIfChanged()
+                self?.sendSnapshotIfChanged()
+            }
         }
     }
 
@@ -474,9 +484,8 @@ enum Keychain {
 
     private func teamSnapshot() -> TeamSnapshot? {
         guard let project = settings.messengerProject else { return nil }
-        let people = manager.agents.agents(in: project)
         let coordinator = manager.agents.agents.first(where: \.isCoordinator)
-        let members = ([coordinator].compactMap { $0 } + people.filter { !$0.isCoordinator }).map { agent in
+        let members = phoneAgents().map { agent in
             TeamSnapshot.Member(id: agent.id, name: agent.name, job: agent.jobTitle, avatar: agent.avatar,
                                 working: manager.liveSession(for: agent.id)?.working == true, coordinator: agent.isCoordinator)
         }
@@ -495,6 +504,86 @@ enum Keychain {
         guard !same(lastSnapshot, fresh) else { return }
         lastSnapshot = fresh
         phone.sendState()
+    }
+
+    /// The agents the phone shows: the coordinator first, then the project's team.
+    private func phoneAgents() -> [Agent] {
+        guard let project = settings.messengerProject else { return [] }
+        let coordinator = manager.agents.agents.first(where: \.isCoordinator)
+        return [coordinator].compactMap { $0 } + manager.agents.agents(in: project).filter { !$0.isCoordinator }
+    }
+
+    /// Every question of these agents' programs that waits for the user right now.
+    private func waitingApprovals() -> [Approval] {
+        phoneAgents().compactMap { agent in
+            guard let session = manager.liveSession(for: agent.id), session.isRunning, let ask = session.prompt else { return nil }
+            let approval = Self.approval(ask, agent: agent, session: session.id, since: nil)
+            return Self.approval(ask, agent: agent, session: session.id, since: approvalSeen[approval.id])
+        }
+    }
+
+    /// The question as the phone shows it. Approvals get the same short wording as the card in the app.
+    static func approval(_ ask: ClientPrompt, agent: Agent, session: UUID, since: Date?) -> Approval {
+        let labels = ask.options.map(\.label)
+        let permission = PromptCard.isPermission(labels)
+        let notice = ask.options.map(\.key) == [TerminalPromptScanner.continueKey]
+        let options = ask.options.map { option -> Approval.Option in
+            if notice { return .init(key: option.key, title: t("Continue", "Weiter")) }
+            guard permission else { return .init(key: option.key, title: option.label) }
+            let text = PromptCard.wording(option.label)
+            let lower = option.label.lowercased()
+            let allow: Bool? = ["yes", "yes, proceed", "allow"].contains(lower) ? true
+                : (lower == "no" || lower == "deny" || lower.hasPrefix("no,") || lower.hasPrefix("no ")) ? false : nil
+            return .init(key: option.key, title: text.title, detail: text.detail, allow: allow)
+        }
+        let fingerprint = ([session.uuidString] + ask.context + ask.options.map { $0.key + "\u{1}" + $0.label }).joined(separator: "\u{0}")
+        let id = SHA256.hash(data: Data(fingerprint.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
+        return Approval(id: id, agent: agent.name, avatar: agent.avatar, permission: permission,
+                        context: ask.context.joined(separator: "\n"), options: options, time: since ?? Date())
+    }
+
+    private func sendApprovalsIfChanged() {
+        guard phone.paired else { return }
+        let list = waitingApprovals()
+        let ids = list.map(\.id)
+        for approval in list where approvalSeen[approval.id] == nil { approvalSeen[approval.id] = approval.time }
+        approvalSeen = approvalSeen.filter { ids.contains($0.key) }
+        guard ids != lastApprovals else { return }
+        lastApprovals = ids
+        phone.send(approvals: list)
+    }
+
+    /// An answer from the phone counts only for the question that is open right now; the session checks the console
+    /// once more before it types anything.
+    private func answerFromPhone(_ id: String, option key: String) {
+        guard let project = settings.messengerProject?.path else { return }
+        for agent in phoneAgents() {
+            guard let session = manager.liveSession(for: agent.id), session.isRunning, let ask = session.prompt,
+                  Self.approval(ask, agent: agent, session: session.id, since: nil).id == id,
+                  let option = ask.options.first(where: { $0.key == key }) else { continue }
+            let title = Self.approval(ask, agent: agent, session: session.id, since: nil).options.first { $0.key == key }?.title ?? option.label
+            session.answer(option)
+            team.notice(t("📱 \(agent.name): “\(title)” from the iPhone", "📱 \(agent.name): „\(title)“ vom iPhone"), project: project)
+            sendApprovalsIfChanged()
+            return
+        }
+        // The question was answered on the Mac or has changed: the phone gets the current list again.
+        phone.send(PhoneLine(kind: .notice, from: "", text: t("That question is no longer open.", "Diese Frage ist nicht mehr offen.")))
+        lastApprovals = []
+        sendApprovalsIfChanged()
+    }
+
+    /// A task from the phone becomes a routine of the coordinator at the chosen time.
+    private func saveRoutineFromPhone(_ task: String, hour: Int, minute: Int, days: [Int]) {
+        guard let project = settings.messengerProject?.path, let routines,
+              let coordinator = manager.agents.agents.first(where: \.isCoordinator) else { return }
+        var routine = Routine(agent: coordinator)
+        routine.task = task; routine.hour = hour; routine.minute = minute; routine.days = days.count == 7 ? [] : days.sorted()
+        routine.active = true
+        routines.save(routine, agent: coordinator)
+        team.notice(t("🗓 New routine: \(coordinator.name) · \(routine.summary). You can change it on the Mac.",
+                      "🗓 Neue Routine: \(coordinator.name) · \(routine.summary). Ändern kannst du sie auf dem Mac."), project: project)
+        sendSnapshotIfChanged()
     }
 
     private func startFromPhone(_ id: String) {

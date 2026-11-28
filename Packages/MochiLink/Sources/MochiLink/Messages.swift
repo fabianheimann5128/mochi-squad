@@ -68,6 +68,41 @@ public struct TeamSnapshot: Codable, Equatable, Sendable {
     }
 }
 
+/// A question an agent's program asks before it goes on, such as "may I run this command?". The phone shows it and
+/// answers with one of the options; the Mac checks that the same question is still open before it passes the answer on.
+public struct Approval: Codable, Equatable, Identifiable, Sendable {
+    public struct Option: Codable, Equatable, Identifiable, Sendable {
+        /// What the Mac sends to the program for this answer.
+        public let key: String
+        public let title: String
+        /// The program's own wording, when it says more than the title.
+        public let detail: String?
+        /// For approvals: true for the plain "allow", false for "deny", nil for anything else.
+        public let allow: Bool?
+        public var id: String { key }
+        public init(key: String, title: String, detail: String? = nil, allow: Bool? = nil) {
+            self.key = key; self.title = title; self.detail = detail; self.allow = allow
+        }
+    }
+    /// Stands for this agent and this exact question; a changed question gets a new id.
+    public let id: String
+    public let agent: String
+    public let avatar: String
+    /// True for a yes/no approval, false for another question of the program.
+    public let permission: Bool
+    /// What the program shows above the answers (the command, the file, the question).
+    public let context: String
+    public let options: [Option]
+    public let time: Date
+    public init(id: String, agent: String, avatar: String, permission: Bool, context: String, options: [Option], time: Date = Date()) {
+        self.id = id; self.agent = agent; self.avatar = avatar; self.permission = permission
+        self.context = String(context.prefix(2000)); self.options = Array(options.prefix(8)); self.time = time.millisecond
+    }
+
+    public var allowOption: Option? { options.first { $0.allow == true } }
+    public var denyOption: Option? { options.first { $0.allow == false } }
+}
+
 /// Everything that travels between the two apps.
 public enum LinkMessage: Codable, Equatable, Sendable {
     /// The phone introduces itself (sent on every connection, so the Mac knows the device's name).
@@ -85,6 +120,12 @@ public enum LinkMessage: Codable, Equatable, Sendable {
     case startRoutine(String)
     /// The Mac forgets this phone (or the phone this Mac): the pairing ends on both sides.
     case unpair
+    /// Every question that waits for the user right now (empty: none). Sent whenever the list changes.
+    case approvals([Approval])
+    /// The phone answers a waiting question with one of its options.
+    case answer(approval: String, option: String)
+    /// The phone makes a routine out of a task: the coordinator does it daily at this time (days 1 = Monday … 7; empty = daily).
+    case saveRoutine(task: String, hour: Int, minute: Int, days: [Int])
 }
 
 /// A message as it is sealed: with an id against duplicates and replays, and the time it was written.
@@ -101,4 +142,17 @@ public struct Frame: Codable, Equatable, Sendable {
 extension Date {
     /// Frames carry times to the millisecond; rounding here keeps a time equal to itself after the trip.
     var millisecond: Date { Date(timeIntervalSince1970: (timeIntervalSince1970 * 1000).rounded() / 1000) }
+}
+
+/// Text as it is read aloud: code blocks, links, URLs and Markdown marks would only be spelled out.
+public enum SpokenText {
+    public static func plain(_ text: String, limit: Int = 3000) -> String {
+        var out = text
+        out = out.replacingOccurrences(of: #"```[\s\S]*?```"#, with: " ", options: .regularExpression)
+        out = out.replacingOccurrences(of: #"\[([^\]]+)\]\([^)]+\)"#, with: "$1", options: .regularExpression)
+        out = out.replacingOccurrences(of: #"https?://\S+"#, with: " ", options: .regularExpression)
+        out = out.replacingOccurrences(of: #"[*_`#>|~]+"#, with: " ", options: .regularExpression)
+        out = out.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+        return String(out.trimmingCharacters(in: .whitespacesAndNewlines).prefix(limit))
+    }
 }
