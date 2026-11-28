@@ -16,6 +16,12 @@ import Speech
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     private var silence: Task<Void, Never>?
+    /// Held like a voice message: listening lasts while the finger is down, a pause does not end it.
+    private var held = false
+    /// The finger left before the microphone was ready: nothing is recorded.
+    private var released = false
+    /// Waiting for the last words after the finger let go.
+    private var finishing = false
     private var finished: ((String) -> Void)?
     /// Gets what was understood when listening broke off: it goes back into the input field instead of out.
     private var interrupted: ((String) -> Void)?
@@ -23,11 +29,14 @@ import Speech
     private var locale: Locale { Locale(identifier: (Locale.preferredLanguages.first ?? "en").hasPrefix("de") ? "de-DE" : "en-US") }
 
     /// Starts listening; `done` gets the text once the user stops talking (or taps again).
-    func start(_ done: @escaping (String) -> Void, interrupted keep: @escaping (String) -> Void = { _ in }) {
+    func start(_ done: @escaping (String) -> Void, interrupted keep: @escaping (String) -> Void = { _ in }, held hold: Bool = false) {
         guard !listening else { return }
         problem = nil
         finished = done
         interrupted = keep
+        held = hold
+        released = false
+        finishing = false
         Task {
             guard await Self.allowed() else {
                 problem = t("Allow the microphone and speech recognition for Mochi in Settings.",
@@ -70,7 +79,24 @@ import Speech
     }
 
     /// Closes the message too: otherwise it would come straight back.
-    func cancel() { end(); finished = nil; interrupted = nil; problem = nil }
+    func cancel() { released = true; end(); finished = nil; interrupted = nil; problem = nil }
+
+    /// The finger let go: the recording ends, and once the last words are recognised (at most a moment later)
+    /// the message goes out.
+    func release() {
+        guard listening else { released = true; return }
+        guard !finishing else { return }
+        finishing = true
+        if engine.isRunning { engine.stop() }
+        engine.inputNode.removeTap(onBus: 0)
+        request?.endAudio()
+        silence?.cancel()
+        silence = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1.5))
+            guard !Task.isCancelled else { return }
+            self?.stop()
+        }
+    }
 
     private static func allowed() async -> Bool {
         let speech = await withCheckedContinuation { done in SFSpeechRecognizer.requestAuthorization { done.resume(returning: $0 == .authorized) } }
@@ -111,14 +137,16 @@ import Speech
                     guard let self, self.listening else { return }
                     if let result {
                         self.heard = result.bestTranscription.formattedString
-                        self.waitForSilence()
+                        if !self.held { self.waitForSilence() }
                         if result.isFinal { self.stop() }
                     } else if let error {
-                        self.breakOff(error)
+                        // After letting go, the end of the audio can come back as an error: what was heard goes out.
+                        if self.finishing { self.stop() } else { self.breakOff(error) }
                     }
                 }
             }
-            waitForSilence(after: 6)
+            if released { return cancel() }
+            if !held { waitForSilence(after: 6) }
         } catch {
             end()
             problem = t("The microphone could not be started.", "Das Mikrofon ließ sich nicht starten.")
@@ -136,6 +164,7 @@ import Speech
     }
 
     private func end() {
+        finishing = false
         silence?.cancel(); silence = nil
         if engine.isRunning { engine.stop() }
         engine.inputNode.removeTap(onBus: 0)

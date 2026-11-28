@@ -179,6 +179,15 @@ struct ChatScreen: View {
     @State private var draft = ""
     @State private var routineTask: ChatLine?
     @FocusState private var typing: Bool
+    /// Hold to talk, like a voice message: the finger is down, the recording is locked (slid up), the finger has
+    /// slid left far enough to throw it away.
+    @State private var holding = false
+    @State private var locked = false
+    @State private var drag = CGSize.zero
+    @State private var pressedAt = Date.distantPast
+    @State private var holdHint = false
+    private static let lockDistance: CGFloat = 70
+    private static let cancelDistance: CGFloat = 100
 
     var body: some View {
         NavigationStack {
@@ -250,13 +259,23 @@ struct ChatScreen: View {
         let empty = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         return HStack(alignment: .bottom, spacing: 10) {
             Group {
-                if voice.listening {
-                    HStack(spacing: 8) {
-                        Image(systemName: "waveform").foregroundStyle(Desk.accent).symbolEffect(.variableColor.iterative, isActive: true)
-                        Text(voice.heard.isEmpty ? t("Listening …", "Ich höre zu …") : voice.heard)
-                            .foregroundStyle(voice.heard.isEmpty ? Desk.dim : Desk.text).lineLimit(1...6)
-                        Spacer(minLength: 0)
+                if voice.listening || holding {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "waveform").foregroundStyle(Desk.accent).symbolEffect(.variableColor.iterative, isActive: voice.listening)
+                            Text(voice.heard.isEmpty ? t("Listening …", "Ich höre zu …") : voice.heard)
+                                .foregroundStyle(voice.heard.isEmpty ? Desk.dim : Desk.text).lineLimit(1...6)
+                            Spacer(minLength: 0)
+                        }
+                        if holding && !locked {
+                            Text(drag.width < -Self.cancelDistance / 2 ? t("Let go to discard", "Loslassen zum Verwerfen")
+                                                                      : t("‹ Slide to cancel · slide up to lock", "‹ Wischen zum Abbrechen · hoch zum Einrasten"))
+                                .font(.caption).foregroundStyle(drag.width < -Self.cancelDistance / 2 ? Desk.warning : Desk.dim)
+                        }
                     }
+                } else if holdHint {
+                    Text(t("Hold the microphone to talk", "Mikrofon zum Sprechen gedrückt halten")).foregroundStyle(Desk.dim)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
                     TextField(typeSize.isAccessibilitySize ? t("Message", "Nachricht") : t("Message \(store.coordinator)", "Nachricht an \(store.coordinator)"), text: $draft, axis: .vertical)
                         .lineLimit(1...6).focused($typing)
@@ -265,16 +284,20 @@ struct ChatScreen: View {
             .padding(.horizontal, 16).padding(.vertical, 11)
             .background(Desk.field, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
             .overlay { RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(voice.listening ? Desk.accent.opacity(0.6) : Desk.edge) }
-            if empty || voice.listening {
-                // Nothing typed: the button talks. Tap, speak, pause: the message goes out.
-                Button {
-                    if voice.listening { voice.stop() } else { typing = false; voice.start({ store.send($0) }, interrupted: { draft = $0 }) }
-                } label: {
-                    Image(systemName: voice.listening ? "stop.fill" : "mic.fill").font(.body.weight(.bold))
-                        .foregroundStyle(voice.listening ? Color.white : Desk.onPrimary)
-                        .frame(width: 40, height: 40).background(voice.listening ? Desk.accent : Desk.primary, in: Circle())
+            if locked && voice.listening {
+                // Locked: talk hands-free, then throw it away or send it.
+                Button { voice.cancel(); resetHold() } label: {
+                    Image(systemName: "trash").font(.body.weight(.semibold)).foregroundStyle(Desk.warning)
+                        .frame(width: 40, height: 40).background(Desk.field, in: Circle())
                 }
-                .accessibilityLabel(voice.listening ? t("Stop and send", "Stoppen und senden") : t("Talk", "Sprechen"))
+                .accessibilityLabel(t("Discard", "Verwerfen"))
+                Button { voice.release(); resetHold() } label: {
+                    Image(systemName: "arrow.up").font(.body.weight(.bold)).foregroundStyle(.white)
+                        .frame(width: 40, height: 40).background(Desk.accent, in: Circle())
+                }
+                .accessibilityLabel(t("Send", "Senden"))
+            } else if empty || voice.listening || holding {
+                micButton
             } else {
                 Button {
                     store.send(draft)
@@ -289,6 +312,79 @@ struct ChatScreen: View {
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
         .background(Desk.canvas)
+    }
+
+    /// Nothing typed: hold to talk, let go to send. Slide left to cancel, slide up to keep talking without holding.
+    private var micButton: some View {
+        let active = holding || voice.listening
+        return ZStack(alignment: .top) {
+            if holding && !locked {
+                // Where to slide to lock: fills as the finger moves up.
+                VStack(spacing: 4) {
+                    Image(systemName: drag.height < -Self.lockDistance / 2 ? "lock.fill" : "lock.open")
+                    Image(systemName: "chevron.up").font(.caption2)
+                }
+                .font(.footnote.weight(.semibold)).foregroundStyle(Desk.dim)
+                .frame(width: 40, height: 64).background(Desk.card, in: Capsule())
+                .offset(y: -78)
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
+            Image(systemName: "mic.fill").font(.body.weight(.bold))
+                .foregroundStyle(active ? Color.white : Desk.onPrimary)
+                .frame(width: 40, height: 40).background(active ? Desk.accent : Desk.primary, in: Circle())
+                .scaleEffect(holding ? 1.35 : 1)
+                .offset(x: holding ? min(0, drag.width) : 0, y: holding ? min(0, drag.height) : 0)
+        }
+        .frame(width: 40, height: 40)
+        .contentShape(Circle())
+        .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .local)
+            .onChanged { value in
+                if !holding {
+                    holding = true; locked = false; holdHint = false; pressedAt = Date()
+                    typing = false
+                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                    voice.start({ store.send($0) }, interrupted: { draft = $0 }, held: true)
+                }
+                guard !locked else { return }
+                drag = value.translation
+                if value.translation.height < -Self.lockDistance, abs(value.translation.width) < Self.cancelDistance / 2 {
+                    locked = true
+                    drag = .zero
+                    UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
+                }
+            }
+            .onEnded { value in
+                guard holding else { return }
+                holding = false
+                if locked { drag = .zero; return }
+                if value.translation.width < -Self.cancelDistance {
+                    voice.cancel()
+                    UINotificationFeedbackGenerator().notificationOccurred(.warning)
+                } else if Date().timeIntervalSince(pressedAt) < 0.35 {
+                    // Only a tap: show how it works instead of sending half a word.
+                    voice.cancel()
+                    holdHint = true
+                    Task { try? await Task.sleep(for: .seconds(2.5)); holdHint = false }
+                } else {
+                    voice.release()
+                }
+                resetHold()
+            })
+        .animation(.spring(response: 0.25, dampingFraction: 0.8), value: holding)
+        .animation(.interactiveSpring, value: drag)
+        // VoiceOver cannot hold and slide: a double tap starts, another one sends.
+        .accessibilityElement()
+        .accessibilityLabel(voice.listening ? t("Stop and send", "Stoppen und senden") : t("Talk", "Sprechen"))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction {
+            if voice.listening { voice.release() } else { voice.start({ store.send($0) }, interrupted: { draft = $0 }) }
+        }
+    }
+
+    private func resetHold() {
+        holding = false
+        locked = false
+        drag = .zero
     }
 }
 

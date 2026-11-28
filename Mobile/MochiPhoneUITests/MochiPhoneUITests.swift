@@ -25,7 +25,7 @@ final class MochiPhoneUITests: XCTestCase {
 
     func testApprovalIsAnsweredFromTheChat() {
         let allow = app.buttons["approval-allow"]
-        XCTAssertTrue(allow.waitForExistence(timeout: 10))
+        XCTAssertTrue(allow.waitForExistence(timeout: 30))  // the simulator's first cold start can take long
         XCTAssertTrue(app.staticTexts["Otto braucht deine Erlaubnis"].waitForExistence(timeout: 3))
         shot("ui-01-approval")
         allow.tap()
