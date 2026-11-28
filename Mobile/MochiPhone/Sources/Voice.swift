@@ -10,6 +10,11 @@ import Speech
     @Published private(set) var listening = false
     /// What has been understood so far, shown live in the input field.
     @Published private(set) var heard = ""
+    /// The microphone's loudness, newest last (0…1), for the waveform while recording.
+    @Published private(set) var levels = [Double]()
+    /// When the current recording began, for its timer.
+    @Published private(set) var startedAt: Date?
+    static let levelCount = 36
     @Published private(set) var problem: String?
 
     private let engine = AVAudioEngine()
@@ -126,11 +131,17 @@ import Speech
             request.addsPunctuation = true
             let input = engine.inputNode
             input.removeTap(onBus: 0)
-            input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { buffer, _ in request.append(buffer) }
+            input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { buffer, _ in
+                request.append(buffer)
+                let level = Self.level(of: buffer)
+                Task { @MainActor in Voice.shared.add(level: level) }
+            }
             engine.prepare()
             try engine.start()
             self.request = request
             heard = ""
+            levels = Array(repeating: 0, count: Self.levelCount)
+            startedAt = Date()
             listening = true
             task = recognizer.recognitionTask(with: request) { [weak self] result, error in
                 Task { @MainActor in
@@ -172,6 +183,23 @@ import Speech
         task?.cancel(); task = nil
         listening = false
         heard = ""
+        startedAt = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+
+    private func add(level: Double) {
+        guard listening, !finishing else { return }
+        levels.append(level)
+        if levels.count > Self.levelCount { levels.removeFirst(levels.count - Self.levelCount) }
+    }
+
+    /// Loudness of one buffer from 0 to 1 (RMS on a decibel scale, so quiet speech still shows).
+    nonisolated static func level(of buffer: AVAudioPCMBuffer) -> Double {
+        guard let channel = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return 0 }
+        var sum: Float = 0
+        for index in 0..<Int(buffer.frameLength) { sum += channel[index] * channel[index] }
+        let rms = sqrt(sum / Float(buffer.frameLength))
+        let decibels = 20 * log10(max(rms, 0.000_01))
+        return Double(min(1, max(0, (decibels + 55) / 45)))
     }
 }

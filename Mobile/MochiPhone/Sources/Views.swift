@@ -260,19 +260,7 @@ struct ChatScreen: View {
         return HStack(alignment: .bottom, spacing: 10) {
             Group {
                 if voice.listening || holding {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 8) {
-                            Image(systemName: "waveform").foregroundStyle(Desk.accent).symbolEffect(.variableColor.iterative, isActive: voice.listening)
-                            Text(voice.heard.isEmpty ? t("Listening …", "Ich höre zu …") : voice.heard)
-                                .foregroundStyle(voice.heard.isEmpty ? Desk.dim : Desk.text).lineLimit(1...6)
-                            Spacer(minLength: 0)
-                        }
-                        if holding && !locked {
-                            Text(drag.width < -Self.cancelDistance / 2 ? t("Let go to discard", "Loslassen zum Verwerfen")
-                                                                      : t("‹ Slide to cancel · slide up to lock", "‹ Wischen zum Abbrechen · hoch zum Einrasten"))
-                                .font(.caption).foregroundStyle(drag.width < -Self.cancelDistance / 2 ? Desk.warning : Desk.dim)
-                        }
-                    }
+                    RecordingBar(voice: voice, locked: locked, discarding: drag.width < -Self.cancelDistance / 2)
                 } else if holdHint {
                     Text(t("Hold the microphone to talk", "Mikrofon zum Sprechen gedrückt halten")).foregroundStyle(Desk.dim)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -385,6 +373,52 @@ struct ChatScreen: View {
         holding = false
         locked = false
         drag = .zero
+    }
+}
+
+/// The input line while recording, like a voice message: one fixed line with a pulsing dot and the time, then
+/// the hint to slide (while held) or the live waveform (once locked). The words show up as the sent message.
+struct RecordingBar: View {
+    @ObservedObject var voice: Voice
+    let locked: Bool
+    let discarding: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.5)) { context in
+            HStack(spacing: 10) {
+                Circle().fill(Color.red).frame(width: 9, height: 9)
+                    .opacity(reduceMotion || Int(context.date.timeIntervalSinceReferenceDate * 2) % 2 == 0 ? 1 : 0.25)
+                Text(elapsed(at: context.date)).font(.body.monospacedDigit()).foregroundStyle(Desk.text)
+                if locked {
+                    waveform
+                } else {
+                    Spacer(minLength: 0)
+                    Label(discarding ? t("Let go to discard", "Loslassen zum Verwerfen") : t("Slide to cancel", "Wischen zum Abbrechen"),
+                          systemImage: discarding ? "trash" : "chevron.left")
+                        .font(.subheadline).foregroundStyle(discarding ? Desk.warning : Desk.dim).lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+        .frame(height: 22)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(t("Recording", "Aufnahme läuft"))
+    }
+
+    private var waveform: some View {
+        HStack(alignment: .center, spacing: 2) {
+            ForEach(Array(voice.levels.enumerated()), id: \.offset) { _, level in
+                Capsule().fill(Desk.accent.opacity(0.85)).frame(width: 3, height: max(3, 20 * level))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .animation(.linear(duration: 0.08), value: voice.levels)
+    }
+
+    private func elapsed(at now: Date) -> String {
+        let seconds = Int(now.timeIntervalSince(voice.startedAt ?? now))
+        return String(format: "%d:%02d", seconds / 60, seconds % 60)
     }
 }
 
