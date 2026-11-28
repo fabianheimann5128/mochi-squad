@@ -23,6 +23,13 @@
 			remoteGlobalIDString = AA0000000000000000000602;
 			remoteInfo = MochiWidget;
 		};
+		AA0000000000000000000A02 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = AA0000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = AA0000000000000000000601;
+			remoteInfo = MochiPhone;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -48,12 +55,14 @@
 		AA0000000000000000000206 /* MochiWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = MochiWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		AA0000000000000000000207 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		AA0000000000000000000208 /* MochiWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = MochiWidget.entitlements; sourceTree = "<group>"; };
+		AA0000000000000000000209 /* MochiPhoneUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MochiPhoneUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		AA0000000000000000000301 /* Sources */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Sources; sourceTree = "<group>"; };
 		AA0000000000000000000302 /* Sources */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Sources; sourceTree = "<group>"; };
 		AA0000000000000000000303 /* Shared */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Shared; sourceTree = "<group>"; };
+		AA0000000000000000000304 /* MochiPhoneUITests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = MochiPhoneUITests; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -81,6 +90,7 @@
 			children = (
 				AA0000000000000000000502 /* MochiPhone */,
 				AA0000000000000000000505 /* MochiWidget */,
+				AA0000000000000000000304 /* MochiPhoneUITests */,
 				AA0000000000000000000303 /* Shared */,
 				AA0000000000000000000503 /* Shared */,
 				AA0000000000000000000504 /* Products */,
@@ -111,6 +121,7 @@
 			children = (
 				AA0000000000000000000205 /* Mochi.app */,
 				AA0000000000000000000206 /* MochiWidget.appex */,
+				AA0000000000000000000209 /* MochiPhoneUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -177,6 +188,25 @@
 			productReference = AA0000000000000000000206 /* MochiWidget.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		AA0000000000000000000603 /* MochiPhoneUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AA0000000000000000000804 /* Build configuration list for PBXNativeTarget "MochiPhoneUITests" */;
+			buildPhases = (
+				AA0000000000000000000705 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				AA0000000000000000000B02 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				AA0000000000000000000304 /* MochiPhoneUITests */,
+			);
+			name = MochiPhoneUITests;
+			productName = MochiPhoneUITests;
+			productReference = AA0000000000000000000209 /* MochiPhoneUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -207,6 +237,7 @@
 			targets = (
 				AA0000000000000000000601 /* MochiPhone */,
 				AA0000000000000000000602 /* MochiWidget */,
+				AA0000000000000000000603 /* MochiPhoneUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -239,6 +270,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		AA0000000000000000000705 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -246,6 +284,11 @@
 			isa = PBXTargetDependency;
 			target = AA0000000000000000000602 /* MochiWidget */;
 			targetProxy = AA0000000000000000000A01 /* PBXContainerItemProxy */;
+		};
+		AA0000000000000000000B02 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = AA0000000000000000000601 /* MochiPhone */;
+			targetProxy = AA0000000000000000000A02 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -386,6 +429,34 @@
 			};
 			name = Release;
 		};
+		AA0000000000000000000841 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 8FST57UDG8;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.mochisquad.phone.uitests;
+				PRODUCT_NAME = MochiPhoneUITests;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = MochiPhone;
+			};
+			name = Debug;
+		};
+		AA0000000000000000000842 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 8FST57UDG8;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.mochisquad.phone.uitests;
+				PRODUCT_NAME = MochiPhoneUITests;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = MochiPhone;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -412,6 +483,15 @@
 			buildConfigurations = (
 				AA0000000000000000000831 /* Debug */,
 				AA0000000000000000000832 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AA0000000000000000000804 /* Build configuration list for PBXNativeTarget "MochiPhoneUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AA0000000000000000000841 /* Debug */,
+				AA0000000000000000000842 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

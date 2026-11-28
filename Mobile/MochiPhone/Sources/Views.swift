@@ -402,6 +402,7 @@ struct ApprovalCard: View {
                     .background(primary ? Desk.primary : Desk.field, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
                 .buttonStyle(.plain).disabled(sending != nil)
+                .accessibilityIdentifier("approval-\(option.allow == true ? "allow" : option.allow == false ? "deny" : option.key)")
             }
         }
         .padding(16)
@@ -450,7 +451,7 @@ struct RoutineSheet: View {
                            "\(store.coordinator) erledigt das zu dieser Zeit auf deinem Mac, auch wenn Mochi Squad geschlossen ist. Das Ergebnis kommt hierher."))
                 }
             }
-            .navigationTitle(t("Save as routine", "Als Routine speichern")).inlineTitle()
+            .navigationTitle(t("New routine", "Neue Routine")).inlineTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(t("Cancel", "Abbrechen")) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
