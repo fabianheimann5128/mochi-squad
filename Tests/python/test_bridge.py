@@ -112,6 +112,9 @@ class BridgeTests(unittest.TestCase):
         names = {t["name"] for t in reply["result"]["tools"]}
         self.assertIn("start_named_agent", names)
         self.assertNotIn("start_agent", names)
+        self.assertTrue({"create_agent", "list_models"} <= names)
+        create = next(t for t in reply["result"]["tools"] if t["name"] == "create_agent")
+        self.assertEqual(set(create["inputSchema"]["required"]), {"project", "name", "job", "instructions", "model", "access"})
 
     def test_rejects_wrong_token_origin_and_host(self):
         call = {"jsonrpc": "2.0", "id": 1, "method": "ping"}

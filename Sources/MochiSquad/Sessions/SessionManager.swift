@@ -630,6 +630,15 @@ import Foundation
             return ["projects": settings.projects.map { ["path": $0.path, "name": $0.lastPathComponent] }]
         case "overview":
             return ["projects": settings.projects.map(overview)]
+        case "list_models":
+            var programs: [[String: Any]] = [["program": Provider.claude.title, "default": ClaudeModels.standard,
+                                              "models": ClaudeModels.all.map { ["id": $0.id, "name": $0.label] }]]
+            let codex = CodexCatalog.models()
+            if !codex.isEmpty {
+                programs.append(["program": Provider.codex.title, "default": Provider.codex.defaultModel(),
+                                 "models": codex.map { ["id": $0.slug, "name": $0.display_name ?? $0.slug] }])
+            }
+            return ["programs": programs]
         case "list_jobs":
             return ["jobs": sessions.map { s -> [String: String] in
                 ["id": s.id.uuidString, "agent": agents.agent(s.agentID)?.name ?? "", "project": s.project.path,
@@ -662,6 +671,8 @@ import Foundation
             case .delivered(let s), .queued(let s), .started(let s): return ["session": s.id.uuidString, "state": s.isRunning ? "running" : "starting"]
             case .failed(let reason): return ["error": reason]
             }
+        case "create_agent":
+            return createAgent(args, in: project, by: lead)
         case "list_chats", "read_chat":
             guard let rows = try? await PythonTool.run("history", ["list", project.path], as: [ChatEntry].self) else {
                 return ["error": "The histories cannot be read."]
@@ -675,6 +686,50 @@ import Foundation
         default:
             return ["error": "Unknown tool."]
         }
+    }
+
+    /// Agents the coordinators created lately, against a coordinator that keeps creating.
+    private var created = [Date]()
+    static let createLimit = 5
+    static let teamSizeLimit = 20
+
+    /// A new agent on the coordinator's word: never with full access or computer use, those stay the user's decision.
+    private func createAgent(_ args: [String: String], in project: URL, by lead: Agent) -> [String: Any] {
+        let clean = { (key: String, limit: Int) in String((args[key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(limit)) }
+        let name = clean("name", 30), job = clean("job", 60), instructions = clean("instructions", 2000)
+        let everyone = agents.agents(in: project)
+        guard !name.isEmpty, name.rangeOfCharacter(from: CharacterSet(charactersIn: "@:\n")) == nil else {
+            return ["error": "Give the agent a short name without @ or colons."]
+        }
+        guard !everyone.contains(where: { $0.name.compare(name, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }) else {
+            return ["error": "\(name) already exists in this project. Pick another name."]
+        }
+        guard everyone.count < Self.teamSizeLimit else { return ["error": "This project already has \(Self.teamSizeLimit) agents."] }
+        guard let access = Agent.Access(rawValue: args["access"] ?? ""), access != .full else {
+            return ["error": "Access must be 'edit' or 'read'. Full access is only given by \(settings.value.owner) in the app."]
+        }
+        created = created.filter { Date().timeIntervalSince($0) < 3600 }
+        guard created.count < Self.createLimit else { return ["error": "At most \(Self.createLimit) new agents per hour."] }
+        var agent = Agent(name: name, job: job, project: project.path)
+        agent.instructions = instructions
+        let model = args["model"] ?? "default"
+        if model == "default" || ClaudeModels.all.contains(where: { $0.id == model }) {
+            agent.provider = .claude
+            agent.model = model == "default" ? ClaudeModels.standard : model
+        } else if CodexCatalog.models().contains(where: { $0.slug == model }) {
+            agent.provider = .codex
+            agent.model = model
+        } else {
+            return ["error": "Unknown model. Use an id from list_models or 'default'."]
+        }
+        agent.access = access
+        agents.save(agent)
+        created.append(Date())
+        team.notice(t("🧩 \(lead.name) created \(name) (\(agent.modelLabel), \(access.title)). You can change everything in the agent's settings.",
+                      "🧩 \(lead.name) hat \(name) angelegt (\(agent.modelLabel), \(access.title)). Ändern kannst du alles in den Einstellungen des Agenten."),
+                    project: project.path)
+        if let saved = agents.agent(agent.id) { introduce(saved) }
+        return ["created": ["id": agent.id.uuidString, "name": name, "project": project.path, "model": agent.model, "access": access.rawValue]]
     }
 
     private func overview(_ project: URL) -> [String: Any] {

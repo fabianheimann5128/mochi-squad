@@ -212,7 +212,10 @@ def coordinator_brief(owner, can_edit=False):
             f"hand out work. With the tools of the server \"{TOOL_SERVER}\" you see all projects and agents (overview, "
             "list_agents), running sessions (list_jobs) and histories (list_chats, read_chat) and you give agents tasks "
             "(start_named_agent). Answer questions about the state of things from these tools. If no fitting agent exists "
-            f"for a task yet, suggest that {owner} creates one." + ("" if can_edit else " You only read files."))
+            f"for a task yet, offer to create one; when {owner} wants it, ask briefly for whatever is missing (name, role, "
+            "model from list_models) and create it with create_agent in the right project. Several projects are separate "
+            f"squads ({owner} may call them \"Team Website\" or similar): match such names to list_projects."
+            + ("" if can_edit else " You only read files."))
 
 
 def build_prompt(spec):

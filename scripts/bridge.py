@@ -39,6 +39,13 @@ TOOLS = dict([
     tool("list_agents", "List the named agents of one project.", PROJECT),
     tool("start_named_agent", "Give a named agent an assignment. It continues its open session or starts a new one.",
          PROJECT, ("agent", "Agent id from list_agents."), ("task", "The assignment, written for the agent.")),
+    tool("list_models", "List the models a new agent can run on, per program, with their ids."),
+    tool("create_agent", "Create a new named agent in a project, when the user asks for one. Ask the user first for "
+         "anything unclear (name, role, model). The agent may read or edit inside the project; full access and computer "
+         "use stay with the user. It introduces itself in the team chat.",
+         PROJECT, ("name", "Short first name, unique in the project."), ("job", "Role in a few words, e.g. 'Copywriter'."),
+         ("instructions", "What the agent takes care of and how it works, written for the agent."),
+         ("model", "Model id from list_models, or 'default'."), ("access", "'edit' (may change files in the project) or 'read'.")),
     tool("list_jobs", "List live agent sessions with their state."),
     tool("list_chats", "List saved chats of a project.", PROJECT),
     tool("read_chat", "Read the recent messages of a saved chat.", PROJECT, ("chat", "Chat id from list_chats.")),
