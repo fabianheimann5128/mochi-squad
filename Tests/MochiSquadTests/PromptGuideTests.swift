@@ -148,3 +148,20 @@ import Testing
         #expect(TranscriptStore.personal(lines, inTeamRound: false).shown.map(\.id) == [2])
     }
 }
+
+@Suite struct ActivityTests {
+    @Test func theNewestStepInPlainWords() {
+        let claude = [
+            #"{"type":"assistant","message":{"content":[{"type":"text","text":"Ich schaue mir das an."}]}}"#,
+            #"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"/x/README.md"}}]}}"#,
+            #"{"type":"user","message":{"content":[{"type":"tool_result","content":"…"}]}}"#,
+        ]
+        #expect(Activity.describe(lines: claude) == t("Reads README.md", "Liest README.md"))
+        let command = [#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"npm test"}}]}}"#]
+        #expect(Activity.describe(lines: command) == t("Runs: npm test", "Führt aus: npm test"))
+        let codex = [#"{"type":"response_item","payload":{"type":"function_call","name":"shell","arguments":"{\"command\":[\"git\",\"status\"]}"}}"#]
+        #expect(Activity.describe(lines: codex) == t("Runs: git status", "Führt aus: git status"))
+        #expect(Activity.tool("mcp__mochi__create_agent", input: [:]) == t("Hires a new agent", "Stellt einen neuen Agenten an"))
+        #expect(Activity.describe(lines: ["not json", ""]) == nil)
+    }
+}

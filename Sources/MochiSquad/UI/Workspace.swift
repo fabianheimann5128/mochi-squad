@@ -65,9 +65,15 @@ struct Workspace: View {
             let width = geometry.size.width
             let list = showRail && width >= Self.listFrom
             HStack(spacing: 0) {
-                IconRail(project: current, selection: $nav.selection, showProcesses: $showProcesses, showsAgents: !list,
+                IconRail(project: current, selection: $nav.selection, showProcesses: $showProcesses,
                          newAgent: newAgent, openSettings: { nav.showSettings = true }, openConnectors: { showConnectors = true },
                          openSkills: { showSkills = true }, openMemory: { showMemory = true })
+                if !list {
+                    // The chat list is folded away: the Mochis move into a strip of their own beside the rail.
+                    Rectangle().fill(Desk.rule).frame(width: 1)
+                    AgentStrip(project: current, selection: $nav.selection, showProcesses: $showProcesses,
+                               showList: width >= Self.listFrom ? { withAnimation(.easeInOut(duration: 0.2)) { showRail = true } } : nil)
+                }
                 if list {
                     Sidebar(project: current, selection: $nav.selection, showProcesses: $showProcesses,
                             chooseProject: choose, addProject: addProject, removeProject: removeProject, newAgent: newAgent,
@@ -170,6 +176,8 @@ struct Workspace: View {
         let panel = Binding(get: { wide ? showPanel : narrowPanel }, set: { if wide { showPanel = $0 } else { narrowPanel = $0 } })
         if showProcesses {
             ProcessesView(project: current, back: { showProcesses = false }) { session in
+                // A Mochi of another squad: that squad opens first.
+                if session.project != current, settings.projects.contains(session.project) { nav.project = session.project }
                 nav.selection = .agent(session.agentID); showProcesses = false
             }
         } else {

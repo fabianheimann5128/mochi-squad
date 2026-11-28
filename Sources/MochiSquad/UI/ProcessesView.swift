@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// All running sessions at a glance, across all projects.
+/// What every Mochi is doing right now, across all squads: who waits for you first, then who works, then the rest.
+/// Each row says in plain words what the agent is doing at this moment and what it was asked to do.
 struct ProcessesView: View {
     let project: URL
     /// Leaves the view for the chat that was open before.
@@ -9,27 +10,44 @@ struct ProcessesView: View {
     @EnvironmentObject private var agents: AgentStore
     @EnvironmentObject private var manager: SessionManager
 
+    enum State: Int { case waiting, working, ready, ended }
+
+    static func state(of session: AgentSession) -> State {
+        if !session.isRunning { return .ended }
+        if session.prompt != nil || session.needsLogin { return .waiting }
+        return session.working ? .working : .ready
+    }
+
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 12) {
-                    Button(action: back) {
-                        Image(systemName: "chevron.left").font(.system(size: 13, weight: .semibold)).foregroundStyle(Desk.dim)
-                            .frame(width: 32, height: 32).background(Desk.card, in: Circle()).overlay { Circle().strokeBorder(Desk.edge) }
-                            .contentShape(Circle())
-                    }.buttonStyle(.press).keyboardShortcut(.cancelAction).help(t("Back to the chat", "Zurück zum Chat")).accessibilityLabel(t("Back to the chat", "Zurück zum Chat"))
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text(t("Processes", "Prozesse")).font(.system(size: 22, weight: .semibold))
-                }.padding(.top, 40).padding(.bottom, 6)
+                    let working = manager.sessions.filter { Self.state(of: $0) == .working }.count
+                    if working > 0 {
+                        Text(t("\(working) working", "\(working) arbeiten")).font(.system(size: 13)).foregroundStyle(Desk.dim)
+                    }
+                    Spacer()
+                    Button(t("Done", "Fertig"), action: back).buttonStyle(.primaryPill).keyboardShortcut(.cancelAction)
+                }
+                .padding(.top, 40)
+                Text(t("What your Mochi squad is working on right now.", "Woran dein Mochi-Squad gerade arbeitet."))
+                    .explanation(13).padding(.bottom, 10)
                 if manager.sessions.isEmpty {
                     VStack(spacing: 10) {
                         Image(systemName: "moon.zzz").font(.system(size: 34, weight: .light)).foregroundStyle(Desk.dim)
-                        Text(t("Nothing is running right now", "Gerade läuft nichts")).font(.system(size: 17, weight: .semibold))
-                        Text(t("As soon as an agent works on a task, it shows up here.", "Sobald ein Agent einen Auftrag bearbeitet, erscheint er hier.")).font(.system(size: 13.5)).foregroundStyle(Desk.dim)
+                        Text(t("Everyone is free right now", "Gerade sind alle frei")).font(.system(size: 17, weight: .semibold))
+                        Text(t("As soon as a Mochi works on a task, you see it here.", "Sobald ein Mochi an etwas arbeitet, siehst du es hier."))
+                            .font(.system(size: 13.5)).foregroundStyle(Desk.dim)
                     }.frame(maxWidth: .infinity).padding(.vertical, 70)
                 }
-                ForEach(manager.sessions.reversed()) { session in
+                ForEach(manager.sessions.sorted { a, b in
+                    let (x, y) = (Self.state(of: a).rawValue, Self.state(of: b).rawValue)
+                    return x == y ? a.started > b.started : x < y
+                }) { session in
                     if let agent = agents.agent(session.agentID) {
-                        Row(agent: agent, session: session, sameProject: session.project == project, open: { open(session) }, stop: { manager.close(session) })
+                        Row(agent: agent, session: session, otherSquad: session.project == project ? nil : session.project.lastPathComponent,
+                            open: { open(session) }, stop: { manager.close(session) })
                     }
                 }
             }.frame(maxWidth: 860, alignment: .leading).padding(.horizontal, 24).padding(.bottom, 28).frame(maxWidth: .infinity)
@@ -39,26 +57,87 @@ struct ProcessesView: View {
     private struct Row: View {
         let agent: Agent
         @ObservedObject var session: AgentSession
-        let sameProject: Bool
+        let otherSquad: String?
         let open: () -> Void
         let stop: () -> Void
+        @State private var hovered = false
 
         var body: some View {
-            HStack(spacing: 14) {
-                MochiAvatar(key: agent.avatar, size: 40, working: session.working)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(agent.name + " · " + agent.jobTitle + (sameProject ? "" : " · " + session.project.lastPathComponent))
-                        .font(.system(size: 15, weight: .medium)).lineLimit(1)
-                    Text(session.task.replacingOccurrences(of: "\n", with: " ")).font(.system(size: 13)).foregroundStyle(Desk.dim).lineLimit(1)
+            let state = ProcessesView.state(of: session)
+            HStack(alignment: .top, spacing: 14) {
+                MochiAvatar(key: agent.avatar, size: 44, working: state == .working)
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 8) {
+                        Text(agent.name).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                        Text(agent.jobTitle).font(.system(size: 13)).foregroundStyle(Desk.dim).lineLimit(1)
+                        if let otherSquad {
+                            Text(otherSquad).font(.system(size: 11.5, weight: .medium)).foregroundStyle(Desk.dim)
+                                .padding(.horizontal, 7).frame(height: 18).background(Desk.pillSelected.opacity(0.6), in: Capsule())
+                        }
+                        chip(state)
+                    }
+                    // What it does at this very moment, read live from its history.
+                    TimelineView(.periodic(from: .now, by: 2)) { _ in
+                        Text(now(state)).font(.system(size: 13.5)).foregroundStyle(state == .waiting ? Desk.warning : Desk.text)
+                            .lineLimit(1)
+                    }
+                    if !session.task.isEmpty, !RelayedMessage.isTeam(session.task), !session.task.hasPrefix(RelayedMessage.appPrefix) {
+                        Text(t("Task: ", "Auftrag: ") + session.task.replacingOccurrences(of: "\n", with: " "))
+                            .font(.system(size: 12)).foregroundStyle(Desk.faint).lineLimit(1)
+                    }
                 }
                 Spacer(minLength: 10)
-                TimelineView(.periodic(from: session.started, by: 1)) { moment in
-                    Text(session.isRunning ? clock(moment.date.timeIntervalSince(session.started)) : session.status)
-                        .font(.system(size: 14).monospacedDigit()).foregroundStyle(session.prompt != nil ? Desk.warning : Desk.dim)
+                VStack(alignment: .trailing, spacing: 8) {
+                    TimelineView(.periodic(from: session.started, by: 1)) { moment in
+                        Text(session.isRunning ? clock(moment.date.timeIntervalSince(session.started)) : session.status)
+                            .font(.system(size: 13).monospacedDigit()).foregroundStyle(Desk.dim)
+                    }
+                    HStack(spacing: 6) {
+                        Button(state == .waiting ? t("Answer", "Antworten") : t("Open chat", "Chat öffnen"), action: open)
+                            .buttonStyle(state == .waiting ? .primaryPill : .pill)
+                        Button(action: stop) { Image(systemName: session.isRunning ? "stop.fill" : "xmark") }.buttonStyle(.pill)
+                            .help(session.isRunning ? t("Stop \(agent.name)", "\(agent.name) anhalten") : t("Remove from the list", "Aus der Liste nehmen"))
+                            .accessibilityLabel(session.isRunning ? t("Stop \(agent.name)", "\(agent.name) anhalten") : t("Remove from the list", "Aus der Liste nehmen"))
+                    }
                 }
-                if sameProject { Button(t("Open", "Öffnen"), action: open).buttonStyle(.pill) }
-                Button(action: stop) { Image(systemName: "xmark") }.buttonStyle(.pill).help(session.isRunning ? t("End session", "Sitzung beenden") : t("Close", "Schließen"))
-            }.padding(.horizontal, 16).frame(height: 66).background(Desk.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
+            .padding(16)
+            .background(Desk.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(state == .waiting ? Desk.warning.opacity(0.4) : hovered ? Desk.edge : .clear)
+            }
+            .onHover { hovered = $0 }
+            .opacity(state == .ended ? 0.7 : 1)
+        }
+
+        private func now(_ state: ProcessesView.State) -> String {
+            switch state {
+            case .waiting:
+                return session.needsLogin ? t("Waits for your sign-in", "Wartet auf deine Anmeldung")
+                    : t("Waits for your answer to a question", "Wartet auf deine Antwort auf eine Frage")
+            case .ended: return t("Finished", "Fertig")
+            case .ready, .working:
+                let step = Activity.describe(historyPath: session.usage.historyPath)
+                if state == .ready { return step.map { t("Last: ", "Zuletzt: ") + $0 } ?? t("Ready for the next task", "Bereit für den nächsten Auftrag") }
+                return step ?? t("Getting started …", "Legt los …")
+            }
+        }
+
+        private func chip(_ state: ProcessesView.State) -> some View {
+            let (title, color): (String, Color) = {
+                switch state {
+                case .waiting: return (t("waits for you", "wartet auf dich"), Desk.warning)
+                case .working: return (t("working", "arbeitet"), Desk.success)
+                case .ready: return (t("ready", "bereit"), Desk.dim)
+                case .ended: return (t("ended", "beendet"), Desk.faint)
+                }
+            }()
+            return HStack(spacing: 5) {
+                Circle().fill(color).frame(width: 6, height: 6)
+                Text(title).font(.system(size: 11.5, weight: .medium)).foregroundStyle(color)
+            }
+            .padding(.horizontal, 8).frame(height: 20).background(color.opacity(0.12), in: Capsule())
         }
     }
 }

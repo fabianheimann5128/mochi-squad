@@ -2,14 +2,13 @@ import SwiftUI
 
 /// Narrow bar on the far left with round buttons. Top: new agent, processes, connectors, skills, memory.
 /// Bottom: plan usage, what's new, suggest a feature, report a bug, and the user's initial for the settings.
-/// While the chat list is hidden, the middle shows the agents so every chat stays one click away.
+/// It holds functions only; while the chat list is hidden, the agents get a strip of their own beside it (AgentStrip).
 struct IconRail: View {
     static let width: CGFloat = 76
 
     let project: URL
     @Binding var selection: Selection?
     @Binding var showProcesses: Bool
-    let showsAgents: Bool
     let newAgent: () -> Void
     let openSettings: () -> Void
     let openConnectors: () -> Void
@@ -20,8 +19,6 @@ struct IconRail: View {
     @EnvironmentObject private var agents: AgentStore
     @EnvironmentObject private var manager: SessionManager
     @State private var showNews = false
-
-    private var members: [Agent] { agents.agents(in: project) }
 
     var body: some View {
         VStack(spacing: 10) {
@@ -47,29 +44,7 @@ struct IconRail: View {
             RailButton(label: t("Mochi Memory: what your agents remember", "Mochi Memory: was deine Agenten wissen"), action: openMemory) {
                 Image(systemName: "brain")
             }.tourAnchor(.memory)
-            if showsAgents {
-                Rectangle().fill(Desk.rule).frame(width: 28, height: 1).padding(.vertical, 2)
-                ScrollView(showsIndicators: false) {
-                    VStack(spacing: 8) {
-                        if members.count > 1 {
-                            Button { selection = .team; showProcesses = false } label: {
-                                // The three Mochis sit inside one round tile, like the single avatars below, so the ring fits around them.
-                                GroupAvatar(keys: members.prefix(3).map(\.avatar), size: 40, round: true).scaleEffect(0.74)
-                                    .frame(width: 40, height: 40).background(Desk.card, in: Circle()).clipShape(Circle())
-                                    .avatarRing(selection == .team && !showProcesses)
-                            }.buttonStyle(.press).help("Squad").accessibilityLabel("Squad")
-                        }
-                        ForEach(members) { agent in
-                            Button { selection = .agent(agent.id); showProcesses = false } label: {
-                                MochiAvatar(key: agent.avatar, size: 40, round: true).avatarRing(selection == .agent(agent.id) && !showProcesses)
-                            }.buttonStyle(.press).help(agent.name + " · " + agent.jobTitle).accessibilityLabel(agent.name)
-                                .modifier(TourMark(step: agent.isCoordinator ? .coordinator : nil))
-                        }
-                    }.padding(.vertical, 2)
-                }
-            } else {
-                Spacer(minLength: 0)
-            }
+            Spacer(minLength: 0)
             UsageGauge().tourAnchor(.usage)
             RailButton(label: t("What's new?", "Was ist neu?"), action: { showNews = true }) { RocketGlyph().frame(width: 17, height: 17) }
             RailButton(label: t("Suggest a feature", "Funktion vorschlagen"), action: { NSWorkspace.shared.open(Feedback.url(.idea)) }) {
@@ -86,6 +61,53 @@ struct IconRail: View {
         .padding(.top, 52).padding(.bottom, 14)
         .frame(width: Self.width).frame(maxHeight: .infinity).background(Desk.canvas)
         .sheet(isPresented: $showNews) { WhatsNew().dialogStyle() }
+    }
+}
+
+/// While the chat list is hidden: the squad and its Mochis as a strip of avatars beside the icon rail, so every chat
+/// stays one click away without crowding the rail's functions. The arrow at the top brings the chat list back.
+struct AgentStrip: View {
+    static let width: CGFloat = 64
+
+    let project: URL
+    @Binding var selection: Selection?
+    @Binding var showProcesses: Bool
+    /// Nil while the window is too narrow for the chat list.
+    let showList: (() -> Void)?
+    @EnvironmentObject private var agents: AgentStore
+
+    private var members: [Agent] { agents.agents(in: project) }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            if let showList {
+                Button(action: showList) {
+                    Image(systemName: "sidebar.left").font(.system(size: 13, weight: .medium)).foregroundStyle(Desk.dim)
+                        .frame(width: 32, height: 32).contentShape(Rectangle())
+                }.buttonStyle(.press).help(t("Show chat list", "Chatliste einblenden")).accessibilityLabel(t("Show chat list", "Chatliste einblenden"))
+            }
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 10) {
+                    if members.count > 1 {
+                        Button { selection = .team; showProcesses = false } label: {
+                            // The three Mochis sit inside one round tile, like the single avatars below, so the ring fits around them.
+                            GroupAvatar(keys: members.prefix(3).map(\.avatar), size: 40, round: true).scaleEffect(0.74)
+                                .frame(width: 40, height: 40).background(Desk.card, in: Circle()).clipShape(Circle())
+                                .avatarRing(selection == .team && !showProcesses)
+                        }.buttonStyle(.press).help("Squad").accessibilityLabel("Squad")
+                        Rectangle().fill(Desk.rule).frame(width: 24, height: 1)
+                    }
+                    ForEach(members) { agent in
+                        Button { selection = .agent(agent.id); showProcesses = false } label: {
+                            MochiAvatar(key: agent.avatar, size: 40, round: true).avatarRing(selection == .agent(agent.id) && !showProcesses)
+                        }.buttonStyle(.press).help(agent.name + " · " + agent.jobTitle).accessibilityLabel(agent.name)
+                            .modifier(TourMark(step: agent.isCoordinator ? .coordinator : nil))
+                    }
+                }.padding(.vertical, 4)
+            }
+        }
+        .padding(.top, 48).padding(.bottom, 14)
+        .frame(width: Self.width).frame(maxHeight: .infinity).background(Desk.canvas)
     }
 }
 
