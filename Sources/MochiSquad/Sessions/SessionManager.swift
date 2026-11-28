@@ -72,6 +72,9 @@ import Foundation
 
     @discardableResult
     func launch(_ agent: Agent, task: String, parentChat: String? = nil) throws -> AgentSession {
+        var agent = agent
+        // Only a plan of the agent's own program; anything else starts with the regular sign-in.
+        if let id = agent.account, !settings.accounts(for: agent.provider).contains(where: { $0.id == id }) { agent.account = nil }
         let project = URL(fileURLWithPath: agent.project, isDirectory: true)
         guard FileManager.default.fileExists(atPath: project.path) else { throw SessionError.projectMissing }
         guard runningCount < Self.maxRunning else { throw SessionError.tooMany }
@@ -234,7 +237,7 @@ import Foundation
         compacting.insert(agent.id)
         defer { compacting.remove(agent.id) }
         struct Result: Decodable { let summary: String?; let error: String?; let revision: String? }
-        let args = [format.rawValue, provider.rawValue, journal, provider == .codex ? (account ?? "") : "", provider == .codex ? model : ""]
+        let args = [format.rawValue, provider.rawValue, journal, account ?? "", provider == .codex ? model : ""]
         guard let result = try? await PythonTool.run("compact", args, as: Result.self) else {
             return t("The summary could not be made.", "Die Zusammenfassung ließ sich nicht erstellen.")
         }

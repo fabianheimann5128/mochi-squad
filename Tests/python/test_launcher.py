@@ -404,15 +404,41 @@ class ArgumentTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 common.account_home(bad)
 
-    def test_spec_accepts_accounts_only_for_codex(self):
+    def test_spec_accepts_valid_accounts_for_both_programs(self):
         def spec(provider, account):
             return launcher.validate_spec({"provider": provider, "project": self.dir.name, "task": "x", "account": account,
                                            "sessionId": str(uuid.uuid4()), "owner": "Alex", "agent": {"name": "Otto"}})
         self.assertEqual(spec("codex", "work-1a2b")["account"], "work-1a2b")
+        self.assertEqual(spec("claude", "work-1a2b")["account"], "work-1a2b")
         self.assertEqual(spec("claude", "")["account"], "")
-        for provider, account in (("claude", "work-1a2b"), ("codex", "../../etc"), ("codex", "Upper")):
+        for provider, account in (("claude", "../x"), ("codex", "../../etc"), ("codex", "Upper")):
             with self.assertRaises(launcher.SpecError):
                 spec(provider, account)
+
+    def test_a_further_claude_plan_has_its_own_folder_and_limits(self):
+        original = common.DATA
+        common.DATA = Path(self.dir.name)
+        try:
+            env = common.use_account("team-9f9f", {}, provider="claude")
+            home = Path(self.dir.name) / "accounts" / "claude" / "team-9f9f"
+            self.assertEqual(env, {"CLAUDE_CONFIG_DIR": str(home)})
+            self.assertEqual(home.stat().st_mode & 0o777, 0o700)
+            self.assertEqual(common.claude_homes()[1:], [home])
+            self.assertEqual(common.codex_homes()[1:], [])
+            # The status line names the plan, and its limits are kept apart from the regular plan's.
+            line = launcher._status_line({"contextFile": "/tmp/ctx.json", "account": "team-9f9f"})["command"]
+            self.assertTrue(line.endswith("/tmp/ctx.json team-9f9f"))
+            import limits
+            limits.remember_claude({"five_hour": {"used_percentage": 40}}, data=self.dir.name, account="team-9f9f")
+            entry = limits.claude(self.dir.name, "team-9f9f")
+            self.assertEqual(entry["id"], "claude:team-9f9f")
+            self.assertIsNone(limits.claude(self.dir.name))
+            limits.remember_claude({"five_hour": {"used_percentage": 40}}, data=self.dir.name, account="../evil")
+            self.assertFalse((Path(self.dir.name) / "limits-claude-../evil.json").exists())
+        finally:
+            common.DATA = original
+        with self.assertRaises(ValueError):
+            common.account_home("ok-1", provider="gemini")
 
     def test_full_access_drops_the_sandbox_only_when_asked(self):
         spec = make_spec(self.dir.name, canEdit=True, fullAccess=True)

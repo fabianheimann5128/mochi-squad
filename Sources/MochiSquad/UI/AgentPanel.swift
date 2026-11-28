@@ -182,7 +182,7 @@ private struct ComputerView: View {
                         ForEach(agent.models, id: \.self) { Text(agent.provider.label(for: $0, account: agent.account)).tag($0) }
                     }.labelsHidden().fixedSize().controlSize(.small)
                 }.font(.system(size: 12.5))
-                if let account = settings.accounts.first(where: { $0.id == agent.account }) { line(t("ChatGPT plan", "ChatGPT-Abo"), account.name) }
+                if let account = settings.accounts.first(where: { $0.id == agent.account }) { line(Account.kind(account.program), account.name) }
                 HStack {
                     Text(t("Access", "Zugriff")).foregroundStyle(Desk.dim)
                     Spacer(minLength: 6)

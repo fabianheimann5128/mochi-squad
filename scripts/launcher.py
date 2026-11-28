@@ -107,7 +107,7 @@ def validate_spec(spec):
         spec["agent"]["computerUse"] = False
     spec["postEnabled"] = spec.get("postEnabled") is True
     account = str(spec.get("account") or "")
-    if account and (spec["provider"] != "codex" or not common.ACCOUNT_ID.fullmatch(account)):
+    if account and not common.ACCOUNT_ID.fullmatch(account):
         raise SpecError(t("The chosen subscription is invalid.", "Das gewählte Abo ist ungültig."))
     spec["account"] = account
     parent = spec.get("parentChat")
@@ -305,7 +305,9 @@ def locked_paths(home):
 
 def _status_line(spec):
     hook = Path(__file__).with_name("context.py")
-    return {"type": "command", "command": " ".join(shlex.quote(str(x)) for x in [sys.executable, hook, "claude", spec["contextFile"]])}
+    # The account tells the usage display which Claude plan the reported limits belong to.
+    extra = [spec["account"]] if spec.get("account") else []
+    return {"type": "command", "command": " ".join(shlex.quote(str(x)) for x in [sys.executable, hook, "claude", spec["contextFile"], *extra])}
 
 
 def build_claude_settings(spec, home=None):
@@ -575,10 +577,12 @@ def status():
         logged_in, detail = login_state(provider, binary) if binary else (False, "")
         report[provider] = {"installed": bool(binary), "path": binary or "", "loggedIn": logged_in, "detail": detail}
     # Extra ChatGPT subscriptions: one sign-in state per folder.
-    codex, accounts = common.find_client("codex"), {}
-    for home in common.codex_homes()[1:]:
-        if codex and common.ACCOUNT_ID.fullmatch(home.name):
-            accounts[home.name] = login_state("codex", codex, env=dict(os.environ, CODEX_HOME=str(home)))[0]
+    accounts = {}
+    for provider in common.PROVIDERS:
+        binary = common.find_client(provider)
+        for home in common.extra_homes(provider) if binary else []:
+            env = dict(os.environ, **{common.HOME_VARIABLE[provider]: str(home)})
+            accounts[home.name] = login_state(provider, binary, env=env)[0]
     report["accounts"] = accounts
     return report
 
@@ -603,7 +607,7 @@ def run(spec_path):
     if not binary:
         raise SystemExit(t(f"{label} is not installed on this Mac. Install it and start the session again.",
                            f"{label} ist auf diesem Mac nicht installiert. Installiere es und starte die Sitzung erneut."))
-    common.use_account(spec["account"])
+    common.use_account(spec["account"], provider=provider)
     if not login_state(provider, binary)[0]:
         print(LOGIN_NOTICE + " " + t(f"For this agent you need to sign in to {label} once.",
                                      f"Für diesen Agenten musst du dich einmal bei {label} anmelden."), flush=True)
@@ -670,11 +674,10 @@ def login(provider, account=""):
     if not binary:
         raise SystemExit(t("The program is not installed on this Mac.", "Das Programm ist auf diesem Mac nicht installiert."))
     env = common.client_path_env(common.clean_child_env())
-    if provider == "codex":
-        try:
-            common.use_account(account, env)
-        except ValueError as error:
-            raise SystemExit(str(error))
+    try:
+        common.use_account(account, env, provider=provider)
+    except ValueError as error:
+        raise SystemExit(str(error))
     os.environ.clear()
     os.environ.update(env)
     os.execv(binary, [binary, *(["login"] if provider == "codex" else ["auth", "login"])])

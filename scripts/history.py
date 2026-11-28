@@ -67,13 +67,19 @@ def records(f):
             pass
 
 
-def claude_dir(project):
-    return common.claude_home() / "projects" / common.project_key(project)
+def claude_dir(project, home=None):
+    return (home or common.claude_home()) / "projects" / common.project_key(project)
+
+
+def claude_histories(project):
+    """History files of the project in the standard Claude folder and in those of further Claude plans."""
+    for home in common.claude_homes():
+        yield from claude_dir(project, home).glob("*.jsonl")
 
 
 def list_chats(project):
     items = []
-    for path in claude_dir(project).glob("*.jsonl"):
+    for path in claude_histories(project):
         try:
             with path.open("rb") as f:
                 title, verified, first = "", False, ""

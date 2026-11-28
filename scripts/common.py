@@ -58,33 +58,45 @@ def codex_home():
 ACCOUNT_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 
 
-def account_home(account, root=None):
-    """Own Codex folder of an extra ChatGPT subscription; None for the regular one.
+HOME_VARIABLE = {"claude": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME"}
+
+
+def account_home(account, root=None, provider="codex"):
+    """Own client folder of an extra subscription (a further ChatGPT or Claude plan); None for the regular one.
 
     The folder lies in the app data and therefore behind the sandbox's read lock.
     """
     if not account:
         return None
-    if not ACCOUNT_ID.fullmatch(account):
+    if not ACCOUNT_ID.fullmatch(account) or provider not in HOME_VARIABLE:
         raise ValueError(t("Invalid subscription.", "Ungültiges Abo."))
-    return Path(root or DATA / "accounts") / "codex" / account
+    return Path(root or DATA / "accounts") / provider / account
 
 
-def use_account(account, env=None):
+def use_account(account, env=None, provider="codex"):
     """Points the environment at the chosen subscription and creates its folder."""
     env = os.environ if env is None else env
-    home = account_home(account)
+    home = account_home(account, provider=provider)
     if home is not None:
         home.mkdir(parents=True, exist_ok=True)
         os.chmod(home, 0o700)
-        env["CODEX_HOME"] = str(home)
+        env[HOME_VARIABLE[provider]] = str(home)
     return env
+
+
+def extra_homes(provider):
+    extra = DATA / "accounts" / provider
+    return sorted(p for p in extra.iterdir() if p.is_dir() and ACCOUNT_ID.fullmatch(p.name)) if extra.is_dir() else []
 
 
 def codex_homes():
     """The standard Codex folder and the folders of all extra subscriptions."""
-    extra = DATA / "accounts" / "codex"
-    return [codex_home()] + (sorted(p for p in extra.iterdir() if p.is_dir()) if extra.is_dir() else [])
+    return [codex_home()] + extra_homes("codex")
+
+
+def claude_homes():
+    """The standard Claude folder and the folders of all extra Claude subscriptions."""
+    return [claude_home()] + extra_homes("claude")
 
 
 def project_allowed(project, home=None):

@@ -79,3 +79,40 @@ import Testing
         #expect(Language.system([]) == .en)
     }
 }
+
+/// Further Claude plans next to further ChatGPT plans.
+@MainActor @Suite struct ClaudePlanTests {
+    @Test func plansBelongToTheirProgram() throws {
+        // Plans stored before Claude plans existed are ChatGPT plans.
+        let old = try JSONDecoder().decode(Account.self, from: Data(#"{"id":"work-1a2b","name":"Work"}"#.utf8))
+        #expect(old.program == .codex)
+        #expect(AppPaths.accountHome("team-9f9f", provider: .claude)?.path.hasSuffix("accounts/claude/team-9f9f") == true)
+        #expect(AppPaths.accountHome("work-1a2b")?.path.hasSuffix("accounts/codex/work-1a2b") == true)
+        #expect(AppPaths.accountHome("../x", provider: .claude) == nil)
+    }
+
+    @Test func agentsKeepOnlyAPlanOfTheirOwnProgram() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("plans-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let store = AgentStore(file: folder.appendingPathComponent("agents.json"))
+        var lina = Agent(name: "Lina", job: "Texte", project: "/tmp/shop"); lina.account = "team-9f9f"
+        var otto = Agent(name: "Otto", job: "Code", project: "/tmp/shop"); otto.provider = .codex; otto.account = "team-9f9f"
+        var mira = Agent(name: "Mira", job: "Recherche", project: "/tmp/shop"); mira.account = "gone-0000"
+        for agent in [lina, otto, mira] { store.save(agent) }
+        let plans = [Account(id: "team-9f9f", name: "Team", provider: .claude)]
+        #expect(store.keepAccounts(plans) == 2)
+        #expect(store.agent(lina.id)?.account == "team-9f9f")
+        #expect(store.agent(otto.id)?.account == nil)
+        #expect(store.agent(mira.id)?.account == nil)
+        #expect(store.keepAccounts(plans) == 0)
+    }
+
+    @Test func theUsageDisplayNamesEachPlan() {
+        let limits = LimitStore()
+        limits.accountName = { $0 == "team-9f9f" ? "Team" : nil }
+        #expect(limits.name("claude") == "Claude")
+        #expect(limits.name("claude:team-9f9f") == "Claude · Team")
+        #expect(limits.name("codex:team-9f9f") == "ChatGPT · Team")
+        #expect(limits.name("claude:unknown") == "Claude")
+    }
+}

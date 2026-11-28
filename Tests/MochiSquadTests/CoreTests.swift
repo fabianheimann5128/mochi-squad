@@ -272,7 +272,7 @@ import Testing
         #expect(settings.projects.map(\.path) == [first.path])
     }
 
-    @Test func accountsGetSafeIdentifiersAndApplyOnlyToCodex() throws {
+    @Test func accountsGetSafeIdentifiersAndReachTheLaunch() throws {
         let id = Account.makeID(from: "Work & Büro / 2")
         #expect(id.range(of: "^[a-z0-9][a-z0-9-]{0,39}$", options: .regularExpression) != nil)
         #expect(id.hasPrefix("work-b-ro-2-"))
@@ -283,9 +283,12 @@ import Testing
             let spec = SessionSpec(agent: agent, project: URL(fileURLWithPath: "/tmp/p"), task: "x", sessionID: UUID(), owner: "Alex", team: [], parentChat: nil)
             return (try JSONSerialization.jsonObject(with: JSONEncoder().encode(spec)) as? [String: Any])?["account"] as? String
         }
-        #expect(try account(agent) == "")
+        // Claude and ChatGPT plans both travel to the launcher; SessionManager.launch drops one of the other program.
+        #expect(try account(agent) == id)
         agent.provider = .codex
         #expect(try account(agent) == id)
+        agent.account = nil
+        #expect(try account(agent) == "")
     }
 
     @Test func attachmentsAreCopiedIntoTheProjectWithFreeNames() throws {

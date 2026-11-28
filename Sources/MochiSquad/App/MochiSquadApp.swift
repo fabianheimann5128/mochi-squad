@@ -77,6 +77,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                      "Die Liste deiner Agenten war beschädigt und wurde gesichert. Deine Routinen sind unverändert\(restored > 0 ? ", und \(restored == 1 ? "der zugehörige Agent wurde" : "die \(restored) zugehörigen Agenten wurden") wiederhergestellt" : ""). Lege die übrigen Agenten bitte neu an.")
         }
         state.routines.sync(with: state.agents.agents)
+        // Before routines are written: no agent keeps a plan that is gone or belongs to the other program.
+        if state.agents.keepAccounts(state.settings.accounts) > 0 { state.routines.sync(with: state.agents.agents) }
         state.routines.installAll()
         Pulse.shared.installIfNeeded()
         // Skills from Claude Code and Codex are linked from the first launch on, without a click.

@@ -70,10 +70,10 @@ struct AgentEditor: View {
                                options: [("", AgentWizard.autoEffort)] + agent.efforts.map { ($0, $0) }, current: agent.effort) { agent.effort = $0 }
                     }
                 }
-                if agent.provider == .codex, !settings.accounts.isEmpty {
-                    row(t("ChatGPT plan", "ChatGPT-Abo")) {
-                        PillMenu(title: settings.accounts.first { $0.id == agent.account }?.name ?? AgentWizard.mainPlan,
-                               options: [("", AgentWizard.mainPlan)] + settings.accounts.map { ($0.id, $0.name) }, current: agent.account ?? "") { id in
+                if !settings.accounts(for: agent.provider).isEmpty {
+                    row(Account.kind(agent.provider)) {
+                        PillMenu(title: settings.accounts(for: agent.provider).first { $0.id == agent.account }?.name ?? AgentWizard.mainPlan,
+                               options: [("", AgentWizard.mainPlan)] + settings.accounts(for: agent.provider).map { ($0.id, $0.name) }, current: agent.account ?? "") { id in
                             agent.account = id.isEmpty ? nil : id
                             agent = agent.withModel()
                         }

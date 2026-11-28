@@ -44,17 +44,23 @@ def checked(stored):
     return window(stored.get("percent"), stored.get("resets")) if isinstance(stored, dict) else None
 
 
-def claude(data=None):
-    record = common.read_json(Path(data or common.DATA) / CLAUDE_FILE, None)
+def claude_file(account=""):
+    """Where the limits of the regular Claude plan, or of a further one, are kept."""
+    return CLAUDE_FILE if not account else f"limits-claude-{account}.json"
+
+
+def claude(data=None, account=""):
+    record = common.read_json(Path(data or common.DATA) / claude_file(account), None)
     if not isinstance(record, dict):
         return None
     five, week = checked(record.get("five")), checked(record.get("week"))
     if not five and not week:
         return None
-    return {"id": "claude", "five": five, "week": week, "stamp": record.get("stamp") if isinstance(record.get("stamp"), str) else None}
+    return {"id": "claude" + (":" + account if account else ""), "five": five, "week": week,
+            "stamp": record.get("stamp") if isinstance(record.get("stamp"), str) else None}
 
 
-def remember_claude(rates, data=None, now=None):
+def remember_claude(rates, data=None, now=None, account=""):
     """Called by the status line of a Claude session: stores the plan limits it just reported."""
     rates = rates if isinstance(rates, dict) else {}
     five, week = rates.get("five_hour"), rates.get("seven_day")
@@ -64,7 +70,9 @@ def remember_claude(rates, data=None, now=None):
              "stamp": now or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
     if entry["five"] is None and entry["week"] is None:
         return
-    write(Path(data or common.DATA) / CLAUDE_FILE, entry)
+    if account and not common.ACCOUNT_ID.fullmatch(account):
+        return
+    write(Path(data or common.DATA) / claude_file(account), entry)
 
 
 def write(target, entry):
@@ -197,6 +205,10 @@ def codex(home, ident, data=None):
 def collect(data=None):
     """Every subscription on its own: one broken report never hides the others."""
     jobs = [lambda: claude(data), lambda: codex(common.codex_home(), "codex", data)]
+    claude_extra = Path(data or common.DATA) / "accounts" / "claude"
+    if claude_extra.is_dir():
+        for home in sorted(p for p in claude_extra.iterdir() if p.is_dir() and common.ACCOUNT_ID.fullmatch(p.name)):
+            jobs.append(lambda name=home.name: claude(data, name))
     extra = Path(data or common.DATA) / "accounts" / "codex"
     if extra.is_dir():
         for home in sorted(p for p in extra.iterdir() if p.is_dir() and common.ACCOUNT_ID.fullmatch(p.name)):

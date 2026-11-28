@@ -10,7 +10,7 @@ struct Routine: Codable, Identifiable, Equatable {
         init(_ agent: Agent) {
             id = agent.id.uuidString; name = agent.name; job = agent.jobTitle; instructions = agent.instructions
             persona = agent.persona; model = agent.model; effort = agent.effort; canEdit = agent.canEdit; isCoordinator = agent.isCoordinator
-            account = agent.provider == .codex ? agent.account : nil
+            account = agent.account
         }
     }
 

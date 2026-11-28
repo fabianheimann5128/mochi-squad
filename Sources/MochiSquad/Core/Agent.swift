@@ -68,7 +68,7 @@ enum CodexCatalog {
     /// The list of the given subscription, or the standard one while that subscription has none yet.
     static func models(account: String? = nil) -> [Model] {
         let standard = URL(fileURLWithPath: ProcessInfo.processInfo.environment["CODEX_HOME"] ?? NSHomeDirectory() + "/.codex")
-        let homes = [account.flatMap(AppPaths.accountHome), standard].compactMap { $0 }
+        let homes = [account.flatMap { AppPaths.accountHome($0, provider: .codex) }, standard].compactMap { $0 }
         return homes.lazy.map { load($0.appendingPathComponent("models_cache.json")) }.first { !$0.isEmpty } ?? []
     }
 
@@ -258,6 +258,22 @@ struct AgentTemplate: Identifiable {
         }
         if restored > 0 { persist() }
         return restored
+    }
+
+    /// An agent works only with a plan of its own program; a plan that is gone or belongs to the other program
+    /// is dropped, so no agent ends up in a folder without a sign-in. Returns how many agents changed.
+    @discardableResult
+    func keepAccounts(_ accounts: [Account]) -> Int {
+        var changed = 0
+        for index in agents.indices {
+            guard let id = agents[index].account else { continue }
+            if accounts.contains(where: { $0.id == id && $0.program == agents[index].provider }) { continue }
+            agents[index].account = nil
+            agents[index] = agents[index].withModel()
+            changed += 1
+        }
+        if changed > 0 { persist() }
+        return changed
     }
 
     /// Agents of a removed subscription work with the regular sign-in again.

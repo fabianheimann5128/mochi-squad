@@ -1,9 +1,17 @@
 import Foundation
 
-/// An extra ChatGPT subscription with its own sign-in. The id names its folder in the app data.
+/// An extra subscription (a further ChatGPT or Claude plan) with its own sign-in. The id names its folder in the app data.
 struct Account: Codable, Equatable, Identifiable, Hashable {
     let id: String
     var name: String
+    /// The program it belongs to; nil for plans added before Claude plans existed, which are ChatGPT plans.
+    var provider: Provider?
+
+    var program: Provider { provider ?? .codex }
+    /// "ChatGPT plan" or "Claude plan", as the interface names it.
+    static func kind(_ provider: Provider) -> String {
+        provider == .claude ? t("Claude plan", "Claude-Abo") : t("ChatGPT plan", "ChatGPT-Abo")
+    }
 
     /// Id from the name: lowercase letters, digits and hyphens, with a random part against duplicates.
     static func makeID(from name: String) -> String {
@@ -114,8 +122,10 @@ struct AppSettings: Codable, Equatable {
 
     var accounts: [Account] { value.accounts ?? [] }
 
-    func addAccount(named name: String) -> Account {
-        let account = Account(id: Account.makeID(from: name), name: name)
+    func accounts(for provider: Provider) -> [Account] { accounts.filter { $0.program == provider } }
+
+    func addAccount(named name: String, provider: Provider = .codex) -> Account {
+        let account = Account(id: Account.makeID(from: name), name: name, provider: provider)
         value.accounts = accounts + [account]
         return account
     }
@@ -123,7 +133,9 @@ struct AppSettings: Codable, Equatable {
     /// Removes the subscription together with its sign-in on this Mac.
     func removeAccount(_ account: Account) {
         value.accounts = accounts.filter { $0.id != account.id }
-        if let home = AppPaths.accountHome(account.id) { try? FileManager.default.removeItem(at: home) }
+        if let home = AppPaths.accountHome(account.id, provider: account.program) { try? FileManager.default.removeItem(at: home) }
+        // Its limits file goes too, so the usage display does not keep showing a plan that is gone.
+        if account.program == .claude { try? FileManager.default.removeItem(at: AppPaths.file("limits-claude-\(account.id).json")) }
     }
 
     func removeProject(_ folder: URL) {

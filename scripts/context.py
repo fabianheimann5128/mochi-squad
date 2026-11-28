@@ -35,7 +35,7 @@ def percent(value):
     return value if isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= 100 else None
 
 
-def claude(path, data):
+def claude(path, data, account=""):
     data = table(data)
     window = table(data.get("context_window"))
     usage = table(window.get("current_usage"))
@@ -45,7 +45,7 @@ def claude(path, data):
     try:
         # The plan limits concern the whole subscription, not this session: the usage display reads them from here.
         import limits
-        limits.remember_claude(rate)
+        limits.remember_claude(rate, account=account)
     except Exception:  # noqa: BLE001 – the status line must never fail because of the display
         pass
     # What the session started with (instructions, tools, skills, first exchange) stays as the base of the breakdown.
@@ -148,6 +148,7 @@ if __name__ == "__main__":
         if ident and dest.parent.is_dir():
             dest.with_suffix(".thread").write_text(str(uuid.UUID(ident)))
     elif sys.argv[1] == "claude":
-        claude(dest, json.load(sys.stdin))
+        account = sys.argv[3] if len(sys.argv) > 3 else ""
+        claude(dest, json.load(sys.stdin), account)
     elif sys.argv[1] == "codex":
         watch_codex(dest, sys.argv[3], sys.argv[4], int(sys.argv[5]))

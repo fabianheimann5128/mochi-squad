@@ -1,5 +1,17 @@
 # What's new
 
+## Next version
+
+- **Mochi on your iPhone.** Pair with a QR code, talk to your coordinator, answer your agents' questions, save a task as a routine and see your team in a widget and a Live Activity.
+- **Hold to talk.** Hold the microphone like a voice message, let go to send, slide to cancel or up to keep talking.
+- **Questions in plain words.** When an agent's program asks something (trust this folder, full access, a command), you read it in simple words with clear buttons, on the Mac and on the phone.
+- **Mochi looks after your projects.** Switch it on in Settings: Mochi notices a failed routine, a stuck agent or a waiting question and suggests what to do; nothing happens until you say yes.
+- **Agents from the chat.** Ask your coordinator for a new agent with a name, role and model; it creates it, and the newcomer introduces itself in the team chat.
+- **Several Claude plans.** Like ChatGPT plans, further Claude plans can be added and chosen per agent; the usage gauge shows each plan.
+- **Your language.** Until you pick one, the app follows your Mac: German for any German, English for everything else.
+- **Wake for routines.** Optionally the Mac wakes a minute before a routine.
+- Mochi no longer reads answers aloud; dictation stays.
+
 ## 0.2.1
 
 - **Tidy up long chats.** “Summarise and start fresh” in the context tab writes a short summary and continues in a fresh chat; suggested once the context fills up.

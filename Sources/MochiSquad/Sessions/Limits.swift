@@ -141,13 +141,15 @@ struct PlanLimit: Decodable, Identifiable, Equatable {
         }
     }
 
-    /// Name of an extra ChatGPT plan by its id; set by the app from the settings.
+    /// Name of an extra plan by its id; set by the app from the settings.
     var accountName: (String) -> String? = { _ in nil }
-    /// "Claude", "ChatGPT", or "ChatGPT · <plan>" for an extra one.
+    /// "Claude", "ChatGPT", or "Claude · <plan>" / "ChatGPT · <plan>" for an extra one.
     func name(_ id: String) -> String {
         if id == "claude" { return "Claude" }
         if id == "codex" { return "ChatGPT" }
-        return accountName(String(id.dropFirst("codex:".count))).map { "ChatGPT · " + $0 } ?? "ChatGPT"
+        let base = id.hasPrefix("claude:") ? "Claude" : "ChatGPT"
+        guard let colon = id.firstIndex(of: ":") else { return base }
+        return accountName(String(id[id.index(after: colon)...])).map { base + " · " + $0 } ?? base
     }
 
     static func when(_ unix: Double) -> String {

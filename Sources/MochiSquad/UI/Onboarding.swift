@@ -344,6 +344,7 @@ struct SettingsView: View {
     @State private var removing: Account?
     @EnvironmentObject private var manager: SessionManager
     @State private var newAccount = ""
+    @State private var newClaudeAccount = ""
     @State private var wakeOn = MacWake.enabled
     @State private var wakeIssue = false
     @ObservedObject private var pulse = Pulse.shared
@@ -390,7 +391,7 @@ struct SettingsView: View {
             LoginSheet(provider: provider) { Task { status = await ClientStatus.load() } }
         }
         .sheet(item: $accountLogin) { account in
-            LoginSheet(provider: .codex, account: account.id) { Task { status = await ClientStatus.load() } }
+            LoginSheet(provider: account.program, account: account.id) { Task { status = await ClientStatus.load() } }
         }
         .confirmationDialog(t("Remove plan “\(removing?.name ?? "")”?", "Abo „\(removing?.name ?? "")“ entfernen?"),
                             isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } })) {
@@ -449,10 +450,22 @@ struct SettingsView: View {
         }
     }
 
+    /// Further plans per program: Claude first, then ChatGPT. Each one signs in on its own.
     private var accountsSection: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            plans(.claude)
+            plans(.codex)
+            Text(t("Add a second or third plan here and choose per agent which one it works with. That spreads the usage across several plans.",
+                   "Lege hier ein zweites oder drittes Abo an und wähle beim Agenten, mit welchem er arbeitet. So verteilst du die Nutzung auf mehrere Abos."))
+                .font(.system(size: 12)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func plans(_ provider: Provider) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(t("More ChatGPT plans", "Weitere ChatGPT-Abos")).font(.system(size: 13, weight: .semibold)).foregroundStyle(Desk.dim)
-            ForEach(settings.accounts) { account in
+            Text(provider == .claude ? t("More Claude plans", "Weitere Claude-Abos") : t("More ChatGPT plans", "Weitere ChatGPT-Abos"))
+                .font(.system(size: 13, weight: .semibold)).foregroundStyle(Desk.dim)
+            ForEach(settings.accounts(for: provider)) { account in
                 let ready = status?.accounts?[account.id] == true
                 HStack(spacing: 10) {
                     Image(systemName: ready ? "checkmark.circle.fill" : "person.crop.circle.badge.exclamationmark")
@@ -467,22 +480,20 @@ struct SettingsView: View {
                 }.padding(.horizontal, 12).frame(height: 48).field(12)
             }
             HStack(spacing: 8) {
-                TextField(t("Name, e.g. Work", "Name, z. B. Arbeit"), text: $newAccount).textFieldStyle(.plain).padding(.horizontal, 12).frame(height: 32).field(8)
-                    .onSubmit(addAccount)
-                Button(t("Add plan", "Abo hinzufügen"), action: addAccount).buttonStyle(.pill)
-                    .disabled(newAccount.trimmingCharacters(in: .whitespaces).isEmpty)
+                TextField(t("Name, e.g. Work", "Name, z. B. Arbeit"), text: provider == .claude ? $newClaudeAccount : $newAccount)
+                    .textFieldStyle(.plain).padding(.horizontal, 12).frame(height: 32).field(8)
+                    .onSubmit { addAccount(provider) }
+                Button(t("Add plan", "Abo hinzufügen")) { addAccount(provider) }.buttonStyle(.pill)
+                    .disabled((provider == .claude ? newClaudeAccount : newAccount).trimmingCharacters(in: .whitespaces).isEmpty)
             }
-            Text(t("Add a second or third ChatGPT plan here and choose per agent which one it works with. That spreads the usage across several plans.",
-                   "Lege hier ein zweites oder drittes ChatGPT-Abo an und wähle beim Agenten, mit welchem er arbeitet. So verteilst du die Nutzung auf mehrere Abos."))
-                .font(.system(size: 12)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
         }
     }
 
-    private func addAccount() {
-        let name = newAccount.trimmingCharacters(in: .whitespaces)
+    private func addAccount(_ provider: Provider) {
+        let name = (provider == .claude ? newClaudeAccount : newAccount).trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty else { return }
-        newAccount = ""
-        accountLogin = settings.addAccount(named: name)
+        if provider == .claude { newClaudeAccount = "" } else { newAccount = "" }
+        accountLogin = settings.addAccount(named: name, provider: provider)
     }
 
     private func apply() {

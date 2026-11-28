@@ -10,11 +10,11 @@ enum AppPaths {
         .appendingPathComponent(appName, isDirectory: true))
 
     static func file(_ name: String) -> URL { support.appendingPathComponent(name) }
-    /// Codex folder of an extra ChatGPT subscription (like common.account_home).
+    /// Client folder of an extra subscription (like common.account_home): Codex for ChatGPT plans, Claude for Claude plans.
     /// Only for valid ids (like common.ACCOUNT_ID); anything else could lead out of the folder.
-    static func accountHome(_ id: String) -> URL? {
+    static func accountHome(_ id: String, provider: Provider = .codex) -> URL? {
         guard id.range(of: "^[a-z0-9][a-z0-9-]{0,39}$", options: .regularExpression) != nil else { return nil }
-        return support.appendingPathComponent("accounts/codex/" + id, isDirectory: true)
+        return support.appendingPathComponent("accounts/\(provider.rawValue)/" + id, isDirectory: true)
     }
     static func folder(_ name: String) -> URL { directory(support.appendingPathComponent(name, isDirectory: true)) }
 

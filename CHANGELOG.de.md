@@ -1,5 +1,17 @@
 # Was ist neu
 
+## Nächste Version
+
+- **Mochi auf dem iPhone.** Per QR-Code koppeln, mit dem Koordinator schreiben, Rückfragen deiner Agenten beantworten, einen Auftrag als Routine speichern und dein Team im Widget und in einer Live-Aktivität sehen.
+- **Halten zum Sprechen.** Mikrofon halten wie bei einer Sprachnachricht, loslassen schickt ab, wischen bricht ab, nach oben ziehen rastet ein.
+- **Rückfragen in einfachen Worten.** Fragt das Programm eines Agenten etwas (Ordner vertrauen, Vollzugriff, ein Befehl), liest du es in einfachen Worten mit klaren Knöpfen, am Mac und auf dem iPhone.
+- **Mochi schaut nach deinen Projekten.** In den Einstellungen einschalten: Mochi bemerkt eine fehlgeschlagene Routine, einen hängenden Agenten oder eine wartende Frage und schlägt etwas vor; es passiert nichts ohne dein Ja.
+- **Agenten aus dem Chat.** Bitte deinen Koordinator um einen neuen Agenten mit Name, Rolle und Modell; er legt ihn an, und der Neue stellt sich im Team-Chat vor.
+- **Mehrere Claude-Abos.** Wie ChatGPT-Abos lassen sich weitere Claude-Abos anlegen und pro Agent wählen; die Verbrauchsanzeige zeigt jedes Abo.
+- **Deine Sprache.** Bis du eine wählst, folgt die App deinem Mac: Deutsch für jedes Deutsch, sonst Englisch.
+- **Für Routinen aufwecken.** Auf Wunsch weckt sich der Mac eine Minute vor einer Routine.
+- Mochi liest Antworten nicht mehr vor; Diktieren bleibt.
+
 ## 0.2.1
 
 - **Lange Chats aufräumen.** „Zusammenfassen und frisch weitermachen“ im Kontext-Tab schreibt eine kurze Zusammenfassung und macht in einem frischen Chat weiter; wird vorgeschlagen, sobald der Kontext voll wird.

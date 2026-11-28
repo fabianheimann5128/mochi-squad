@@ -173,7 +173,7 @@ def quiet_now(config, now_local):
 def usage_high(provider, account="", data=None, now=None):
     """True if a usage window of the coordinator's subscription is at 80 % or more and has not reset since.
     A window without a known reset counts only while its report is younger than five hours."""
-    ident = "claude" if provider != "codex" else ("codex:" + account if account else "codex")
+    ident = ("codex" if provider == "codex" else "claude") + (":" + account if account else "")
     now = (now or utcnow()).timestamp()
     for entry in limits.collect(data):
         if entry.get("id") != ident:

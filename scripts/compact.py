@@ -176,9 +176,9 @@ def summarise(source, provider, path, account="", model=""):
     env = common.client_path_env(common.clean_child_env())
     folder = Path(tempfile.mkdtemp(prefix="mochi-compact-"))
     try:
+        common.use_account(account, env, provider=provider)
+        common.use_account(account, provider=provider)
         if provider == "codex":
-            common.use_account(account, env)
-            common.use_account(account)
             servers = launcher.codex_servers(binary, str(folder))
             if servers is None:
                 # Without the list the user's tool servers cannot be switched off: no summary then.

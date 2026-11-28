@@ -32,7 +32,7 @@
 - **Plan usage.** A gauge shows how much of your Claude and ChatGPT plans is used and warns at 80 % and 95 %.
 - **Tidy up long chats.** One click summarises a long conversation and continues in a fresh chat: faster answers, less usage, nothing lost.
 - **Skills.** Teach your agents how you want a kind of work done. Every skill you have in Claude Code or Codex is linked automatically and stays up to date; drop a skill folder or .zip into the app for more, or leave one out. A skill works for Claude and Codex agents alike and is for all agents unless you narrow it down.
-- **Several ChatGPT plans.** Add more plans in Settings and choose per agent which one it works with.
+- **Several Claude and ChatGPT plans.** Add more of your own plans in Settings and choose per agent which one it works with.
 - **Routines.** Tasks at fixed times, every few hours or when a folder changes (through the macOS scheduler, even when the app is closed), when you send a keyword such as `#report` from your phone, or from a start link you open in Shortcuts, Raycast or a script. Results arrive as a notification and on your phone; quiet routines speak up only when there is something new.
 - **Clear rights.** Three levels per agent: read only, edit in project, or full access. In the first two the agent runs in a sandbox with locked credentials; full access is something you switch on deliberately. Details in [SECURITY.md](SECURITY.md).
 - **English and German.** The interface comes in both languages. Agents answer in whatever language you write to them.
@@ -97,7 +97,7 @@ Mochi Squad stores everything it keeps on your Mac and runs no server of its own
 |---|---|
 | Settings, agents, routines, team chat | `~/Library/Application Support/Mochi Squad/` |
 | Chat histories of the agents | with Claude Code (`~/.claude`) or Codex (`~/.codex`) |
-| Sign-in and histories of **extra** ChatGPT plans | `~/Library/Application Support/Mochi Squad/accounts/` |
+| Histories of **extra** Claude and ChatGPT plans, and the sign-in of extra ChatGPT plans | `~/Library/Application Support/Mochi Squad/accounts/` (Claude Code keeps the sign-in of an extra Claude plan in your keychain itself) |
 | Sign-in of your main subscriptions | in the respective program; Mochi Squad stores no credentials of them |
 | Mochi Memory | `~/Mochi Memory/` or the folder you chose, as Markdown notes |
 | Skills you added | `~/Library/Application Support/Mochi Squad/skills/`, with a copy for the agents in `~/Library/Caches/dev.mochisquad.app/skills/` |
@@ -110,7 +110,7 @@ Mochi Squad stores everything it keeps on your Mac and runs no server of its own
 
 Quit the app, delete the folder `~/Library/Application Support/Mochi Squad` and, if you created routines, the files `~/Library/LaunchAgents/dev.mochisquad.app.routine.*.plist`.
 
-This removes settings, agents, routines and the team chat. It also removes the sign-ins **and chat histories of extra ChatGPT plans** and the WhatsApp session, because they live in that folder. The histories of your main Claude and ChatGPT sign-ins and the files you attached in your projects stay where they are. Unlink WhatsApp in Settings first so the device disappears from your account; a Telegram token stays in the keychain until you remove Telegram in Settings.
+This removes settings, agents, routines and the team chat. It also removes the **chat histories of extra Claude and ChatGPT plans** and the sign-ins of extra ChatGPT plans and the WhatsApp session, because they live in that folder. The histories of your main Claude and ChatGPT sign-ins and the files you attached in your projects stay where they are. Unlink WhatsApp in Settings first so the device disappears from your account; a Telegram token stays in the keychain until you remove Telegram in Settings.
 
 ## Development
 

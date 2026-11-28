@@ -48,7 +48,7 @@ struct SessionSpec: Encodable {
                                model: agent.model, effort: agent.effort, canEdit: agent.canEdit, isCoordinator: agent.isCoordinator,
                                fullAccess: agent.fullAccess == true, computerUse: agent.computerUse == true)
         self.team = team
-        account = agent.provider == .codex ? agent.account ?? "" : ""
+        account = agent.account ?? ""
         self.parentChat = parentChat
     }
 }
@@ -123,7 +123,7 @@ enum LaunchError: LocalizedError {
         access = agent.access
         signature = agent.sessionSignature
         computerUse = agent.computerUse == true
-        account = agent.provider == .codex ? agent.account : nil
+        account = agent.account
         self.project = project
         provider = agent.provider
         self.task = task
@@ -170,7 +170,7 @@ enum LaunchError: LocalizedError {
             process.arguments = ["-B", monitor.path, "codex", folder.appendingPathComponent("context.json").path, project.path,
                                  spec.sessionId, String(getpid())]
             // The watcher reads the history in the chosen subscription's folder.
-            if let home = AppPaths.accountHome(spec.account) {
+            if let home = AppPaths.accountHome(spec.account, provider: .codex) {
                 process.environment = ProcessInfo.processInfo.environment.merging(["CODEX_HOME": home.path]) { $1 }
             }
             if (try? process.run()) != nil { watcher = process }
@@ -238,9 +238,9 @@ enum LaunchError: LocalizedError {
     nonisolated static func isJournal(_ path: String) -> Bool {
         let resolved = URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath().path
         let env = ProcessInfo.processInfo.environment
-        // The Codex folders of extra ChatGPT subscriptions count as well.
+        // The client folders of extra subscriptions count as well.
         let roots = [(env["CLAUDE_CONFIG_DIR"] ?? NSHomeDirectory() + "/.claude") + "/projects", (env["CODEX_HOME"] ?? NSHomeDirectory() + "/.codex"),
-                     AppPaths.support.appendingPathComponent("accounts/codex").path]
+                     AppPaths.support.appendingPathComponent("accounts/codex").path, AppPaths.support.appendingPathComponent("accounts/claude").path]
         return resolved.hasSuffix(".jsonl") && roots.contains {
             resolved.hasPrefix(URL(fileURLWithPath: $0).standardizedFileURL.resolvingSymlinksInPath().path + "/")
         }

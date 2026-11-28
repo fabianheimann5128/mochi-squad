@@ -130,11 +130,11 @@ struct AgentWizard: View {
                              options: [("", Self.autoEffort)] + agent.efforts.map { ($0, $0) }, current: agent.effort) { agent.effort = $0 }
                 }
             }
-            if agent.provider == .codex, !settings.accounts.isEmpty {
+            if !settings.accounts(for: agent.provider).isEmpty {
                 HStack(spacing: 8) {
-                    Text(t("ChatGPT plan", "ChatGPT-Abo")).font(.system(size: 13)).foregroundStyle(Desk.dim)
-                    PillMenu(title: settings.accounts.first { $0.id == agent.account }?.name ?? Self.mainPlan,
-                             options: [("", Self.mainPlan)] + settings.accounts.map { ($0.id, $0.name) }, current: agent.account ?? "") { id in
+                    Text(Account.kind(agent.provider)).font(.system(size: 13)).foregroundStyle(Desk.dim)
+                    PillMenu(title: settings.accounts(for: agent.provider).first { $0.id == agent.account }?.name ?? Self.mainPlan,
+                             options: [("", Self.mainPlan)] + settings.accounts(for: agent.provider).map { ($0.id, $0.name) }, current: agent.account ?? "") { id in
                         agent.account = id.isEmpty ? nil : id
                         agent.model = ""
                     }

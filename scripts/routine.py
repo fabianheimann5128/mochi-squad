@@ -217,10 +217,10 @@ def execute(spec, binary):
     """(exit code, output, history file or None)."""
     env = common.client_path_env(common.clean_child_env())
     prompt = launcher.build_prompt(spec)
+    # The chosen subscription's folder, for the run and for the checks below.
+    common.use_account(spec["account"], provider=spec["provider"])
+    common.use_account(spec["account"], env, provider=spec["provider"])
     if spec["provider"] == "codex":
-        # The checks below shall run in the chosen subscription's folder too.
-        common.use_account(spec["account"])
-        common.use_account(spec["account"], env)
         if not launcher.codex_profile_enforced(binary, spec):
             return 1, launcher.outdated_codex(), None
         servers = launcher.codex_servers(binary, spec["project"])
