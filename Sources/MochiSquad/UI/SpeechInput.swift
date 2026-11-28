@@ -233,7 +233,6 @@ struct MicControl: View {
                     .transition(.opacity.combined(with: .scale(scale: 0.6, anchor: .trailing)))
             }
             Button {
-                if !speech.listening { Speaker.shared.dictated = true }
                 speech.toggle(text: $draft)
             } label: {
                 Image(systemName: speech.listening ? "stop.fill" : "mic").font(.system(size: speech.listening ? 11 : 14, weight: .medium))

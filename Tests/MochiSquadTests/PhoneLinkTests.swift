@@ -24,7 +24,7 @@ import Testing
         let home = FileManager.default.temporaryDirectory.appendingPathComponent("mochi-phone-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: home) }
-        let settings = SettingsStore(file: home.appendingPathComponent("settings.json"))
+        let settings = SettingsStore(file: home.appendingPathComponent("settings.json"), system: .en)
         final class Vault { var items = [String: String]() }
         let vault = Vault()
         let secrets = PhoneLink.Secrets(read: { vault.items[$0] }, save: { vault.items[$1] = $0; return true }, delete: { vault.items[$0] = nil })

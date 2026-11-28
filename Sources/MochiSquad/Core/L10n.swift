@@ -1,6 +1,7 @@
 import Foundation
 
-/// Interface language. English is the default; German can be picked during setup or in Settings.
+/// Interface language. Until the user picks one, it follows the Mac: German if the Mac's first language is German
+/// (Germany, Austria, Switzerland and everywhere else), English for every other language.
 /// Agents are not bound to it: they answer in the language they are addressed in.
 enum Language: String, Codable, CaseIterable, Identifiable {
     case en, de
@@ -8,6 +9,11 @@ enum Language: String, Codable, CaseIterable, Identifiable {
     var title: String { self == .en ? "English" : "Deutsch" }
     /// Locale for dates and for speech recognition.
     var locale: Locale { Locale(identifier: self == .en ? "en_US" : "de_DE") }
+
+    /// The language the system asks for: German for any German, English for everything else.
+    static func system(_ preferred: [String] = Locale.preferredLanguages) -> Language {
+        (preferred.first ?? "en").lowercased().hasPrefix("de") ? .de : .en
+    }
 }
 
 enum L10n {

@@ -68,3 +68,14 @@ import Testing
         #expect(RelayedMessage.parse(RelayedMessage.messenger("Telegram", sender: "Alex") + "x")?.via == t("via Telegram", "über Telegram"))
     }
 }
+
+@Suite struct LanguageTests {
+    @Test func theDefaultFollowsTheSystem() {
+        #expect(Language.system(["de-DE"]) == .de)
+        #expect(Language.system(["de-AT", "en-US"]) == .de)
+        #expect(Language.system(["de-CH"]) == .de)
+        #expect(Language.system(["en-GB", "de-DE"]) == .en)
+        #expect(Language.system(["fr-FR"]) == .en)
+        #expect(Language.system([]) == .en)
+    }
+}

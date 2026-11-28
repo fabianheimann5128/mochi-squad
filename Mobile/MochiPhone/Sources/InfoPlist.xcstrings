@@ -1,74 +1,98 @@
 {
-  "sourceLanguage": "en",
-  "strings": {
-    "NSCameraUsageDescription": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mochi reads the QR code on your Mac to connect to it."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mochi liest den QR-Code auf deinem Mac, um die Verbindung herzustellen."
+  "sourceLanguage" : "en",
+  "strings" : {
+    "CFBundleDisplayName" : {
+      "comment" : "Bundle display name",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Mochi"
           }
         }
       }
     },
-    "NSLocalNetworkUsageDescription": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mochi talks to Mochi Squad on your Mac directly when both are in the same Wi-Fi."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mochi verbindet sich direkt mit deinem Mac, wenn beide Geräte im selben WLAN sind."
+    "CFBundleName" : {
+      "comment" : "Bundle name",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Mochi"
           }
         }
       }
     },
-    "NSMicrophoneUsageDescription": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mochi listens when you tap the microphone, so you can talk to your coordinator."
+    "NSCameraUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mochi liest den QR-Code auf deinem Mac, um die Verbindung herzustellen."
           }
         },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mochi hört zu, wenn du auf das Mikrofon tippst, damit du mit deinem Koordinator sprechen kannst."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mochi reads the QR code on your Mac to connect to it."
           }
         }
       }
     },
-    "NSSpeechRecognitionUsageDescription": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mochi turns what you say into text for your coordinator, on this iPhone."
+    "NSLocalNetworkUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mochi verbindet sich direkt mit deinem Mac, wenn beide Geräte im selben WLAN sind."
           }
         },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mochi macht aus dem Gesprochenen Text für deinen Koordinator, auf diesem iPhone."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mochi talks to Mochi Squad on your Mac directly when both are in the same Wi-Fi."
+          }
+        }
+      }
+    },
+    "NSMicrophoneUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mochi hört zu, wenn du auf das Mikrofon tippst, damit du mit deinem Koordinator sprechen kannst."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mochi listens when you tap the microphone, so you can talk to your coordinator."
+          }
+        }
+      }
+    },
+    "NSSpeechRecognitionUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mochi macht aus dem Gesprochenen Text für deinen Koordinator, auf diesem iPhone."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mochi turns what you say into text for your coordinator, on this iPhone."
           }
         }
       }
     }
   },
-  "version": "1.0"
+  "version" : "1.0"
 }

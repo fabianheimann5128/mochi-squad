@@ -49,7 +49,7 @@ struct AppSettings: Codable, Equatable {
     var onboarded = false
     /// Extra ChatGPT subscriptions; nil until one is added.
     var accounts: [Account]?
-    /// Interface language; nil means English.
+    /// Interface language the user picked; nil means: follow the Mac's language.
     var language: Language?
     var messengers: Messengers?
     /// Keeps the Mac from going to sleep on its own while the app is open (for a Mac that serves as the agents' computer).
@@ -65,19 +65,22 @@ struct AppSettings: Codable, Equatable {
     @Published var value: AppSettings {
         didSet {
             guard value != oldValue else { return }
-            L10n.language = value.language ?? .en
+            L10n.language = value.language ?? system
             save()
         }
     }
     private let file: URL
+    /// The Mac's own language, used until the user picks one (fixed in tests).
+    private let system: Language
 
-    init(file: URL = AppPaths.file("settings.json")) {
+    init(file: URL = AppPaths.file("settings.json"), system: Language = .system()) {
         self.file = file
+        self.system = system
         value = JSONFile.load(AppSettings.self, from: file) ?? AppSettings()
-        L10n.language = value.language ?? .en
+        L10n.language = value.language ?? system
     }
 
-    var language: Language { value.language ?? .en }
+    var language: Language { value.language ?? system }
 
     /// Registered project folders that still exist.
     var projects: [URL] {

@@ -171,7 +171,7 @@ struct Onboarding: View {
             PillPicker(selection: Binding(get: { settings.language }, set: { chosen in
                 settings.value.ownerName = name.trimmingCharacters(in: .whitespaces)
                 settings.value.coordinatorName = coordinatorName
-                settings.value.language = chosen == .en ? nil : chosen
+                settings.value.language = chosen
             }), options: Language.allCases.map { ($0, $0.title) })
             title(t("Welcome to Mochi Squad", "Willkommen bei Mochi Squad"),
                   t("Your team of AI agents on the Mac. You will be ready in a minute.", "Dein Team aus KI-Agenten auf dem Mac. In einer Minute bist du startklar."))
@@ -359,7 +359,7 @@ struct SettingsView: View {
             line(t("Your name", "Dein Name")) { TextField(t("First name", "Vorname"), text: $name).textFieldStyle(.plain).padding(.horizontal, 12).frame(height: 32).field(8) }
             line(t("Coordinator", "Koordinator")) { TextField("Mochi", text: $coordinator).textFieldStyle(.plain).padding(.horizontal, 12).frame(height: 32).field(8) }
             line(t("Language", "Sprache")) {
-                PillPicker(selection: Binding(get: { settings.language }, set: { chosen in apply(); settings.value.language = chosen == .en ? nil : chosen }),
+                PillPicker(selection: Binding(get: { settings.language }, set: { chosen in apply(); settings.value.language = chosen }),
                            options: Language.allCases.map { ($0, $0.title) }).frame(maxWidth: .infinity, alignment: .leading)
             }
             Rectangle().fill(Desk.rule).frame(height: 1)

@@ -238,7 +238,6 @@ import UIKit
             lines.sort { $0.time < $1.time }
             persist()
             if !active, line.kind != .user { notify(line) }
-            if active, line.kind == .coordinator { Voice.shared.answered(line.text) }
         case .snapshot(let snapshot):
             team = snapshot
             persist()
@@ -379,7 +378,6 @@ import UIKit
             let answer = t("This is the demo. Once your Mac is connected, I answer here for real and hand out the work to your agents.",
                            "Das ist die Demo. Sobald dein Mac verbunden ist, antworte ich hier wirklich und verteile die Arbeit an deine Agenten.")
             lines.append(ChatLine(kind: .coordinator, from: "Mochi", text: answer))
-            Voice.shared.answered(answer)
         }
     }
 

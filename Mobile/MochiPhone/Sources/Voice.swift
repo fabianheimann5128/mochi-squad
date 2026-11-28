@@ -3,8 +3,7 @@ import Foundation
 import MochiLink
 import Speech
 
-/// Talking with the coordinator: what the user says becomes text (on the phone, when it can), and the coordinator's
-/// answers are read aloud. A message that was spoken gets its answer spoken too; the switch in the chat reads every answer.
+/// Talking to the coordinator: what the user says becomes text, recognised on the phone itself. Mochi answers in writing.
 @MainActor final class Voice: NSObject, ObservableObject {
     static let shared = Voice()
 
@@ -12,17 +11,10 @@ import Speech
     /// What has been understood so far, shown live in the input field.
     @Published private(set) var heard = ""
     @Published private(set) var problem: String?
-    /// Read every answer aloud, not only those to a spoken message.
-    @Published var readAloud = UserDefaults.standard.bool(forKey: "readAloud") {
-        didSet { UserDefaults.standard.set(readAloud, forKey: "readAloud"); if !readAloud { speaker.stopSpeaking(at: .immediate) } }
-    }
-    /// True after a spoken message, until its answer has been read.
-    private(set) var awaitingSpokenAnswer = false
 
     private let engine = AVAudioEngine()
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
-    private let speaker = AVSpeechSynthesizer()
     private var silence: Task<Void, Never>?
     private var finished: ((String) -> Void)?
     /// Gets what was understood when listening broke off: it goes back into the input field instead of out.
@@ -34,7 +26,6 @@ import Speech
     func start(_ done: @escaping (String) -> Void, interrupted keep: @escaping (String) -> Void = { _ in }) {
         guard !listening else { return }
         problem = nil
-        speaker.stopSpeaking(at: .immediate)
         finished = done
         interrupted = keep
         Task {
@@ -52,10 +43,7 @@ import Speech
         guard listening else { return }
         let text = heard.trimmingCharacters(in: .whitespacesAndNewlines)
         end()
-        if !text.isEmpty {
-            awaitingSpokenAnswer = true
-            finished?(text)
-        }
+        if !text.isEmpty { finished?(text) }
         finished = nil
         interrupted = nil
     }
@@ -157,35 +145,4 @@ import Speech
         heard = ""
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
-
-    // MARK: Speaking
-
-    /// Reads an answer of the coordinator, if it answers a spoken message or every answer is to be read.
-    func answered(_ text: String) {
-        guard readAloud || awaitingSpokenAnswer else { return }
-        awaitingSpokenAnswer = false
-        speak(text)
-    }
-
-    func speak(_ text: String) {
-        let plain = Self.plain(text)
-        guard !plain.isEmpty else { return }
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
-        try? AVAudioSession.sharedInstance().setActive(true)
-        let utterance = AVSpeechUtterance(string: plain)
-        utterance.voice = Self.bestVoice(for: locale)
-        utterance.rate = AVSpeechUtteranceDefaultSpeechRate * 1.04
-        speaker.speak(utterance)
-    }
-
-    func stopSpeaking() { speaker.stopSpeaking(at: .immediate) }
-
-    /// The best installed voice of the language: premium, then enhanced, then the default.
-    static func bestVoice(for locale: Locale) -> AVSpeechSynthesisVoice? {
-        let code = locale.identifier.replacingOccurrences(of: "_", with: "-")
-        let voices = AVSpeechSynthesisVoice.speechVoices().filter { $0.language == code }
-        return voices.first { $0.quality == .premium } ?? voices.first { $0.quality == .enhanced } ?? AVSpeechSynthesisVoice(language: code)
-    }
-
-    static func plain(_ text: String) -> String { SpokenText.plain(text) }
 }

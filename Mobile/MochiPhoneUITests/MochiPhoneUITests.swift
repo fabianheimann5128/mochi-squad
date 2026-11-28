@@ -10,6 +10,12 @@ final class MochiPhoneUITests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["-MochiDemo", "-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
         app.launch()
+        // After a fresh install iOS asks once about notifications; the system dialog covers the app.
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        for title in ["Erlauben", "Allow"] where springboard.buttons[title].waitForExistence(timeout: 2) {
+            springboard.buttons[title].tap()
+            break
+        }
     }
 
     private func shot(_ name: String) {
@@ -20,7 +26,7 @@ final class MochiPhoneUITests: XCTestCase {
     func testApprovalIsAnsweredFromTheChat() {
         let allow = app.buttons["approval-allow"]
         XCTAssertTrue(allow.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["Otto braucht deine Erlaubnis"].exists)
+        XCTAssertTrue(app.staticTexts["Otto braucht deine Erlaubnis"].waitForExistence(timeout: 3))
         shot("ui-01-approval")
         allow.tap()
         XCTAssertTrue(app.staticTexts["📱 Otto: „Erlauben“ vom iPhone"].waitForExistence(timeout: 5))
@@ -53,19 +59,15 @@ final class MochiPhoneUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Sprechen"].exists)
         app.buttons["Senden"].tap()
         XCTAssertTrue(app.buttons["Sprechen"].waitForExistence(timeout: 3))
-        // The speaker switch in the title bar.
-        let speaker = app.buttons["Antworten vorlesen"]
-        XCTAssertTrue(speaker.exists)
-        speaker.tap()
-        XCTAssertTrue(app.buttons["Antworten nicht mehr vorlesen"].waitForExistence(timeout: 3))
-        app.buttons["Antworten nicht mehr vorlesen"].tap()
+        // Mochi answers in writing only: there is no speaker switch.
+        XCTAssertFalse(app.buttons["Antworten vorlesen"].exists)
         shot("ui-06-chat")
         app.tabBars.buttons["Team"].tap()
         XCTAssertTrue(app.staticTexts["wartet auf dich"].waitForExistence(timeout: 5))
         shot("ui-07-team")
         app.tabBars.buttons["Mac"].tap()
-        XCTAssertTrue(app.switches["Antworten vorlesen"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.switches["Live-Aktivität, solange Agenten arbeiten"].exists)
+        XCTAssertTrue(app.switches["Live-Aktivität, solange Agenten arbeiten"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.switches["Antworten vorlesen"].exists)
         shot("ui-08-settings")
     }
 }

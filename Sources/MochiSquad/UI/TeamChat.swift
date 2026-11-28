@@ -26,7 +26,7 @@ struct TeamChat: View {
                             .font(.system(size: 12)).foregroundStyle(Desk.success).lineLimit(1)
                     }
                 }
-            } trailing: { SpeakerToggle() }
+            } trailing: { EmptyView() }
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
@@ -49,9 +49,6 @@ struct TeamChat: View {
                     }.frame(maxWidth: 960, alignment: .leading).padding(.horizontal, 24).padding(.vertical, 18).frame(maxWidth: .infinity)
                 }
                 .defaultScrollAnchor(.bottom)
-                .onChange(of: team.lines.last?.id) { _, _ in
-                    if let line = team.lines.last, line.kind == .agent { Speaker.shared.answer(line.text, in: project.path) }
-                }
                 .onChange(of: team.lines.count) { _, _ in
                     Task { @MainActor in
                         try? await Task.sleep(for: .milliseconds(150))
@@ -117,7 +114,6 @@ struct TeamChat: View {
 
     private func send() {
         manager.sendToTeam(draft, project: project)
-        Speaker.shared.sent(in: project.path)
         draft = ""
     }
 }

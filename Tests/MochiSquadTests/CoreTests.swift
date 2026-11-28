@@ -254,7 +254,7 @@ import Testing
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let settings = SettingsStore(file: folder.appendingPathComponent("settings.json"))
+        let settings = SettingsStore(file: folder.appendingPathComponent("settings.json"), system: .en)
         let agents = AgentStore(file: folder.appendingPathComponent("agents.json"))
         // The project list shows only folders that exist.
         let first = folder.appendingPathComponent("one").resolvingSymlinksInPath(), second = folder.appendingPathComponent("two").resolvingSymlinksInPath()
@@ -581,7 +581,7 @@ import Testing
         SaveGuard.retry()
         #expect(written == 1)
         // A settings change that cannot be stored is not silent either.
-        let settings = SettingsStore(file: home.appendingPathComponent("missing/settings.json"))
+        let settings = SettingsStore(file: home.appendingPathComponent("missing/settings.json"), system: .en)
         settings.value.ownerName = "Alex"
         #expect(reports.count == 2)
     }
@@ -627,7 +627,7 @@ import Testing
         let home = try folder(), fm = FileManager.default
         defer { try? fm.removeItem(at: home) }
         let agents = AgentStore(file: home.appendingPathComponent("agents.json"))
-        let settings = SettingsStore(file: home.appendingPathComponent("settings.json"))
+        let settings = SettingsStore(file: home.appendingPathComponent("settings.json"), system: .en)
         let manager = SessionManager(agents: agents, settings: settings,
                                      routines: RoutineStore(file: home.appendingPathComponent("r.json"), runFile: home.appendingPathComponent("runs.jsonl")),
                                      team: TeamLog(folder: home))
@@ -658,7 +658,7 @@ import Testing
     @MainActor @Test func waitingMessagesGoOnlyToTheirAccountAndProject() throws {
         let home = try folder(), fm = FileManager.default
         defer { try? fm.removeItem(at: home) }
-        let settings = SettingsStore(file: home.appendingPathComponent("settings.json"))
+        let settings = SettingsStore(file: home.appendingPathComponent("settings.json"), system: .en)
         let manager = SessionManager(agents: AgentStore(file: home.appendingPathComponent("agents.json")), settings: settings,
                                      routines: RoutineStore(file: home.appendingPathComponent("r.json"), runFile: home.appendingPathComponent("runs.jsonl")),
                                      team: TeamLog(folder: home))

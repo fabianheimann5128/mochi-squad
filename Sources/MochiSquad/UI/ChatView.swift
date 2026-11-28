@@ -30,7 +30,6 @@ struct AgentChat: View {
                     }
                 }.buttonStyle(.plain).help(t("Edit agent", "Agent bearbeiten"))
             } trailing: {
-                SpeakerToggle()
                 if let session {
                     SessionControls(session: session, console: $console) { manager.close(session); console = false }
                 }
@@ -75,13 +74,6 @@ struct AgentChat: View {
             }
         }
         .background(Desk.canvas)
-        .background {
-            if let session {
-                AnswerReader(session: session, chat: agent.id.uuidString) {
-                    transcript.lastLine.flatMap { $0.role == "user" ? nil : $0.text }
-                }
-            }
-        }
         .environment(\.projectFolder, URL(fileURLWithPath: agent.project, isDirectory: true))
         .environment(\.routineAgent, agent.id)
         .task(id: session?.id) { await follow() }
@@ -624,7 +616,7 @@ private struct Composer: View {
             if !files.isEmpty { files = []; draft = text }
         } catch { hint = error.localizedDescription; return }
         if let live = manager.liveSession(for: agent.id) {
-            if live.send(text) { draft = ""; Speaker.shared.sent(in: agent.id.uuidString) }
+            if live.send(text) { draft = "" }
             else if live.submitPending {
                 Task { @MainActor in try? await Task.sleep(for: .seconds(1.3)); send() }
             } else {
@@ -636,7 +628,6 @@ private struct Composer: View {
         do {
             try manager.launch(agent, task: text, parentChat: manager.resumableChat(for: agent))
             draft = ""
-            Speaker.shared.sent(in: agent.id.uuidString)
         } catch { manager.notice = error.localizedDescription }
     }
 }

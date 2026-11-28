@@ -217,12 +217,6 @@ struct ChatScreen: View {
                         ConnectionLine()
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { voice.readAloud.toggle() } label: {
-                        Image(systemName: voice.readAloud ? "speaker.wave.2.fill" : "speaker.slash")
-                    }
-                    .accessibilityLabel(voice.readAloud ? t("Stop reading answers aloud", "Antworten nicht mehr vorlesen") : t("Read answers aloud", "Antworten vorlesen"))
-                }
             }
             .sheet(item: $routineTask) { line in RoutineSheet(task: line.text) }
             .alert(t("Microphone", "Mikrofon"), isPresented: Binding(get: { voice.problem != nil }, set: { if !$0 { voice.cancel() } })) {
@@ -235,9 +229,6 @@ struct ChatScreen: View {
         Button { UIPasteboardCopy(line.text) } label: { Label(t("Copy", "Kopieren"), systemImage: "doc.on.doc") }
         if line.kind == .user {
             Button { routineTask = line } label: { Label(t("Save as routine", "Als Routine speichern"), systemImage: "clock.arrow.circlepath") }
-        }
-        if line.kind == .coordinator {
-            Button { voice.speak(line.text) } label: { Label(t("Read aloud", "Vorlesen"), systemImage: "speaker.wave.2") }
         }
     }
 
@@ -275,7 +266,7 @@ struct ChatScreen: View {
             .background(Desk.field, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
             .overlay { RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(voice.listening ? Desk.accent.opacity(0.6) : Desk.edge) }
             if empty || voice.listening {
-                // Nothing typed: the button talks. Tap, speak, pause: the message goes out and the answer is read aloud.
+                // Nothing typed: the button talks. Tap, speak, pause: the message goes out.
                 Button {
                     if voice.listening { voice.stop() } else { typing = false; voice.start({ store.send($0) }, interrupted: { draft = $0 }) }
                 } label: {
@@ -661,7 +652,6 @@ struct SettingsScreen: View {
                     }
                 }
                 Section(t("On this iPhone", "Auf diesem iPhone")) {
-                    Toggle(t("Read answers aloud", "Antworten vorlesen"), isOn: $voice.readAloud)
                     Toggle(t("Live Activity while agents work", "Live-Aktivität, solange Agenten arbeiten"), isOn: Binding(
                         get: { liveActivity }, set: { liveActivity = $0; Glance.shared.setEnabled($0) }))
                 }
