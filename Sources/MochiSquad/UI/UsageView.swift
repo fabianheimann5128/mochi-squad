@@ -65,9 +65,10 @@ struct UsagePanel: View {
                 }
                 .padding(12).background(Desk.card.opacity(0.6), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
-            // Claude reports its numbers only to open chats (its status line); routines leave none behind.
-            Text(t("Claude plans report their numbers during chats. A plan that only runs routines shows none here.",
-                   "Claude-Abos melden ihre Zahlen während eines Chats. Ein Abo, das nur Routinen ausführt, erscheint hier nicht."))
+            // Chats report through Claude's status line, routine runs through its stream output (routine.py). Not every
+            // Claude version puts the numbers into that stream, so a plan used only by routines may still show none.
+            Text(t("Claude plans report their numbers during chats and routine runs. A plan that has not reported yet shows none here.",
+                   "Claude-Abos melden ihre Zahlen in Chats und bei Routinen. Ein Abo, das noch nichts gemeldet hat, erscheint hier nicht."))
                 .font(.system(size: 11)).foregroundStyle(Desk.faint).fixedSize(horizontal: false, vertical: true)
         }
         .padding(18).frame(width: 300)

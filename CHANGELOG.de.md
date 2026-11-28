@@ -18,6 +18,7 @@
 - **Vollzugriff heißt: keine Rückfragen.** Agenten mit Vollzugriff arbeiten ohne nachzufragen, in Claude Code wie in Codex; vor allem, was Geld kostet, fragen sie trotzdem. Der Koordinator kann für einen neuen Agenten Vollzugriff anfragen; du bestätigst mit einem Klick.
 - **ChatGPT-Modelle direkt nach der Anmeldung.** Ein frisch angemeldetes Codex bietet seine Modelle sofort an.
 - **Stabilere Verbindung zum iPhone.** Nachrichten vom iPhone bleiben auf dem Mac gespeichert, bis sie erledigt sind, laufen nie doppelt und landen immer im Squad, für den sie geschrieben wurden; „Zugestellt“ und „Gelesen“ erscheinen nur, wenn es stimmt.
+- **Anfragen, Rückfragen, Verbrauch.** Jede Vollzugriffs-Anfrage des Koordinators wartet unter „Anfragen“ in der linken Leiste, bis du antwortest; Rückfragen auf dem iPhone kommen in der Sprache des iPhones; Claude-Abos, die nur Routinen ausführen, zeigen ihren Verbrauch ebenfalls.
 - Mochi liest Antworten nicht mehr vor; Diktieren bleibt.
 
 ## 0.2.1

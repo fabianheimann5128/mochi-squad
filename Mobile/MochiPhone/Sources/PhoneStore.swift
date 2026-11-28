@@ -340,7 +340,7 @@ import UIKit
         }
         if demo {
             approvals.removeAll { $0.id == approval }
-            let title = item.options.first { $0.key == option }?.title ?? option
+            let title = item.options.first { $0.key == option }?.label ?? option
             lines.append(ChatLine(kind: .notice, from: "", text: t("📱 \(item.agent): “\(title)” from the iPhone", "📱 \(item.agent): „\(title)“ vom iPhone")))
             Glance.shared.update(team: team, approvals: approvals)
             return true
@@ -537,33 +537,12 @@ enum UIDeviceName {
     }
 }
 
+/// The question and its answers in the phone's own language (PromptWording.headline and friends, in MochiLink).
 extension Approval {
-    /// The question in the phone's own language where the Mac says what kind it is; otherwise the Mac's wording.
-    var headline: String {
-        if isIdea { return t("\(agent) has an idea", "\(agent) hat eine Idee") }
-        switch kind {
-        case "folder": return t("May \(agent) work in this folder?", "Darf \(agent) in diesem Ordner arbeiten?")
-        case "fullAccess": return t("Give \(agent) full access?", "\(agent) Vollzugriff geben?")
-        default:
-            return title ?? (permission ? t("\(agent) needs your permission", "\(agent) braucht deine Erlaubnis")
-                                        : t("\(agent) has a question", "\(agent) hat eine Rückfrage"))
-        }
-    }
+    var headline: String { headline(t) }
+    var subline: String { subline(t) }
+}
 
-    var subline: String {
-        if isIdea { return t("Nothing happens until you say yes.", "Es passiert nichts, bis du Ja sagst.") }
-        switch kind {
-        case "folder":
-            guard let folder else { return explanation ?? "" }
-            let name = URL(fileURLWithPath: folder).lastPathComponent
-            return t("\(agent) wants to read and change files in “\(name)”. Say yes if this is your squad's folder and you know what is in it.",
-                     "\(agent) möchte Dateien in „\(name)“ lesen und ändern. Sag Ja, wenn das der Ordner deines Squads ist und du weißt, was darin liegt.")
-        case "fullAccess":
-            return t("You chose full access for \(agent) in its settings. It will then change files and run commands without asking you first. If you are unsure, say no and choose “Edit in the folder” instead.",
-                     "Du hast für \(agent) in den Einstellungen Vollzugriff gewählt. Dann ändert \(agent) Dateien und führt Befehle aus, ohne vorher zu fragen. Wenn du unsicher bist, sag Nein und wähle stattdessen „Im Ordner ändern“.")
-        default:
-            return explanation ?? (permission ? t("Read what is planned, then decide.", "Lies kurz, was geplant ist, und entscheide.")
-                                              : t("Choose an answer.", "Wähle eine Antwort."))
-        }
-    }
+extension Approval.Option {
+    var label: String { label(t) }
 }

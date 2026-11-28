@@ -446,8 +446,9 @@ def claude_args(spec, interactive=True):
             "--chrome" if agent["computerUse"] else "--no-chrome"]
     if not interactive:
         # Without a user there is no trust question: a routine loads neither the project's settings (hooks) nor its
-        # tool servers, only what the user set up for themselves.
-        args = ["-p"] + args + ["--output-format", "text", "--setting-sources", "user", "--strict-mcp-config"]
+        # tool servers, only what the user set up for themselves. The stream (it needs --verbose) carries the plan's
+        # limits, which a run without a status line reports nowhere else; routine.py takes the answer from it.
+        args = ["-p"] + args + ["--output-format", "stream-json", "--verbose", "--setting-sources", "user", "--strict-mcp-config"]
     args += ["--permission-mode", "bypassPermissions" if agent["fullAccess"] else "default"]
     # Only its own tools: a foreign server with the same name must not inherit the approval.
     if agent["isCoordinator"]:
@@ -480,6 +481,9 @@ def build_codex_permissions(spec, home=None):
 
     Reading: everything except the locked paths. Writing: with canEdit the project and the temp folder, otherwise
     nothing but its own outbox. Network for commands only with allowWeb.
+
+    A rule for a single path wins over ":root" and ":project_roots" (and follows links): checked in the real sandbox
+    of codex-cli 0.171 with fake files, see CodexVaultSandboxTests in Tests/python/test_rest_points.py.
     """
     home = Path(home or common.HOME)
     edit = spec["agent"]["canEdit"]

@@ -19,6 +19,9 @@ import Foundation
     @Published var notice: String? { didSet { if notice != oldValue { noticeFix = nil } } }
     /// The one button that fixes what the notice is about; nil when there is nothing to fix (then "OK").
     @Published var noticeFix: Fix?
+    /// Full access the coordinators asked for and the user has not answered yet, oldest first. A notice can be replaced
+    /// by the next one; this list keeps every request until the user gives or declines it (kept while the app runs).
+    @Published private(set) var accessRequests = [AccessRequest]()
 
     /// What the button under a notice does.
     enum Fix {
@@ -457,21 +460,32 @@ import Foundation
         return nil
     }
 
-    /// "Read" on the phone only once the message is really in: pasted and confirmed with Return (the session still
-    /// runs a moment later), or, for a fresh start, once the client has opened its history or is visibly at work (it
-    /// got past the sign-in and has the task); the launcher merely running is not enough. A session that ends first
-    /// loses the message.
+    /// "Read" on the phone only once the message is really in: pasted into a running session and its Return taken
+    /// (the input line is empty again, or the client is at work), or, for a fresh start, once the client has opened
+    /// its history or is visibly at work (it got past the sign-in and has the task); the launcher merely running is
+    /// not enough. A session that ends first loses the message. Without such a sign before the deadline the message
+    /// stays "delivered": the app cannot see inside the client, so it says no more than it saw (finding 36).
     private func taken(_ line: UUID?, in session: AgentSession, started: Bool = false) {
         guard let line else { return }
         Task { @MainActor [weak self, weak session] in
             let deadline = Date().addingTimeInterval(started ? 600 : 5)
             try? await Task.sleep(for: .milliseconds(400))
             while let session, Date() < deadline {
-                guard session.isRunning else { self?.lost(line); return }
-                if !started || session.usage.historyPath != nil || session.working { self?.onTaken?(line); return }
-                try? await Task.sleep(for: .seconds(1))
+                switch Self.handover(started: started, running: session.isRunning, working: session.working,
+                                     history: session.usage.historyPath != nil, inputEmpty: !started && session.inputIsEmpty) {
+                case true?: self?.onTaken?(line); return
+                case false?: self?.lost(line); return
+                case nil: try? await Task.sleep(for: .milliseconds(started ? 1000 : 300))
+                }
             }
         }
+    }
+
+    /// Whether a message handed to a session has arrived: true taken, false lost (the session ended), nil not yet known.
+    nonisolated static func handover(started: Bool, running: Bool, working: Bool, history: Bool, inputEmpty: Bool) -> Bool? {
+        guard running else { return false }
+        if working { return true }
+        return (started ? history : inputEmpty) ? true : nil
     }
 
     private func lost(_ line: UUID?) { if let line { onLost?(line) } }
@@ -1091,16 +1105,53 @@ import Foundation
         }
     }
 
+    /// A coordinator's request for full access, as the user is shown it and as it is checked again on the click.
+    struct AccessRequest: Identifiable, Equatable {
+        let id: UUID
+        let agentID: UUID
+        let agent: String
+        let job: String
+        let model: String
+        let lead: String
+        /// The squad's folder: two squads may have the same name.
+        let squad: String
+        /// The agent's setup when it was asked about (fullAccessBasis).
+        let basis: String
+        let date: Date
+        var squadName: String { URL(fileURLWithPath: squad).lastPathComponent }
+    }
+    /// More would only come from a coordinator that keeps asking; the oldest give way.
+    nonisolated static let accessRequestLimit = 20
+
     /// The coordinator asked for full access: only the user's click in the app gives it.
     /// The request names the agent's squad and model, and it holds only for the agent exactly as it was asked about:
     /// if it was renamed, archived, removed or changed meanwhile, the click gives nothing and says so.
+    /// It waits in `accessRequests` and is shown as a notice at once; a later notice does not lose it.
     func askForFullAccess(_ id: UUID, by lead: Agent) {
         guard let agent = agents.agent(id) else { return }
-        let asked = Self.fullAccessBasis(agent)
-        let squad = URL(fileURLWithPath: agent.project).lastPathComponent
-        notice = t("\(lead.name) wants to give \(agent.name) (\(agent.jobTitle), \(agent.modelLabel)) in the squad “\(squad)” full access: no sandbox and no questions, every file and app on this Mac. \(agent.name) still asks before spending money.",
-                   "\(lead.name) möchte \(agent.name) (\(agent.jobTitle), \(agent.modelLabel)) im Squad „\(squad)“ Vollzugriff geben: keine Sandbox und keine Rückfragen, alle Dateien und Apps auf diesem Mac. Bevor \(agent.name) Geld ausgibt, fragt es trotzdem.")
-        noticeFix = .confirm(t("Give full access", "Vollzugriff geben")) { [weak self] in self?.grantFullAccess(id, asked: asked) }
+        let request = AccessRequest(id: UUID(), agentID: id, agent: agent.name, job: agent.jobTitle, model: agent.modelLabel,
+                                    lead: lead.name, squad: agent.project, basis: Self.fullAccessBasis(agent), date: Date())
+        // One open request per agent: the newest describes it as it is now.
+        accessRequests.removeAll { $0.agentID == id }
+        accessRequests.append(request)
+        if accessRequests.count > Self.accessRequestLimit { accessRequests.removeFirst(accessRequests.count - Self.accessRequestLimit) }
+        notice = Self.describe(request)
+        noticeFix = .confirm(t("Give full access", "Vollzugriff geben")) { [weak self] in self?.answer(request.id, give: true) }
+    }
+
+    /// The sentence that asks the user about one request.
+    static func describe(_ r: AccessRequest) -> String {
+        t("\(r.lead) wants to give \(r.agent) (\(r.job), \(r.model)) in the squad “\(r.squadName)” full access: no sandbox and no questions, every file and app on this Mac. \(r.agent) still asks before spending money.",
+          "\(r.lead) möchte \(r.agent) (\(r.job), \(r.model)) im Squad „\(r.squadName)“ Vollzugriff geben: keine Sandbox und keine Rückfragen, alle Dateien und Apps auf diesem Mac. Bevor \(r.agent) Geld ausgibt, fragt es trotzdem.")
+    }
+
+    /// The user's answer to one request: it leaves the list either way. Giving is checked again (grantFullAccess).
+    /// True if full access was given.
+    @discardableResult
+    func answer(_ request: UUID, give: Bool) -> Bool {
+        guard let index = accessRequests.firstIndex(where: { $0.id == request }) else { return false }
+        let asked = accessRequests.remove(at: index)
+        return give && grantFullAccess(asked.agentID, asked: asked.basis)
     }
 
     /// What a full access request is bound to: who the agent is, where, and how it is set up.

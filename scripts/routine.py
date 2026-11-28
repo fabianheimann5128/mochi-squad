@@ -20,6 +20,7 @@ from pathlib import Path
 import common
 import context
 import launcher
+import limits
 from common import t
 
 TIMEOUT = 3 * 3600
@@ -234,13 +235,42 @@ def execute(spec, binary):
     if Path(CAFFEINATE).is_file():
         args = [CAFFEINATE, "-i", *args]
     result = subprocess.run(args, cwd=spec["project"], env=env, capture_output=True, text=True, timeout=TIMEOUT)
+    output = result.stdout
+    if spec["provider"] != "codex":
+        output = claude_answer(result.stdout, spec["account"])
     if spec["provider"] == "codex":
         # Codex names its history file itself; the session line in the prompt leads to it.
         found = context.locate_rollout(spec["project"], spec["sessionId"])
         journal = found[0] if found else None
     else:
         journal = str(common.claude_journal(spec["project"], spec["sessionId"]))
-    return result.returncode, (result.stdout or result.stderr)[-6000:], journal
+    return result.returncode, (output or result.stderr)[-6000:], journal
+
+
+def claude_answer(stream, account=""):
+    """The answer of a Claude run from its stream output; the plan limits in it are stored for the usage display,
+    as a chat's status line does (limits-claude-<id>.json for a further plan). Lines that are no JSON are kept as
+    they are: an older client or an early error may print plain text."""
+    events, plain, answer = [], [], None
+    for line in str(stream or "").splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            event = None
+        if not isinstance(event, dict):
+            if line.strip():
+                plain.append(line)
+            continue
+        events.append(event)
+        if event.get("type") == "result" and isinstance(event.get("result"), str):
+            answer = event["result"]
+    try:
+        rates = limits.rates_from_stream(events)
+        if rates:
+            limits.remember_claude(rates, account=account, partial=True)
+    except Exception:  # noqa: BLE001 – the display must never cost a run its result
+        pass
+    return answer if answer is not None else "\n".join(plain)
 
 
 def append_record(record, path=None):

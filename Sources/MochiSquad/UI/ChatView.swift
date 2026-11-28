@@ -1,4 +1,5 @@
 import SwiftTerm
+import MochiLink
 import SwiftUI
 
 /// Chat with an agent: header, history or console, input.
@@ -466,17 +467,11 @@ struct PromptCard: View {
         return lower.first?.hasPrefix("yes") == true && lower.contains { $0 == "no" || $0.hasPrefix("no,") || $0.hasPrefix("no ") }
     }
 
-    /// The clients ask in their own wording. Common answers get a short title in the interface language; the original is shown small below it.
+    /// The clients ask in their own wording. Common answers get a short title in the interface language; the original is
+    /// shown small below it. The same meanings travel to the phone (PromptWording.approvalRole).
     static func wording(_ label: String) -> (title: String, detail: String?) {
-        let lower = label.lowercased()
-        if lower == "yes" || lower == "yes, proceed" || lower == "allow" { return (t("Allow", "Erlauben"), nil) }
-        if lower == "no" || lower.hasPrefix("no,") || lower.hasPrefix("no ") || lower == "deny" { return (t("Deny", "Ablehnen"), lower == "no" || lower == "deny" ? nil : label) }
-        if lower.hasPrefix("yes, and don't ask again") || lower.hasPrefix("yes, and dont ask again") { return (t("Allow and don't ask again", "Erlauben und nicht mehr fragen"), label) }
-        if lower.hasPrefix("yes, allow all") || lower.hasPrefix("yes, and allow") { return (t("Always allow for this session", "Für diese Sitzung immer erlauben"), label) }
-        if lower.hasPrefix("yes, and auto-accept") { return (t("Allow, accept further edits automatically", "Erlauben, weitere Änderungen automatisch"), label) }
-        if lower.hasPrefix("yes, and manually") { return (t("Allow, confirm edits one by one", "Erlauben, Änderungen einzeln bestätigen"), label) }
-        if lower.hasPrefix("yes") { return (t("Allow", "Erlauben"), label) }
-        return (label, nil)
+        guard let known = PromptWording.approvalRole(label) else { return (label, nil) }
+        return (PromptWording.answer(known.role, t), known.showLabel ? label : nil)
     }
 }
 

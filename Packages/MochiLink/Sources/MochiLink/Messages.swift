@@ -97,9 +97,12 @@ public struct Approval: Codable, Equatable, Identifiable, Sendable {
         public let detail: String?
         /// For approvals: true for the plain "allow", false for "deny", nil for anything else.
         public let allow: Bool?
+        /// What the answer means (an AnswerRole), so the phone labels it in its own language; nil where the title is
+        /// the program's own words, and from older Macs. `title` stays the Mac's wording for older phones.
+        public let role: String?
         public var id: String { key }
-        public init(key: String, title: String, detail: String? = nil, allow: Bool? = nil) {
-            self.key = key; self.title = title; self.detail = detail; self.allow = allow
+        public init(key: String, title: String, detail: String? = nil, allow: Bool? = nil, role: String? = nil) {
+            self.key = key; self.title = title; self.detail = detail; self.allow = allow; self.role = role
         }
     }
     /// Stands for this agent and this exact question; a changed question gets a new id.
@@ -125,7 +128,8 @@ public struct Approval: Codable, Equatable, Identifiable, Sendable {
     public let shortened: Bool?
     /// The full path of the folder a "may it work in this folder?" question is about (two folders can share a name).
     public let folder: String?
-    /// What kind of question it is, so the phone can word it in its own language: "folder", "fullAccess"; nil otherwise.
+    /// What kind of question it is (a PromptKind), so the phone can word it in its own language. Older Macs send
+    /// only "folder" and "fullAccess" or nothing; older phones word only those two and show `title` otherwise.
     public let kind: String?
     public init(id: String, agent: String, avatar: String, permission: Bool, context: String, options: [Option], time: Date = Date(),
                 idea: Bool? = nil, title: String? = nil, explanation: String? = nil, caution: Bool? = nil,

@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Narrow bar on the far left with round buttons. Top: new agent, processes, connectors, skills, memory.
+/// Narrow bar on the far left with round buttons. Top: new agent, processes, open requests (only when there are
+/// some), connectors, skills, memory.
 /// Bottom: plan usage, what's new, suggest a feature, report a bug, and the user's initial for the settings.
 /// It holds functions only; while the chat list is hidden, the agents get a strip of their own beside it (AgentStrip).
 struct IconRail: View {
@@ -19,6 +20,7 @@ struct IconRail: View {
     @EnvironmentObject private var agents: AgentStore
     @EnvironmentObject private var manager: SessionManager
     @State private var showNews = false
+    @State private var showRequests = false
 
     var body: some View {
         VStack(spacing: 10) {
@@ -35,6 +37,18 @@ struct IconRail: View {
                 }
             }
             .tourAnchor(.processes)
+            // Only while a coordinator waits for the user's word on full access; no request gets lost behind a notice.
+            if !manager.accessRequests.isEmpty {
+                RailButton(label: t("Requests: full access your coordinator asked for", "Anfragen: Vollzugriff, den dein Koordinator angefragt hat"),
+                           active: showRequests, action: { showRequests = true }) {
+                    Image(systemName: "hand.raised")
+                }
+                .overlay(alignment: .topTrailing) {
+                    Text("\(manager.accessRequests.count)").font(.system(size: 10, weight: .bold).monospacedDigit()).foregroundStyle(.white)
+                        .padding(.horizontal, 4).frame(minWidth: 16, minHeight: 16).background(Desk.warning, in: Capsule())
+                        .offset(x: 3, y: -3).allowsHitTesting(false)
+                }
+            }
             RailButton(label: t("Connectors: services your agents may use", "Konnektoren: Dienste, die deine Agenten nutzen dürfen"), action: openConnectors) {
                 Image(systemName: "puzzlepiece.extension")
             }.tourAnchor(.connectors)
@@ -61,6 +75,7 @@ struct IconRail: View {
         .padding(.top, 52).padding(.bottom, 14)
         .frame(width: Self.width).frame(maxHeight: .infinity).background(Desk.canvas)
         .sheet(isPresented: $showNews) { WhatsNew().dialogStyle() }
+        .sheet(isPresented: $showRequests) { AccessRequestsView().dialogStyle() }
     }
 }
 

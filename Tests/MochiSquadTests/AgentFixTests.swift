@@ -448,6 +448,63 @@ import Testing
         #expect(r.manager.grantFullAccess(mira.id, asked: now) && r.agents.agent(mira.id)?.access == .full)
     }
 
+    // MARK: 34 (rest) Requests wait in a list: a later notice loses none
+
+    @Test func fullAccessRequestsWaitInAListAndAreCheckedOnTheClick() throws {
+        let r = try rig()
+        defer { try? FileManager.default.removeItem(at: r.home) }
+        r.agents.ensureCoordinator(in: r.project, name: "Mochi")
+        let lead = try #require(r.agents.coordinator(in: r.project))
+        var mira = Agent(name: "Mira", job: "", project: r.project.path), noah = Agent(name: "Noah", job: "", project: r.project.path)
+        mira.access = .edit
+        noah.access = .edit
+        r.agents.save(mira)
+        r.agents.save(noah)
+        r.manager.askForFullAccess(mira.id, by: lead)
+        r.manager.askForFullAccess(noah.id, by: lead)
+        // The second notice replaced the first, the list still has both, oldest first, with squad, folder and model.
+        #expect(r.manager.notice?.contains("Noah") == true)
+        #expect(r.manager.accessRequests.map(\.agent) == ["Mira", "Noah"])
+        let first = try #require(r.manager.accessRequests.first)
+        #expect(first.squad == r.project.path && first.squadName == r.project.lastPathComponent && !first.model.isEmpty)
+        // Asked again for the same agent: one request, the newest.
+        r.manager.askForFullAccess(mira.id, by: lead)
+        #expect(r.manager.accessRequests.map(\.agent) == ["Noah", "Mira"])
+        // Declining gives nothing and leaves the list.
+        let noahs = try #require(r.manager.accessRequests.first { $0.agentID == noah.id })
+        #expect(!r.manager.answer(noahs.id, give: false))
+        #expect(r.agents.agent(noah.id)?.access == .edit && r.manager.accessRequests.map(\.agent) == ["Mira"])
+        // Changed after the request: the click gives nothing, says so, and the request is gone.
+        let miras = try #require(r.manager.accessRequests.first)
+        r.agents.update(mira.id) { $0.model = "other-model" }
+        #expect(!r.manager.answer(miras.id, give: true))
+        #expect(r.agents.agent(mira.id)?.access == .edit && r.manager.accessRequests.isEmpty)
+        #expect(r.manager.notice != nil && r.manager.notice?.contains("Mira (") == false)
+        // Unchanged: given, through the notice's own button as well.
+        r.manager.askForFullAccess(mira.id, by: lead)
+        guard case .confirm(_, let give)? = r.manager.noticeFix else { Issue.record("no button"); return }
+        give()
+        #expect(r.agents.agent(mira.id)?.access == .full && r.manager.accessRequests.isEmpty)
+        // An answer to a request that is gone does nothing.
+        #expect(!r.manager.answer(miras.id, give: true))
+    }
+
+    @Test func theRequestListStaysSmall() throws {
+        let r = try rig()
+        defer { try? FileManager.default.removeItem(at: r.home) }
+        r.agents.ensureCoordinator(in: r.project, name: "Mochi")
+        let lead = try #require(r.agents.coordinator(in: r.project))
+        var ids = [UUID]()
+        for n in 0...SessionManager.accessRequestLimit {
+            let a = Agent(name: "A\(n)", job: "", project: r.project.path)
+            r.agents.save(a)
+            ids.append(a.id)
+            r.manager.askForFullAccess(a.id, by: lead)
+        }
+        #expect(r.manager.accessRequests.count == SessionManager.accessRequestLimit)
+        #expect(r.manager.accessRequests.first?.agentID == ids[1] && r.manager.accessRequests.last?.agentID == ids.last)
+    }
+
     // MARK: 35 Plans are told apart by program and id
 
     @Test func removingAPlanReleasesOnlyAgentsOfItsProgram() throws {

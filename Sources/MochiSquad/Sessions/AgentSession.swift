@@ -354,6 +354,16 @@ enum LaunchError: LocalizedError {
     var submitPending: Bool { pendingSubmit.map { Date().timeIntervalSince($0) < 1.2 } ?? false }
 
     /// Pastes text into the client's empty input line and submits it. False if the input is not free.
+    /// The client's input line is empty: a pasted message has left it, so its Return was taken. False while text
+    /// still waits there, while a menu is on screen and when the line cannot be found.
+    var inputIsEmpty: Bool {
+        guard isRunning, TerminalPromptScanner.scan(terminal) == nil else { return false }
+        let screen = terminal.getTerminal()
+        let cursor = screen.getCursorLocation()
+        guard (1...4).contains(cursor.x), let row = screen.getLine(row: cursor.y) else { return false }
+        return TerminalPromptScanner.isInputPrompt(row.translateToString(trimRight: true, startCol: 0, endCol: cursor.x))
+    }
+
     func send(_ text: String) -> Bool {
         // If a menu is on screen right now, the Return would confirm a question.
         guard isRunning, !submitPending, TerminalPromptScanner.scan(terminal) == nil else { return false }

@@ -6,7 +6,8 @@
                window = {"percent": 0..100, "resets": unix time|null}
 
 Claude Code reports its limits to the status line of a running session; context.py keeps the latest report in
-limits-claude.json. Codex writes them into its own history files, so they are read from the newest ones. Nothing
+limits-claude.json (limits-claude-<id>.json for a further plan); a routine's run stores what Claude reports in its
+stream output (routine.py). Codex writes them into its own history files, so they are read from the newest ones. Nothing
 here asks a server: the values are as fresh as the last answer of that subscription.
 """
 import datetime
@@ -60,8 +61,11 @@ def claude(data=None, account=""):
             "stamp": record.get("stamp") if isinstance(record.get("stamp"), str) else None}
 
 
-def remember_claude(rates, data=None, now=None, account=""):
-    """Called by the status line of a Claude session: stores the plan limits it just reported."""
+def remember_claude(rates, data=None, now=None, account="", partial=False):
+    """Called by the status line of a Claude session: stores the plan limits it just reported.
+
+    partial: the report may name only one window (a routine's run, see rates_from_stream). The other one is then
+    kept from the stored record while its period has not ended, so a routine does not erase what a chat reported."""
     rates = rates if isinstance(rates, dict) else {}
     five, week = rates.get("five_hour"), rates.get("seven_day")
     five, week = five if isinstance(five, dict) else {}, week if isinstance(week, dict) else {}
@@ -72,7 +76,44 @@ def remember_claude(rates, data=None, now=None, account=""):
         return
     if account and not common.ACCOUNT_ID.fullmatch(account):
         return
-    write(Path(data or common.DATA) / claude_file(account), entry)
+    target = Path(data or common.DATA) / claude_file(account)
+    if partial:
+        stored = common.read_json(target, None)
+        stored = stored if isinstance(stored, dict) else {}
+        moment = datetime.datetime.now(datetime.timezone.utc).timestamp()
+        for key in ("five", "week"):
+            kept = checked(stored.get(key))
+            if entry[key] is None and kept and kept["resets"] and kept["resets"] > moment:
+                entry[key] = kept
+    write(target, entry)
+
+
+def rates_from_stream(events):
+    """Plan limits from the events of a non-interactive Claude run (`-p --output-format stream-json`), in the form
+    the status line uses ({"five_hour": {"used_percentage", "resets_at"}, "seven_day": ...}), or {}.
+
+    Claude has no status line there. Instead it sends "rate_limit_event" lines whose rate_limit_info carries the
+    usage as a fraction (utilization, 0–1, from the same server headers as the status line): per window under
+    unifiedWindows, or for one window named by rateLimitType. Only what is stated is taken, the latest report wins."""
+    found = {}
+    for event in events:
+        if not isinstance(event, dict) or event.get("type") != "rate_limit_event":
+            continue
+        info = event.get("rate_limit_info")
+        info = info if isinstance(info, dict) else {}
+        reported = {}
+        if info.get("rateLimitType") in ("five_hour", "seven_day"):
+            reported[info["rateLimitType"]] = info
+        unified = info.get("unifiedWindows")
+        for key in ("five_hour", "seven_day"):
+            if isinstance(unified, dict) and isinstance(unified.get(key), dict):
+                reported[key] = unified[key]
+        for key, value in reported.items():
+            share = value.get("utilization")
+            if isinstance(share, bool) or not isinstance(share, (int, float)):
+                continue
+            found[key] = {"used_percentage": share * 100, "resets_at": value.get("resetsAt")}
+    return found
 
 
 def write(target, entry):

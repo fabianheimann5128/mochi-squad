@@ -1,9 +1,11 @@
 import Foundation
+import MochiLink
 
 /// Turns a question of an agent's program into plain words for people who never used an AI agent before.
 /// The programs ask in their own technical English ("Quick safety check", "Bypass Permissions mode"). Known
 /// questions get a short title, one or two calm sentences and clear answers; the original text stays available.
-/// The same wording goes to the Mac's card and to the phone.
+/// The sentences live in MochiLink (PromptWording): the Mac's card uses them in the Mac's language, and the phone
+/// gets the kind and the answers' meaning (Approval.kind, Option.role) and words them in its own.
 struct PromptGuide: Equatable {
     struct Choice: Equatable {
         let key: String
@@ -13,6 +15,8 @@ struct PromptGuide: Equatable {
         let primary: Bool
         /// For yes/no questions: true for yes, false for no (the phone's notification buttons use this).
         let allow: Bool?
+        /// What the answer means, for the phone's own wording; nil where the title is the program's own words.
+        var role: AnswerRole? = nil
     }
 
     /// calm: an everyday question. caution: a decision with real consequences, drawn with a warm warning colour.
@@ -29,63 +33,56 @@ struct PromptGuide: Equatable {
     let choices: [Choice]
     /// True for yes/no approvals (also on the phone).
     let permission: Bool
+    /// Which of the known questions it is.
+    var kind: PromptKind = .question
+    /// For a folder question: the folder as the program names it.
+    var folder: String? = nil
 
     static func explain(_ ask: ClientPrompt, name: String) -> PromptGuide {
         let context = ask.context.joined(separator: "\n")
         let lowerContext = context.lowercased()
         func key(where match: (String) -> Bool) -> String? { ask.options.first { match($0.label.lowercased()) }?.key }
+        func title(_ kind: PromptKind) -> String { PromptWording.title(kind, agent: name, t) }
+        func answer(_ key: String, _ role: AnswerRole, primary: Bool, allow: Bool?) -> Choice {
+            Choice(key: key, title: PromptWording.answer(role, t), detail: nil, primary: primary, allow: allow, role: role)
+        }
 
         // "Do you trust the files in this folder?" — asked once per folder.
         if let yes = key(where: { !$0.hasPrefix("no") && ($0.contains("trust this folder") || $0.contains("trust the files")) }),
            let no = key(where: { $0.hasPrefix("no") }), yes != no {
-            let folder = ask.context.first { $0.hasPrefix("/") || $0.hasPrefix("~/") }.map { URL(fileURLWithPath: $0).lastPathComponent }
+            let path = ask.context.first { $0.hasPrefix("/") || $0.hasPrefix("~/") }
             return PromptGuide(
-                symbol: "folder.badge.questionmark",
-                title: t("May \(name) work in this folder?", "Darf \(name) in diesem Ordner arbeiten?"),
-                text: folder.map {
-                    t("\(name) wants to read and change files in “\($0)”. Say yes if this is your squad's folder and you know what is in it.",
-                      "\(name) möchte Dateien in „\($0)“ lesen und ändern. Sag Ja, wenn das der Ordner deines Squads ist und du weißt, was darin liegt.")
-                } ?? t("\(name) wants to read and change files in this folder. Say yes if it is your squad's folder.",
-                       "\(name) möchte Dateien in diesem Ordner lesen und ändern. Sag Ja, wenn das der Ordner deines Squads ist."),
+                symbol: "folder.badge.questionmark", title: title(.folder),
+                text: PromptWording.text(.folder, agent: name, folder: path.map { URL(fileURLWithPath: $0).lastPathComponent }, t),
                 tone: .calm, original: context, showOriginal: false,
-                choices: [.init(key: yes, title: t("Yes, work here", "Ja, hier arbeiten"), detail: nil, primary: true, allow: true),
-                          .init(key: no, title: t("No", "Nein"), detail: nil, primary: false, allow: false)],
-                permission: true)
+                choices: [answer(yes, .workHere, primary: true, allow: true), answer(no, .no, primary: false, allow: false)],
+                permission: true, kind: .folder, folder: path)
         }
 
         // Full access without questions: the program wants this confirmed once.
         if lowerContext.contains("bypass permissions") || lowerContext.contains("dangerously"),
            let yes = key(where: { $0.hasPrefix("yes") }), let no = key(where: { $0.hasPrefix("no") }), yes != no {
             return PromptGuide(
-                symbol: "bolt.shield.fill",
-                title: t("Give \(name) full access?", "\(name) Vollzugriff geben?"),
-                text: t("You chose full access for \(name) in its settings. It will then change files and run commands without asking you first. If you are unsure, say no and choose “Edit in the folder” instead.",
-                        "Du hast für \(name) in den Einstellungen Vollzugriff gewählt. Dann ändert \(name) Dateien und führt Befehle aus, ohne vorher zu fragen. Wenn du unsicher bist, sag Nein und wähle stattdessen „Im Ordner ändern“."),
+                symbol: "bolt.shield.fill", title: title(.fullAccess), text: PromptWording.text(.fullAccess, agent: name, t),
                 tone: .caution, original: context, showOriginal: false,
-                choices: [.init(key: yes, title: t("Yes, full access", "Ja, Vollzugriff"), detail: nil, primary: false, allow: true),
-                          .init(key: no, title: t("No", "Nein"), detail: nil, primary: true, allow: false)],
-                permission: true)
+                choices: [answer(yes, .giveFullAccess, primary: false, allow: true), answer(no, .no, primary: true, allow: false)],
+                permission: true, kind: .fullAccess)
         }
 
         // Notices that only wait for Return.
         if ask.options.map(\.key) == [TerminalPromptScanner.continueKey] {
             if lowerContext.contains("security notes") || lowerContext.contains("can make mistakes") {
                 return PromptGuide(
-                    symbol: "info.circle.fill",
-                    title: t("Good to know", "Gut zu wissen"),
-                    text: t("AI agents can make mistakes, so have a look at what they did, especially before you use it. And only let them work with files you trust.",
-                            "KI-Agenten können Fehler machen. Schau dir darum an, was sie gemacht haben, vor allem bevor du es benutzt. Und lass sie nur mit Dateien arbeiten, denen du vertraust."),
+                    symbol: "info.circle.fill", title: title(.securityNotes), text: PromptWording.text(.securityNotes, agent: name, t),
                     tone: .calm, original: context, showOriginal: false,
-                    choices: [.init(key: TerminalPromptScanner.continueKey, title: t("Got it", "Verstanden"), detail: nil, primary: true, allow: nil)],
-                    permission: false)
+                    choices: [answer(TerminalPromptScanner.continueKey, .gotIt, primary: true, allow: nil)],
+                    permission: false, kind: .securityNotes)
             }
             return PromptGuide(
-                symbol: "info.circle.fill",
-                title: t("A note from \(name)'s program", "Ein Hinweis von \(name)s Programm"),
-                text: t("Read it and continue, then \(name) carries on.", "Lies ihn kurz und mach weiter, dann arbeitet \(name) weiter."),
+                symbol: "info.circle.fill", title: title(.notice), text: PromptWording.text(.notice, agent: name, t),
                 tone: .calm, original: context, showOriginal: true,
-                choices: [.init(key: TerminalPromptScanner.continueKey, title: t("Continue", "Weiter"), detail: nil, primary: true, allow: nil)],
-                permission: false)
+                choices: [answer(TerminalPromptScanner.continueKey, .carryOn, primary: true, allow: nil)],
+                permission: false, kind: .notice)
         }
 
         // Everyday approvals: a command, a file change, a web request.
@@ -95,25 +92,22 @@ struct PromptGuide: Equatable {
                 let lower = option.label.lowercased()
                 let allow: Bool? = ["yes", "yes, proceed", "allow"].contains(lower) ? true
                     : (lower == "no" || lower == "deny" || lower.hasPrefix("no,") || lower.hasPrefix("no ")) ? false : nil
-                return Choice(key: option.key, title: words.title, detail: words.detail, primary: option.key == ask.options.first?.key, allow: allow)
+                return Choice(key: option.key, title: words.title, detail: words.detail, primary: option.key == ask.options.first?.key,
+                              allow: allow, role: PromptWording.approvalRole(option.label)?.role)
             }
             return PromptGuide(
-                symbol: "hand.raised.fill",
-                title: t("\(name) asks before going on", "\(name) fragt, bevor es weitergeht"),
-                text: t("This is what \(name) wants to do. Allow it if it looks right to you.",
-                        "Das möchte \(name) als Nächstes tun. Erlaube es, wenn es für dich passt."),
-                tone: .calm, original: context.isEmpty ? nil : context, showOriginal: true, choices: choices, permission: true)
+                symbol: "hand.raised.fill", title: title(.approval), text: PromptWording.text(.approval, agent: name, t),
+                tone: .calm, original: context.isEmpty ? nil : context, showOriginal: true, choices: choices, permission: true,
+                kind: .approval)
         }
 
         // Any other choice of the program, in its own words.
         let marked = ask.marked.map { "pos:\($0)" }
         return PromptGuide(
-            symbol: "questionmark.bubble.fill",
-            title: t("\(name) has a question", "\(name) hat eine Rückfrage"),
-            text: t("Choose the answer that fits.", "Wähle die Antwort, die passt."),
+            symbol: "questionmark.bubble.fill", title: title(.question), text: PromptWording.text(.question, agent: name, t),
             tone: .calm, original: context.isEmpty ? nil : context, showOriginal: true,
             choices: ask.options.map { .init(key: $0.key, title: $0.label, detail: nil, primary: $0.key == (marked ?? "1"), allow: nil) },
-            permission: false)
+            permission: false, kind: .question)
     }
 
     /// For an agent with full access the user has decided already, in its settings, that it works without asking. That

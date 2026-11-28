@@ -667,7 +667,7 @@ struct ApprovalCard: View {
                 Button { send(option.key) } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(option.title).font(.body.weight(.semibold))
+                            Text(option.label).font(.body.weight(.semibold))
                             if let detail = option.detail { Text(detail).font(.caption2).opacity(0.7).lineLimit(2) }
                         }
                         Spacer(minLength: 0)

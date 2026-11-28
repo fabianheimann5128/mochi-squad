@@ -221,8 +221,11 @@ struct Idea: Codable, Identifiable, Equatable {
         let squad = idea.project.map { "Squad: " + URL(fileURLWithPath: $0).lastPathComponent + "\n\n" } ?? ""
         let context = squad + idea.text + "\n\n" + handover(idea)
         let whole = context.count <= Approval.maxContext
-        let options: [Approval.Option] = (whole ? [.init(key: Answer.yes.rawValue, title: t("Do it", "Mach"))] : [])
-            + [.init(key: Answer.later.rawValue, title: t("Later", "Später")), .init(key: Answer.no.rawValue, title: t("No", "Nein"))]
+        // The role lets the phone label each answer in its own language.
+        func option(_ answer: Answer, _ role: AnswerRole) -> Approval.Option {
+            .init(key: answer.rawValue, title: PromptWording.answer(role, t), role: role.rawValue)
+        }
+        let options = (whole ? [option(.yes, .doIt)] : []) + [option(.later, .later), option(.no, .no)]
         return Approval(id: idea.id, agent: coordinator, avatar: avatar, permission: false, context: context,
                         options: options, time: Timestamp.date(idea.time) ?? Date(), idea: true)
     }

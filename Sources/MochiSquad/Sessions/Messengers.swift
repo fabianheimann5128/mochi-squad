@@ -572,22 +572,23 @@ enum Keychain {
         let id = SHA256.hash(data: Data(fingerprint.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
         // Known questions travel in plain words; the program's text goes along only where it is what to decide on.
         let context = guide.showOriginal ? ask.context.joined(separator: "\n") : ""
-        // "May it work in this folder?": the whole path, since two squads' folders can have the same name.
-        let folder = guide.symbol == Self.folderSymbol ? ask.context.first { $0.hasPrefix("/") || $0.hasPrefix("~/") } : nil
-        let kind = guide.symbol == Self.folderSymbol ? "folder" : guide.tone == .caution ? "fullAccess" : nil
+        // The kind and the answers' meaning let the phone word the question in its own language; the Mac's title and
+        // text go along for older phones. "May it work in this folder?" carries the whole path, since two squads'
+        // folders can have the same name.
+        let folder = guide.kind == .folder ? guide.folder : nil
         // Allow/deny marks are what the phone (also an older one) turns into quick actions on the lock screen. They
         // travel only for an everyday approval whose notification shows all there is to decide on: not for a decision
         // with real consequences, and not when the text is longer than a notification shows.
         let body = context.isEmpty ? guide.text : context
         let quick = guide.permission && guide.tone != .caution && Self.fitsNotification(body) && Self.fitsNotification(guide.title)
             && context.count <= Approval.maxContext
-        let options = guide.choices.map { Approval.Option(key: $0.key, title: $0.title, detail: $0.detail, allow: quick ? $0.allow : nil) }
+        let options = guide.choices.map {
+            Approval.Option(key: $0.key, title: $0.title, detail: $0.detail, allow: quick ? $0.allow : nil, role: $0.role?.rawValue)
+        }
         return Approval(id: id, agent: agent.name, avatar: agent.avatar, permission: guide.permission,
                         context: context, options: options, time: since ?? Date(),
-                        title: guide.title, explanation: guide.text, caution: guide.tone == .caution, folder: folder, kind: kind)
+                        title: guide.title, explanation: guide.text, caution: guide.tone == .caution, folder: folder, kind: guide.kind.rawValue)
     }
-
-    private static let folderSymbol = "folder.badge.questionmark"
 
     /// Whether a notification shows this text whole: older phones cut after 300 characters, and the lock screen shows
     /// only a few lines.

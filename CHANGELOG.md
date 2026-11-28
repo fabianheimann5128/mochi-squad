@@ -18,6 +18,7 @@
 - **Full access means no questions.** Agents you gave full access work without asking, in Claude Code and Codex alike; they still ask before anything that costs money. The coordinator can ask for full access for a new agent; you confirm it with one click.
 - **ChatGPT models right after sign-in.** A freshly signed-in Codex offers its models at once.
 - **Sturdier phone link.** Messages from the iPhone are kept on the Mac until they are handled, never run twice and always reach the squad they were written for; the phone shows "delivered" and "read" only when that is true.
+- **Requests, questions, usage.** Every full-access request of the coordinator waits under Requests in the bar on the left until you answer it; questions on the iPhone come in the phone's language; Claude plans used only by routines show their usage too.
 - Mochi no longer reads answers aloud; dictation stays.
 
 ## 0.2.1
