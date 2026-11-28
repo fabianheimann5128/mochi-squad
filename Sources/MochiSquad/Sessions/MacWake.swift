@@ -11,7 +11,12 @@ enum MacWake {
     static var timesFile: URL { AppPaths.file("wake-times") }
     private static let enabledKey = "wakeForRoutines"
 
-    static var installed: Bool { FileManager.default.fileExists(atPath: daemon.path) }
+    /// SHA-256 of scripts/wake.sh. Checked as root after copying, so a helper changed in the app's folder never runs.
+    static let helperSHA256 = "30da6b6c58ba9222d8e371cdbc03a76396ca3867633eeca439f21232803dd4fa"
+
+    static var installed: Bool {
+        FileManager.default.fileExists(atPath: daemon.path) && FileManager.default.fileExists(atPath: folder.appendingPathComponent("wake.sh").path)
+    }
     static var enabled: Bool { UserDefaults.standard.bool(forKey: enabledKey) && installed }
 
     /// The next wakes for these routines: a minute before each run at a fixed time, for the coming week.
@@ -71,11 +76,13 @@ enum MacWake {
             "chown root:wheel \(quoted(folder.path))",
             "chmod 755 \(quoted(folder.path))",
             "install -o root -g wheel -m 755 \(quoted(helper.path)) \(quoted(script))",
+            // Checked where only root can write: whatever the app's folder held, only the known helper stays.
+            "if [ \"$(/usr/bin/shasum -a 256 \(quoted(script)) | /usr/bin/cut -d ' ' -f 1)\" != \(quoted(helperSHA256)) ]; then rm -f \(quoted(script)); exit 1; fi",
             "printf '%s' \(quoted(xml)) > \(quoted(daemon.path))",
             "chown root:wheel \(quoted(daemon.path))",
             "chmod 644 \(quoted(daemon.path))",
             "launchctl bootout system/\(label) 2>/dev/null || true",
-            "launchctl bootstrap system \(quoted(daemon.path))",
+            "launchctl bootstrap system \(quoted(daemon.path)) || { rm -f \(quoted(daemon.path)); exit 1; }",
         ].joined(separator: "\n")
     }
 

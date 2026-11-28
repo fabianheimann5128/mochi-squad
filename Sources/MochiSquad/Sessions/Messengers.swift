@@ -487,7 +487,7 @@ enum Keychain {
 
     private func teamSnapshot() -> TeamSnapshot? {
         guard let project = settings.messengerProject else { return nil }
-        let coordinator = manager.agents.agents.first(where: \.isCoordinator)
+        let coordinator = manager.agents.coordinator(in: project)
         let members = phoneAgents().map { agent in
             TeamSnapshot.Member(id: agent.id, name: agent.name, job: agent.jobTitle, avatar: agent.avatar,
                                 working: manager.liveSession(for: agent.id)?.working == true, coordinator: agent.isCoordinator)
@@ -512,7 +512,7 @@ enum Keychain {
     /// The agents the phone shows: the coordinator first, then the project's team.
     private func phoneAgents() -> [Agent] {
         guard let project = settings.messengerProject else { return [] }
-        let coordinator = manager.agents.agents.first(where: \.isCoordinator)
+        let coordinator = manager.agents.coordinator(in: project)
         return [coordinator].compactMap { $0 } + manager.agents.agents(in: project).filter { !$0.isCoordinator }
     }
 
@@ -521,26 +521,29 @@ enum Keychain {
         programApprovals() + openIdeas().map { Pulse.approval($0, coordinator: coordinatorName, avatar: coordinatorAvatar) }
     }
 
-    private var coordinatorName: String { manager.agents.agents.first(where: \.isCoordinator)?.name ?? "Mochi" }
-    private var coordinatorAvatar: String { manager.agents.agents.first(where: \.isCoordinator)?.avatar ?? MochiLook.coordinator.key }
+    /// The coordinator of the messenger project (every project has its own).
+    private var messengerCoordinator: Agent? { settings.messengerProject.flatMap { manager.agents.coordinator(in: $0) } }
+    private var coordinatorName: String { messengerCoordinator?.name ?? "Mochi" }
+    private var coordinatorAvatar: String { messengerCoordinator?.avatar ?? MochiLook.coordinator.key }
 
     /// The pulse's suggestions for the messenger project.
     func openIdeas() -> [Idea] {
         guard let project = settings.messengerProject?.path else { return [] }
-        return Pulse.shared.ideas.filter { $0.project == nil || $0.project == project }
+        return Pulse.shared.ideas.filter { $0.project == project }
     }
 
     /// Every question of these agents' programs that waits for the user right now.
     private func programApprovals() -> [Approval] {
         phoneAgents().compactMap { agent in
             guard let session = manager.liveSession(for: agent.id), session.isRunning, let ask = session.prompt else { return nil }
-            let approval = Self.approval(ask, agent: agent, session: session.id, since: nil)
-            return Self.approval(ask, agent: agent, session: session.id, since: approvalSeen[approval.id])
+            let approval = Self.approval(ask, agent: agent, session: session.id, serial: session.promptSerial, since: nil)
+            return Self.approval(ask, agent: agent, session: session.id, serial: session.promptSerial, since: approvalSeen[approval.id])
         }
     }
 
     /// The question as the phone shows it. Approvals get the same short wording as the card in the app.
-    static func approval(_ ask: ClientPrompt, agent: Agent, session: UUID, since: Date?) -> Approval {
+    /// `serial` tells apart the same question asked twice: each time it is a question of its own.
+    static func approval(_ ask: ClientPrompt, agent: Agent, session: UUID, serial: Int = 0, since: Date?) -> Approval {
         let labels = ask.options.map(\.label)
         let permission = PromptCard.isPermission(labels)
         let notice = ask.options.map(\.key) == [TerminalPromptScanner.continueKey]
@@ -553,7 +556,7 @@ enum Keychain {
                 : (lower == "no" || lower == "deny" || lower.hasPrefix("no,") || lower.hasPrefix("no ")) ? false : nil
             return .init(key: option.key, title: text.title, detail: text.detail, allow: allow)
         }
-        let fingerprint = ([session.uuidString] + ask.context + ask.options.map { $0.key + "\u{1}" + $0.label }).joined(separator: "\u{0}")
+        let fingerprint = ([session.uuidString, String(serial)] + ask.context + ask.options.map { $0.key + "\u{1}" + $0.label }).joined(separator: "\u{0}")
         let id = SHA256.hash(data: Data(fingerprint.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
         return Approval(id: id, agent: agent.name, avatar: agent.avatar, permission: permission,
                         context: ask.context.joined(separator: "\n"), options: options, time: since ?? Date())
@@ -575,7 +578,8 @@ enum Keychain {
     private func answerFromPhone(_ id: String, option key: String) {
         guard let project = settings.messengerProject?.path else { return }
         if id.hasPrefix("idea-") {
-            if let answer = Pulse.Answer(rawValue: key), self.answer(idea: id, answer, from: "iPhone") { return }
+            if let answer = Pulse.Answer(rawValue: key), openIdeas().contains(where: { $0.id == id }),
+               self.answer(idea: id, answer, from: "iPhone") { return }
             phone.send(PhoneLine(kind: .notice, from: "", text: t("That suggestion is no longer open.", "Dieser Vorschlag ist nicht mehr offen.")))
             lastApprovals = []
             sendApprovalsIfChanged()
@@ -583,9 +587,9 @@ enum Keychain {
         }
         for agent in phoneAgents() {
             guard let session = manager.liveSession(for: agent.id), session.isRunning, let ask = session.prompt,
-                  Self.approval(ask, agent: agent, session: session.id, since: nil).id == id,
+                  Self.approval(ask, agent: agent, session: session.id, serial: session.promptSerial, since: nil).id == id,
                   let option = ask.options.first(where: { $0.key == key }) else { continue }
-            let title = Self.approval(ask, agent: agent, session: session.id, since: nil).options.first { $0.key == key }?.title ?? option.label
+            let title = Self.approval(ask, agent: agent, session: session.id, serial: session.promptSerial, since: nil).options.first { $0.key == key }?.title ?? option.label
             session.answer(option)
             team.notice(t("📱 \(agent.name): “\(title)” from the iPhone", "📱 \(agent.name): „\(title)“ vom iPhone"), project: project)
             sendApprovalsIfChanged()
@@ -602,6 +606,9 @@ enum Keychain {
     /// What the pulse job needs from the app, written every few seconds (only when it changed).
     private func pulseTick() {
         let now = Date()
+        let project = settings.messengerProject
+        let coordinator = messengerCoordinator
+        let on = Pulse.shared.enabled && project != nil && coordinator != nil
         var signals = [Pulse.Signal]()
         for agent in phoneAgents() {
             if manager.liveSession(for: agent.id)?.working == true {
@@ -609,26 +616,25 @@ enum Keychain {
             } else {
                 busySince[agent.id] = nil
             }
-            if let since = busySince[agent.id], now.timeIntervalSince(since) > Pulse.busyLong {
+            if on, let project, let since = busySince[agent.id], now.timeIntervalSince(since) > Pulse.busyLong {
                 let minutes = Int(now.timeIntervalSince(since) / 60)
                 signals.append(.init(id: "busy:\(agent.id.uuidString):\(Int(since.timeIntervalSince1970))", kind: "busy",
-                                     text: "\(agent.name) has been working for \(minutes) minutes without a pause and may be stuck."))
+                                     text: "\(agent.name) has been working for \(minutes) minutes without a pause and may be stuck.",
+                                     project: project.path))
             }
         }
-        for approval in programApprovals() {
-            guard let seen = approvalSeen[approval.id], now.timeIntervalSince(seen) > Pulse.waitingLong else { continue }
+        for approval in on ? programApprovals() : [] {
+            guard let project, let seen = approvalSeen[approval.id], now.timeIntervalSince(seen) > Pulse.waitingLong else { continue }
             signals.append(.init(id: "wait:" + approval.id, kind: "waiting",
                                  text: "\(approval.agent) has been waiting for \(Int(now.timeIntervalSince(seen) / 60)) minutes for an answer to: "
-                                     + String(approval.context.prefix(200))))
+                                     + String(approval.context.prefix(200)), project: project.path))
         }
-        let coordinator = manager.agents.agents.first(where: \.isCoordinator)
-        let project = settings.messengerProject
         let config = Pulse.Config(
-            enabled: Pulse.shared.enabled && project != nil && coordinator != nil, project: project?.path ?? "",
+            enabled: on, project: project?.path ?? "",
             provider: coordinator?.provider.rawValue ?? "claude", owner: settings.value.owner, language: L10n.language.rawValue,
             agent: coordinator.map(Routine.AgentSnapshot.init),
             team: phoneAgents().filter { !$0.isCoordinator }.map { .init(id: $0.id.uuidString, name: $0.name, job: $0.jobTitle) })
-        for idea in Pulse.shared.refresh(config: config, signals: signals) where idea.project == nil || idea.project == project?.path {
+        for idea in Pulse.shared.refresh(config: config, signals: signals) where idea.project == project?.path {
             Notifier.post(title: t("\(coordinatorName) has an idea", "\(coordinatorName) hat eine Idee"), body: idea.text)
         }
     }
@@ -637,19 +643,29 @@ enum Keychain {
     /// for, as if the user had written it in the team chat. False if the suggestion no longer waits.
     @discardableResult
     func answer(idea id: String, _ answer: Pulse.Answer, from channel: String? = nil) -> Bool {
-        guard let idea = Pulse.shared.answer(id, answer),
-              let project = idea.project.map({ URL(fileURLWithPath: $0) }) ?? settings.messengerProject else { return false }
+        // Before anything is noted: the suggestion must still wait, belong to a project, and for "Do it"
+        // its agent must still be part of that project.
+        guard let waiting = Pulse.shared.ideas.first(where: { $0.id == id }), let path = waiting.project else { return false }
+        let project = URL(fileURLWithPath: path)
+        let agent = UUID(uuidString: waiting.agent).flatMap { uuid in manager.agents.agents(in: project).first { $0.id == uuid } }
+        if answer == .yes, agent == nil {
+            team.notice(t("💡 \(waiting.agentName.isEmpty ? "The agent" : waiting.agentName) is no longer in this project, so the suggestion was not started.",
+                          "💡 \(waiting.agentName.isEmpty ? "Der Agent" : waiting.agentName) ist nicht mehr in diesem Projekt, darum wurde der Vorschlag nicht gestartet."),
+                        project: path)
+            return false
+        }
+        // Noted first, started second: if the answer cannot be saved, nothing starts.
+        guard let idea = Pulse.shared.answer(id, answer) else { return false }
         let phoneNote = channel == "iPhone" ? t(" (from the iPhone)", " (vom iPhone)") : ""
+        let coordinator = manager.agents.coordinator(in: project)?.name ?? "Mochi"
         switch answer {
         case .yes:
-            let agent = manager.agents.agents.first { $0.id.uuidString == idea.agent }
-            let text = agent == nil || agent?.isCoordinator == true ? idea.task : "@\(agent!.name) " + idea.task
-            team.notice(t("💡 Suggestion accepted\(phoneNote): \(idea.text)", "💡 Vorschlag angenommen\(phoneNote): \(idea.text)"), project: project.path)
-            manager.sendToTeam(text, project: project)
+            team.notice(t("💡 Suggestion accepted\(phoneNote): \(idea.text)", "💡 Vorschlag angenommen\(phoneNote): \(idea.text)"), project: path)
+            if let agent { manager.sendTask(idea.task, to: agent.id, project: project) }
         case .later:
-            team.notice(t("💡 Later\(phoneNote): the suggestion comes back in three hours.", "💡 Später\(phoneNote): Der Vorschlag kommt in drei Stunden wieder."), project: project.path)
+            team.notice(t("💡 Later\(phoneNote): the suggestion comes back in three hours.", "💡 Später\(phoneNote): Der Vorschlag kommt in drei Stunden wieder."), project: path)
         case .no:
-            team.notice(t("💡 No\(phoneNote): \(coordinatorName) suggests nothing like this again.", "💡 Nein\(phoneNote): \(coordinatorName) schlägt so etwas nicht mehr vor."), project: project.path)
+            team.notice(t("💡 No\(phoneNote): \(coordinator) suggests nothing like this again.", "💡 Nein\(phoneNote): \(coordinator) schlägt so etwas nicht mehr vor."), project: path)
         }
         sendApprovalsIfChanged()
         return true
@@ -657,8 +673,7 @@ enum Keychain {
 
     /// A task from the phone becomes a routine of the coordinator at the chosen time.
     private func saveRoutineFromPhone(_ task: String, hour: Int, minute: Int, days: [Int]) {
-        guard let project = settings.messengerProject?.path, let routines,
-              let coordinator = manager.agents.agents.first(where: \.isCoordinator) else { return }
+        guard let project = settings.messengerProject?.path, let routines, let coordinator = messengerCoordinator else { return }
         var routine = Routine(agent: coordinator)
         routine.task = task; routine.hour = hour; routine.minute = minute; routine.days = days.count == 7 ? [] : days.sorted()
         routine.active = true

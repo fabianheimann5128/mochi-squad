@@ -274,7 +274,7 @@ struct ChatScreen: View {
             if empty || voice.listening {
                 // Nothing typed: the button talks. Tap, speak, pause: the message goes out and the answer is read aloud.
                 Button {
-                    if voice.listening { voice.stop() } else { typing = false; voice.start { store.send($0) } }
+                    if voice.listening { voice.stop() } else { typing = false; voice.start({ store.send($0) }, interrupted: { draft = $0 }) }
                 } label: {
                     Image(systemName: voice.listening ? "stop.fill" : "mic.fill").font(.body.weight(.bold))
                         .foregroundStyle(voice.listening ? Color.white : Desk.onPrimary)

@@ -43,7 +43,7 @@ struct Idea: Codable, Identifiable, Equatable {
     private var answers: [String: Record]
     private var delivered: Set<String>
 
-    struct Record: Codable { var answer: String; var text: String; var time: String; var until: String? }
+    struct Record: Codable { var answer: String; var text: String; var time: String; var until: String?; var project: String? }
 
     init(folder: URL = AppPaths.support) {
         self.folder = folder
@@ -69,6 +69,9 @@ struct Idea: Codable, Identifiable, Equatable {
     /// Makes sure macOS knows the job (after an update, the app's path may have changed).
     func installIfNeeded() { if enabled { install() } }
 
+    /// Installing and removing run one after the other, so a quick off and on cannot end with the job removed.
+    nonisolated private static let jobs = DispatchQueue(label: "mochisquad.pulse.launchd")
+
     private func install() {
         guard let script = AppPaths.script("pulse") else { return }
         let content: [String: Any] = [
@@ -85,17 +88,19 @@ struct Idea: Codable, Identifiable, Equatable {
             try? FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? data.write(to: target, options: .atomic)
         }
-        Task.detached(priority: .utility) {
+        Self.jobs.async {
             if unchanged, Self.launchctl(["print", domain + "/" + service]) { return }
             Self.launchctl(["bootout", domain + "/" + service])
-            Self.launchctl(["bootstrap", domain, target.path])
+            if !Self.launchctl(["bootstrap", domain, target.path]) {
+                NSLog("Mochi Squad: the pulse job could not be started (launchctl bootstrap failed)")
+            }
         }
     }
 
     private func uninstall() {
         let target = plist, domain = "gui/\(getuid())", service = label
         try? FileManager.default.removeItem(at: target)
-        Task.detached(priority: .utility) { Self.launchctl(["bootout", domain + "/" + service]) }
+        Self.jobs.async { Self.launchctl(["bootout", domain + "/" + service]) }
     }
 
     @discardableResult
@@ -125,12 +130,14 @@ struct Idea: Codable, Identifiable, Equatable {
         var quietTo = 7
         var maxPerDay = 3
     }
-    struct Signal: Codable, Equatable { let id: String; let kind: String; let text: String }
+    /// Bound to its project: the job only uses signals of the project it looks at.
+    struct Signal: Codable, Equatable { let id: String; let kind: String; let text: String; let project: String }
 
     /// Called every few seconds while the app runs. Writes only what changed; returns suggestions that just arrived.
     func refresh(config: Config, signals: [Signal]) -> [Idea] {
         write(config, to: "pulse.json", last: &lastConfig)
-        write(signals, to: "pulse-signals.json", last: &lastSignals)
+        // With the pulse off, nothing of the waiting questions is kept on disk.
+        write(config.enabled ? signals : [], to: "pulse-signals.json", last: &lastSignals)
         reload()
         let fresh = ideas.filter { !delivered.contains($0.id) }
         if !fresh.isEmpty {
@@ -165,27 +172,42 @@ struct Idea: Codable, Identifiable, Equatable {
         if open != ideas { ideas = open }
     }
 
-    /// Notes the user's answer and returns the suggestion it was for (nil if it no longer waits).
+    /// Notes the user's answer and returns the suggestion it was for (nil if it no longer waits, or if the answer
+    /// could not be saved: then nothing may start, or the suggestion would be open again after a restart).
     @discardableResult
     func answer(_ id: String, _ answer: Answer, now: Date = Date()) -> Idea? {
         guard let idea = ideas.first(where: { $0.id == id }) else { return nil }
+        let before = answers
         answers[id] = Record(answer: answer.rawValue, text: idea.text, time: Timestamp.string(now),
-                             until: answer == .later ? Timestamp.string(now.addingTimeInterval(Self.snooze)) : nil)
+                             until: answer == .later ? Timestamp.string(now.addingTimeInterval(Self.snooze)) : nil,
+                             project: idea.project)
         // Only the latest answers matter: "no" teaches the pulse what not to suggest again.
         if answers.count > 300 {
             let keep = answers.sorted { $0.value.time > $1.value.time }.prefix(300)
             answers = Dictionary(uniqueKeysWithValues: keep.map { ($0.key, $0.value) })
         }
         let file = folder.appendingPathComponent("suggestion-answers.json")
-        try? JSONFile.save(answers, to: file)
-        if answer == .later { delivered.remove(id) }
+        do { try JSONFile.save(answers, to: file) } catch {
+            answers = before
+            return nil
+        }
+        if answer == .later {
+            delivered.remove(id)
+            UserDefaults.standard.set(Array(delivered.suffix(300)), forKey: "ideasDelivered")
+        }
         reload(now: now)
         return idea
     }
 
-    /// How the phone shows a suggestion: like a question, with "Do it", "Later" and "No".
+    /// What exactly "Do it" sends, word for word: the user sees it before saying yes.
+    static func handover(_ idea: Idea) -> String {
+        t("Task for \(idea.agentName.isEmpty ? "the coordinator" : idea.agentName):", "Auftrag an \(idea.agentName.isEmpty ? "den Koordinator" : idea.agentName):")
+            + "\n" + idea.task
+    }
+
+    /// How the phone shows a suggestion: like a question, with "Do it", "Later" and "No", and the full task.
     static func approval(_ idea: Idea, coordinator: String, avatar: String) -> Approval {
-        Approval(id: idea.id, agent: coordinator, avatar: avatar, permission: false, context: idea.text,
+        Approval(id: idea.id, agent: coordinator, avatar: avatar, permission: false, context: idea.text + "\n\n" + handover(idea),
                  options: [.init(key: Answer.yes.rawValue, title: t("Do it", "Mach"), allow: true),
                            .init(key: Answer.later.rawValue, title: t("Later", "Später")),
                            .init(key: Answer.no.rawValue, title: t("No", "Nein"), allow: false)],

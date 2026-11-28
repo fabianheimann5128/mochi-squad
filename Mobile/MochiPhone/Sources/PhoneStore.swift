@@ -43,9 +43,10 @@ import UIKit
     init() {
         restore()
         Glance.shared.update(team: team, approvals: [])
-        if let pairing = Self.loadPairing() { open(pairing) }
-        // For the App Store screenshots: `-MochiDemo` opens the demo right away.
-        else if ProcessInfo.processInfo.arguments.contains("-MochiDemo") { startDemo() }
+        // For the App Store screenshots and the UI tests: `-MochiDemo` opens the demo, even on a paired phone,
+        // so a test can never tap a real approval.
+        if ProcessInfo.processInfo.arguments.contains("-MochiDemo") { startDemo() }
+        else if let pairing = Self.loadPairing() { open(pairing) }
     }
 
     var paired: Bool { pairing != nil }

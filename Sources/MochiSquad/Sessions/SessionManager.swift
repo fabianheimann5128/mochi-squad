@@ -452,6 +452,21 @@ import Foundation
         relay(body, from: nil, project: project, remote: via != nil)
     }
 
+    /// A task the user approved for one agent (a suggestion of the pulse): it goes to that agent only, word for word.
+    /// Names in the text bring in nobody else. False if the agent is not part of the project.
+    @discardableResult
+    func sendTask(_ text: String, to agentID: UUID, project: URL) -> Bool {
+        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty, let target = agents.agents(in: project).first(where: { $0.id == agentID }) else { return false }
+        team.append(TeamLine(id: UUID(), kind: .user, text: target.isCoordinator ? body : "@\(target.name) " + body), project: project.path)
+        let voices = agents.agents(in: project).filter { $0.id == target.id }
+        let message = RelayedMessage.teamPrefix + settings.value.owner + ": " + String(body.prefix(Self.teamTextLimit))
+            + team.context(project: project.path, owner: settings.value.owner, voices: voices) + RelayedMessage.teamHint
+            + "Answer briefly for everyone in the team chat. With @name you bring in a colleague when their role is needed; otherwise mention nobody."
+        track(hand(message, to: target), agent: target)
+        return true
+    }
+
     /// Passes a team message on to everyone addressed with @name. `origin` is the writing agent, nil for the user.
     /// `remote` marks a message of the user that came in through a messenger.
     @discardableResult

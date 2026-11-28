@@ -45,6 +45,18 @@ class WakeTests(unittest.TestCase):
         self.assertTrue(calls[0].startswith("schedule cancel wake "))
         self.assertEqual(self.state.read_text().split(), [str(soon)])
 
+    def test_a_wake_that_could_not_be_cancelled_is_tried_again(self):
+        soon = int(time.time()) + 3600
+        self.times.write_text(f"{soon}\n")
+        self.run_helper()
+        self.times.write_text("")
+        self.pmset.write_text(f'#!/bin/sh\necho "$@" >> "{self.log}"\n[ "$2" = cancel ] && exit 1\nexit 0\n')
+        self.assertEqual(len(self.run_helper()), 1)
+        self.assertEqual(self.state.read_text().split(), [str(soon)])
+        self.pmset.write_text(f'#!/bin/sh\necho "$@" >> "{self.log}"\n')
+        self.assertEqual(len(self.run_helper()), 1)
+        self.assertEqual(self.state.read_text(), "")
+
     def test_symlinked_or_missing_list_means_no_wakes(self):
         secret = Path(self.dir.name) / "secret"
         secret.write_text(f"{int(time.time()) + 3600}\n")

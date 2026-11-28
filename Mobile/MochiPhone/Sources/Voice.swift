@@ -25,15 +25,18 @@ import Speech
     private let speaker = AVSpeechSynthesizer()
     private var silence: Task<Void, Never>?
     private var finished: ((String) -> Void)?
+    /// Gets what was understood when listening broke off: it goes back into the input field instead of out.
+    private var interrupted: ((String) -> Void)?
 
     private var locale: Locale { Locale(identifier: (Locale.preferredLanguages.first ?? "en").hasPrefix("de") ? "de-DE" : "en-US") }
 
     /// Starts listening; `done` gets the text once the user stops talking (or taps again).
-    func start(_ done: @escaping (String) -> Void) {
+    func start(_ done: @escaping (String) -> Void, interrupted keep: @escaping (String) -> Void = { _ in }) {
         guard !listening else { return }
         problem = nil
         speaker.stopSpeaking(at: .immediate)
         finished = done
+        interrupted = keep
         Task {
             guard await Self.allowed() else {
                 problem = t("Allow the microphone and speech recognition for Mochi in Settings.",
@@ -54,6 +57,18 @@ import Speech
             finished?(text)
         }
         finished = nil
+        interrupted = nil
+    }
+
+    /// Recognition failed midway: half a sentence is no task. It stays as a draft for the user to check.
+    private func breakOff() {
+        let text = heard.trimmingCharacters(in: .whitespacesAndNewlines)
+        let keep = interrupted
+        end()
+        finished = nil
+        interrupted = nil
+        problem = t("Listening stopped. What was understood is in the input field.", "Zuhören abgebrochen. Was verstanden wurde, steht im Eingabefeld.")
+        if !text.isEmpty { keep?(text) }
     }
 
     func cancel() { end(); finished = nil }
@@ -69,6 +84,12 @@ import Speech
             problem = t("Speech recognition is not available right now.", "Spracherkennung ist gerade nicht verfügbar.")
             return
         }
+        // What is said stays on the phone, as the permission text promises; without that, there is no dictation.
+        guard recognizer.supportsOnDeviceRecognition else {
+            problem = t("This iPhone cannot recognise speech on the device itself, so dictation is off.",
+                        "Dieses iPhone kann Sprache nicht auf dem Gerät erkennen, darum ist Diktieren aus.")
+            return
+        }
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playAndRecord, mode: .measurement, options: [.duckOthers, .defaultToSpeaker, .allowBluetoothHFP])
@@ -76,7 +97,7 @@ import Speech
             let request = SFSpeechAudioBufferRecognitionRequest()
             request.shouldReportPartialResults = true
             // On the phone, when it can: what is said does not leave the device.
-            if recognizer.supportsOnDeviceRecognition { request.requiresOnDeviceRecognition = true }
+            request.requiresOnDeviceRecognition = true
             request.addsPunctuation = true
             let input = engine.inputNode
             input.removeTap(onBus: 0)
@@ -94,7 +115,7 @@ import Speech
                         self.waitForSilence()
                         if result.isFinal { self.stop() }
                     } else if error != nil {
-                        self.stop()
+                        self.breakOff()
                     }
                 }
             }

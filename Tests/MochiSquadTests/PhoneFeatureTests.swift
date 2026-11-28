@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import MochiLink
 import Testing
@@ -21,6 +22,8 @@ import Testing
         // The same question keeps its id; another question, or the same one in another session, gets a new one.
         #expect(MessengerHub.approval(ask, agent: agent, session: session, since: nil).id == approval.id)
         #expect(MessengerHub.approval(ask, agent: agent, session: UUID(), since: nil).id != approval.id)
+        // The same question asked again is a new one: an answer to the first cannot confirm it.
+        #expect(MessengerHub.approval(ask, agent: agent, session: session, serial: 1, since: nil).id != approval.id)
         let other = ClientPrompt(context: ["Bash command", "rm -rf build"], options: ask.options)
         #expect(MessengerHub.approval(other, agent: agent, session: session, since: nil).id != approval.id)
         // A question that is no approval keeps the program's own answers and has no allow or deny.
@@ -56,5 +59,15 @@ import Testing
         // Quotes in a path cannot break out of the shell quoting.
         #expect(script.contains("o'\\''neil"))
         #expect(script.contains("launchctl bootstrap system '/Library/LaunchDaemons/dev.mochisquad.wake.plist'"))
+        // The copy is checked as root against the known helper before anything runs it.
+        #expect(script.contains("shasum -a 256 '/Library/Application Support/Mochi Squad/wake.sh'"))
+        #expect(script.contains(MacWake.helperSHA256))
+    }
+
+    @Test func theKnownHelperIsTheOneInTheRepository() throws {
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("scripts/wake.sh")
+        let digest = SHA256.hash(data: try Data(contentsOf: file)).map { String(format: "%02x", $0) }.joined()
+        #expect(digest == MacWake.helperSHA256)
     }
 }

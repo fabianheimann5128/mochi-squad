@@ -19,6 +19,12 @@ struct IdeaCard: View {
                 }
             }
             Text(idea.text).font(.system(size: 13.5)).foregroundStyle(Desk.text).fixedSize(horizontal: false, vertical: true)
+            // Exactly what "Do it" sends, so a harmless-looking question cannot hide a different task.
+            Text(Pulse.handover(idea)).font(.system(size: 12.5)).foregroundStyle(Desk.dim).textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+                .background(Desk.pillSelected.opacity(0.5), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .accessibilityIdentifier("idea-task")
             HStack(spacing: 8) {
                 choice(t("Do it", "Mach"), .yes, primary: true)
                 choice(t("Later", "Später"), .later)
@@ -28,7 +34,6 @@ struct IdeaCard: View {
         .padding(18).frame(maxWidth: 560, alignment: .leading)
         .background(Desk.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Desk.accent.opacity(0.25)) }
-        .help(idea.task)
     }
 
     private func choice(_ title: String, _ answer: Pulse.Answer, primary: Bool = false) -> some View {

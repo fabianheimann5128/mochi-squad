@@ -40,16 +40,44 @@ import Testing
         let saved = try JSONDecoder().decode([String: Pulse.Record].self, from: data)
         #expect(saved["idea-a"]?.answer == "no")
         #expect(saved["idea-a"]?.text.contains("Tests") == true)
+        #expect(saved["idea-a"]?.project == "/tmp/shop")
     }
 
     @Test func aSuggestionTravelsAsAnIdeaWithThreeAnswers() throws {
         let approval = Pulse.approval(idea("idea-c", at: Date()), coordinator: "Mochi", avatar: "x")
         #expect(approval.isIdea)
+        // The phone shows the task word for word, not only the question.
+        #expect(approval.context.contains("Repair the tests"))
         #expect(approval.options.map(\.key) == ["yes", "later", "no"])
         #expect(approval.allowOption?.key == "yes")
         #expect(approval.denyOption?.key == "no")
         let back = try JSONDecoder().decode(Approval.self, from: JSONEncoder().encode(approval))
         #expect(back.isIdea)
+    }
+
+    @Test func anAnswerThatCannotBeSavedStartsNothing() throws {
+        let now = Date()
+        let folder = try folder(with: [idea("idea-e", at: now)])
+        let pulse = Pulse(folder: folder)
+        pulse.reload(now: now)
+        // A folder nobody may write to: saving fails.
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path) }
+        #expect(pulse.answer("idea-e", .yes, now: now) == nil)
+        #expect(pulse.ideas.map(\.id) == ["idea-e"])
+    }
+
+    @Test func signalsAreKeptOnlyWhileThePulseIsOn() throws {
+        let folder = try folder(with: [])
+        let pulse = Pulse(folder: folder)
+        let signal = Pulse.Signal(id: "wait:1", kind: "waiting", text: "secret question", project: "/tmp/shop")
+        var config = Pulse.Config(enabled: true, project: "/tmp/shop", provider: "claude", owner: "Alex", language: "de", agent: nil, team: [])
+        _ = pulse.refresh(config: config, signals: [signal])
+        let file = folder.appendingPathComponent("pulse-signals.json")
+        #expect(try String(contentsOf: file, encoding: .utf8).contains("secret question"))
+        config.enabled = false
+        _ = pulse.refresh(config: config, signals: [signal])
+        #expect(try String(contentsOf: file, encoding: .utf8) == "[]")
     }
 
     @Test func newSuggestionsAreDeliveredOnce() throws {

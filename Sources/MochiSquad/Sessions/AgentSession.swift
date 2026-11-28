@@ -92,6 +92,9 @@ enum LaunchError: LocalizedError {
     @Published private(set) var working = false
     /// Set while the client waits for a choice in the console.
     @Published private(set) var prompt: ClientPrompt?
+    /// Counts every question that appears. The same question asked again is a new one, so an old answer
+    /// (from the phone, say) cannot confirm it.
+    private(set) var promptSerial = 0
     @Published var replyDraft = ""
     private(set) var endedAt: Date?
 
@@ -201,7 +204,10 @@ enum LaunchError: LocalizedError {
             terminal.send(txt: TerminalPromptScanner.continueKey)
             ask = nil
         }
-        if ask != prompt { prompt = ask }
+        if ask != prompt {
+            if let ask, prompt.map({ $0.context != ask.context || $0.options != ask.options }) ?? true { promptSerial += 1 }
+            prompt = ask
+        }
         // While no history exists yet, the launcher may be waiting at the sign-in (see launcher.LOGIN_NOTICE).
         let login = isRunning && usage.historyPath == nil && screenText().contains("MOCHI-SIGN-IN")
         if login != needsLogin { needsLogin = login }
@@ -291,7 +297,9 @@ enum LaunchError: LocalizedError {
     func answer(_ option: ClientPrompt.Option) {
         guard isRunning, let ask = prompt, ask.options.contains(option) else { return }
         guard let current = TerminalPromptScanner.scan(terminal), current == ask else {
-            prompt = TerminalPromptScanner.scan(terminal)
+            let shown = TerminalPromptScanner.scan(terminal)
+            if shown != nil { promptSerial += 1 }
+            prompt = shown
             return
         }
         if let marked = ask.marked, option.key.hasPrefix("pos:"), let target = Int(option.key.dropFirst(4)) {
@@ -300,7 +308,7 @@ enum LaunchError: LocalizedError {
                 try? await Task.sleep(for: .milliseconds(150))
                 // Return only if the same menu is still there and the mark sits on the chosen line.
                 guard let self, self.isRunning, let now = TerminalPromptScanner.scan(self.terminal),
-                      now.options == ask.options, now.marked == target else { return }
+                      now.options == ask.options, now.context == ask.context, now.marked == target else { return }
                 self.terminal.send(txt: "\r")
             }
         } else {

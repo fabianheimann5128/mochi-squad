@@ -20,15 +20,16 @@ if [ -f "$times" ] && [ ! -L "$times" ]; then
     done | head -n 64)
 fi
 
-# Wakes scheduled earlier that are no longer wanted.
+: > "$state.new"
+# Wakes scheduled earlier that are no longer wanted. One that could not be cancelled stays in the state,
+# so the next run tries again.
 if [ -f "$state" ]; then
     for t in $(grep -E '^[0-9]{10}$' "$state"); do
         printf '%s\n' "$wanted" | grep -qx "$t" && continue
-        [ "$t" -gt "$now" ] && "$PMSET" schedule cancel wake "$(stamp "$t")" MochiSquad >/dev/null 2>&1
+        [ "$t" -gt "$now" ] || continue
+        "$PMSET" schedule cancel wake "$(stamp "$t")" MochiSquad >/dev/null 2>&1 || echo "$t" >> "$state.new"
     done
 fi
-
-: > "$state.new"
 for t in $wanted; do
     if ! grep -qx "$t" "$state" 2>/dev/null; then
         "$PMSET" schedule wake "$(stamp "$t")" MochiSquad >/dev/null 2>&1 || continue

@@ -52,7 +52,13 @@ import WidgetKit
                                               waiting: data.waiting, waitingAgent: data.waitingAgent, since: data.time)
         // If the Mac stops reporting (asleep, out of reach), the system greys the activity out after a while.
         let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(30 * 60))
-        let running = Activity<TeamActivity>.activities
+        var running = Activity<TeamActivity>.activities
+        // Another project now: its name is fixed in the activity, so that one ends and a new one starts.
+        let other = running.filter { $0.attributes.project != data.project || $0.attributes.coordinator != data.coordinator }
+        if !other.isEmpty {
+            for activity in other { Task { await activity.end(nil, dismissalPolicy: .immediate) } }
+            running.removeAll { activity in other.contains { $0.id == activity.id } }
+        }
         if busy {
             if running.isEmpty {
                 guard UIApplication.shared.applicationState == .active, ActivityAuthorizationInfo().areActivitiesEnabled,

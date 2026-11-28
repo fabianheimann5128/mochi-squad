@@ -10,7 +10,12 @@ import SwiftUI
     @Published var readAloud = UserDefaults.standard.bool(forKey: "readAnswersAloud") {
         didSet {
             UserDefaults.standard.set(readAloud, forKey: "readAnswersAloud")
-            if !readAloud { synthesizer.stopSpeaking(at: .immediate) }
+            if !readAloud {
+                synthesizer.stopSpeaking(at: .immediate)
+                // No old dictation mark may make the next typed message's answer speak.
+                dictated = false
+                expecting.removeAll()
+            }
         }
     }
     /// The draft being written was dictated (set by the microphone, used by the next send).
@@ -27,7 +32,9 @@ import SwiftUI
 
     /// An answer arrived in `chat`.
     func answer(_ text: String, in chat: String) {
-        guard readAloud || expecting.remove(chat) != nil else { return }
+        // The mark is used up by every answer, also while every answer is read anyway.
+        let spoken = expecting.remove(chat) != nil
+        guard readAloud || spoken else { return }
         speak(text)
     }
 
