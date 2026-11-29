@@ -77,7 +77,7 @@ A skill is a folder with instructions (`SKILL.md`) and sometimes scripts. Whatev
 
 ## Switching to another plan
 
-*(Next version.)* When an agent's plan reaches its limit, it can go on with another plan of yours (see the README). The plan that takes over writes the summary, so **the newest part of the conversation, up to about 60,000 characters, goes in its original wording to the company of that plan, under that plan's account**. That can be the other provider, and a private account where the chat came from a company one, or the other way round. It is sent once, when the switch happens.
+When an agent's plan reaches its limit, it can go on with another plan of yours (see the README). The plan that takes over writes the summary, so **the newest part of the conversation, up to about 60,000 characters, goes in its original wording to the company of that plan, under that plan's account**. That can be the other provider, and a private account where the chat came from a company one, or the other way round. It is sent once, when the switch happens.
 
 - Switching on its own happens only to another plan of the same program, and only when the program's own usage numbers confirm the limit. A switch to the other program is always asked first, on a card that names the plan, the company and the model and says what is sent. Choose *Wait* if nothing may go to another plan.
 - Every condition is checked again on the click and right before the conversation leaves: the agent, its session, its plan and the target plan (registered, signed in, not full). A plan you removed ends the switches to it, and a session never falls back to the main sign-in silently.
@@ -113,7 +113,7 @@ Telegram and WhatsApp let you write to the coordinator of one project from your 
 
 ## iPhone app
 
-*(Next version.)* The iPhone app pairs with one Mac through a QR code and, like a messenger, writes to the coordinator of one squad. In the same Wi-Fi it talks to the Mac directly, elsewhere through your own private iCloud; messages are end-to-end encrypted and no Mochi Squad server is involved. Until the Mac has proved its identity on a direct connection, the phone sends it nothing but its greeting.
+The iPhone app pairs with one Mac through a QR code and, like a messenger, writes to the coordinator of one squad. In the same Wi-Fi it talks to the Mac directly, elsewhere through your own private iCloud; messages are end-to-end encrypted and no Mochi Squad server is involved. Until the Mac has proved its identity on a direct connection, the phone sends it nothing but its greeting.
 
 - **Receipts are honest.** The Mac confirms a message only once it is saved on its disk; a message it cannot save is neither confirmed nor handled. "Read" appears only when the history of the coordinator's program holds exactly that message. A message handed to a program is never handed on a second time by itself, also not after a restart of the Mac; one the Mac could not pass on is shown as "Not passed on".
 - **Squad-bound.** After pairing, the phone sends nothing until it knows the Mac's squad, and the Mac refuses a message written for another squad, and a message or routine from a current iPhone that names no squad. (Older iPhone versions name none; theirs go to the squad the Mac talks with.)

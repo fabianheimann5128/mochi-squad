@@ -14,7 +14,7 @@ swift build          # build the Mac app
 ./install.sh         # install to ~/Applications
 ```
 
-For the Mac app you need macOS 14 and the Xcode command line tools with Swift 6 or newer. For the iPhone app (branch `iphone-app`) you need Xcode with an iOS Simulator; how to build it, also for your own iPhone, is in the README under "Build the iPhone app".
+For the Mac app you need macOS 14 and the Xcode command line tools with Swift 6 or newer. For the iPhone app (in `Mobile/`) you need Xcode with an iOS Simulator; how to build it, also for your own iPhone, is in the README under "Build the iPhone app".
 
 ### Tests
 
@@ -29,7 +29,7 @@ For the Mac app you need macOS 14 and the Xcode command line tools with Swift 6 
 
 Without Xcode the iPhone suite is skipped with a warning, and the script says so at the end; with `MOCHI_REQUIRE_ALL=1` a skipped suite fails the run. `MOCHI_SIMULATOR` picks the simulator by name or id. Simulator builds need no Apple team.
 
-CI (`.github/workflows/ci.yml`) runs on every push to `main` and `iphone-app` and on every pull request: one job builds the Mac app and runs `mac`, `python` and `link` on macOS 15; a second job runs the `iphone` UI tests on an iOS Simulator on macOS 26, with the newest Xcode of the runner, and fails if they cannot run.
+`main` is the source of truth, and releases are made from it. CI (`.github/workflows/ci.yml`) runs on every push to `main` and to `iphone-app` (a branch that may stay for iPhone work) and on every pull request: one job builds the Mac app and runs `mac`, `python` and `link` on macOS 15; a second job runs the `iphone` UI tests on an iOS Simulator on macOS 26, with the newest Xcode of the runner, and fails if they cannot run.
 
 ## Guidelines
 
@@ -46,7 +46,7 @@ We ask for no copyright assignment and no contributor license agreement. You kee
 
 Add a `Signed-off-by` line to every commit (`git commit -s`). With it you confirm the [Developer Certificate of Origin](https://developercertificate.org) (DCO): that you wrote the change or may contribute it under this license. The line carries the name and e-mail of the commit's author; a GitHub noreply address is fine.
 
-The rule applies to everyone, maintainers included, from the commit that introduced it on. A few later commits on the development branch went in without the line; the published history is left as it is, and every new commit carries it.
+The rule applies to everyone, maintainers included, from the commit that introduced it on. A few later commits on the branch `iphone-app` went in without the line; the published history is left as it is, and every new commit carries it.
 
 ## The license stays
 
@@ -60,6 +60,6 @@ Mochi Squad stays under Apache-2.0, free for everyone, at work and in companies 
 | `Sources/MochiSquad/Sessions` | Sessions, collaboration, routines, tool server, messengers |
 | `Sources/MochiSquad/UI` | Interface |
 | `scripts/` | Python helpers that are copied into the app; `scripts/whatsapp/` is the Node helper for WhatsApp |
-| `Packages/MochiLink` | The link between Mac and iPhone (branch `iphone-app`), with its tests |
-| `Mobile/` | The iPhone app, its widget and UI tests (branch `iphone-app`) |
+| `Packages/MochiLink` | The link between Mac and iPhone, with its tests |
+| `Mobile/` | The iPhone app, its widget and UI tests |
 | `Tests/MochiSquadTests`, `Tests/python` | Swift and Python tests |

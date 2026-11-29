@@ -19,25 +19,22 @@
 
 ![Mochi Squad](docs/screenshot.png)
 
-> [!NOTE]
-> This README is on the development branch `iphone-app`. Features marked *(next version)* are only on this branch and in no download yet. See [Which version is which](#which-version-is-which).
-
 ## What it does
 
 - **Agents the way you want them.** You choose name, job, tasks, character, provider (Claude Code or Codex), model and reasoning depth. Every agent gets its own Mochi.
 - **A coordinator.** Through built-in tools it knows the state of all squads and agents and hands out work for you. It runs with Claude Code or Codex.
 - **Chat instead of terminal.** Every session runs in the real client. You see it as a chat and can switch to the console at any time. You answer the client's questions with a click, attach images and files, and dictate through the microphone.
 - **Squad chat.** Just write: without a mention your coordinator answers, with `@name` you bring in a specific agent, with `@all` everyone. Agents can bring in colleagues themselves.
-- **From your phone.** *(iPhone app: next version.)* The Mochi app for iPhone pairs with your Mac through a QR code: write or talk to your coordinator, answer your agents' questions, start routines and see your squad in a widget. Or connect Telegram or WhatsApp. Your coordinator knows what every agent is doing and hands out work; its answers come back to your phone.
+- **From your phone.** The Mochi app for iPhone pairs with your Mac through a QR code: write or talk to your coordinator, answer your agents' questions, start routines and see your squad in a widget. Or connect Telegram or WhatsApp. Your coordinator knows what every agent is doing and hands out work; its answers come back to your phone.
 - **Computer view.** Watch live what an agent is working on and which files it touched last.
 - **Operate the computer.** If you allow it, an agent takes over screen, mouse and keyboard: Codex through its computer control, Claude through its desktop control and the Chrome extension.
-- **Mochi Memory.** Agents remember lasting facts about you and your squads and know them from their next start. The notes are plain Markdown in `~/Mochi Memory`; "Connect to Obsidian" *(next version)* moves them into your vault. You correct or delete anything in the app or in Obsidian, and you decide whether restricted agents may read your other notes there (read only).
-- **Groups and archive.** *(next version)* Right-click an agent to put it into a group inside the squad (`@group` in the squad chat reaches all members), pass its knowledge to a colleague, start a new chat, or archive it: archived agents and their routines rest until you bring them back.
+- **Mochi Memory.** Agents remember lasting facts about you and your squads and know them from their next start. The notes are plain Markdown in `~/Mochi Memory`; "Connect to Obsidian" moves them into your vault. You correct or delete anything in the app or in Obsidian, and you decide whether restricted agents may read your other notes there (read only).
+- **Groups and archive.** Right-click an agent to put it into a group inside the squad (`@group` in the squad chat reaches all members), pass its knowledge to a colleague, start a new chat, or archive it: archived agents and their routines rest until you bring them back.
 - **Plan usage.** A gauge shows how much of your Claude and ChatGPT plans is used and warns at 80 % and 95 %.
-- **Go on when a plan is used up.** *(next version)* An agent whose plan reaches its limit can continue with another plan of yours and comes back once its own plan starts over. It switches on its own only to another plan of the same program, and only when that program's usage numbers confirm the limit; a switch to the other program, and so to another company, is always asked first. Routines stay on the agent's own plan. What goes where: [Switching plans and tidying up](#switching-plans-and-tidying-up).
+- **Go on when a plan is used up.** An agent whose plan reaches its limit can continue with another plan of yours and comes back once its own plan starts over. It switches on its own only to another plan of the same program, and only when that program's usage numbers confirm the limit; a switch to the other program, and so to another company, is always asked first. Routines stay on the agent's own plan. What goes where: [Switching plans and tidying up](#switching-plans-and-tidying-up).
 - **Tidy up long chats.** One click summarises a long conversation and continues in a fresh chat: faster answers, less usage. The old chat stays readable; the new one knows only the summary.
 - **Skills.** Teach your agents how you want a kind of work done. Every skill you have in Claude Code or Codex is linked automatically and stays up to date; drop a skill folder or .zip into the app for more, or leave one out. A skill works for Claude and Codex agents alike and is for all agents unless you narrow it down.
-- **Several Claude and ChatGPT plans.** *(several Claude plans: next version)* Add more of your own plans in Settings and choose per agent which one it works with.
+- **Several Claude and ChatGPT plans.** Add more of your own plans in Settings and choose per agent which one it works with.
 - **Routines.** Tasks at fixed times, every few hours or when a folder changes (through the macOS scheduler, even when the app is closed), when you send a keyword such as `#report` from your phone, or from a start link you open in Shortcuts, Raycast or a script. Results arrive as a notification and on your phone; quiet routines speak up only when there is something new.
 - **Clear rights.** Three levels per agent: read only, edit in the folder, or full access. In the first two the agent runs in a sandbox with locked credentials; full access is something you switch on deliberately, and such an agent then works without asking. It is told to ask you before anything that costs money; that is an instruction to the model, not a lock. Details in [SECURITY.md](SECURITY.md).
 - **English and German.** The interface comes in both languages. Agents answer in whatever language you write to them.
@@ -55,11 +52,11 @@
 
 ### Which version is which
 
-| Version | Where you get it | What it contains |
+| What | Where you get it | What it contains |
 |---|---|---|
-| 0.2.0 | [Download](https://github.com/fabianheimann5128/mochi-squad/releases/latest) | The signed app that updates itself. It has neither what [CHANGELOG.md](CHANGELOG.md) lists under 0.2.1 nor what it lists under "Next version". |
-| 0.2.1 | Build from source on `main` | Everything up to 0.2.1; no iPhone app (`main` has no `Mobile` folder) and no plan switching. |
-| Next version | Build from source on `iphone-app` | Everything marked *(next version)* here, including the iPhone app. Still in development and may change. |
+| Mac app 0.3.0 | [Download](https://github.com/fabianheimann5128/mochi-squad/releases/latest) | The signed app that updates itself. It contains everything [CHANGELOG.md](CHANGELOG.md) lists up to 0.3.0, including 0.2.1, which never came as a download of its own. |
+| Mac app from source | Build from source on `main` | 0.3.0, the same as the download, but a copy you build yourself does not update itself. |
+| iPhone app 0.3.0 | Build from source on `main` with Xcode | The iPhone app and its widget. It is not in the App Store; see [Build the iPhone app](#build-the-iphone-app). |
 
 **[Download Mochi Squad](https://github.com/fabianheimann5128/mochi-squad/releases/latest)** (free, macOS 14 or newer, Apple silicon and Intel). Open the disk image, drag Mochi Squad to Applications and start it. The app updates itself; "Check for Updates…" is in the app menu.
 
@@ -68,9 +65,7 @@ On first launch the app checks for Apple's command line tools (its helpers run o
 ### Build from source
 
 ```bash
-git clone https://github.com/fabianheimann5128/mochi-squad.git     # main: 0.2.1
-# or, for the next version with the iPhone app:
-git clone -b iphone-app https://github.com/fabianheimann5128/mochi-squad.git
+git clone https://github.com/fabianheimann5128/mochi-squad.git     # main: 0.3.0
 cd mochi-squad
 ./setup.sh
 ```
@@ -79,7 +74,7 @@ cd mochi-squad
 
 ### Build the iPhone app
 
-*(next version, branch `iphone-app` only)* The iPhone app is not in the App Store. You build it with Xcode from `Mobile/MochiPhone.xcodeproj`, next to the Mac app from the same branch.
+The iPhone app is not in the App Store. You build it with Xcode from `Mobile/MochiPhone.xcodeproj` in the same checkout of `main` as the Mac app.
 
 - **Simulator:** open the project in Xcode, choose the scheme `MochiPhone` and an iPhone simulator, and run. No Apple team is needed.
 - **Your own iPhone:** device builds are signed with your own Apple developer team. The team ID is personal and stays out of the repository: put it into `Mobile/Signing.local.xcconfig`, which git ignores, once per checkout:
@@ -121,8 +116,8 @@ Mochi Squad stores everything it keeps on your Mac and runs no server of its own
 - **Your tasks and the files your agents read** go to Anthropic or OpenAI, through Claude Code or Codex, exactly as when you use those programs directly.
 - **Dictation** stays on the Mac where macOS offers on-device recognition; otherwise Apple processes the audio.
 - **Messengers**, if you connect them: what you write and what your squad answers there travels through Telegram or WhatsApp.
-- **Another plan** *(next version)*, if an agent switches plans: its latest conversation goes word for word to the company of the plan that takes over, which can be the other provider. See [Switching plans and tidying up](#switching-plans-and-tidying-up).
-- **The iPhone app** *(next version)*, if you pair it: in the same Wi-Fi the iPhone talks to your Mac directly; elsewhere, with iCloud switched on, through your own private iCloud. Messages between the two are end-to-end encrypted, and Mochi Squad runs no server for it. The iPhone keeps the recent conversation, the squad overview and your answers' receipts on the device; dictation there is recognised on the iPhone itself.
+- **Another plan**, if an agent switches plans: its latest conversation goes word for word to the company of the plan that takes over, which can be the other provider. See [Switching plans and tidying up](#switching-plans-and-tidying-up).
+- **The iPhone app**, if you pair it: in the same Wi-Fi the iPhone talks to your Mac directly; elsewhere, with iCloud switched on, through your own private iCloud. Messages between the two are end-to-end encrypted, and Mochi Squad runs no server for it. The iPhone keeps the recent conversation, the squad overview and your answers' receipts on the device; dictation there is recognised on the iPhone itself.
 
 | What | Where |
 |---|---|
@@ -149,7 +144,7 @@ Both send an agent's latest conversation to a model to be summarised, and the ch
 
 **Tidying up** ("Summarise and start fresh") uses the agent's own program and the plan it is working with right now. Nothing goes to another plan.
 
-**Switching plans** *(next version)*. Example: Nora works with your company's Claude plan and reaches its limit, and your private ChatGPT plan is signed in too. A card in Nora's chat names the plan, its company (here OpenAI) and the model, and says that Nora's latest chat goes there word for word. Only when you agree is the newest part of Nora's conversation, at most about 60,000 characters, sent once to OpenAI under that private ChatGPT account. That plan writes the summary (it is asked for at most 250 words and is cut at 6,000 characters; a chat too short to summarise goes over as it is), and Nora continues there.
+**Switching plans**. Example: Nora works with your company's Claude plan and reaches its limit, and your private ChatGPT plan is signed in too. A card in Nora's chat names the plan, its company (here OpenAI) and the model, and says that Nora's latest chat goes there word for word. Only when you agree is the newest part of Nora's conversation, at most about 60,000 characters, sent once to OpenAI under that private ChatGPT account. That plan writes the summary (it is asked for at most 250 words and is cut at 6,000 characters; a chat too short to summarise goes over as it is), and Nora continues there.
 
 - **In Settings** you choose *Ask me* (the default), *Switch on its own* or *Wait*. *Switch on its own* covers only another plan of the same program, and only when that program's own usage numbers confirm the limit; a line on the screen alone is not enough. Everything else is asked first, a switch to the other program and so to another company always. The box "From now on … without asking" appears only for a switch within one program, applies to all squads, and is kept only once the switch has worked.
 - **Coming back.** Once its own plan starts over and the agent is not in the middle of an answer, it switches back the same way: the chat it wrote on the other plan goes to its own plan to be summarised. An agent you stopped comes back without any run; its next start is on its own plan with a new chat.
@@ -159,7 +154,7 @@ Both send an agent's latest conversation to a model to be summarised, and the ch
 
 ## Messages from the iPhone
 
-*(next version)* Under your messages the iPhone shows what really happened:
+Under your messages the iPhone shows what really happened:
 
 - **Delivered:** the Mac has saved the message on its disk. It confirms only after that; if it cannot save it, it does not confirm, and the phone sends again by itself for up to 30 minutes, then shows it as not sent so you can send it again.
 - **Read:** the history of your coordinator's program holds exactly this message (for a keyword such as `#report`: the routine has started). Without that proof the message stays *Delivered*.
@@ -185,8 +180,8 @@ swift build             # build
 | `Sources/MochiSquad/UI` | Interface and Mochi avatars |
 | `scripts/` | Python helpers (standard library only): starting the clients, rights, histories, routines, Telegram |
 | `scripts/whatsapp/` | Node helper for the optional WhatsApp link |
-| `Packages/MochiLink` | The link between Mac and iPhone, shared by both apps *(next version)* |
-| `Mobile/` | The iPhone app and its widget *(next version)* |
+| `Packages/MochiLink` | The link between Mac and iPhone, shared by both apps |
+| `Mobile/` | The iPhone app and its widget |
 | `Tests/` | Swift and Python tests |
 
 More in [CONTRIBUTING.md](CONTRIBUTING.md).
