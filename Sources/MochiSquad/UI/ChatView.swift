@@ -24,6 +24,13 @@ struct AgentChat: View {
 
     private var session: AgentSession? { manager.latestSession(for: agent.id) }
 
+    /// A forwarded message lands in the input field, so the user can add a line before sending it.
+    private func takeForward() {
+        guard let forward = nav.forwardDraft, forward.agent == agent.id else { return }
+        nav.forwardDraft = nil
+        draft = draft.isEmpty ? forward.text : draft + "\n\n" + forward.text
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             ChatHeader(showRail: $showRail) {
@@ -95,6 +102,8 @@ struct AgentChat: View {
         .environment(\.sessionFolder, session?.outboxFolder)
         .environment(\.routineAgent, agent.id)
         .task(id: session?.id) { await follow() }
+        .onAppear(perform: takeForward)
+        .onChange(of: nav.forwardDraft) { _, _ in takeForward() }
         .onChange(of: transcript.turns) { _, turns in if turns.last?.steps.isEmpty == false { Latency.mark("activity", agent.id) } }
         .onChange(of: transcript.lastLine) { _, line in
             guard let line, line.role != "user" else { return }
@@ -242,10 +251,8 @@ private struct SessionControls: View {
     let offerConsole: Bool
     let close: () -> Void
     var body: some View {
+        // No close button here: it only hid the chat until the next visit and confused people.
         if offerConsole { PillPicker(selection: $console, options: [(false, "Chat"), (true, t("Console", "Konsole"))]) }
-        Button(action: close) {
-            Image(systemName: "xmark").font(.system(size: 13)).foregroundStyle(Desk.dim).frame(width: 28, height: 28).contentShape(Rectangle())
-        }.buttonStyle(.press).help(session.isRunning ? t("End session", "Sitzung beenden") : t("Close session", "Sitzung schließen"))
     }
 }
 
@@ -273,8 +280,9 @@ struct TranscriptList<Extras: View>: View {
                     ForEach(transcript.bubbles.filter { !OutdatedNotice.isClientError($0) }) { bubble in
                         if let day = bubble.day { NoticeLine(text: day).padding(.top, bubble.gap == 0 ? 0 : 22).padding(.bottom, 4) }
                         BubbleView(bubble: bubble, avatar: bubble.relayedFrom.flatMap { peers[$0] }).equatable()
-                            .saveAsRoutine(bubble.kind == .user && bubble.relayedFrom == nil ? bubble.plain : "", agent: routineAgent)
+                            .messageMenu(bubble.plain, routineAgent: bubble.kind == .user && bubble.relayedFrom == nil ? routineAgent : nil)
                             .padding(.top, bubble.gap)
+                        if bubble.kind == .user, bubble.relayedFrom == nil, let read = bubble.read { ReadLine(date: read) }
                         if let round = transcript.stepsAfter[bubble.id] {
                             if let session, round.id == transcript.turns.last?.id { LatestSteps(session: session, turn: round) }
                             else { StepsSummary(turn: round) }
@@ -411,6 +419,23 @@ struct BubbleView: View, Equatable {
     }
 }
 
+/// Under an own message, small as in messengers: "Read at 18:36".
+struct ReadLine: View {
+    let date: Date
+    var body: some View {
+        let time = date.formatted(.dateTime.hour().minute().locale(L10n.language.locale))
+        HStack(spacing: 4) {
+            Image(systemName: "checkmark").font(.system(size: 9, weight: .semibold))
+                .overlay(alignment: .leading) { Image(systemName: "checkmark").font(.system(size: 9, weight: .semibold)).offset(x: 4) }
+                .padding(.trailing, 4)
+            Text(t("Read at \(time)", "Gelesen um \(time)"))
+        }
+        .font(.system(size: 11)).foregroundStyle(Desk.faint)
+        .frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 6).padding(.top, 4)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 /// Below the history of a running session: the client's question or "typing …".
 private struct LiveExtras: View {
     @ObservedObject var session: AgentSession
@@ -420,7 +445,7 @@ private struct LiveExtras: View {
     var body: some View {
         if session.isRunning {
             PromptCard(session: session, name: name, openConsole: openConsole)
-            if session.working, session.prompt == nil { WorkingBlock(name: name, turn: transcript.turns.last) }
+            if session.working, session.prompt == nil { WorkingBlock(name: name, avatar: AppState.shared.agents.agent(session.agentID)?.avatar, turn: transcript.turns.last) }
         }
     }
 }

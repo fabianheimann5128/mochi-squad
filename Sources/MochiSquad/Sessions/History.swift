@@ -36,7 +36,8 @@ struct WorkStep: Decodable, Identifiable, Equatable {
         case "read": return d.isEmpty ? t("reads a file", "liest eine Datei") : t("reads \(d)", "liest \(d)")
         case "write": return d.isEmpty ? t("writes a file", "schreibt eine Datei") : t("writes \(d)", "schreibt \(d)")
         case "edit": return d.isEmpty ? t("edits a file", "bearbeitet eine Datei") : t("edits \(d)", "bearbeitet \(d)")
-        case "run": return with("runs a command", "führt Befehl aus")
+        // The client describes its commands in a short sentence; that sentence says more than "runs a command".
+        case "run": return d.isEmpty ? t("runs a command", "führt einen Befehl aus") : d
         case "search": return with("searches the files", "sucht in den Dateien")
         case "files": return with("looks through the files", "sieht Dateien durch")
         case "web": return with("searches the web", "sucht im Web")
@@ -146,10 +147,10 @@ enum ContextPart: CaseIterable {
     case base, conversation, answer, free
     var title: String {
         switch self {
-        case .base: return t("Instructions, tools and skills", "Anweisungen, Werkzeuge und Skills")
-        case .conversation: return t("Conversation", "Gesprächsverlauf")
+        case .base: return t("Basics (instructions, skills)", "Grundwissen (Anweisungen, Skills)")
+        case .conversation: return t("Chat so far", "Bisheriger Chat")
         case .answer: return t("Last answer", "Letzte Antwort")
-        case .free: return t("Free", "Frei")
+        case .free: return t("Still free", "Noch frei")
         }
     }
 }

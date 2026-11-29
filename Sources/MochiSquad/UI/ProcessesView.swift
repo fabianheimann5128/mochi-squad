@@ -158,6 +158,14 @@ struct ConnectorsView: View {
     @State private var address = ""
     @State private var notice = ""
     @State private var busy = false
+    @State private var adding = false
+
+    /// "claude.ai Supabase" → "Supabase", from claude.ai: the prefix only says where it was set up.
+    static func display(_ name: String) -> (name: String, source: String?) {
+        let prefix = "claude.ai "
+        if name.hasPrefix(prefix), name.count > prefix.count { return (String(name.dropFirst(prefix.count)), t("from claude.ai", "aus claude.ai")) }
+        return (name, nil)
+    }
 
     struct Row: Decodable {
         let name, state: String
@@ -182,37 +190,51 @@ struct ConnectorsView: View {
                 Button(t("Done", "Fertig")) { dismiss() }.buttonStyle(.primaryPill).keyboardShortcut(.cancelAction)
             }
             .padding(.bottom, -2)
-            Text(t("Services (MCP servers) set up in the respective program; they also apply outside Mochi Squad.\n\nClaude agents can use them and ask first. Codex agents get them only with full access; the coordinator works with its own tools.",
-                   "Dienste (MCP-Server), die im jeweiligen Programm eingerichtet sind; sie gelten auch außerhalb von Mochi Squad.\n\nClaude-Agenten können sie nutzen und fragen vorher nach. Codex-Agenten bekommen sie nur mit Vollzugriff, der Koordinator arbeitet mit seinen eigenen Werkzeugen."))
+            Text(t("Connectors link your agents to other services, for example Google Drive, Notion or your database.",
+                   "Konnektoren verbinden deine Agenten mit anderen Diensten, zum Beispiel Google Drive, Notion oder deiner Datenbank."))
                 .explanation()
-                .padding(.bottom, 8)
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "hand.raised").font(.system(size: 11)).foregroundStyle(Desk.faint).padding(.top, 2)
+                Text(provider == .claude
+                     ? t("Claude agents ask you before they use one.", "Claude-Agenten fragen dich, bevor sie einen nutzen.")
+                     : t("Codex agents use them only with full access.", "Codex-Agenten nutzen sie nur mit Vollzugriff."))
+                    .font(.system(size: 12)).foregroundStyle(Desk.faint).fixedSize(horizontal: false, vertical: true)
+            }.padding(.bottom, 6)
             PillPicker(selection: $provider, options: Provider.allCases.map { ($0, $0.title) }).disabled(busy)
             ScrollView {
-                VStack(spacing: 8) {
+                VStack(spacing: 6) {
                     ForEach(rows, id: \.name) { row in
-                        HStack {
+                        let shown = Self.display(row.name)
+                        HStack(spacing: 12) {
+                            Text(String(shown.name.prefix(1)).uppercased()).font(.system(size: 14, weight: .semibold)).foregroundStyle(Desk.text)
+                                .frame(width: 32, height: 32).background(Desk.selected, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(row.name).font(.system(size: 13.5, weight: .medium))
+                                Text(shown.name).font(.system(size: 13.5, weight: .medium)).lineLimit(1)
                                 HStack(spacing: 5) {
                                     Circle().fill(row.color).frame(width: 6, height: 6)
                                     Text(row.label).font(.system(size: 12)).foregroundStyle(Desk.dim)
+                                    if let source = shown.source { Text("· " + source).font(.system(size: 12)).foregroundStyle(Desk.faint) }
                                 }
                             }
                             Spacer()
                             if row.state == "login" { Button(t("Sign in", "Anmelden")) { Task { await perform("login", [row.name]) } }.buttonStyle(.pill).disabled(busy) }
-                        }.padding(.horizontal, 12).frame(height: 48).background(Desk.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }.padding(.horizontal, 10).frame(height: 52).background(Desk.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
                     if rows.isEmpty {
                         if busy { ProgressView().controlSize(.small).padding(.top, 40) }
                         else { Text(t("No connectors set up yet.", "Noch keine Konnektoren eingerichtet.")).font(.system(size: 12.5)).foregroundStyle(Desk.dim).padding(.vertical, 12) }
                     }
-                }.frame(maxWidth: .infinity)
-            }.frame(height: 264)
-            Text(t("Add server", "Server hinzufügen")).font(.system(size: 13, weight: .semibold)).foregroundStyle(Desk.dim)
-            HStack(spacing: 8) {
-                TextField("Name", text: $name).textFieldStyle(.plain).padding(.horizontal, 12).frame(width: 130, height: 32).field(8)
-                TextField("https://…", text: $address).textFieldStyle(.plain).padding(.horizontal, 12).frame(height: 32).field(8)
-                Button(t("Add", "Hinzufügen")) { Task { await perform("add", [name, address]) } }.buttonStyle(.pill).disabled(name.isEmpty || address.isEmpty || busy)
+                }.frame(maxWidth: .infinity).padding(.bottom, 4)
+            }.frame(height: 300)
+            DisclosureGroup(isExpanded: $adding) {
+                HStack(spacing: 8) {
+                    TextField("Name", text: $name).textFieldStyle(.plain).padding(.horizontal, 12).frame(width: 130, height: 32).field(8)
+                    TextField(t("Address (https://…)", "Adresse (https://…)"), text: $address).textFieldStyle(.plain).padding(.horizontal, 12).frame(height: 32).field(8)
+                    Button(t("Add", "Hinzufügen")) { Task { await perform("add", [name, address]) } }.buttonStyle(.pill).disabled(name.isEmpty || address.isEmpty || busy)
+                }.padding(.top, 8)
+            } label: {
+                Text(t("Add your own service (for experts)", "Eigenen Dienst hinzufügen (für Profis)")).font(.system(size: 13)).foregroundStyle(Desk.dim)
+                    .contentShape(Rectangle()).onTapGesture { withAnimation(.easeOut(duration: 0.15)) { adding.toggle() } }
             }
             if !notice.isEmpty { Text(notice).font(.system(size: 12.5)).foregroundStyle(Desk.dim) }
         }

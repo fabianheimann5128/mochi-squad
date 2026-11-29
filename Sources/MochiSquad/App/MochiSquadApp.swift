@@ -68,6 +68,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             other.activate()
             exit(0)
         }
+        // Hover hints come up quickly: they explain the icons, and nobody waits two seconds for that.
+        UserDefaults.standard.set(350, forKey: "NSInitialToolTipDelay")
         AppPaths.prepareRuntime()
         _ = Updates.shared
         let state = AppState.shared

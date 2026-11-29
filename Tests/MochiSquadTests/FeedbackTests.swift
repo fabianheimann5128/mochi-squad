@@ -127,7 +127,7 @@ import Testing
         #expect(step("1", "tool", "read", "BRIEFING.md").label == "liest BRIEFING.md")
         #expect(step("1", "tool", "web", "EU AI Act").label == "sucht im Web: EU AI Act")
         #expect(step("1", "tool", "write", "storyboard.md").label == "schreibt storyboard.md")
-        #expect(step("1", "tool", "run", "npm test").label == "führt Befehl aus: npm test")
+        #expect(step("1", "tool", "run", "npm test").label == "npm test")
         #expect(step("1", "tool", "plan").label == "plant die nächsten Schritte")
         #expect(step("1", "thought", "thought", "Planning").label == "Planning")
     }

@@ -22,6 +22,8 @@ enum PanelTab: String, CaseIterable, Identifiable {
     @Published var showSettings = false
     /// A task from a chat on its way into the routines panel.
     @Published var routineDraft: RoutineDraft?
+    /// A message forwarded from another chat, on its way into an agent's input field.
+    @Published var forwardDraft: ForwardDraft?
     /// The guided tour, while it runs.
     @Published var tour: TourStep?
 }

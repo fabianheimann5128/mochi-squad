@@ -36,7 +36,7 @@ struct TeamChat: View {
                             let head = index == 0 || team.lines[index - 1].from != line.from || team.lines[index - 1].kind != line.kind
                             TeamLineView(line: line, agent: author(of: line), names: members.map(\.name), head: head, project: project)
                                 .equatable()
-                                .saveAsRoutine(line.kind == .user ? line.text : "", agent: line.kind == .user ? routineAgent(for: line.text)?.id : nil)
+                                .messageMenu(line.text, routineAgent: line.kind == .user ? routineAgent(for: line.text)?.id : nil)
                                 .padding(.top, head ? 14 : 4)
                         }
                         ForEach(manager.teamPrompts(project: project)) { session in

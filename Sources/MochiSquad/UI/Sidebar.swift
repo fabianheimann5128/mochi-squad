@@ -24,9 +24,9 @@ struct IconRail: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            RailButton(label: t("New agent", "Neuer Agent"), action: newAgent) { Image(systemName: "plus") }
+            RailButton(label: t("New agent: add someone to your squad", "Neuer Agent: jemanden zum Squad hinzufügen"), action: newAgent) { Image(systemName: "plus") }
                 .keyboardShortcut("n").tourAnchor(.newAgent)
-            RailButton(label: t("Processes", "Prozesse"), active: showProcesses, action: { showProcesses = true }) {
+            RailButton(label: t("Processes: what is running right now", "Prozesse: was gerade läuft"), active: showProcesses, action: { showProcesses = true }) {
                 Image(systemName: "waveform.path.ecg")
             }
             .overlay(alignment: .topTrailing) {
@@ -67,7 +67,7 @@ struct IconRail: View {
             RailButton(label: t("Report a bug", "Fehler melden"), action: { NSWorkspace.shared.open(Feedback.url(.bug)) }) {
                 Image(systemName: "ladybug")
             }.tourAnchor(.bug)
-            RailButton(label: t("Settings", "Einstellungen"), action: openSettings) {
+            RailButton(label: t("Settings: language, subscriptions, messengers", "Einstellungen: Sprache, Abos, Messenger"), action: openSettings) {
                 Text(String(settings.value.owner.prefix(1)).uppercased()).font(.system(size: 14, weight: .semibold)).foregroundStyle(Desk.text)
             }.tourAnchor(.settings)
         }
@@ -224,7 +224,7 @@ struct Sidebar: View {
                 projectMenu
                 Spacer(minLength: 6)
                 tool("magnifyingglass", t("Search", "Suchen"), active: searching) { searching.toggle(); if !searching { search = "" } }
-                tool("archivebox", t("Archive", "Archiv"), active: archiveOpen) { archiveOpen.toggle() }
+                tool("archivebox", t("Archive: agents you put away", "Archiv: abgelegte Agenten"), active: archiveOpen) { archiveOpen.toggle() }
                 tool("sidebar.left", t("Hide chat list", "Chatliste ausblenden"), action: hide)
             }.padding(.leading, 16).padding(.trailing, 10).frame(height: 52)
             if searching {

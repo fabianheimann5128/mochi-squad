@@ -4,6 +4,7 @@ import SwiftUI
 /// Collapsed to the latest steps; "All steps" shows the whole round.
 struct WorkingBlock: View {
     let name: String
+    var avatar: String? = nil
     /// The round running now; nil or a squad round shows only the line "Working …".
     let turn: WorkTurn?
     @State private var expanded = false
@@ -13,35 +14,69 @@ struct WorkingBlock: View {
 
     var body: some View {
         let steps = turn.map { $0.team ? [] : $0.steps } ?? []
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                TimelineView(.periodic(from: .now, by: 0.35)) { context in
-                    let step = still ? 1 : Int(context.date.timeIntervalSinceReferenceDate / 0.35) % 3
-                    HStack(spacing: 4) {
-                        ForEach(0..<3, id: \.self) { index in
-                            Circle().fill(Color(white: index == step ? 0.85 : 0.45)).frame(width: 5, height: 5)
-                        }
-                    }
-                }
-                Text(t("\(name) is working …", "\(name) arbeitet …")).font(.system(size: 13, weight: .medium)).foregroundStyle(Desk.dim)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                if let avatar { BreathingAvatar(key: avatar, still: still) }
+                Shimmer(text: t("\(name) is working …", "\(name) arbeitet …"), still: still)
                 Spacer(minLength: 0)
                 if steps.count > Self.collapsed {
                     Button {
-                        withAnimation(.easeOut(duration: 0.15)) { expanded.toggle() }
+                        withAnimation(.easeOut(duration: 0.18)) { expanded.toggle() }
                     } label: {
-                        Label(expanded ? t("Fewer", "Weniger") : t("All steps (\(steps.count))", "Alle Schritte (\(steps.count))"),
-                              systemImage: expanded ? "chevron.up" : "chevron.down")
-                    }.buttonStyle(.press).font(.system(size: 12)).foregroundStyle(Desk.faint)
+                        HStack(spacing: 5) {
+                            Text(expanded ? t("Fewer", "Weniger") : t("All steps · \(steps.count)", "Alle Schritte · \(steps.count)"))
+                            Image(systemName: "chevron.down").rotationEffect(.degrees(expanded ? 180 : 0))
+                        }
+                        .font(.system(size: 11.5, weight: .medium)).foregroundStyle(Desk.dim)
+                        .padding(.horizontal, 10).frame(height: 24).background(Color.white.opacity(0.06), in: Capsule()).contentShape(Capsule())
+                    }.buttonStyle(.press)
                 }
             }
             if !steps.isEmpty {
-                StepList(steps: expanded ? steps : Array(steps.suffix(Self.collapsed)), latest: steps.last?.id)
+                StepList(steps: expanded ? steps : Array(steps.suffix(Self.collapsed)), latest: steps.last?.id, live: true)
             }
         }
-        .padding(.horizontal, 14).padding(.vertical, 11).frame(maxWidth: 560, alignment: .leading)
-        .background(Desk.incoming, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(.horizontal, 16).padding(.vertical, 14).frame(maxWidth: 560, alignment: .leading)
+        .background(Desk.incoming, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.white.opacity(0.06)) }
+        .animation(.easeOut(duration: 0.25), value: steps.map(\.id))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(t(name + " is working", name + " arbeitet"))
+    }
+}
+
+/// The agent's Mochi, gently breathing while it works.
+private struct BreathingAvatar: View {
+    let key: String
+    let still: Bool
+    @State private var up = false
+    var body: some View {
+        MochiAvatar(key: key, size: 24, round: true)
+            .scaleEffect(up ? 1.06 : 0.96)
+            .onAppear { if !still { withAnimation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true)) { up = true } } }
+    }
+}
+
+/// "Lina is working …" with a soft light running across it.
+private struct Shimmer: View {
+    let text: String
+    let still: Bool
+    var body: some View {
+        let label = Text(text).font(.system(size: 13.5, weight: .semibold))
+        if still {
+            label.foregroundStyle(Desk.dim)
+        } else {
+            TimelineView(.animation) { context in
+                let phase = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.8) / 1.8
+                label.foregroundStyle(
+                    LinearGradient(stops: [.init(color: Desk.dim, location: 0),
+                                           .init(color: Desk.dim, location: max(0, phase * 1.6 - 0.45)),
+                                           .init(color: Desk.text, location: max(0.001, phase * 1.6 - 0.3)),
+                                           .init(color: Desk.dim, location: max(0.002, phase * 1.6 - 0.15)),
+                                           .init(color: Desk.dim, location: 1)],
+                                   startPoint: .leading, endPoint: .trailing))
+            }
+        }
     }
 }
 
@@ -51,37 +86,60 @@ struct StepsSummary: View {
     @State private var open = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             Button {
-                withAnimation(.easeOut(duration: 0.15)) { open.toggle() }
+                withAnimation(.easeOut(duration: 0.18)) { open.toggle() }
             } label: {
-                Label(turn.steps.count == 1 ? t("1 step", "1 Schritt") : t("\(turn.steps.count) steps", "\(turn.steps.count) Schritte"),
-                      systemImage: open ? "chevron.down" : "chevron.right")
+                HStack(spacing: 5) {
+                    Image(systemName: "checkmark.circle").font(.system(size: 11))
+                    Text(turn.steps.count == 1 ? t("1 step", "1 Schritt") : t("\(turn.steps.count) steps", "\(turn.steps.count) Schritte"))
+                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).rotationEffect(.degrees(open ? 90 : 0))
+                }.contentShape(Rectangle())
             }.buttonStyle(.press).font(.system(size: 12)).foregroundStyle(Desk.faint)
             if open {
-                StepList(steps: turn.steps, latest: nil).padding(.leading, 4)
+                StepList(steps: turn.steps, latest: nil, live: false).padding(.leading, 2)
             }
-        }.padding(.top, 4).padding(.leading, 6)
+        }.padding(.top, 6).padding(.leading, 6)
     }
 }
 
-/// The steps as quiet lines with a small symbol; the newest one is a little brighter.
+/// The steps as a small timeline: finished ones with a tick, the one running now with a spinning ring.
 private struct StepList: View {
     let steps: [WorkStep]
     let latest: String?
+    let live: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            ForEach(steps) { step in
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Image(systemName: step.symbol).font(.system(size: 10.5)).frame(width: 14)
-                    Text(step.label).font(.system(size: 12.5)).italic(step.isThought).lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(steps.enumerated()), id: \.element.id) { index, step in
+                let current = live && step.id == latest
+                HStack(alignment: .top, spacing: 10) {
+                    VStack(spacing: 0) {
+                        marker(current: current)
+                        if index < steps.count - 1 { Rectangle().fill(Color.white.opacity(0.09)).frame(width: 1).frame(maxHeight: .infinity) }
+                    }.frame(width: 16)
+                    HStack(alignment: .firstTextBaseline, spacing: 7) {
+                        Image(systemName: step.symbol).font(.system(size: 10.5)).foregroundStyle(current ? Desk.accent : Desk.faint).frame(width: 13)
+                        Text(Self.capitalized(step.label)).font(.system(size: 12.5, weight: current ? .medium : .regular)).italic(step.isThought).lineLimit(2)
+                            .foregroundStyle(current ? Desk.text : Desk.dim)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }.padding(.bottom, index < steps.count - 1 ? 9 : 0)
                 }
-                .foregroundStyle(step.id == latest ? Desk.text.opacity(0.85) : Desk.dim)
+                .transition(.asymmetric(insertion: .opacity.combined(with: .move(edge: .bottom)), removal: .opacity))
             }
         }
     }
+
+    @ViewBuilder private func marker(current: Bool) -> some View {
+        if current {
+            ProgressView().controlSize(.mini).frame(width: 16, height: 16)
+        } else {
+            Image(systemName: "checkmark").font(.system(size: 7.5, weight: .bold)).foregroundStyle(Desk.success.opacity(0.9))
+                .frame(width: 16, height: 16).background(Desk.success.opacity(0.13), in: Circle())
+        }
+    }
+
+    static func capitalized(_ text: String) -> String { text.prefix(1).uppercased() + text.dropFirst() }
 }
 
 /// The user's messages that the client's history does not show yet, each with its state.
@@ -99,6 +157,7 @@ struct OutboxBubbles: View {
                         .font(.system(size: 15)).foregroundStyle(Desk.text).lineSpacing(4)
                         .padding(.horizontal, 16).padding(.vertical, 10)
                         .background(Desk.bubble.opacity(entry.state == .delivered ? 1 : 0.6), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .messageMenu(Attachments.split(entry.text.replacingOccurrences(of: RelayedMessage.neutralMark, with: "")).text, routineAgent: agent.id)
                 }
                 state(entry)
             }.frame(maxWidth: .infinity, alignment: .trailing)

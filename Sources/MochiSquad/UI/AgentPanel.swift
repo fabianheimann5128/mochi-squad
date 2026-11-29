@@ -260,14 +260,14 @@ private struct TidyUp: View {
             } label: {
                 HStack(spacing: 8) {
                     if busy { ProgressView().controlSize(.small) } else { Image(systemName: "sparkles") }
-                    Text(busy ? t("Summarising …", "Fasse zusammen …") : t("Summarise and start fresh", "Zusammenfassen und frisch weitermachen"))
+                    Text(busy ? t("Summarising …", "Fasse zusammen …") : t("Start fresh", "Frisch weitermachen"))
                 }
             }
             .buttonStyle(.pill).disabled(busy || manager.latestConversation(of: agent) == nil)
             Text(full ? t("The context is getting full. Tidying up makes \(agent.name) faster and saves usage; the old chat stays under “More chats”.",
                           "Der Kontext wird voll. Aufräumen macht \(agent.name) schneller und spart Verbrauch; der alte Chat bleibt unter „Weitere Chats“.")
-                      : t("Long chats get slower and use more of your plan.\n\nThis writes a short summary and continues in a fresh chat; the old one stays under “More chats”.",
-                          "Lange Chats werden langsamer und verbrauchen mehr vom Abo.\n\nDas schreibt eine kurze Zusammenfassung und macht in einem frischen Chat weiter; der alte bleibt unter „Weitere Chats“."))
+                      : t("Sums up the chat in a few lines and starts a new one with it. The old chat stays under “More chats”.",
+                          "Fasst den Chat kurz zusammen und startet damit neu. Der alte Chat bleibt unter „Weitere Chats“."))
                 .font(.system(size: 12)).foregroundStyle(full ? Desk.warning : Desk.dim).fixedSize(horizontal: false, vertical: true)
             if let issue {
                 Label(issue, systemImage: "exclamationmark.triangle.fill").font(.system(size: 12)).foregroundStyle(Desk.warning).fixedSize(horizontal: false, vertical: true)
@@ -283,14 +283,30 @@ private struct ContextView: View {
     @EnvironmentObject private var transcript: TranscriptStore
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(t("\(agent.name)'s context", "Kontext von \(agent.name)")).font(.system(size: 13, weight: .semibold)).foregroundStyle(Desk.dim)
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(t("How full is the chat?", "Wie voll ist der Chat?")).font(.system(size: 15, weight: .semibold))
+                Text(t("Everything \(agent.name) has in mind right now. The fuller, the slower.",
+                       "Alles, was \(agent.name) gerade im Kopf hat. Je voller, desto langsamer."))
+                    .font(.system(size: 12.5)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+            }
             if let session { Live(session: session, fallback: transcript.usage, agent: agent) } else { UsageNumbers(usage: transcript.usage, agent: agent) }
             TidyUp(agent: agent, usage: session?.usage.used != nil ? session!.usage : transcript.usage)
-            Button(action: openConnectors) { Label(t("Manage connectors", "Konnektoren verwalten"), systemImage: "puzzlepiece.extension") }.buttonStyle(.pill).padding(.top, 6)
-            Text(t("Connectors are services (MCP servers) your agents may use. They are set up in the respective client.",
-                   "Konnektoren sind Dienste (MCP-Server), die deine Agenten nutzen dürfen. Sie werden im jeweiligen Client eingerichtet."))
-                .explanation(12)
+            Button(action: openConnectors) {
+                HStack(spacing: 12) {
+                    Image(systemName: "puzzlepiece.extension").font(.system(size: 14)).foregroundStyle(Desk.accent)
+                        .frame(width: 34, height: 34).background(Desk.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(t("Connectors", "Konnektoren")).font(.system(size: 13.5, weight: .medium)).foregroundStyle(Desk.text)
+                        Text(t("Services like Google Drive that \(agent.name) may use", "Dienste wie Google Drive, die \(agent.name) nutzen darf"))
+                            .font(.system(size: 12)).foregroundStyle(Desk.dim).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(Desk.faint)
+                }
+                .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                .background(Desk.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous)).contentShape(Rectangle())
+            }.buttonStyle(.press)
         }
     }
 
@@ -306,6 +322,7 @@ private struct UsageNumbers: View {
     let usage: Usage
     /// The agent whose numbers these are: its provider and plan name the model.
     var agent: Agent?
+    @State private var details = false
 
     static func color(_ part: ContextPart) -> Color {
         switch part {
@@ -353,14 +370,23 @@ private struct UsageNumbers: View {
                 // The model the client actually reports; a Claude id becomes its name, anything else stays as it is.
                 line(t("Model", "Modell"), (agent?.provider ?? .claude).label(for: model, account: agent?.account))
             }
-            if let limit = usage.limit { line(t("Context window", "Kontextfenster"), Self.tokens(limit)) }
-            if let used = usage.used, let cached = usage.cached, used > 0 {
-                line(t("From the cache", "Aus dem Zwischenspeicher"), "\(Int((100 * Double(min(cached, used)) / Double(used)).rounded())) %")
+            if let five = usage.five { line(t("Plan used (5 hours)", "Abo verbraucht (5 Std.)"), five.formatted(.number.precision(.fractionLength(0))) + " %") }
+            if let week = usage.week { line(t("Plan used (week)", "Abo verbraucht (Woche)"), week.formatted(.number.precision(.fractionLength(0))) + " %") }
+            if usage.limit != nil || usage.cached != nil || usage.skills != nil || usage.tools != nil {
+                DisclosureGroup(isExpanded: $details) {
+                    VStack(spacing: 8) {
+                        if let limit = usage.limit { line(t("Context window", "Kontextfenster"), Self.tokens(limit)) }
+                        if let used = usage.used, let cached = usage.cached, used > 0 {
+                            line(t("From the cache", "Aus dem Zwischenspeicher"), "\(Int((100 * Double(min(cached, used)) / Double(used)).rounded())) %")
+                        }
+                        if let skills = usage.skills { line("Skills", "\(skills)") }
+                        if let tools = usage.tools { line(t("Tools", "Werkzeuge"), "\(tools)") }
+                    }.padding(.top, 8)
+                } label: {
+                    Text(t("Details", "Details")).font(.system(size: 12.5)).foregroundStyle(Desk.dim).contentShape(Rectangle())
+                        .onTapGesture { withAnimation(.easeOut(duration: 0.15)) { details.toggle() } }
+                }
             }
-            if let skills = usage.skills { line("Skills", "\(skills)") }
-            if let tools = usage.tools { line(t("Tools", "Werkzeuge"), "\(tools)") }
-            if let five = usage.five { line(t("5-hour limit", "5-Stunden-Limit"), five.formatted(.number.precision(.fractionLength(0))) + " %") }
-            if let week = usage.week { line(t("Weekly limit", "Wochenlimit"), week.formatted(.number.precision(.fractionLength(0))) + " %") }
             if usage.used == nil && usage.model == nil {
                 Text(t("Usage appears with the agent's first answer.", "Die Auslastung erscheint mit der ersten Antwort des Agenten.")).font(.system(size: 12.5)).foregroundStyle(Desk.dim)
             }
@@ -415,13 +441,22 @@ private struct RoutinePanel: View {
                     }
                 }
             }
-            if let shown { form(shown) } else {
-                Text(t("No routine", "Keine Routine")).font(.system(size: 15, weight: .semibold))
-                Text(t("So far \(agent.name) only works when asked.\n\nA routine runs at a fixed time, every few hours or when a folder changes, through macOS, even when Mochi Squad is closed.\n\nYou get the result as a notification and on Telegram or WhatsApp.",
-                       "\(agent.name) arbeitet bisher nur auf Zuruf.\n\nEine Routine läuft zur festen Zeit, alle paar Stunden oder wenn sich ein Ordner ändert, über macOS, auch wenn Mochi Squad geschlossen ist.\n\nDas Ergebnis bekommst du als Mitteilung und per Telegram oder WhatsApp."))
-                    .explanation()
+            if let shown { form(shown) } else if saved.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(t("Let \(agent.name) work on their own", "Lass \(agent.name) von selbst arbeiten")).font(.system(size: 15, weight: .semibold))
+                    Text(t("A routine repeats a task automatically. Pick when:", "Eine Routine erledigt eine Aufgabe automatisch immer wieder. Wähle, wann:"))
+                        .font(.system(size: 12.5)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+                }
+                VStack(spacing: 6) {
+                    starter("sunrise", t("Every morning at 8", "Jeden Morgen um 8 Uhr"), t("e.g. a news summary", "z. B. eine Nachrichten-Übersicht"), .time)
+                    starter("arrow.triangle.2.circlepath", t("Every few hours", "Alle paar Stunden"), t("e.g. check for new emails", "z. B. neue E-Mails prüfen"), .hours)
+                    starter("folder", t("When a folder changes", "Wenn sich ein Ordner ändert"), t("e.g. sort new invoices", "z. B. neue Rechnungen sortieren"), .folder)
+                }
+                Label(t("Runs even when Mochi Squad is closed. You get the result as a notification.",
+                        "Läuft auch, wenn Mochi Squad geschlossen ist. Das Ergebnis kommt als Mitteilung."), systemImage: "bell")
+                    .font(.system(size: 12)).foregroundStyle(Desk.faint).fixedSize(horizontal: false, vertical: true)
             }
-            if !isNew {
+            if !isNew, shown != nil {
                 Button { var fresh = Routine(agent: agent); fresh.active = true; draft = fresh } label: {
                     Label(t("New routine", "Neue Routine"), systemImage: "plus").font(.system(size: 13, weight: .medium))
                         .frame(maxWidth: .infinity).frame(height: 40)
@@ -433,6 +468,30 @@ private struct RoutinePanel: View {
         .onChange(of: agent.id) { _, _ in draft = nil; takeDraft() }
         .onChange(of: nav.routineDraft) { _, _ in takeDraft() }
         .onAppear(perform: takeDraft)
+    }
+
+    /// One way to start, as a row: a click opens a new routine with that kind already chosen.
+    private func starter(_ icon: String, _ title: String, _ example: String, _ kind: Routine.Trigger) -> some View {
+        Button {
+            var fresh = Routine(agent: agent)
+            fresh.active = true
+            fresh.trigger = kind == .time ? nil : kind
+            if kind == .hours { fresh.every = 3 }
+            draft = fresh
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: icon).font(.system(size: 14)).foregroundStyle(Desk.accent)
+                    .frame(width: 34, height: 34).background(Desk.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.system(size: 13.5, weight: .medium)).foregroundStyle(Desk.text)
+                    Text(example).font(.system(size: 12)).foregroundStyle(Desk.dim)
+                }
+                Spacer(minLength: 4)
+                Image(systemName: "plus").font(.system(size: 12, weight: .semibold)).foregroundStyle(Desk.faint)
+            }
+            .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+            .background(Desk.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous)).contentShape(Rectangle())
+        }.buttonStyle(.press)
     }
 
     /// A task sent here with "Save as routine": a new routine with that task, waiting for its time to be chosen.

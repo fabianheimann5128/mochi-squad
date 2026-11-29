@@ -113,6 +113,8 @@ struct Bubble: Identifiable, Equatable {
     /// Paths an agent answer names (FileMentions.candidates), on the last bubble of the answer; the chat shows
     /// previews of those that exist.
     var mentions = [String]()
+    /// Own messages: when the agent's client took the message into its history, shown as "Read at 18:36".
+    var read: Date?
     /// First bubble of a new day: "Today 9:40".
     let day: String?
     /// Gap above in points.
@@ -144,7 +146,7 @@ struct Bubble: Identifiable, Equatable {
                 let parts = relay == nil ? Attachments.split(line.text) : (text: relay!.body, files: [])
                 let shown = parts.text
                 result.append(Bubble(id: "\(line.id).0", kind: .user, rows: [TextRow(id: 0, marker: nil, text: AttributedString(shown))], plain: shown,
-                                     relayedFrom: relay?.sender, relayedVia: relay?.via, attachments: parts.files, day: day,
+                                     relayedFrom: relay?.sender, relayedVia: relay?.via, attachments: parts.files, read: date, day: day,
                                      gap: first ? 0 : (follows ? 4 : 14)))
                 continue
             }
