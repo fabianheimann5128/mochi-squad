@@ -108,6 +108,10 @@ enum LaunchError: LocalizedError {
     /// then a fresh scan would see it again and show it as a new question.
     private var justAnswered: (ask: ClientPrompt, at: Date)?
     @Published var replyDraft = ""
+    /// When a message went in last: the client starts on it at once, but shows it on screen or in its history only a
+    /// moment later. Until then the session counts as working, so the chat shows movement right away.
+    private var lastSent: Date?
+    nonisolated static let startGrace: TimeInterval = 4
     private(set) var endedAt: Date?
 
     /// Agent post: (recipient, text) → receipt for the sender.
@@ -213,7 +217,8 @@ enum LaunchError: LocalizedError {
         let touched = usage.historyPath.flatMap { try? FileManager.default.attributesOfItem(atPath: $0)[.modificationDate] as? Date }
         // Busy means: the history was written just now, or the client itself says it can be interrupted. The second
         // sign covers long steps (a command that runs for minutes) during which nothing is written.
-        let now = isRunning && (touched.map { Date().timeIntervalSince($0) < 7 } == true || Self.showsBusy(screenText(lines: 8)))
+        let now = isRunning && (touched.map { Date().timeIntervalSince($0) < 7 } == true || Self.showsBusy(screenText(lines: 8))
+                                || lastSent.map { Date().timeIntervalSince($0) < Self.startGrace } == true)
         if now != working { working = now; onWorkingChanged?() }
         if working, hitLimit { hitLimit = false }
         let lines = isRunning ? Self.limitLines(screenText(lines: 8)) : 0
@@ -425,6 +430,8 @@ enum LaunchError: LocalizedError {
             try? await Task.sleep(for: .milliseconds(100))
             guard let self, self.isRunning else { return }
             self.terminal.send(txt: "\r")
+            self.lastSent = Date()
+            if !self.working { self.working = true; self.onWorkingChanged?() }
         }
         return true
     }

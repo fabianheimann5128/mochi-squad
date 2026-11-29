@@ -236,3 +236,60 @@ import Testing
         #expect(words.filter { $0 == "Mochi" }.count == 1)
     }
 }
+
+/// Responsiveness: a stub client writes its history file; the chat must hear of it at once, not at its next look.
+@MainActor @Suite(.serialized) struct LatencyTests {
+    @Test func historyWriteIsSeenAtOnce() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("latency-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("stub.jsonl")
+        try Data("{\"type\":\"user\"}\n".utf8).write(to: file)
+        let watch = HistoryWatch()
+        var heard = [Date]()
+        watch.watch(file.path) { heard.append(Date()) }
+        var delays = [TimeInterval]()
+        for round in 0..<3 {
+            let count = heard.count
+            let written = Date()
+            // The stub client: one answer block, appended like Claude Code does.
+            let handle = try FileHandle(forWritingTo: file)
+            try handle.seekToEnd()
+            try handle.write(contentsOf: Data("{\"type\":\"assistant\",\"n\":\(round)}\n".utf8))
+            try handle.close()
+            for _ in 0..<100 where heard.count == count { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(heard.count == count + 1)
+            if let last = heard.last { delays.append(last.timeIntervalSince(written)) }
+        }
+        // Before, the chat looked every two seconds (one on average); now it reads within a fraction of a second.
+        #expect(delays.count == 3)
+        // Other suites share the main actor while this runs, so one round may be slow; the typical one is not.
+        #expect(delays.sorted()[1] < 0.5, "\(delays)")
+        print("history watch latency (ms):", delays.map { Int($0 * 1000) })
+        watch.stop()
+    }
+
+    @Test func aBurstOfWritesIsReadOnce() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("burst-" + UUID().uuidString + ".jsonl")
+        try Data().write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let watch = HistoryWatch()
+        var count = 0
+        watch.watch(file.path) { count += 1 }
+        let handle = try FileHandle(forWritingTo: file)
+        for line in 0..<5 { try handle.write(contentsOf: Data("{\"n\":\(line)}\n".utf8)) }
+        try handle.close()
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(count == 1)
+        watch.stop()
+    }
+
+    @Test func latencyStagesAreLoggedOncePerMessage() {
+        let agent = UUID(), start = Date()
+        Latency.sent(agent, at: start)
+        #expect(abs((Latency.mark("handed", agent, at: start.addingTimeInterval(0.1)) ?? 0) - 0.1) < 0.001)
+        #expect(Latency.mark("handed", agent, at: start.addingTimeInterval(0.2)) == nil)
+        #expect(abs((Latency.mark("answer", agent, at: start.addingTimeInterval(3)) ?? 0) - 3) < 0.001)
+        #expect(Latency.mark("answer", agent) == nil)
+    }
+}

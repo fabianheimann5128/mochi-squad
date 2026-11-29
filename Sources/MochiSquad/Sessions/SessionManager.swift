@@ -548,7 +548,8 @@ import Foundation
     /// session as soon as the input line is free; it is not held back while the agent works (see ChatOutbox).
     @discardableResult
     func post(_ text: String, to agent: UUID) -> ChatOutbox.Entry {
-        outbox.add(text, agent: agent) { [weak self] in self?.offer($0) }
+        Latency.sent(agent)
+        return outbox.add(text, agent: agent) { [weak self] in self?.offer($0) }
     }
 
     /// Waiting messages of the user, tried again every second.
@@ -559,7 +560,9 @@ import Foundation
 
     private func offer(_ entry: ChatOutbox.Entry) -> Bool? {
         guard let live = liveSession(for: entry.agent) else { return nil }
-        return live.send(entry.text)
+        let taken = live.send(entry.text)
+        if taken { Latency.mark("handed", entry.agent) }
+        return taken
     }
 
     // MARK: Agent post

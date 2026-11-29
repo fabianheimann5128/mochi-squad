@@ -19,6 +19,8 @@ struct AgentChat: View {
     @State private var console = false
     /// History file the transcript currently shows.
     @State private var shownHistory: String?
+    /// Reads the history the moment the client writes to it (see HistoryWatch).
+    @State private var watch = HistoryWatch()
 
     private var session: AgentSession? { manager.latestSession(for: agent.id) }
 
@@ -91,14 +93,16 @@ struct AgentChat: View {
         .environment(\.projectFolder, URL(fileURLWithPath: agent.project, isDirectory: true))
         .environment(\.routineAgent, agent.id)
         .task(id: session?.id) { await follow() }
+        .onChange(of: transcript.turns) { _, turns in if turns.last?.steps.isEmpty == false { Latency.mark("activity", agent.id) } }
         .onChange(of: transcript.lastLine) { _, line in
             guard let line, line.role != "user" else { return }
+            Latency.mark("answer", agent.id)
             // The preview also reaches group colleagues: it carries the rights of the session that wrote it, or none
             // known for an older chat read without one (see SessionManager.mayReach(writtenBy:)).
             let reach = (session?.usage.historyPath == shownHistory ? session : nil).map { Agent.reach($0.access, computer: $0.computerUse) }
             agents.update(agent.id) { $0.lastLine = String(line.text.prefix(160)); $0.lastReach = reach }
         }
-        .onDisappear { manager.pinned.subtract(manager.sessions.filter { $0.agentID == agent.id }.map(\.id)) }
+        .onDisappear { watch.stop(); manager.pinned.subtract(manager.sessions.filter { $0.agentID == agent.id }.map(\.id)) }
     }
 
     private var peers: [String: String] {
@@ -150,6 +154,12 @@ struct AgentChat: View {
             return
         }
         shownHistory = current
+        watch.watch(current) {
+            Task { @MainActor in
+                await refresh()
+                settleOutbox()
+            }
+        }
         // The history belongs to the program that wrote it, even if the agent has switched provider since.
         let writer: Provider = URL(fileURLWithPath: current).lastPathComponent.hasPrefix("rollout-") ? .codex : .claude
         await transcript.load(current, provider: writer, earlier: journals.filter { $0 != current }, more: more)

@@ -198,12 +198,25 @@ struct ActivityEvent: Decodable, Identifiable, Equatable {
 
     func reset() {
         generation = UUID(); file = nil; position = 0; lines = []; bubbles = []; lineCount = 0; lastLine = nil
-        inTeamRound = false; lastShown = nil; turns = []; stepsAfter = [:]
+        inTeamRound = false; lastShown = nil; turns = []; stepsAfter = [:]; again = false
         older = false; usage = Usage(); issue = nil; limit = 40; busy = false; loading = false
     }
 
+    /// A load was asked for while one ran: it runs again right after, so a change seen meanwhile is not left for the
+    /// next regular look.
+    private var again = false
+
     /// Loads new lines from `path`. `earlier` are older histories of the same agent that appear before it.
     func load(_ path: String, provider: Provider, earlier: [String] = [], more: Bool = false) async {
+        if file == path, busy { again = true; return }
+        await loadOnce(path, provider: provider, earlier: earlier, more: more)
+        while again, file == path, !busy {
+            again = false
+            await loadOnce(path, provider: provider, earlier: earlier)
+        }
+    }
+
+    private func loadOnce(_ path: String, provider: Provider, earlier: [String] = [], more: Bool = false) async {
         if file != path { reset(); file = path }
         guard !busy else { return }
         if more { limit += 60; position = 0 }
