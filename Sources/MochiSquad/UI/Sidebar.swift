@@ -482,9 +482,9 @@ struct Sidebar: View {
     }
 
     private func remove(_ agent: Agent) {
+        guard agents.remove(agent) else { manager.notice = AgentStore.removeFailed(agent.name); return }
         if let live = manager.liveSession(for: agent.id) { manager.close(live) }
         routines.removeRoutines(of: [agent.id])
-        agents.remove(agent)
     }
 
     private var teamPreview: String {

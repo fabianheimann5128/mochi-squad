@@ -548,25 +548,41 @@ struct AgentTemplate: Identifiable {
         if copy != agents[index] { agents[index] = copy; persist() }
     }
 
-    func remove(_ agent: Agent) {
-        guard !agent.isCoordinator else { return }
+    /// Deletes an agent. False, with nothing removed, if its chats could not be added to the squad's own list first:
+    /// the agent's record would otherwise be the only way to some of them, and the dialog promises they stay readable.
+    @discardableResult
+    func remove(_ agent: Agent) -> Bool {
+        guard !agent.isCoordinator else { return false }
         // "More chats" finds some conversations only through the agent's record (Codex histories without an index
         // entry): they move to the squad's own list first, so the dialog's "chats stay readable" holds.
-        if let stored = self.agent(agent.id) { keep(stored.journals + (stored.routineJournals ?? []) + (stored.archivedJournals ?? []), project: stored.project) }
+        if let stored = self.agent(agent.id),
+           !keep(stored.journals + (stored.routineJournals ?? []) + (stored.archivedJournals ?? []), project: stored.project) { return false }
         agents.removeAll { $0.id == agent.id }
         persist()
+        return true
+    }
+
+    static func removeFailed(_ name: String) -> String {
+        t("\(name) was not deleted: the list that keeps its chats readable could not be saved. Nothing was changed; try again.",
+          "\(name) wurde nicht gelöscht: Die Liste, die seine Chats lesbar hält, ließ sich nicht speichern. Es wurde nichts geändert; versuch es noch einmal.")
     }
 
     /// Conversations of deleted agents, per squad (kept-chats.json, read by history.py list).
     struct KeptChat: Codable, Equatable { let project: String; let path: String }
     var keptFile: URL { file.deletingLastPathComponent().appendingPathComponent("kept-chats.json") }
 
-    private func keep(_ paths: [String], project: String) {
-        guard !paths.isEmpty else { return }
-        var kept = JSONFile.load([KeptChat].self, from: keptFile) ?? []
+    /// Adds the paths to the list, written at once. Nothing is pushed out to make room: only entries whose file is gone
+    /// leave it. False if the list could not be read or written; it is then left as it was.
+    private func keep(_ paths: [String], project: String) -> Bool {
+        guard !paths.isEmpty else { return true }
+        var kept = [KeptChat]()
+        if FileManager.default.fileExists(atPath: keptFile.path) {
+            guard let stored = JSONFile.load([KeptChat].self, from: keptFile) else { return false }
+            kept = stored.filter { FileManager.default.fileExists(atPath: $0.path) }
+        }
         for path in paths where !kept.contains(KeptChat(project: project, path: path)) { kept.append(KeptChat(project: project, path: path)) }
-        let list = Array(kept.suffix(2000))
-        SaveGuard.save(t("chat list", "Chatliste")) { [keptFile] in try JSONFile.save(list, to: keptFile) }
+        do { try JSONFile.save(kept, to: keptFile) } catch { return false }
+        return true
     }
 
     func removeProject(_ project: URL) {

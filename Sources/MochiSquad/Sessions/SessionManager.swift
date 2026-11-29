@@ -922,6 +922,13 @@ import Foundation
         return name.hasPrefix("rollout-") && codex.contains { file.path.hasPrefix(real($0) + "/") }
     }
 
+    /// What a path leads to: the file's device and inode where it exists, otherwise the path with links resolved.
+    nonisolated static func fileIdentity(_ path: String) -> String {
+        var info = stat()
+        if stat(path, &info) == 0 { return "\(info.st_dev):\(info.st_ino)" }
+        return URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath().path
+    }
+
     /// Moves an archived agent's chat histories to the Trash (they can be restored from there) and forgets them.
     /// Only the agent's own session histories are moved: one another agent still lists stays and is only let go here.
     /// What could not be moved (a drive that is not connected, say) stays listed, so it can be tried again.
@@ -932,11 +939,15 @@ import Foundation
         // The record as it is now, not the dialog's copy: it may have been brought back meanwhile.
         guard let current = agents.agent(agent.id), current.archived == true else { return TrashResult() }
         let roots = Self.historyRoots ?? defaultHistoryRoots()
-        let others = Set(agents.agents.filter { $0.id != current.id }.flatMap { $0.journals + ($0.routineJournals ?? []) + ($0.archivedJournals ?? []) })
+        // Every other reference counts, by the file it leads to: another agent's lists and the squads' list of chats of
+        // deleted agents (kept-chats.json), however the path is spelled (/tmp or /private/tmp, a link).
+        let kept = (JSONFile.load([AgentStore.KeptChat].self, from: agents.keptFile) ?? []).map(\.path)
+        let others = Set((agents.agents.filter { $0.id != current.id }.flatMap { $0.journals + ($0.routineJournals ?? []) + ($0.archivedJournals ?? []) } + kept)
+            .map(Self.fileIdentity))
         let mine = Set(current.journals + (current.routineJournals ?? []) + (current.archivedJournals ?? []))
         var result = TrashResult(), remaining = Set<String>()
         for path in mine {
-            if others.contains(path) { result.kept += 1; continue }
+            if others.contains(Self.fileIdentity(path)) { result.kept += 1; continue }
             guard Self.isSessionHistory(path, claude: roots.claude, codex: roots.codex) else { continue }
             if (try? Self.trash(URL(fileURLWithPath: path))) != nil { result.moved += 1 }
             else { result.failed += 1; remaining.insert(path) }

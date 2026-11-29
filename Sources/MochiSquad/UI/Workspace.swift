@@ -155,9 +155,9 @@ struct Workspace: View {
                 }).dialogStyle()
             } else {
                 AgentEditor(agent: agent, save: store) {
+                    guard agents.remove(agent) else { manager.notice = AgentStore.removeFailed(agent.name); return }
                     if let live = manager.liveSession(for: agent.id) { manager.close(live) }
                     routines.removeRoutines(of: [agent.id])
-                    agents.remove(agent)
                     nav.selection = agents.coordinator(in: current).map { .agent($0.id) }
                 }.dialogStyle()
             }
