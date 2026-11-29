@@ -1,0 +1,8 @@
+// Signing for builds on a real iPhone. The Apple team is personal and stays out of the repository: put your own
+// team ID into Mobile/Signing.local.xcconfig (ignored by git), one line:
+//
+//     DEVELOPMENT_TEAM = ABCDE12345
+//
+// Builds for the simulator and the tests need no team. Without the local file, Xcode asks for a team when you
+// build for a device; `xcodebuild ... DEVELOPMENT_TEAM=<id>` works as well.
+#include? "Signing.local.xcconfig"

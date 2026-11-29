@@ -56,6 +56,7 @@
 		AA0000000000000000000207 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		AA0000000000000000000208 /* MochiWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = MochiWidget.entitlements; sourceTree = "<group>"; };
 		AA0000000000000000000209 /* MochiPhoneUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MochiPhoneUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		AA0000000000000000000210 /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -94,6 +95,7 @@
 				AA0000000000000000000303 /* Shared */,
 				AA0000000000000000000503 /* Shared */,
 				AA0000000000000000000504 /* Products */,
+				AA0000000000000000000210 /* Signing.xcconfig */,
 			);
 			sourceTree = "<group>";
 		};
@@ -295,6 +297,7 @@
 /* Begin XCBuildConfiguration section */
 		AA0000000000000000000811 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = AA0000000000000000000210 /* Signing.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ENABLE_MODULES = YES;
@@ -312,6 +315,7 @@
 		};
 		AA0000000000000000000812 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = AA0000000000000000000210 /* Signing.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ENABLE_MODULES = YES;
@@ -332,7 +336,6 @@
 				CODE_SIGN_ENTITLEMENTS = MochiPhone/MochiPhone.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = 8FST57UDG8;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = MochiPhone/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Mochi;
@@ -363,7 +366,6 @@
 				CODE_SIGN_ENTITLEMENTS = MochiPhone/MochiPhone.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = 8FST57UDG8;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = MochiPhone/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Mochi;
@@ -393,7 +395,6 @@
 				CODE_SIGN_ENTITLEMENTS = MochiWidget/MochiWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = 8FST57UDG8;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = MochiWidget/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Mochi;
@@ -414,7 +415,6 @@
 				CODE_SIGN_ENTITLEMENTS = MochiWidget/MochiWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = 8FST57UDG8;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = MochiWidget/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Mochi;
@@ -433,7 +433,6 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = 8FST57UDG8;
 				GENERATE_INFOPLIST_FILE = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.mochisquad.phone.uitests;
 				PRODUCT_NAME = MochiPhoneUITests;
@@ -447,7 +446,6 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = 8FST57UDG8;
 				GENERATE_INFOPLIST_FILE = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.mochisquad.phone.uitests;
 				PRODUCT_NAME = MochiPhoneUITests;
