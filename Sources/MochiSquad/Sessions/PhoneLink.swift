@@ -138,7 +138,7 @@ typealias PhoneLine = MochiLink.ChatLine
     /// One frame of the phone (called by the link; internal for tests).
     func handle(_ frame: Frame) {
         switch frame.message {
-        case .hello(let device, _):
+        case .hello(let device, _, _):
             let name = String(device.prefix(60))
             if config?.device != name { settings.messengers.phone?.device = name }
             refreshState(direct: link?.direct ?? false)

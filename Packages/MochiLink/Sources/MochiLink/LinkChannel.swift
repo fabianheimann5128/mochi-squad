@@ -25,10 +25,10 @@ public final class LinkChannel: @unchecked Sendable {
     enum LocalTransport {
         case server(LocalServer)
         case client(LocalClient)
-        func send(_ data: Data) -> Bool {
+        func send(_ data: Data, beforeProof: Bool) -> Bool {
             switch self {
             case .server(let server): return server.send(data)
-            case .client(let client): return client.send(data)
+            case .client(let client): return client.send(data, beforeProof: beforeProof)
             }
         }
         var connected: Bool {
@@ -86,11 +86,13 @@ public final class LinkChannel: @unchecked Sendable {
     }
 
     /// Sends a message: directly if the other side is connected (and proved it), otherwise also through iCloud.
-    /// Throws only if it could not be sealed; a message without any way is reported as false.
+    /// Throws only if it could not be sealed; a message without any way is reported as false, and then it really
+    /// went nowhere: on a direct connection that is not proved yet only the phone's hello is written (the Mac's
+    /// answer to it is the proof), everything else waits for the proof or takes iCloud.
     @discardableResult
     public func send(_ message: LinkMessage) async throws -> Bool {
         let data = try sealer.seal(message)
-        if local.send(data) { return true }
+        if local.send(data, beforeProof: message.introduces) { return true }
         guard let cloud else { return false }
         do { try await cloud.send(data); return true } catch { return false }
     }

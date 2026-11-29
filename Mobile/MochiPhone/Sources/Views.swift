@@ -556,7 +556,7 @@ extension Bubble {
                 Image(systemName: "checkmark").overlay(alignment: .leading) { Image(systemName: "checkmark").offset(x: 4) }
                     .padding(.trailing, 4).foregroundStyle(Desk.accent)
                 Text(t("Read", "Gelesen") + time(at))
-            case .failed, .refused:
+            case .failed, .refused, .lost:
                 EmptyView()
             }
         }

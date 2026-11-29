@@ -276,7 +276,7 @@ import UIKit
         if contact != heard { heard = contact }
         Glance.shared.contact(at: contact)
         switch frame.message {
-        case .receipt(let id, let read, let refused):
+        case .receipt(let id, let read, let refused, _):
             // The Mac's word, with the time it wrote it; only for this phone's own messages.
             guard lines.contains(where: { $0.id == id && $0.kind == .user }) else { break }
             outbox.receipt(id, read: read, refused: refused == true, at: frame.sent)
@@ -301,7 +301,7 @@ import UIKit
             persist()
             // Before the Mac's first list of questions in this run, the widget keeps the number it showed.
             Glance.shared.update(team: snapshot, approvals: approvalsKnown ? approvals : nil)
-        case .approvals(let list):
+        case .approvals(let list, _):
             guard freshness.accept("approvals", sent: frame.sent) else { break }
             receive(approvals: list)
         case .unpair:

@@ -16,6 +16,8 @@ public final class Sealer: @unchecked Sendable {
     private let receiving: SymmetricKey
     private let lock = NSLock()
     private var seen = [UUID: Date]()
+    /// Counts the frames sealed here, so the other side can order two of the same millisecond (Frame.seq).
+    private var sealed = 0
 
     public init(pairing: Pairing, side: LinkSide) {
         self.side = side
@@ -40,7 +42,11 @@ public final class Sealer: @unchecked Sendable {
 
     /// A message from this side, sealed.
     public func seal(_ message: LinkMessage) throws -> Data {
-        try seal(Frame(from: side, message: message))
+        lock.lock()
+        sealed += 1
+        let seq = sealed
+        lock.unlock()
+        return try seal(Frame(from: side, message: message, seq: seq))
     }
 
     public func seal(_ frame: Frame) throws -> Data {
