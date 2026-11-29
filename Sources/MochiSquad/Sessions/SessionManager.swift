@@ -542,7 +542,8 @@ import Foundation
     ///
     /// `from` is the agent whose words the message carries (nil for the user and the app) and `personal` whether it
     /// was addressed to this agent by name: a message that has to wait is checked again before it goes in (see refusal).
-    func hand(_ message: String, to agent: Agent, line: UUID? = nil, from: UUID? = nil, personal: Bool = true) -> Handover {
+    /// `answer`: it went through as the one answer to an open question of the recipient (useAnswer).
+    func hand(_ message: String, to agent: Agent, line: UUID? = nil, from: UUID? = nil, personal: Bool = true, answer: Bool = false) -> Handover {
         // Resolved now, not from the caller's copy: an archived or removed agent takes nothing.
         guard let agent = agents.agent(agent.id), agent.archived != true else {
             lost(line)
@@ -551,7 +552,7 @@ import Foundation
         if let live = liveSession(for: agent.id) {
             if !Self.shouldHold(working: live.working, waited: 0), live.send(message) { note(message, for: live); taken(line, in: live); return .delivered(live) }
             var post = WaitingPost(session: live.id, agent: agent.id, message: message, since: Date(), line: line)
-            post.from = from; post.personal = personal; post.project = agent.project
+            post.from = from; post.personal = personal; post.project = agent.project; post.answer = answer
             waiting.append(post)
             return .queued(live)
         }
@@ -582,11 +583,17 @@ import Foundation
     }
 
     /// What identifies a squad chat or messenger message across the way through a client's history: its kind, sender
-    /// and the start of its text without spacing (clients may rewrap pasted text).
+    /// and a fingerprint of its whole text without spacing and control characters (clients may rewrap pasted text, and
+    /// AgentSession.send drops control characters). Two messages that differ anywhere, also after a long equal start,
+    /// have different keys; only the very same message twice shares one.
     nonisolated static func routingKey(_ text: String) -> String? {
-        func start(_ body: String) -> String { String(body.filter { !$0.isWhitespace }.prefix(80)) }
-        if let remote = RelayedMessage.parseMessenger(text) { return "m|" + remote.channel + "|" + remote.sender + "|" + start(remote.body) }
-        if let team = RelayedMessage.parseTeam(text) { return "t|" + team.sender + "|" + start(team.body) }
+        func whole(_ body: String) -> String {
+            let skip = CharacterSet.whitespacesAndNewlines.union(.controlCharacters)
+            let kept = String(String.UnicodeScalarView(body.unicodeScalars.filter { !skip.contains($0) }))
+            return SHA256.hash(data: Data(kept.utf8)).map { String(format: "%02x", $0) }.joined()
+        }
+        if let remote = RelayedMessage.parseMessenger(text) { return "m|" + remote.channel + "|" + remote.sender + "|" + whole(remote.body) }
+        if let team = RelayedMessage.parseTeam(text) { return "t|" + team.sender + "|" + whole(team.body) }
         return nil
     }
 
@@ -603,12 +610,22 @@ import Foundation
             while let session, Date() < deadline {
                 switch Self.handover(started: started, running: session.isRunning, working: session.working,
                                      history: session.usage.historyPath != nil, inputEmpty: !started && session.inputIsEmpty) {
-                case true?: self?.onTaken?(line); return
+                case true?: self?.arrived(line); return
                 case false?: self?.lost(line); return
                 case nil: try? await Task.sleep(for: .milliseconds(started ? 1000 : 300))
                 }
             }
+            // No sign either way: the phone keeps "delivered". The app's own messages (the greeting) count as in while
+            // their session still runs: it was pasted and its Return sent.
+            self?.watchers.removeValue(forKey: line)?(session?.isRunning == true)
         }
+    }
+
+    /// The app's own messages that wait to hear whether they arrived (the greeting after the tour), by their line.
+    private var watchers = [UUID: (Bool) -> Void]()
+
+    private func arrived(_ line: UUID) {
+        if let watcher = watchers.removeValue(forKey: line) { watcher(true) } else { onTaken?(line) }
     }
 
     /// Whether a message handed to a session has arrived: true taken, false lost (the session ended), nil not yet known.
@@ -618,14 +635,18 @@ import Foundation
         return (started ? history : inputEmpty) ? true : nil
     }
 
-    private func lost(_ line: UUID?) { if let line { onLost?(line) } }
+    private func lost(_ line: UUID?) {
+        guard let line else { return }
+        if let watcher = watchers.removeValue(forKey: line) { watcher(false) } else { onLost?(line) }
+    }
 
-    /// Who wrote to whom last (recipient → sender → time), so that answers always stay possible.
+    /// Open questions between agents (recipient → sender → time): the recipient may answer the sender once, within
+    /// half an hour, whatever their rights. The answer uses the question up (useAnswer).
     private var contacts = [UUID: [UUID: Date]]()
 
     /// May `sender` address `target` on its own? An agent with full access or computer use takes tasks only from
     /// colleagues with the same rights; otherwise a restricted agent could trigger more through it than it may itself.
-    /// Answers to someone who wrote within the last half hour always go through.
+    /// The one answer to an open question of `target` always goes through (`replies`).
     func mayReach(_ sender: Agent, _ target: Agent, replies: Bool = true) -> Bool {
         if replies, let asked = contacts[sender.id]?[target.id], Date().timeIntervalSince(asked) < 1800 { return true }
         // What counts is what the sender's running session may do, not what is configured by now.
@@ -635,6 +656,17 @@ import Foundation
         let full = target.access != .full || senderFull
         let computer = target.computerUse != true || senderComputer || senderFull
         return full && computer
+    }
+
+    /// `sender` put a question to `recipient`, who may answer it once.
+    func asked(_ recipient: UUID, by sender: UUID) { contacts[recipient, default: [:]][sender] = Date() }
+
+    /// `sender` writes to `target` personally: true if only the answer exception lets it through, which is then used up.
+    /// A further message needs the rights, or a new question of `target`.
+    func useAnswer(from sender: Agent, to target: Agent) -> Bool {
+        guard !mayReach(sender, target, replies: false) else { return false }
+        contacts[sender.id]?[target.id] = nil
+        return true
     }
 
     /// The same rule for text that was written earlier: judged by the rights of the session that wrote it (Agent.lastReach),
@@ -686,11 +718,12 @@ import Foundation
         guard allowRelays(1, project: origin.project.path) else {
             return "The limit of \(Self.relayLimit) agent messages per half hour is reached. Summarise the state in the chat."
         }
-        contacts[target.id, default: [:]][origin.agentID] = Date()
+        let answer = sender.map { useAnswer(from: $0, to: target) } ?? false
+        asked(target.id, by: origin.agentID)
         // The header must stay readable for the chat: name and job without colons or brackets, as long as the parser allows.
         let message = RelayedMessage.postPrefix + RelayedMessage.headerName(sender?.name ?? "Agent") + " ("
             + RelayedMessage.headerJob(sender?.jobTitle ?? "") + "): " + String(body.prefix(12_000))
-        switch hand(message, to: target, from: origin.agentID) {
+        switch hand(message, to: target, from: origin.agentID, answer: answer) {
         case .delivered: return "Delivered to \(target.name). The answer will appear as a new message in your chat."
         case .queued: return "\(target.name) is busy. The message will be delivered as soon as the input is free; if the session is closed before that, it is lost."
         case .started: return "\(target.name) was started with your message."
@@ -739,7 +772,7 @@ import Foundation
                        "Eine Nachricht an \(agent?.name ?? "einen Agenten") konnte 20 Minuten lang nicht zugestellt werden."))
             } else if let agent {
                 // The session is gone (ended or restarted): the agent's current or a fresh session takes the message.
-                let result = hand(item.message, to: agent, line: item.line, from: item.from, personal: item.personal)
+                let result = hand(item.message, to: agent, line: item.line, from: item.from, personal: item.personal, answer: item.answer)
                 if forTeam { track(result, agent: agent) } else if case .failed(let reason) = result { tell(agent.name + ": " + reason) }
             }
         }
@@ -761,7 +794,8 @@ import Foundation
               source.isCoordinator || source.project == target.project else {
             return dropped + t("its sender was archived or removed meanwhile.", "Der Absender wurde inzwischen archiviert oder entfernt.")
         }
-        guard mayReach(source, target, replies: item.personal) else {
+        // The answer to an open question was allowed when it was written and used that question up.
+        guard item.answer || mayReach(source, target, replies: false) else {
             return dropped + t("\(target.name) now has more rights than its sender.", "\(target.name) hat inzwischen mehr Rechte als der Absender.")
         }
         return nil
@@ -993,22 +1027,35 @@ import Foundation
             team.notice(t("📚 \(from.name)'s knowledge waits for \(now.name), who is busy; it goes in once \(now.name) is free.",
                           "📚 Das Wissen von \(from.name) wartet auf \(now.name), der gerade arbeitet; es kommt an, sobald \(now.name) frei ist."), project: now.project)
         case .delivered, .started:
-            team.notice(t("📚 \(from.name) passed its knowledge on to \(now.name).", "📚 \(from.name) hat sein Wissen an \(now.name) weitergegeben."), project: now.project)
+            team.notice(t("📚 \(from.name) passed its knowledge on to \(now.name) (summarised by \(planName(writer))).",
+                          "📚 \(from.name) hat sein Wissen an \(now.name) weitergegeben (zusammengefasst von \(planName(writer)))."), project: now.project)
         }
         return nil
     }
 
     /// After the tour: Mochi greets the user and asks what they are working on, to hire the first agents with them.
-    /// True once the greeting is in Mochi's session; otherwise the user is told and can try again.
+    /// False if the greeting could not be handed on; the user is told and can try again. `done` learns later whether
+    /// it really arrived: a greeting that waits for a busy Mochi is not in yet, and one dropped with its session is
+    /// lost (the user is told and can try again).
     @discardableResult
-    func welcome(_ coordinator: Agent, again: (() -> Void)? = nil) -> Bool {
+    func welcome(_ coordinator: Agent, again: (() -> Void)? = nil, done: ((Bool) -> Void)? = nil) -> Bool {
         let owner = settings.value.owner
         let message = RelayedMessage.appPrefix + "\(owner) has just set up Mochi Squad and finished the tour. Greet \(owner) in one short, "
             + "warm sentence and ask what they are working on right now. Then, from the answer, suggest one to three fitting agents "
             + "(name, role, model) in plain words; once \(owner) agrees, create them with create_agent. Keep every message short and "
             + "free of technical terms. Write in the language \(owner) uses (\(L10n.language.rawValue))."
+        let line = UUID()
+        if let done {
+            watchers[line] = { [weak self] arrived in
+                if !arrived, let self {
+                    self.notice = t("\(coordinator.name)'s greeting did not arrive.", "Die Begrüßung von \(coordinator.name) ist nicht angekommen.")
+                    if let again { self.noticeFix = .retry(again) }
+                }
+                done(arrived)
+            }
+        }
         // Not tracked as a team message: the conversation belongs in Mochi's own chat, not in the squad chat.
-        if case .failed(let reason) = hand(message, to: coordinator) {
+        if case .failed(let reason) = hand(message, to: coordinator, line: done == nil ? nil : line) {
             notice = coordinator.name + ": " + reason
             if let again { noticeFix = .retry(again) }
             return false
@@ -1089,7 +1136,8 @@ import Foundation
         // The header must stay recognisable: a name without colons and line breaks, at most 40 characters.
         let sender = RelayedMessage.headerName(origin?.name ?? settings.value.owner)
         for target in targets {
-            if let origin { contacts[target.id, default: [:]][origin.id] = Date() }
+            let answer = origin.map { addressing.personal.contains(target.id) && useAnswer(from: $0, to: target) } ?? false
+            if let origin { asked(target.id, by: origin.id) }
             // The context holds only voices that could address this recipient directly; the coordinator sees only the user.
             let voices = everyone.filter { $0.id == target.id || (!target.isCoordinator && mayReach($0, target, replies: false)) }
             // From a messenger the user talks with the coordinator; the app shows it as such ("from the iPhone").
@@ -1098,7 +1146,7 @@ import Foundation
                 + team.context(project: project.path, owner: settings.value.owner, voices: voices) + RelayedMessage.teamHint
                 + (remote ? "The user wrote this from their phone and reads your answer there. Answer yourself, briefly and in plain sentences. Use your tools to look up the state of agents and processes or to hand out work; do not mention anyone with @name."
                           : "Answer briefly for everyone in the team chat. With @name you bring in a colleague when their role is needed; otherwise mention nobody.")
-            track(hand(message, to: target, line: line, from: origin?.id, personal: addressing.personal.contains(target.id)), agent: target)
+            track(hand(message, to: target, line: line, from: origin?.id, personal: addressing.personal.contains(target.id), answer: answer), agent: target)
         }
         return Set(targets.map(\.id))
     }
@@ -1452,4 +1500,6 @@ struct WaitingPost {
     var from: UUID? = nil
     var personal = true
     var project: String? = nil
+    /// It went through as the one answer to an open question of the recipient (SessionManager.useAnswer).
+    var answer = false
 }
