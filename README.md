@@ -137,6 +137,6 @@ More in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License and thanks
 
-Apache License 2.0, see [LICENSE](LICENSE). The colour scheme of the interface is modelled on [Rakazo](https://github.com/elie222/rakazo) (Apache-2.0); the Mochis are characters of their own; the terminal comes from [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) (MIT). The way messengers are connected follows [Nod](https://github.com/n8n-io/nod). Details in [NOTICE](NOTICE).
+Apache License 2.0, see [LICENSE](LICENSE). Free for everyone, at work and in companies too, with no per-seat fee, and it stays that way: contributions come in under the same license without a copyright assignment (see [CONTRIBUTING.md](CONTRIBUTING.md)). The colour scheme of the interface is modelled on [Rakazo](https://github.com/elie222/rakazo) (Apache-2.0); the Mochis are characters of their own; the terminal comes from [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) (MIT). The way messengers are connected follows [Nod](https://github.com/n8n-io/nod). Details in [NOTICE](NOTICE).
 
 Mochi Squad is an independent project and not a product of Anthropic, OpenAI, Telegram, Meta or Rakazo. "Claude", "ChatGPT", "Telegram" and "WhatsApp" are trademarks of their owners.

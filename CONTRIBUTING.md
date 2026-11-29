@@ -25,6 +25,16 @@ You need macOS 14 and the Xcode command line tools with Swift 6 or newer; Xcode 
 - **Interface.** Colours and shapes come from `Sources/MochiSquad/UI/Theme.swift`.
 - **Tests.** New logic gets tests; `./tools/test.sh` must be green.
 
+## Sign your work
+
+We ask for no copyright assignment and no contributor license agreement. You keep the copyright of what you contribute, and it comes in under the Apache License 2.0 like the rest of the project.
+
+Add a `Signed-off-by` line to every commit (`git commit -s`). With it you confirm the [Developer Certificate of Origin](https://developercertificate.org): that you wrote the change or may contribute it under this license.
+
+## The license stays
+
+Mochi Squad stays under Apache-2.0, free for everyone, at work and in companies too. There will be no switch to a license that charges for work or forbids it.
+
 ## Layout
 
 | Path | Content |
