@@ -96,6 +96,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             manager?.notice = text
             messengers?.announce(text)
         }
+        // An agent at its limit can go on with another plan; the numbers say which plans are full and when they start over.
+        state.manager.planUsage = { [weak limits = state.limits] id in
+            guard let limit = limits?.limits.first(where: { $0.id == id }) else { return (0, nil) }
+            let full = [limit.five, limit.week].compactMap { $0 }.filter { PlanLimit.current($0) >= SessionManager.fullAt }
+            let resets = full.compactMap(\.resets).max().map { Date(timeIntervalSince1970: $0) }
+            return (limit.highest, resets)
+        }
         state.limits.start()
         // Routine results come to the user: as a Mac notification and on the phone. Quiet routines only when there is news.
         state.routines.onFinished = { [weak messengers = state.messengers, weak settings = state.settings] run in

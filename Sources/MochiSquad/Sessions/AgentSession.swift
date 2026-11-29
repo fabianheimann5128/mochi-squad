@@ -113,6 +113,9 @@ enum LaunchError: LocalizedError {
     var onJournal: ((String) -> Void)?
     /// Called when the session starts or stops working, so the Mac's sleep setting follows at once.
     var onWorkingChanged: (() -> Void)?
+    /// The client said this plan's limit is reached (showsLimit). Once per stop: a turn that runs again clears it.
+    @Published private(set) var hitLimit = false
+    var onLimit: (() -> Void)?
 
     /// Launch data and status file. Inside the app data, which agents may neither read nor write.
     private let folder: URL
@@ -206,6 +209,8 @@ enum LaunchError: LocalizedError {
         // sign covers long steps (a command that runs for minutes) during which nothing is written.
         let now = isRunning && (touched.map { Date().timeIntervalSince($0) < 7 } == true || Self.showsBusy(screenText(lines: 8)))
         if now != working { working = now; onWorkingChanged?() }
+        if working, hitLimit { hitLimit = false }
+        if isRunning, !working, !hitLimit, Self.showsLimit(screenText(lines: 8)) { hitLimit = true; onLimit?() }
         var ask = isRunning ? TerminalPromptScanner.scan(terminal) : nil
         // The client introduces Claude in Chrome once with a screen that only waits for Return. The user already
         // switched computer use on for this agent, so the app confirms it instead of leaving the session waiting.
@@ -242,6 +247,18 @@ enum LaunchError: LocalizedError {
     /// Both clients show "esc to interrupt" in their status line for as long as a turn is running.
     nonisolated static func showsBusy(_ screen: String) -> Bool {
         screen.lowercased().filter { !$0.isWhitespace }.contains("esctointerrupt")
+    }
+
+    /// Claude Code and Codex announce a reached plan limit with a line of their own that begins "You've hit your …":
+    /// "… session limit · resets 3pm", "… weekly limit", "… usage limit. Upgrade to …". Only such a line among the
+    /// last ones counts, after the client's own marks (⎿ ■ ● …); an agent's answer that mentions a limit mid-sentence
+    /// does not. The fast-mode limit only pauses fast mode and is no plan limit.
+    nonisolated static func showsLimit(_ screen: String) -> Bool {
+        screen.split(separator: "\n").suffix(6).contains { raw in
+            let line = raw.lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
+                .trimmingCharacters(in: CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "'")).inverted)
+            return line.hasPrefix("you've hit your") && line.contains("limit") && !line.contains("fast limit")
+        }
     }
 
     /// Only history files in the clients' folders count (links resolved).

@@ -2,6 +2,7 @@
 
 ## Nächste Version
 
+- **Weiterarbeiten, wenn ein Abo aufgebraucht ist.** Ist das Abo eines Agenten am Limit, kann er mit einem anderen Abo von dir weitermachen: zuerst mit einem weiteren Abo desselben Programms, dann mit dem anderen Programm. Der Chat wird zusammengefasst und geht dort weiter, und sobald das eigene Abo neu beginnt, wechselt der Agent zurück. In den Einstellungen wählst du: jedes Mal fragen, selbst wechseln oder warten.
 - **Mochi auf dem iPhone.** Per QR-Code koppeln, mit dem Koordinator schreiben, Rückfragen deiner Agenten beantworten, einen Auftrag als Routine speichern und deinen Squad im Widget und in einer Live-Aktivität sehen.
 - **Halten zum Sprechen.** Mikrofon halten wie bei einer Sprachnachricht, loslassen schickt ab, wischen bricht ab, nach oben ziehen rastet ein.
 - **Rückfragen in einfachen Worten.** Fragt das Programm eines Agenten etwas (Ordner vertrauen, Vollzugriff, ein Befehl), liest du es in einfachen Worten mit klaren Knöpfen, am Mac und auf dem iPhone.

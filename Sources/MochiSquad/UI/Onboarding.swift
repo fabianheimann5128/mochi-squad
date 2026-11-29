@@ -498,6 +498,15 @@ struct SettingsView: View {
             Text(t("Add a second or third plan here and choose per agent which one it works with. That spreads the usage across several plans.",
                    "Lege hier ein zweites oder drittes Abo an und wähle beim Agenten, mit welchem er arbeitet. So verteilst du die Nutzung auf mehrere Abos."))
                 .explanation(12)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(t("When a plan reaches its limit", "Wenn ein Abo am Limit ist")).font(.system(size: 13, weight: .semibold)).foregroundStyle(Desk.dim)
+                PillPicker(selection: Binding(get: { settings.value.fallbackMode },
+                                              set: { settings.value.fallback = $0 == .ask ? nil : $0.rawValue }),
+                           options: Fallback.allCases.map { ($0, $0.title) }).frame(maxWidth: .infinity, alignment: .leading)
+                Text(t("An agent whose plan is used up can go on with another plan of yours: first another plan of the same program, then the other program. The chat is summarised and continues there, and once its own plan starts over, the agent comes back.",
+                       "Ein Agent, dessen Abo aufgebraucht ist, kann mit einem anderen Abo von dir weitermachen: zuerst mit einem weiteren Abo desselben Programms, dann mit dem anderen Programm. Der Chat wird zusammengefasst und geht dort weiter, und sobald sein eigenes Abo neu beginnt, wechselt der Agent zurück."))
+                    .explanation(12)
+            }
         }
     }
 

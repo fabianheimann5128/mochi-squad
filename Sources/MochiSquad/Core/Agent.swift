@@ -170,6 +170,33 @@ struct Agent: Codable, Identifiable, Hashable {
     var group: String?
     /// Moved to the archive: out of the list, the squad chat and the coordinator's reach, nothing deleted.
     var archived: Bool?
+    /// The plan the agent works on while its own one is at its limit (see SessionManager+StandIn). Provider, model
+    /// and plan above stay as the user set them; nil: none.
+    var standIn: StandIn?
+
+    struct StandIn: Codable, Hashable {
+        var provider: Provider
+        var model: String
+        var effort: String
+        var account: String?
+        var since: Date
+        /// When the agent's own plan starts over, if its client said so.
+        var until: Date?
+    }
+
+    /// The agent as its sessions start: on its stand-in plan while it has one.
+    var running: Agent {
+        guard let standIn else { return self }
+        var copy = self
+        copy.provider = standIn.provider; copy.model = standIn.model; copy.effort = standIn.effort; copy.account = standIn.account
+        copy.standIn = nil
+        return copy
+    }
+
+    /// The id of a plan in the usage numbers (scripts/limits.py): "claude", "codex", "claude:<id>", "codex:<id>".
+    static func planID(_ provider: Provider, _ account: String?) -> String {
+        provider.rawValue + (account.map { ":" + $0 } ?? "")
+    }
     var lastTask = ""
     var lastLine: String?
     /// What the session that wrote `lastTask` and `lastLine` could do ("read", "edit", "full", with "+computer"), so a
@@ -492,6 +519,8 @@ struct AgentTemplate: Identifiable {
             agent.updated = stored.updated
             // Group and archive are set from the list, not in the editor: an editor open meanwhile keeps them.
             agent.group = stored.group; agent.archived = stored.archived
+            // A stand-in plan is the app's own doing; the editor never sees it.
+            agent.standIn = stored.standIn
             agents[index] = agent
         } else {
             agents.append(agent)

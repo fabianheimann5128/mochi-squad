@@ -22,6 +22,14 @@ import Foundation
     /// Full access the coordinators asked for and the user has not answered yet, oldest first. A notice can be replaced
     /// by the next one; this list keeps every request until the user gives or declines it (kept while the app runs).
     @Published private(set) var accessRequests = [AccessRequest]()
+    /// Agents whose plan reached its limit while the user is asked whether they go on with another one (StandIn.swift).
+    @Published var limitOffers = [UUID: LimitOffer]()
+    /// How full a plan is (highest window, 0–100) and when it starts over, by plan id; set by the app from LimitStore.
+    var planUsage: (String) -> (percent: Double, resets: Date?) = { _ in (0, nil) }
+    /// Which programs and extra plans are signed in (launcher.py status); replaced in tests.
+    var clientStatus: () async -> ClientStatus? = { await ClientStatus.load() }
+    /// Agents switching to or from a stand-in plan right now.
+    var switching = Set<UUID>()
 
     /// What the button under a notice does.
     enum Fix {
@@ -83,6 +91,7 @@ import Foundation
             Task { [weak self] in await self?.every(.seconds(2)) { await $0.pumpTeam() } },
             Task { [weak self] in await self?.every(.seconds(3)) { $0.retryWaiting() } },
             Task { [weak self] in await self?.every(.seconds(10)) { $0.prune(); SaveGuard.retry() } },
+            Task { [weak self] in await self?.every(.seconds(60)) { await $0.returnFromStandIns() } },
         ]
     }
 
@@ -130,7 +139,8 @@ import Foundation
     /// row) can neither start an archived or removed agent nor bring back settings it no longer has.
     @discardableResult
     func launch(_ agent: Agent, task: String, parentChat: String? = nil) throws -> AgentSession {
-        guard var agent = agents.agent(agent.id) else { throw SessionError.archived }
+        // On the stand-in plan while the agent has one (Agent.running).
+        guard var agent = agents.agent(agent.id)?.running else { throw SessionError.archived }
         guard agent.archived != true else { throw SessionError.archived }
         // Only a plan of the agent's own program; anything else starts with the regular sign-in.
         agent.account = effectiveAccount(agent)
@@ -160,6 +170,7 @@ import Foundation
         }
         session.onJournal = { [weak self] path in self?.agents.remember(journal: path, for: agent.id) }
         session.onWorkingChanged = { [weak self] in self?.keepAwake() }
+        session.onLimit = { [weak self, weak session] in if let self, let session { self.limitReached(session) } }
         do { try session.launch(spec: spec, tools: tools) } catch {
             bridge.revoke(session: session.id)
             session.end()
@@ -176,8 +187,9 @@ import Foundation
     func restart(_ agent: Agent) {
         if let live = liveSession(for: agent.id) { close(live, keepWaiting: true) }
         // Only Claude agents continue their chat; Codex begins a new one.
-        let task = RelayedMessage.postPrefix + AppPaths.appName + ": Your settings were just changed (model \(agent.model), access \(agent.access.rawValue)). Confirm that briefly in one sentence"
-            + (agent.provider == .claude ? " and then carry on where we were." : ".")
+        let next = (agents.agent(agent.id) ?? agent).running
+        let task = RelayedMessage.postPrefix + AppPaths.appName + ": Your settings were just changed (model \(next.model), access \(next.access.rawValue)). Confirm that briefly in one sentence"
+            + (next.provider == .claude ? " and then carry on where we were." : ".")
         do { try launch(agent, task: task, parentChat: resumableChat(for: agent)) } catch { report(error) { [weak self] in self?.restart(agent) } }
     }
 
@@ -267,7 +279,7 @@ import Foundation
 
     /// A fresh session after tidying up, until its client has written its own history: the agent's chats as they
     /// were before, to put back if the new session ends without one.
-    private struct PendingHandover { let session: UUID; let agent: UUID; let journals: [String] }
+    private struct PendingHandover { let session: UUID; let agent: UUID; let journals: [String]; let standIn: Agent.StandIn? }
     private var handovers = [PendingHandover]()
 
     private func settleHandovers() {
@@ -275,8 +287,8 @@ import Foundation
             guard let session = sessions.first(where: { $0.id == handover.session }) else { return true }
             if journalAppeared(for: handover) { return true }
             guard !session.isRunning else { return false }
-            // The new session ended without a history of its own: the old chat is the agent's chat again.
-            agents.update(handover.agent) { $0.journals = handover.journals }
+            // The new session ended without a history of its own: the old chat and plan are the agent's again.
+            agents.update(handover.agent) { $0.journals = handover.journals; $0.standIn = handover.standIn }
             notice = t("The fresh session could not start; the chat stays as it was.", "Die frische Sitzung konnte nicht starten; der Chat bleibt, wie er war.")
             return true
         }
@@ -294,62 +306,78 @@ import Foundation
 
     /// "Tidy up": the agent's long conversation is summarised and the agent goes on in a fresh session that starts
     /// with the summary. The old conversation moves to "More chats". Returns an error text, or nil on success.
+    func compact(_ agent: Agent) async -> String? {
+        await handOver(agent, archive: true, idle: t("\(agent.name) is working right now. Tidy up once the answer is there.",
+                                                      "\(agent.name) arbeitet gerade. Räum auf, sobald die Antwort da ist."),
+                       task: Self.compactTask)
+    }
+
+    /// Summarises the agent's latest conversation and continues it in a fresh session, after `change` was applied
+    /// (another plan for a stand-in, or none). The summary is written by the plan the agent works on afterwards: the
+    /// one it leaves may be at its limit. With `archive` the old conversation moves to "More chats"; otherwise the
+    /// chat simply goes on below it. Returns an error text, or nil on success.
     ///
     /// Everything the summary depends on is noted at the start (session, history and the exact content summarised,
     /// provider and plan) and checked again before the switch: if anything moved on meanwhile, nothing is replaced.
     /// What the new session needs is checked before the old one ends, and the old chat comes back if the new
     /// session does not start.
-    func compact(_ agent: Agent) async -> String? {
+    func handOver(_ agent: Agent, change: (inout Agent) -> Void = { _ in }, archive: Bool, idle: String,
+                  task: (String) -> String) async -> String? {
+        // As stored now: a view's older copy may not know a stand-in that began meanwhile.
+        let agent = agents.agent(agent.id) ?? agent
         guard !compacting.contains(agent.id) else { return nil }
         let before = latestSession(for: agent.id)
-        if let before, before.isRunning, before.working {
-            return t("\(agent.name) is working right now. Tidy up once the answer is there.", "\(agent.name) arbeitet gerade. Räum auf, sobald die Antwort da ist.")
-        }
+        if let before, before.isRunning, before.working { return idle }
         guard let journal = latestConversation(of: agent) else {
-            return t("There is no conversation to tidy up yet.", "Es gibt noch keinen Verlauf zum Aufräumen.")
+            return t("There is no conversation to hand over yet.", "Es gibt noch keinen Verlauf zum Übergeben.")
         }
+        var target = agent
+        change(&target)
         let liveID = before?.isRunning == true ? before?.id : nil
-        if let problem = startProblem(for: agent, replacing: liveID) { return problem }
-        let provider = agent.provider, account = agent.account, model = agent.model
+        if let problem = startProblem(for: target, replacing: liveID) { return problem }
+        let now = agent.running, next = target.running
         // The history is read in the format of the program that wrote it.
         let format: Provider = URL(fileURLWithPath: journal).lastPathComponent.hasPrefix("rollout-") ? .codex : .claude
         compacting.insert(agent.id)
         defer { compacting.remove(agent.id) }
         struct Result: Decodable { let summary: String?; let error: String?; let revision: String? }
-        let args = [format.rawValue, provider.rawValue, journal, account ?? "", provider == .codex ? model : ""]
+        let args = [format.rawValue, next.provider.rawValue, journal, next.account ?? "", next.provider == .codex ? next.model : ""]
         guard let result = try? await PythonTool.run("compact", args, as: Result.self) else {
             return t("The summary could not be made.", "Die Zusammenfassung ließ sich nicht erstellen.")
         }
         guard let summary = result.summary, !summary.isEmpty else { return result.error ?? t("The summary is empty.", "Die Zusammenfassung ist leer.") }
         // Checked again after the wait.
         guard let current = agents.agent(agent.id) else { return nil }
-        guard current.provider == provider, current.account == account else {
-            return t("\(agent.name)'s program or plan changed meanwhile; nothing was handed over. Tidy up again.",
-                     "Programm oder Abo von \(agent.name) wurden zwischendurch geändert; nichts wurde übergeben. Räum noch einmal auf.")
+        guard current.running.provider == now.provider, current.running.account == now.account, current.standIn == agent.standIn else {
+            return t("\(agent.name)'s program or plan changed meanwhile; nothing was handed over. Try again.",
+                     "Programm oder Abo von \(agent.name) wurden zwischendurch geändert; nichts wurde übergeben. Versuch es noch einmal.")
         }
-        let now = latestSession(for: agent.id)
-        let nowID = now?.isRunning == true ? now?.id : nil
-        if liveID != nil, nowID == nil {
+        let latest = latestSession(for: agent.id)
+        let latestID = latest?.isRunning == true ? latest?.id : nil
+        if liveID != nil, latestID == nil {
             return t("The session was ended meanwhile, so nothing was handed over.", "Die Sitzung wurde zwischendurch beendet, daher wurde nichts übergeben.")
         }
         // The same content, not just the same size: a correction of equal length counts too.
         let revision = await Task.detached { Self.revision(of: journal) }.value
         let moved = latestConversation(of: current) != journal || result.revision == nil || revision != result.revision
-            || nowID != liveID || now?.working == true
+            || latestID != liveID || latest?.working == true
         guard !moved else {
-            return t("The chat went on while the summary was being written; nothing was replaced. Tidy up again when it is quiet.",
-                     "Der Chat ging weiter, während die Zusammenfassung entstand; nichts wurde ersetzt. Räum noch einmal auf, wenn Ruhe ist.")
+            return t("The chat went on while the summary was being written; nothing was replaced. Try again when it is quiet.",
+                     "Der Chat ging weiter, während die Zusammenfassung entstand; nichts wurde ersetzt. Versuch es noch einmal, wenn Ruhe ist.")
         }
-        if let problem = startProblem(for: current, replacing: nowID) { return problem }
-        let previous = current.journals
-        if let now, now.isRunning { close(now) }
-        agents.archiveConversations(of: current.id)
+        var changed = current
+        change(&changed)
+        if let problem = startProblem(for: changed, replacing: latestID) { return problem }
+        let previous = current
+        if let latest, latest.isRunning { close(latest) }
+        agents.update(current.id) { change(&$0) }
+        if archive { agents.archiveConversations(of: current.id) }
         do {
-            let session = try launch(current, task: Self.compactTask(summary))
-            handovers.append(PendingHandover(session: session.id, agent: current.id, journals: previous))
+            let session = try launch(changed, task: task(summary))
+            handovers.append(PendingHandover(session: session.id, agent: current.id, journals: previous.journals, standIn: previous.standIn))
             return nil
         } catch {
-            agents.update(current.id) { $0.journals = previous }
+            agents.update(current.id) { $0.journals = previous.journals; $0.standIn = previous.standIn }
             return error.localizedDescription + " " + t("The chat stays as it was.", "Der Chat bleibt, wie er war.")
         }
     }
@@ -383,6 +411,8 @@ import Foundation
     }
 
     func resumableChat(for agent: Agent) -> String? {
+        // The plan the next session starts with, a stand-in included.
+        let agent = (agents.agent(agent.id) ?? agent).running
         guard agent.provider == .claude else { return nil }
         // Only a history of the plan the agent starts with can be continued: another plan's Claude folder does not
         // have it. After a plan switch the agent begins a fresh chat.

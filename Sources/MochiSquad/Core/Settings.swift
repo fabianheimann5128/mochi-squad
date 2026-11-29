@@ -68,6 +68,9 @@ struct AppSettings: Codable, Equatable {
     /// cannot read the vault Mochi Memory lies in at all. The launcher checks it again: only the usable vault
     /// (canonical path) that holds the memory folder counts.
     var obsidianNotes: String?
+    /// What happens when an agent's plan reaches its limit: "ask" (nil), "auto" or "off". See SessionManager+StandIn.
+    var fallback: String?
+    var fallbackMode: Fallback { fallback.flatMap(Fallback.init(rawValue:)) ?? .ask }
 
     /// Display name of the user in briefings; a neutral fallback while setup is missing.
     var owner: String { ownerName.trimmingCharacters(in: .whitespaces).isEmpty ? t("the user", "dem Nutzer") : ownerName }
@@ -163,5 +166,18 @@ struct AppSettings: Codable, Equatable {
 
     private func save() {
         SaveGuard.save(t("settings", "Einstellungen")) { [value, file] in try JSONFile.save(value, to: file) }
+    }
+}
+
+/// Whether an agent at its plan's limit goes on with another plan of the user's.
+enum Fallback: String, CaseIterable, Identifiable {
+    case ask, auto, off
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .ask: return t("Ask me", "Fragen")
+        case .auto: return t("Switch on its own", "Selbst wechseln")
+        case .off: return t("Wait", "Warten")
+        }
     }
 }

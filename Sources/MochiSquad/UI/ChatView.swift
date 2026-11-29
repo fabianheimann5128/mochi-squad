@@ -54,6 +54,7 @@ struct AgentChat: View {
                     // The start preview shows only what the user wrote here; squad chat, messenger and app cues stay out.
                     if let session, !sent(session), !RelayedMessage.isTeam(session.task), !session.task.hasPrefix(RelayedMessage.appPrefix),
                        RelayedMessage.parse(session.task) == nil { pending(session.task) }
+                    StandInNotice(agent: agents.agent(agent.id) ?? agent)
                     if let session {
                         SessionNotice(session: session, name: agent.name, openConsole: { console = true },
                                       restart: { manager.retryStart(session) }, openSettings: { nav.showSettings = true })
@@ -61,7 +62,7 @@ struct AgentChat: View {
                     }
                 }
                 // Changed settings apply only after the session restarts; here that is always visible.
-                if let live = manager.liveSession(for: agent.id), live.signature != (agents.agent(agent.id) ?? agent).sessionSignature {
+                if let live = manager.liveSession(for: agent.id), live.signature != (agents.agent(agent.id) ?? agent).running.sessionSignature {
                     HStack(spacing: 10) {
                         Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 12)).foregroundStyle(Desk.dim)
                         Text(t("You changed \(agent.name). The running session still works with the old settings.",
@@ -537,6 +538,62 @@ private struct SessionNotice: View {
         }
         .padding(18).frame(maxWidth: 560, alignment: .leading)
         .background(Desk.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+}
+
+/// An agent at its plan's limit: the question whether it goes on with another plan, and while it does, one line
+/// saying so with a way back (StandIn.swift).
+private struct StandInNotice: View {
+    let agent: Agent
+    @EnvironmentObject private var manager: SessionManager
+    @EnvironmentObject private var settings: SettingsStore
+    @State private var always = false
+
+    var body: some View {
+        if let offer = manager.limitOffers[agent.id] {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .top, spacing: 12) {
+                    Image(systemName: "gauge.with.needle.fill").font(.system(size: 14, weight: .semibold)).foregroundStyle(Desk.warning)
+                        .frame(width: 34, height: 34).background(Desk.warning.opacity(0.15), in: Circle())
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(t("\(offer.from) has reached its limit", "\(offer.from) ist am Limit")).font(.system(size: 14.5, weight: .semibold))
+                        Text(text(offer)).font(.system(size: 13)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                HStack(spacing: 10) {
+                    Button(t("Go on with \(offer.to)", "Mit \(offer.to) weitermachen")) {
+                        if always { settings.value.fallback = Fallback.auto.rawValue }
+                        Task { await manager.useStandIn(agent.id, offer: offer) }
+                    }.buttonStyle(.primaryPill)
+                    Button(t("Wait", "Warten")) { manager.declineStandIn(agent.id) }.buttonStyle(.pill)
+                }
+                Toggle(t("From now on, switch without asking", "Ab jetzt ohne Nachfrage wechseln"), isOn: $always)
+                    .toggleStyle(.checkbox).font(.system(size: 12.5)).foregroundStyle(Desk.dim)
+            }
+            .padding(18).frame(maxWidth: 560, alignment: .leading)
+            .background(Desk.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        } else if let standIn = agent.standIn {
+            let own = manager.planName(.init(provider: agent.provider, account: manager.effectiveAccount(agent)))
+            let other = manager.planName(.init(provider: standIn.provider, account: standIn.account))
+            HStack(spacing: 10) {
+                Image(systemName: "arrow.triangle.swap").font(.system(size: 12, weight: .semibold)).foregroundStyle(Desk.dim)
+                Text(t("Working with \(other) while \(own) is at its limit", "Arbeitet mit \(other), solange \(own) am Limit ist")
+                     + (standIn.until.map { " · " + t("back \(LimitStore.when($0.timeIntervalSince1970))", "zurück \(LimitStore.when($0.timeIntervalSince1970))") } ?? ""))
+                    .font(.system(size: 12.5)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Button(t("Back now", "Jetzt zurück")) { Task { await manager.returnToOwnPlan(agent.id) } }
+                    .buttonStyle(.pill).disabled(manager.switching.contains(agent.id))
+            }
+            .padding(.horizontal, 14).padding(.vertical, 10).frame(maxWidth: 560, alignment: .leading)
+            .background(Desk.card.opacity(0.6), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private func text(_ offer: LimitOffer) -> String {
+        let when = offer.resets.map { " " + t("It starts over \(LimitStore.when($0.timeIntervalSince1970)).", "Es beginnt \(LimitStore.when($0.timeIntervalSince1970)) neu.") } ?? ""
+        return t("\(agent.name) can go on with your plan \(offer.to) in the meantime. The chat is summarised and continues there; once \(offer.from) is free again, \(agent.name) comes back.",
+                 "\(agent.name) kann so lange mit deinem Abo \(offer.to) weitermachen. Der Chat wird zusammengefasst und geht dort weiter; sobald \(offer.from) wieder frei ist, wechselt \(agent.name) zurück.") + when
     }
 }
 

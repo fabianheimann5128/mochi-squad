@@ -31,6 +31,7 @@
 - **Mochi Memory.** Agents remember lasting facts about you and your squads and know them from their next start. The notes are plain Markdown in `~/Mochi Memory`; "Connect to Obsidian" moves them into your vault. You correct or delete anything in the app or in Obsidian, and you decide whether restricted agents may read your other notes there (read only).
 - **Groups and archive.** Right-click an agent to put it into a group inside the squad (`@group` in the squad chat reaches all members), pass its knowledge to a colleague, start a new chat, or archive it: archived agents and their routines rest until you bring them back.
 - **Plan usage.** A gauge shows how much of your Claude and ChatGPT plans is used and warns at 80 % and 95 %.
+- **Go on when a plan is used up.** An agent whose plan reaches its limit can continue with another plan of yours, Claude or ChatGPT, with its chat summarised, and comes back once its own plan starts over. You choose whether the app asks first.
 - **Tidy up long chats.** One click summarises a long conversation and continues in a fresh chat: faster answers, less usage, nothing lost.
 - **Skills.** Teach your agents how you want a kind of work done. Every skill you have in Claude Code or Codex is linked automatically and stays up to date; drop a skill folder or .zip into the app for more, or leave one out. A skill works for Claude and Codex agents alike and is for all agents unless you narrow it down.
 - **Several Claude and ChatGPT plans.** Add more of your own plans in Settings and choose per agent which one it works with.

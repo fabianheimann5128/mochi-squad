@@ -2,6 +2,7 @@
 
 ## Next version
 
+- **Go on when a plan is used up.** When an agent's plan reaches its limit, it can continue with another plan of yours: another plan of the same program first, then the other program. The chat is summarised and goes on there, and once its own plan starts over, the agent comes back. In Settings you choose: ask each time, switch on its own, or wait.
 - **Mochi on your iPhone.** Pair with a QR code, talk to your coordinator, answer your agents' questions, save a task as a routine and see your squad in a widget and a Live Activity.
 - **Hold to talk.** Hold the microphone like a voice message, let go to send, slide to cancel or up to keep talking.
 - **Questions in plain words.** When an agent's program asks something (trust this folder, full access, a command), you read it in simple words with clear buttons, on the Mac and on the phone.

@@ -212,7 +212,7 @@ private struct ComputerView: View {
                         .font(.system(size: 11.5)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
                 }
                 // What was fixed at the start of a session applies until it ends; a restart applies changes at once.
-                if let live = manager.liveSession(for: agent.id), live.signature != agent.sessionSignature {
+                if let live = manager.liveSession(for: agent.id), live.signature != agent.running.sessionSignature {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(t("The running session still works with the old settings.", "Die laufende Sitzung arbeitet noch mit den alten Einstellungen.")
                              + (agent.provider == .codex ? t(" Codex starts a new chat on restart.", " Codex beginnt beim Neustart einen neuen Chat.") : ""))
