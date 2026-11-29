@@ -77,10 +77,13 @@ def fetch(account=None, data=None):
             pass
         ok = usable(cache)
         if moved:
-            if ok or cache.exists() or cache.is_symlink():
+            if ok:
                 aside.unlink(missing_ok=True)
             else:
-                os.replace(aside, cache)  # nothing new came: nothing is lost either
+                # Nothing usable came: the earlier list comes back, and an unusable new one is kept beside it to look at.
+                if cache.exists() or cache.is_symlink():
+                    os.replace(cache, cache.with_name(CACHE + ".failed"))
+                os.replace(aside, cache)
         return ok, "" if ok else "fetch"
     finally:
         os.close(folder)
