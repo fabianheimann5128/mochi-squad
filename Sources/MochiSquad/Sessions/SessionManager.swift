@@ -59,10 +59,12 @@ import Foundation
         default: noticeFix = .retry(retry)
         }
     }
-    /// A message of the user went into the coordinator's session (pasted or started with): the phone shows it as read.
+    /// A message of the user is in the coordinator's session: its history holds it. The phone shows it as read.
     var onTaken: ((UUID) -> Void)?
     /// Such a message will not get there: its session closed or ended first, the start failed, or it was dropped.
     var onLost: ((UUID) -> Void)?
+    /// Such a message went into a session (pasted or started with); whether the client took it up is not known yet.
+    var onPassed: ((UUID) -> Void)?
     /// Sessions the interface is showing are not cleaned up.
     var pinned = Set<UUID>()
 
@@ -490,32 +492,55 @@ import Foundation
         return nil
     }
 
-    /// "Read" on the phone only once the message is really in: pasted into a running session and its Return taken
-    /// (the input line is empty again, or the client is at work), or, for a fresh start, once the client has opened
-    /// its history or is visibly at work (it got past the sign-in and has the task); the launcher merely running is
-    /// not enough. A session that ends first loses the message. Without such a sign before the deadline the message
-    /// stays "delivered": the app cannot see inside the client, so it says no more than it saw (finding 36).
+    /// "Read" on the phone only once the client's own history holds this very message (finding I07): an empty input
+    /// line, a session at work or a history that merely exists could all come from something else. The message is
+    /// "passed" (onPassed) the moment it goes into the session, so a restart never hands it on a second time (I08);
+    /// a session that ends first loses it. Without that sign before the deadline it stays "delivered": the app says
+    /// no more than it saw. Only for messages of the iPhone, the only ones that get such a receipt.
     private func taken(_ line: UUID?, in session: AgentSession, started: Bool = false) {
         guard let line else { return }
+        onPassed?(line)
+        guard let sent = team.recent(project: session.project.path, count: 400).last(where: { $0.id == line }), sent.via == "iPhone" else { return }
+        let from = started ? 0 : Self.journalSize(session.usage.historyPath)
         Task { @MainActor [weak self, weak session] in
-            let deadline = Date().addingTimeInterval(started ? 600 : 5)
-            try? await Task.sleep(for: .milliseconds(400))
+            let deadline = Date().addingTimeInterval(started ? 600 : 180)
             while let session, Date() < deadline {
-                switch Self.handover(started: started, running: session.isRunning, working: session.working,
-                                     history: session.usage.historyPath != nil, inputEmpty: !started && session.inputIsEmpty) {
+                try? await Task.sleep(for: .seconds(started ? 3 : 2))
+                var holds = false
+                if session.isRunning, let path = session.usage.historyPath,
+                   let page = try? await PythonTool.run("history", ["read", path, session.provider.rawValue, String(from), "4000"], as: ChatPage.self) {
+                    holds = page.messages.contains { $0.role == "user" && Self.journal($0.text, holds: sent.text) }
+                }
+                switch Self.handover(running: session.isRunning, journal: holds) {
                 case true?: self?.onTaken?(line); return
                 case false?: self?.lost(line); return
-                case nil: try? await Task.sleep(for: .milliseconds(started ? 1000 : 300))
+                case nil: continue
                 }
             }
         }
     }
 
-    /// Whether a message handed to a session has arrived: true taken, false lost (the session ended), nil not yet known.
-    nonisolated static func handover(started: Bool, running: Bool, working: Bool, history: Bool, inputEmpty: Bool) -> Bool? {
+    /// Whether a message handed to a session has arrived: true taken (its history holds it), false lost (the session
+    /// ended), nil not yet known.
+    nonisolated static func handover(running: Bool, journal: Bool) -> Bool? {
         guard running else { return false }
-        if working { return true }
-        return (started ? history : inputEmpty) ? true : nil
+        return journal ? true : nil
+    }
+
+    /// Does a user turn of the client's history carry this message? Compared without spacing and invisible marks,
+    /// since clients rewrap pasted text; the message's start is enough, its context follows behind it.
+    nonisolated static func journal(_ turn: String, holds message: String) -> Bool {
+        func plain(_ text: String) -> String {
+            String(String.UnicodeScalarView(text.unicodeScalars.filter {
+                !CharacterSet.whitespacesAndNewlines.contains($0) && $0.properties.generalCategory != .format
+            }))
+        }
+        let wanted = String(plain(message).prefix(200))
+        return !wanted.isEmpty && plain(turn).contains(wanted)
+    }
+
+    private static func journalSize(_ path: String?) -> Int {
+        path.flatMap { (try? FileManager.default.attributesOfItem(atPath: $0)[.size] as? NSNumber)?.intValue } ?? 0
     }
 
     private func lost(_ line: UUID?) { if let line { onLost?(line) } }

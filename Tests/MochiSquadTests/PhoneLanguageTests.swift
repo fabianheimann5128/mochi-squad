@@ -64,18 +64,20 @@ import Testing
     }
 }
 
-/// "Read" only with a sign that the message is in the client (finding 36), decided without a live client.
+/// "Read" only once the client's history holds this very message (findings 36 and I07), decided without a live client.
 @Suite struct ReadReceiptTests {
-    @Test func readNeedsASignFromTheClient() {
+    @Test func readNeedsTheMessageInTheClientsHistory() {
         typealias M = SessionManager
-        // A running session: the pasted text must have left the input line, or the client must be at work.
-        #expect(M.handover(started: false, running: true, working: false, history: true, inputEmpty: false) == nil)
-        #expect(M.handover(started: false, running: true, working: false, history: false, inputEmpty: true) == true)
-        #expect(M.handover(started: false, running: true, working: true, history: false, inputEmpty: false) == true)
-        // A fresh start: its history or its work, not the launcher merely running, and not an empty line (sign-in).
-        #expect(M.handover(started: true, running: true, working: false, history: false, inputEmpty: true) == nil)
-        #expect(M.handover(started: true, running: true, working: false, history: true, inputEmpty: false) == true)
+        // Work, an empty input line or a history of its own are no sign for this message any more: only the history.
+        #expect(M.handover(running: true, journal: false) == nil)
+        #expect(M.handover(running: true, journal: true) == true)
         // Ended first: lost, whatever was seen before.
-        #expect(M.handover(started: false, running: false, working: true, history: true, inputEmpty: true) == false)
+        #expect(M.handover(running: false, journal: true) == false)
+        // The message is found in a user turn also when the client rewrapped it, but another message is not it.
+        let sent = "Please check the shop's checkout and tell me what fails."
+        #expect(M.journal("Team chat · Alex: Please check the shop's\ncheckout and tell me what fails.\n\nContext …", holds: sent))
+        #expect(M.journal("Please\u{2060} check the shop's checkout and tell me what fails.", holds: sent))
+        #expect(!M.journal("Team chat · Alex: Please check the blog", holds: sent))
+        #expect(!M.journal("anything", holds: "   "))
     }
 }
