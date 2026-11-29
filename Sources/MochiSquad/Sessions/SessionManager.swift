@@ -90,6 +90,8 @@ import Foundation
     let routines: RoutineStore
     let team: TeamLog
     let bridge = ToolBridge()
+    /// What the user typed into an agent's chat, until the client's history shows it.
+    let outbox = ChatOutbox()
 
     private var feeds = [UUID: TeamFeed]()
     private var waiting = [WaitingPost]()
@@ -109,6 +111,7 @@ import Foundation
         loops = [
             Task { [weak self] in await self?.every(.seconds(2)) { await $0.pumpTeam() } },
             Task { [weak self] in await self?.every(.seconds(3)) { $0.retryWaiting() } },
+            Task { [weak self] in await self?.every(.seconds(1)) { $0.pumpOutbox() } },
             Task { [weak self] in await self?.every(.seconds(10)) { $0.prune(); SaveGuard.retry() } },
             Task { [weak self] in await self?.every(.seconds(60)) { await $0.returnFromStandIns() } },
         ]
@@ -537,6 +540,26 @@ import Foundation
             .filter { URL(fileURLWithPath: $0).standardizedFileURL.resolvingSymlinksInPath().path.hasPrefix(folder) }
             .map { URL(fileURLWithPath: $0).deletingPathExtension().lastPathComponent }
             .first { UUID(uuidString: $0) != nil }
+    }
+
+    // MARK: The user's own messages
+
+    /// A message the user typed into an agent's chat while its session runs. It is shown at once and goes into the
+    /// session as soon as the input line is free; it is not held back while the agent works (see ChatOutbox).
+    @discardableResult
+    func post(_ text: String, to agent: UUID) -> ChatOutbox.Entry {
+        outbox.add(text, agent: agent) { [weak self] in self?.offer($0) }
+    }
+
+    /// Waiting messages of the user, tried again every second.
+    func pumpOutbox() {
+        guard outbox.entries.contains(where: { $0.state == .waiting }) else { return }
+        outbox.pump { [weak self] in self?.offer($0) }
+    }
+
+    private func offer(_ entry: ChatOutbox.Entry) -> Bool? {
+        guard let live = liveSession(for: entry.agent) else { return nil }
+        return live.send(entry.text)
     }
 
     // MARK: Agent post

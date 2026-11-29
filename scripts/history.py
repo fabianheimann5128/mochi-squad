@@ -170,22 +170,204 @@ def codex_threads(db_root, project):
     return []
 
 
+# Steps of a turn (what the agent does between a message and its answer), for the live view in the chat.
+# Only a kind and a short detail leave this file; the app words them in the user's language.
+STEP_LIMIT = 600
+SECRET = re.compile(
+    r"(sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{16,}|xox[abprs]-[A-Za-z0-9-]{8,}"
+    r"|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{20,}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*)")
+ASSIGNED = re.compile(r"(?i)\b([\w-]*(?:token|secret|passw(?:or)?d|pwd|api[_-]?key|apikey|auth\w*|credential\w*)[\w-]*)"
+                      r"(\s*[=:]\s*|\s+(?=['\"]))(['\"]?)[^\s'\"]+\3?")
+FLAGGED = re.compile(r"(?i)(--?(?:token|password|passwd|secret|api-key|key|auth)\b[= ]?\s*)(\S+)")
+BEARER = re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{6,}")
+OPAQUE = re.compile(r"(?<![\w/.-])(?=[A-Za-z0-9+/_=-]*\d)(?=[A-Za-z0-9+/_=-]*[A-Za-z])[A-Za-z0-9+/_=-]{32,}")
+LONG_PATH = re.compile(r"(?:~|\.\.?)?(?:/[^\s/'\"`]+){2,}/([^\s/'\"`]+)")
+
+
+def hide_secrets(text):
+    """Anything that looks like a key, token or password becomes •••; what stays is only what helps to follow along."""
+    text = SECRET.sub("•••", text)
+    text = BEARER.sub(lambda m: m.group(1) + " •••", text)
+    text = FLAGGED.sub(lambda m: m.group(1) + "•••", text)
+    text = ASSIGNED.sub(lambda m: m.group(1) + m.group(2) + "•••", text)
+    return OPAQUE.sub("•••", text)
+
+
+def short(text, limit=90):
+    """One line, secrets hidden, the home folder as ~ and long paths cut to their last part."""
+    if not isinstance(text, str):
+        return ""
+    line = " ".join(text.split())
+    home = os.path.expanduser("~")
+    if home and home != "/":
+        line = line.replace(home, "~")
+    line = LONG_PATH.sub(lambda m: "…/" + m.group(1), hide_secrets(line))
+    return line if len(line) <= limit else line[:limit - 1].rstrip() + "…"
+
+
+def file_name(path):
+    return short(Path(path).name, 60) if isinstance(path, str) and path.strip() else ""
+
+
+def thought(text):
+    """The first line of a thinking summary, without Markdown emphasis."""
+    if isinstance(text, list):
+        text = " ".join(x.get("text", "") if isinstance(x, dict) else str(x) for x in text)
+    if not isinstance(text, str):
+        return ""
+    first = next((line for line in text.replace("**", "").splitlines() if line.strip()), "")
+    return short(first, 120)
+
+
+def step(steps, ident, tool, detail=""):
+    if tool == "thought" and not detail:
+        return
+    steps.append(dict(id=ident, kind="thought" if tool == "thought" else "tool", tool=tool, detail=detail))
+
+
+def claude_steps(steps, pos, row):
+    for i, block in enumerate((row.get("message") or {}).get("content") or []):
+        if not isinstance(block, dict):
+            continue
+        ident = f"{pos}.{i}"
+        if block.get("type") == "thinking":
+            step(steps, ident, "thought", thought(block.get("thinking")))
+            continue
+        if block.get("type") != "tool_use":
+            continue
+        name, args = block.get("name") or "", block.get("input") or {}
+        if not isinstance(args, dict):
+            args = {}
+        path = args.get("file_path") or args.get("notebook_path") or args.get("path")
+        if name == "Read":
+            step(steps, ident, "read", file_name(path))
+        elif name == "Write":
+            step(steps, ident, "write", file_name(path))
+        elif name in ("Edit", "MultiEdit", "NotebookEdit"):
+            step(steps, ident, "edit", file_name(path))
+        elif name in ("Bash", "BashOutput", "PowerShell"):
+            step(steps, ident, "run", short(args.get("description") or args.get("command")))
+        elif name == "Grep":
+            step(steps, ident, "search", short(args.get("pattern"), 60))
+        elif name in ("Glob", "LS"):
+            step(steps, ident, "files", short(args.get("pattern") or path, 60))
+        elif name == "WebSearch":
+            step(steps, ident, "web", short(args.get("query"), 80))
+        elif name == "WebFetch":
+            url = args.get("url") if isinstance(args.get("url"), str) else ""
+            step(steps, ident, "open", short(re.sub(r"^https?://([^/?#]+).*$", r"\1", url), 60))
+        elif name in ("Task", "Agent"):
+            step(steps, ident, "delegate", short(args.get("description"), 60))
+        elif name in ("TodoWrite", "TaskCreate", "TaskUpdate", "ExitPlanMode"):
+            step(steps, ident, "plan")
+        elif name == "Skill":
+            step(steps, ident, "skill", short(args.get("skill") or args.get("command"), 60))
+        else:
+            # A tool of a server ("mcp__server__tool") is named by its last part.
+            step(steps, ident, "other", short(name.split("__")[-1].replace("_", " "), 40))
+
+
+def patch_files(text):
+    if not isinstance(text, str):
+        return ""
+    names = re.findall(r"^\*\*\* (?:Add|Update|Delete) File: (.+)$", text, re.M)
+    return ", ".join(dict.fromkeys(file_name(n) for n in names))[:90]
+
+
+def codex_command(steps, ident, item):
+    parsed = item.get("parsed_cmd") if isinstance(item.get("parsed_cmd"), list) else []
+    first = parsed[0] if parsed and isinstance(parsed[0], dict) else {}
+    command = item.get("command")
+    whole = command[-1] if isinstance(command, list) and command else command
+    kind = first.get("type")
+    if kind == "read":
+        step(steps, ident, "read", file_name(first.get("path") or first.get("name")))
+    elif kind == "search":
+        step(steps, ident, "search", short(first.get("query") or first.get("cmd"), 60))
+    elif kind == "list_files":
+        step(steps, ident, "files", short(first.get("path") or ".", 60))
+    else:
+        step(steps, ident, "run", short(whole if isinstance(whole, str) else first.get("cmd")))
+
+
+def codex_steps(steps, pos, row, modern):
+    payload = row.get("payload") or {}
+    kind, ident = payload.get("type"), f"{pos}.0"
+    if row.get("type") == "event_msg" and kind == "item_completed":
+        item = payload.get("item") or {}
+        what = item.get("type")
+        if what == "CommandExecution":
+            codex_command(steps, ident, item)
+        elif what == "FileChange":
+            changes = item.get("changes")
+            paths = list(changes) if isinstance(changes, dict) else [c.get("path") for c in changes or [] if isinstance(c, dict)]
+            step(steps, ident, "edit", ", ".join(dict.fromkeys(file_name(p) for p in paths if isinstance(p, str)))[:90])
+        elif what == "McpToolCall":
+            step(steps, ident, "other", short(str(item.get("tool") or item.get("server") or "").replace("_", " "), 40))
+        elif what == "Extension" and item.get("query"):
+            step(steps, ident, "web", short(item.get("query"), 80))
+        elif what in ("SubAgentActivity", "CollabAgentToolCall"):
+            step(steps, ident, "delegate")
+        elif what == "ImageView":
+            step(steps, ident, "image", file_name(item.get("path")))
+        elif what == "Reasoning":
+            step(steps, ident, "thought", thought(item.get("summary_text")))
+        return
+    if row.get("type") != "response_item" or modern:
+        return
+    # Older Codex versions write only the model's own items.
+    if kind == "reasoning":
+        step(steps, ident, "thought", thought(payload.get("summary")))
+    elif kind in ("function_call", "custom_tool_call", "local_shell_call"):
+        name = payload.get("name") or ""
+        raw = payload.get("arguments") if kind == "function_call" else payload.get("input")
+        try:
+            args = json.loads(raw) if kind == "function_call" and isinstance(raw, str) else {}
+        except ValueError:
+            args = {}
+        if kind == "local_shell_call":
+            args = (payload.get("action") or {})
+        if name == "apply_patch" or (isinstance(raw, str) and raw.startswith("*** Begin Patch")):
+            step(steps, ident, "edit", patch_files(raw if isinstance(raw, str) else args.get("input")))
+        elif name in ("shell", "exec_command", "container.exec", "local_shell") or kind == "local_shell_call":
+            command = args.get("command") if isinstance(args, dict) else None
+            command = args.get("cmd") if isinstance(args, dict) and command is None else command
+            step(steps, ident, "run", short(command[-1] if isinstance(command, list) and command else command))
+        elif name == "update_plan":
+            step(steps, ident, "plan")
+        elif name:
+            step(steps, ident, "other", short(name.replace("_", " "), 40))
+    elif kind == "web_search_call":
+        step(steps, ident, "web", short((payload.get("action") or {}).get("query"), 80))
+
+
 # For the first page of a long history only the end of the file is read; enough for a few dozen messages.
 TAIL_BYTES = 4 * 1024 * 1024
 
 
-def messages(f, provider, stats, from_start):
+def messages(f, provider, stats, from_start, steps=None, modern=False):
     """Yields the messages of a history from the file's current position on, as dicts (id, role, text, timestamp),
     and collects model and usage numbers in `stats`. `from_start`: the reading began at the session's start, so the
-    first usage seen is what the session started with (its base)."""
+    first usage seen is what the session started with (its base).
+
+    With a list as `steps`, the agent's steps are collected there as well, each user message as a "turn" that starts
+    a new group (its id is the message's). `modern`: the Codex history reports finished items (item_completed), so
+    its raw model items are not counted a second time."""
     for pos, row in records(f):
         kind = row.get("type")
         role, text = "", ""
+        if steps is not None and not row.get("isSidechain"):
+            if provider == "claude" and kind == "assistant":
+                claude_steps(steps, pos, row)
+            elif provider != "claude":
+                codex_steps(steps, pos, row, modern)
         if provider == "claude":
             if kind == "attachment" and (row.get("attachment") or {}).get("type") == "queued_command" and not row.get("isSidechain"):
                 # Message delivered while the agent worked: counts like a user line.
                 queued = user_text((row.get("attachment") or {}).get("prompt"))
                 if queued:
+                    if steps is not None:
+                        steps.append(dict(id=str(pos), kind="turn", tool="", detail=queued[:160]))
                     yield dict(id=pos, role="user", text=queued, timestamp=row.get("timestamp") or "")
                 continue
             if kind == "attachment":
@@ -233,6 +415,8 @@ def messages(f, provider, stats, from_start):
                 # Newer Codex versions report messages as completed items.
                 role, text = codex_item(payload.get("item"))
         if isinstance(text, str) and text.strip():
+            if steps is not None and role == "user":
+                steps.append(dict(id=str(pos), kind="turn", tool="", detail=text.strip()[:160]))
             yield dict(id=pos, role=role, text=text.strip(), timestamp=row.get("timestamp") or "")
 
 
@@ -247,6 +431,18 @@ def claude_usage(row):
     return usage["input_tokens"] + int(usage.get("cache_read_input_tokens") or 0) + int(usage.get("cache_creation_input_tokens") or 0)
 
 
+def reports_items(f, provider, end, limit=1024 * 1024):
+    """True if a Codex history reports finished items: its first turn, near the start, already has one."""
+    if provider == "claude":
+        return False
+    here = f.tell()
+    try:
+        f.seek(0)
+        return b"item_completed" in f.read(min(end, limit))
+    finally:
+        f.seek(here)
+
+
 def read(path, provider, offset, count):
     """Messages from `offset` on, at most the last `count`. A first read (offset 0) of a long file starts near
     its end instead of parsing everything for one page; `older` then says that more exists.
@@ -254,15 +450,16 @@ def read(path, provider, offset, count):
     The base (what the session started with) always comes from the session's first usage: from this read if it
     began at the start, otherwise from a look at the file's beginning, the same way for both clients."""
     result = deque(maxlen=count)
-    total, stats = 0, {}
+    total, stats, steps = 0, {}, deque(maxlen=STEP_LIMIT)
     with open(path, "rb") as f:
         size = os.fstat(f.fileno()).st_size
+        modern = reports_items(f, provider, size)
         skipped = offset == 0 and size > TAIL_BYTES and count * 40_000 <= TAIL_BYTES
         f.seek(size - TAIL_BYTES if skipped else offset)
         if skipped:
             f.readline()
         from_start = offset == 0 and not skipped
-        for message in messages(f, provider, stats, from_start):
+        for message in messages(f, provider, stats, from_start, steps, modern):
             result.append(message)
             total += 1
         if not from_start and stats.get("used") is not None and "base" not in stats:
@@ -271,7 +468,7 @@ def read(path, provider, offset, count):
                 stats["base"] = base
         # Claude reports the context without the answer just written; Codex counts the answer in. The display needs to know.
         stats["answerInside"] = provider == "codex"
-        return dict(messages=list(result), position=f.tell(), older=total > count or skipped, usage=stats)
+        return dict(messages=list(result), position=f.tell(), older=total > count or skipped, usage=stats, steps=list(steps))
 
 
 def first_base(f, provider, limit=2 * 1024 * 1024):

@@ -48,12 +48,18 @@ struct AgentChat: View {
             if console, let session {
                 SessionTerminal(session: session).padding(.horizontal, 12).padding(.bottom, 12)
             } else {
-                TranscriptList(agentName: agent.name, peers: peers, loadEarlier: { Task { await refresh(more: true) } }) {
+                TranscriptList(agentName: agent.name, peers: peers, loadEarlier: { Task { await refresh(more: true) } }, session: session) {
                     if session == nil, transcript.bubbles.isEmpty, !transcript.loading { EmptyChat(agent: agent) { draft = $0 } }
                     // Until the client has written the new message into its history, it is shown here, below the earlier chat.
                     // The start preview shows only what the user wrote here; squad chat, messenger and app cues stay out.
                     if let session, !sent(session), !RelayedMessage.isTeam(session.task), !session.task.hasPrefix(RelayedMessage.appPrefix),
                        RelayedMessage.parse(session.task) == nil { pending(session.task) }
+                    // Messages typed while the session runs: on screen at once, with their state, until the history has them.
+                    OutboxBubbles(agent: agent, outbox: manager.outbox) { entry in
+                        manager.outbox.remove(entry.id)
+                        if manager.liveSession(for: agent.id) != nil { manager.post(entry.text, to: agent.id) }
+                        else { do { try manager.launch(agent, task: entry.text, parentChat: manager.resumableChat(for: agent)) } catch { manager.report(error) {} } }
+                    }
                     StandInNotice(agent: agents.agent(agent.id) ?? agent)
                     if let session {
                         SessionNotice(session: session, name: agent.name, openConsole: { console = true },
@@ -121,8 +127,15 @@ struct AgentChat: View {
         if let session { manager.pinned.insert(session.id) }
         while !Task.isCancelled {
             await refresh()
-            try? await Task.sleep(for: .seconds(2))
+            settleOutbox()
+            // Every second while the agent works, so its steps and a just-sent message show up quickly.
+            try? await Task.sleep(for: .seconds(manager.liveSession(for: agent.id)?.working == true ? 1 : 2))
         }
+    }
+
+    /// Messages of the outbox the history now shows are taken out; they appear as bubbles of the history instead.
+    private func settleOutbox() {
+        manager.outbox.settle(agent: agent.id, running: manager.liveSession(for: agent.id) != nil) { transcript.shows($0.text, since: $0.sent) }
     }
 
     private func refresh(more: Bool = false) async {
@@ -226,6 +239,8 @@ struct TranscriptList<Extras: View>: View {
     let agentName: String
     let peers: [String: String]
     var loadEarlier: (() -> Void)?
+    /// The session whose chat this is: the steps of a round it is still working on show in the live block instead.
+    var session: AgentSession? = nil
     @ViewBuilder let extras: () -> Extras
     @EnvironmentObject private var transcript: TranscriptStore
     @Environment(\.routineAgent) private var routineAgent
@@ -244,6 +259,10 @@ struct TranscriptList<Extras: View>: View {
                         BubbleView(bubble: bubble, avatar: bubble.relayedFrom.flatMap { peers[$0] }).equatable()
                             .saveAsRoutine(bubble.kind == .user && bubble.relayedFrom == nil ? bubble.plain : "", agent: routineAgent)
                             .padding(.top, bubble.gap)
+                        if let round = transcript.stepsAfter[bubble.id] {
+                            if let session, round.id == transcript.turns.last?.id { LatestSteps(session: session, turn: round) }
+                            else { StepsSummary(turn: round) }
+                        }
                     }
                     VStack(alignment: .leading, spacing: 12) { extras() }.padding(.top, 14)
                     Color.clear.frame(height: 1).id("end")
@@ -374,11 +393,21 @@ private struct LiveExtras: View {
     @ObservedObject var session: AgentSession
     let name: String
     let openConsole: () -> Void
+    @EnvironmentObject private var transcript: TranscriptStore
     var body: some View {
         if session.isRunning {
             PromptCard(session: session, name: name, openConsole: openConsole)
-            if session.working, session.prompt == nil { TypingBubble(name: name) }
+            if session.working, session.prompt == nil { WorkingBlock(name: name, turn: transcript.turns.last) }
         }
+    }
+}
+
+/// The steps of the newest round under its answer, once the agent no longer works on it (until then the live block shows them).
+private struct LatestSteps: View {
+    @ObservedObject var session: AgentSession
+    let turn: WorkTurn
+    var body: some View {
+        if !(session.isRunning && session.working) { StepsSummary(turn: turn) }
     }
 }
 
@@ -706,14 +735,10 @@ private struct Composer: View {
             // From here on the copies are in the project; the text carries the references in case sending has to wait.
             if !files.isEmpty { files = []; draft = text }
         } catch { hint = error.localizedDescription; return }
-        if let live = manager.liveSession(for: agent.id) {
-            if live.send(text) { draft = "" }
-            else if live.submitPending {
-                Task { @MainActor in try? await Task.sleep(for: .seconds(1.3)); send() }
-            } else {
-                hint = t("\(agent.name) cannot take a message right now (still starting or waiting for an answer). Your text stays here.",
-                         "\(agent.name) kann gerade keine Nachricht annehmen (startet noch oder wartet auf eine Antwort). Dein Text bleibt hier stehen.")
-            }
+        if manager.liveSession(for: agent.id) != nil {
+            // Shown at once in the chat; it goes in now or, if the input is not free yet, as soon as it is.
+            manager.post(text, to: agent.id)
+            draft = ""
             return
         }
         do {

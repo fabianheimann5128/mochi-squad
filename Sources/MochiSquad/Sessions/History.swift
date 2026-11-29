@@ -17,6 +17,96 @@ struct ChatPage: Decodable {
     let position: Int
     let older: Bool
     let usage: Usage
+    /// What the agent did, in order; a "turn" opens the steps after a message of the user (history.py read).
+    var steps: [WorkStep]?
+}
+
+/// One step of an agent between a message and its answer: a tool it used or a thought it noted. history.py hands over
+/// only a kind and a short detail with secrets hidden; the wording is made here, in the user's language.
+struct WorkStep: Decodable, Identifiable, Equatable {
+    let id, kind, tool, detail: String
+
+    var isTurn: Bool { kind == "turn" }
+    var isThought: Bool { kind == "thought" }
+
+    var label: String {
+        let d = detail
+        func with(_ english: String, _ german: String) -> String { d.isEmpty ? t(english, german) : t(english + ": " + d, german + ": " + d) }
+        switch tool {
+        case "read": return d.isEmpty ? t("reads a file", "liest eine Datei") : t("reads \(d)", "liest \(d)")
+        case "write": return d.isEmpty ? t("writes a file", "schreibt eine Datei") : t("writes \(d)", "schreibt \(d)")
+        case "edit": return d.isEmpty ? t("edits a file", "bearbeitet eine Datei") : t("edits \(d)", "bearbeitet \(d)")
+        case "run": return with("runs a command", "führt Befehl aus")
+        case "search": return with("searches the files", "sucht in den Dateien")
+        case "files": return with("looks through the files", "sieht Dateien durch")
+        case "web": return with("searches the web", "sucht im Web")
+        case "open": return with("opens a web page", "öffnet Webseite")
+        case "delegate": return with("hands a part to a helper", "gibt einen Teil an einen Helfer")
+        case "plan": return t("plans the next steps", "plant die nächsten Schritte")
+        case "skill": return with("uses a skill", "nutzt einen Skill")
+        case "image": return with("looks at an image", "sieht sich ein Bild an")
+        case "thought": return d
+        default: return with("uses a tool", "nutzt ein Werkzeug")
+        }
+    }
+
+    var symbol: String {
+        switch tool {
+        case "read": return "doc.text"
+        case "write", "edit": return "pencil"
+        case "run": return "terminal"
+        case "search", "files": return "magnifyingglass"
+        case "web", "open": return "globe"
+        case "delegate": return "person.2"
+        case "plan": return "checklist"
+        case "skill": return "book"
+        case "image": return "photo"
+        case "thought": return "sparkle"
+        default: return "wrench.and.screwdriver"
+        }
+    }
+}
+
+/// The steps of one round: from a message of the user (its chat line's id) until the next.
+struct WorkTurn: Equatable {
+    /// The id of the user's chat line that opened it; empty when the reading began in the middle of a round.
+    let id: String
+    /// A squad chat or messenger round: its answer is in the squad chat, not in this chat.
+    let team: Bool
+    var steps: [WorkStep]
+
+    /// Steps per round are capped: a long job keeps its latest ones.
+    static let stepLimit = 300
+
+    /// Adds steps read from a history to the rounds known so far. Steps before any "turn" continue the last round.
+    static func add(_ steps: [WorkStep], to turns: [WorkTurn], keep: Int = 80) -> [WorkTurn] {
+        var turns = turns
+        for step in steps {
+            if step.isTurn {
+                turns.append(WorkTurn(id: step.id, team: RelayedMessage.isTeam(step.detail), steps: []))
+                continue
+            }
+            if turns.isEmpty { turns.append(WorkTurn(id: "", team: false, steps: [])) }
+            // A step read twice (the same position) counts once.
+            guard !turns[turns.count - 1].steps.contains(where: { $0.id == step.id }) else { continue }
+            turns[turns.count - 1].steps.append(step)
+            if turns[turns.count - 1].steps.count > stepLimit { turns[turns.count - 1].steps.removeFirst() }
+        }
+        return Array(turns.suffix(keep))
+    }
+
+    /// For finished rounds: the id of the bubble each round's steps go under, the last answer bubble of the round.
+    static func placement(_ turns: [WorkTurn], bubbles: [Bubble]) -> [String: WorkTurn] {
+        let byTurn = Dictionary(turns.filter { !$0.team && !$0.steps.isEmpty }.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
+        var last = [String: String](), current = ""
+        for bubble in bubbles {
+            if bubble.kind == .user { current = String(bubble.id.split(separator: ".").first ?? ""); continue }
+            last[current] = bubble.id
+        }
+        var result = [String: WorkTurn]()
+        for (turn, bubble) in last { if let round = byTurn[turn] { result[bubble] = round } }
+        return result
+    }
 }
 
 /// Usage data of a session (from the status line or the history).
@@ -89,6 +179,10 @@ struct ActivityEvent: Decodable, Identifiable, Equatable {
     @Published private(set) var usage = Usage()
     @Published private(set) var issue: String?
     @Published private(set) var loading = false
+    /// The latest rounds of steps (see WorkTurn); the last one is the round running now.
+    @Published private(set) var turns = [WorkTurn]()
+    /// Steps of finished rounds, by the id of the answer bubble they belong under.
+    @Published private(set) var stepsAfter = [String: WorkTurn]()
 
     private var lines = [ChatLine]()
     /// The agent's own conversation shows no team chat: a round that began with a team chat or messenger message
@@ -104,7 +198,7 @@ struct ActivityEvent: Decodable, Identifiable, Equatable {
 
     func reset() {
         generation = UUID(); file = nil; position = 0; lines = []; bubbles = []; lineCount = 0; lastLine = nil
-        inTeamRound = false; lastShown = nil
+        inTeamRound = false; lastShown = nil; turns = []; stepsAfter = [:]
         older = false; usage = Usage(); issue = nil; limit = 40; busy = false; loading = false
     }
 
@@ -155,12 +249,25 @@ struct ActivityEvent: Decodable, Identifiable, Equatable {
                 bubbles += Bubble.make(from: own.shown, after: lastShown)
                 inTeamRound = own.inTeamRound; lastShown = own.shown.last ?? lastShown
             }
+            let rounds = WorkTurn.add(page.steps ?? [], to: initial ? [] : turns)
+            if rounds != turns { turns = rounds }
+            let placed = WorkTurn.placement(rounds, bubbles: bubbles)
+            if placed != stepsAfter { stepsAfter = placed }
             lineCount = lines.count
             lastLine = lines.last
             issue = nil
         } catch {
             if generation == token { issue = t("The history could not be loaded.", "Der Verlauf konnte nicht geladen werden.") }
         }
+    }
+
+    /// The user's own message is in the history, written at or after `since` (a little leeway for the clocks).
+    func shows(_ text: String, since: Date) -> Bool {
+        for line in lines.reversed() {
+            if let stamp = Timestamp.date(line.timestamp), stamp < since.addingTimeInterval(-5) { return false }
+            if line.role == "user", ChatOutbox.matches(text, line.text) { return true }
+        }
+        return false
     }
 
     /// The lines of the agent's own conversation: a team chat or messenger message and everything the agent says

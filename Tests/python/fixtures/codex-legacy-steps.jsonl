@@ -1,0 +1,7 @@
+{"type": "session_meta", "timestamp": "2026-11-29T10:00:00.000Z", "payload": {"cwd": "/tmp/p"}}
+{"type": "event_msg", "timestamp": "2026-11-29T10:00:01.000Z", "payload": {"type": "user_message", "message": "Fasse zusammen."}}
+{"type": "response_item", "timestamp": "2026-11-29T10:00:02.000Z", "payload": {"type": "reasoning", "summary": [{"type": "summary_text", "text": "**Summarizing notes**"}]}}
+{"type": "response_item", "timestamp": "2026-11-29T10:00:03.000Z", "payload": {"type": "function_call", "name": "shell", "arguments": "{\"command\":[\"bash\",\"-lc\",\"ls -la\"]}"}}
+{"type": "response_item", "timestamp": "2026-11-29T10:00:04.000Z", "payload": {"type": "custom_tool_call", "name": "apply_patch", "input": "*** Begin Patch\n*** Add File: notes/summary.md\n+hi\n*** End Patch"}}
+{"type": "response_item", "timestamp": "2026-11-29T10:00:05.000Z", "payload": {"type": "web_search_call", "action": {"query": "EU AI Act"}}}
+{"type": "event_msg", "timestamp": "2026-11-29T10:00:06.000Z", "payload": {"type": "agent_message", "message": "Fertig."}}
