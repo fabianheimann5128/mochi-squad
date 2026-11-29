@@ -38,7 +38,7 @@ struct Workspace: View {
     @EnvironmentObject private var nav: Navigation
     @State private var showProcesses = false
     @State private var showRail = true
-    @State private var showPanel = true
+    @State private var showPanel = false
     @State private var panelTab = PanelTab.computer
     @State private var editing: Agent?
     /// The right column on windows too narrow to show it beside the chat: opened on demand, over the chat.

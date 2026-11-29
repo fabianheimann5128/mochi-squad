@@ -23,7 +23,7 @@
 
 - **Agents the way you want them.** You choose name, job, tasks, character, provider (Claude Code or Codex), model and reasoning depth. Every agent gets its own Mochi.
 - **A coordinator.** Through built-in tools it knows the state of all squads and agents and hands out work for you. It runs with Claude Code or Codex.
-- **Chat instead of terminal.** Every session runs in the real client. You see it as a chat and can switch to the console at any time. You answer the client's questions with a click, attach images and files, and dictate through the microphone.
+- **Chat instead of terminal.** Every session runs in the real client. You see it as a chat; if the client needs a sign-in, its window opens by itself. Power users can show the console under View › Show console. You answer the client's questions with a click, attach images and files, and dictate through the microphone.
 - **Squad chat.** Just write: without a mention your coordinator answers, with `@name` you bring in a specific agent, with `@all` everyone. Agents can bring in colleagues themselves.
 - **From your phone.** The Mochi app for iPhone pairs with your Mac through a QR code: write or talk to your coordinator, answer your agents' questions, start routines and see your squad in a widget. Or connect Telegram or WhatsApp. Your coordinator knows what every agent is doing and hands out work; its answers come back to your phone.
 - **Computer view.** Watch live what an agent is working on and which files it touched last.

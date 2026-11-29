@@ -51,7 +51,10 @@ struct MochiSquadApp: App {
         .defaultSize(width: min(1500, NSScreen.main?.visibleFrame.width ?? 1200),
                      height: min(960, NSScreen.main?.visibleFrame.height ?? 760))
         .windowResizability(.contentMinSize)
-        .commands { CommandGroup(after: .appInfo) { UpdateMenuItem() } }
+        .commands {
+            CommandGroup(after: .appInfo) { UpdateMenuItem() }
+            CommandGroup(after: .toolbar) { ConsoleMenuItem(settings: state.settings) }
+        }
     }
 }
 
@@ -243,5 +246,14 @@ enum Dock {
         process.arguments = args
         guard (try? process.run()) != nil else { return }
         process.waitUntilExit()
+    }
+}
+
+/// View › Show console: the client's real terminal, for power users. Off by default; nobody needs it to work.
+struct ConsoleMenuItem: View {
+    @ObservedObject var settings: SettingsStore
+    var body: some View {
+        Toggle(t("Show console", "Konsole zeigen"), isOn: Binding(get: { settings.value.showConsole == true },
+                                                                   set: { settings.value.showConsole = $0 ? true : nil }))
     }
 }

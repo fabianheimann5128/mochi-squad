@@ -14,6 +14,7 @@ struct AgentChat: View {
     @EnvironmentObject private var transcript: TranscriptStore
     @EnvironmentObject private var manager: SessionManager
     @EnvironmentObject private var nav: Navigation
+    @EnvironmentObject private var settings: SettingsStore
     @State private var draft = ""
     @State private var console = false
     /// History file the transcript currently shows.
@@ -33,7 +34,7 @@ struct AgentChat: View {
                 }.buttonStyle(.press).help(t("Edit agent", "Agent bearbeiten"))
             } trailing: {
                 if let session {
-                    SessionControls(session: session, console: $console) { manager.close(session); console = false }
+                    SessionControls(session: session, console: $console, offerConsole: settings.value.showConsole == true) { manager.close(session); console = false }
                 }
                 Button {
                     withAnimation(.easeInOut(duration: 0.2)) {
@@ -45,7 +46,7 @@ struct AgentChat: View {
                         .overlay { Circle().strokeBorder(Desk.glassStroke) }.contentShape(Circle())
                 }.buttonStyle(.press).help(t("The agent's computer", "Computer des Agenten"))
             }
-            if console, let session {
+            if console, settings.value.showConsole == true, let session {
                 SessionTerminal(session: session).padding(.horizontal, 12).padding(.bottom, 12)
             } else {
                 TranscriptList(agentName: agent.name, peers: peers, loadEarlier: { Task { await refresh(more: true) } }, session: session) {
@@ -62,9 +63,9 @@ struct AgentChat: View {
                     }
                     StandInNotice(agent: agents.agent(agent.id) ?? agent)
                     if let session {
-                        SessionNotice(session: session, name: agent.name, openConsole: { console = true },
+                        SessionNotice(session: session, name: agent.name,
                                       restart: { manager.retryStart(session) }, openSettings: { nav.showSettings = true })
-                        LiveExtras(session: session, name: agent.name) { console = true }
+                        LiveExtras(session: session, name: agent.name, openConsole: settings.value.showConsole == true ? { console = true } : nil)
                     }
                 }
                 // Changed settings apply only after the session restarts; here that is always visible.
@@ -225,9 +226,11 @@ private struct SessionStatus: View {
 private struct SessionControls: View {
     @ObservedObject var session: AgentSession
     @Binding var console: Bool
+    /// Only with View › Show console: most people never need the client's terminal.
+    let offerConsole: Bool
     let close: () -> Void
     var body: some View {
-        PillPicker(selection: $console, options: [(false, "Chat"), (true, t("Console", "Konsole"))])
+        if offerConsole { PillPicker(selection: $console, options: [(false, "Chat"), (true, t("Console", "Konsole"))]) }
         Button(action: close) {
             Image(systemName: "xmark").font(.system(size: 13)).foregroundStyle(Desk.dim).frame(width: 28, height: 28).contentShape(Rectangle())
         }.buttonStyle(.press).help(session.isRunning ? t("End session", "Sitzung beenden") : t("Close session", "Sitzung schließen"))
@@ -392,7 +395,7 @@ struct BubbleView: View, Equatable {
 private struct LiveExtras: View {
     @ObservedObject var session: AgentSession
     let name: String
-    let openConsole: () -> Void
+    let openConsole: (() -> Void)?
     @EnvironmentObject private var transcript: TranscriptStore
     var body: some View {
         if session.isRunning {
@@ -511,17 +514,34 @@ struct PromptCard: View {
 private struct SessionNotice: View {
     @ObservedObject var session: AgentSession
     let name: String
-    let openConsole: () -> Void
     let restart: () -> Void
     let openSettings: () -> Void
     @State private var details = false
+    /// The sign-in runs in the client's terminal; it opens here, in a sheet, only while it is needed.
+    @State private var signIn = false
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 0) { notice }
+            .onAppear { if session.needsLogin { signIn = true } }
+            .onChange(of: session.needsLogin) { _, needed in signIn = needed }
+            .sheet(isPresented: $signIn) {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(t("Sign in for \(name)", "Anmeldung für \(name)")).font(.system(size: 16, weight: .semibold))
+                    Text(t("Sign in with your plan in the browser window that opened. If the program asks something here, answer it here.",
+                           "Melde dich im Browserfenster, das sich geöffnet hat, mit deinem Abo an. Fragt das Programm hier etwas, antworte hier."))
+                        .font(.system(size: 13)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+                    SessionTerminal(session: session).frame(minWidth: 640, minHeight: 380)
+                    HStack { Spacer(); Button(t("Done", "Fertig")) { signIn = false }.buttonStyle(.primaryPill) }
+                }.padding(20).background(Desk.dialog)
+            }
+    }
+
+    @ViewBuilder private var notice: some View {
         if session.needsLogin {
             card("person.crop.circle.badge.exclamationmark", t("\(name) is waiting for your sign-in", "\(name) wartet auf deine Anmeldung"),
                  t("Sign in with your plan in the browser window that just opened.",
                    "Melde dich im Browserfenster, das sich gerade geöffnet hat, mit deinem Abo an."),
-                 button: (t("Show sign-in", "Anmeldung zeigen"), openConsole), output: nil)
+                 button: (t("Show sign-in", "Anmeldung zeigen"), { signIn = true }), output: nil)
         } else if !session.isRunning, session.failed, !(session.usage.historyPath.map(FileManager.default.fileExists(atPath:)) ?? false) {
             let output = session.screenText(lines: 6)
             if Self.programMissing(output) {

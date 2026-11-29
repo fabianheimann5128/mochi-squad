@@ -61,6 +61,8 @@ struct AppSettings: Codable, Equatable {
     var language: Language?
     /// The language the user dictates in: "de" or "en"; nil means: like the interface.
     var dictation: String?
+    /// For power users: the switch between chat and the client's console in the chat header (View menu). Off by default.
+    var showConsole: Bool?
     var messengers: Messengers?
     /// Keeps the Mac from going to sleep on its own while the app is open (for a Mac that serves as the agents' computer).
     var alwaysAwake: Bool?
