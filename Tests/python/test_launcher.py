@@ -94,6 +94,13 @@ class PromptTests(unittest.TestCase):
         coordinator = launcher.build_prompt(make_spec(self.dir.name, isCoordinator=True, job=""))
         self.assertIn("first reply with one short sentence", coordinator)
 
+    def test_interactive_agents_learn_that_named_files_are_previewed(self):
+        briefing = launcher.build_prompt(make_spec(self.dir.name)).split(common.TASK_MARK)[0]
+        self.assertIn("put its path (relative to the project folder) in your message; the app previews it", briefing)
+        spec = make_spec(self.dir.name)
+        spec["unattended"] = True
+        self.assertNotIn("the app previews it", launcher.build_prompt(spec))
+
     def test_routines_stay_quiet(self):
         spec = make_spec(self.dir.name)
         spec["unattended"] = True

@@ -1,5 +1,11 @@
 # What's new
 
+## Next version
+
+- **Files right in the chat.** When an agent names a file in its answer, the chat shows it under the message: images as thumbnails that open large, videos (9:16 reels upright, not full width) with play/pause, scrubbing and full screen, audio with a compact player, the first page of a PDF, the first rows of a CSV, TSV or Excel table, and the first lines of text and code. Every file has "Quick Look" (also the space bar), "Show in Finder" and "Open". Only files that exist are shown, from the squad folder or the agent's session folder, or full paths in your home folder; nothing outside your home and nothing in protected folders such as .ssh, .claude, .codex or your keychains. Apps and scripts are never opened with a click. Agents are told that naming a path is enough.
+- **Tables in answers.** Markdown tables appear as real tables and scroll sideways when they are wide.
+- **iPhone.** An answer that shows files says "File on the Mac: reel.mp4" on the phone; the files themselves stay on the Mac for now.
+
 ## 0.3.2
 
 - **Out-of-date Claude Code or Codex.** If a program is too old for an agent's model, the chat no longer shows the raw API error but a card that says so in plain words ("Claude Code is out of date (2.1.131). This model needs at least 2.1.280.") with "Update now". The update runs only after your click, as you, without admin rights, with the program's own updater (`claude update`; for Codex brew or npm, or the ChatGPT app it came with), and the agent's session then starts again by itself. If the update does not work, you can choose another model the installed version can run, or copy the official install command. Settings and the first setup show the installed versions and offer the same update before the first agent starts.

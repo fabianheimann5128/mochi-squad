@@ -133,6 +133,8 @@ enum LaunchError: LocalizedError {
     private let folder: URL
     /// Outbox: the only place outside the project this session's sandbox may write to.
     private let outbox: URL
+    /// The session's own folder outside the project (its outbox); the chat looks up files the agent names there too.
+    var outboxFolder: URL { outbox }
     private var watcher: Process?
     private var timer: Timer?
     private var pendingSubmit: Date?

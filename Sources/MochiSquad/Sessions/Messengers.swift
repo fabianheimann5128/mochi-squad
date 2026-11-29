@@ -499,7 +499,9 @@ enum Keychain {
         case .user: return PhoneLine(id: line.id, kind: .user, from: settings.value.owner, text: line.text, time: line.date)
         case .agent:
             guard manager.isCoordinator(line.agent) else { return nil }
-            return PhoneLine(id: line.id, kind: .coordinator, from: line.from, text: line.text, time: line.date)
+            // Files the answer shows in the app reach the phone as names only ("File on the Mac: reel.mp4").
+            let files = settings.messengerProject.map { FileMentions.files(in: line.text, bases: [$0]).map(\.lastPathComponent) }
+            return PhoneLine(id: line.id, kind: .coordinator, from: line.from, text: line.text, time: line.date, files: files)
         case .notice: return PhoneLine(id: line.id, kind: .notice, from: "", text: line.text, time: line.date, word: line.word)
         }
     }

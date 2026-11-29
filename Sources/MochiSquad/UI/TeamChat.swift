@@ -34,7 +34,7 @@ struct TeamChat: View {
                         if team.lines.isEmpty { intro }
                         ForEach(Array(team.lines.enumerated()), id: \.element.id) { index, line in
                             let head = index == 0 || team.lines[index - 1].from != line.from || team.lines[index - 1].kind != line.kind
-                            TeamLineView(line: line, agent: author(of: line), names: members.map(\.name), head: head)
+                            TeamLineView(line: line, agent: author(of: line), names: members.map(\.name), head: head, project: project)
                                 .equatable()
                                 .saveAsRoutine(line.kind == .user ? line.text : "", agent: line.kind == .user ? routineAgent(for: line.text)?.id : nil)
                                 .padding(.top, head ? 14 : 4)
@@ -128,6 +128,7 @@ private struct TeamLineView: View, Equatable {
     let agent: Agent?
     let names: [String]
     let head: Bool
+    let project: URL
 
     static func == (a: TeamLineView, b: TeamLineView) -> Bool {
         a.line == b.line && a.head == b.head && a.agent?.avatar == b.agent?.avatar && a.names == b.names
@@ -157,6 +158,9 @@ private struct TeamLineView: View, Equatable {
                         .background(mine ? Desk.bubble : Desk.incoming, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                         .frame(maxWidth: 620, alignment: mine ? .trailing : .leading)
                     if !mine { Spacer(minLength: 120) }
+                }
+                if !mine, case let mentions = FileMentions.candidates(in: line.text), !mentions.isEmpty {
+                    FilePreviewList(mentions: mentions, bases: [project]).frame(maxWidth: 620, alignment: .leading)
                 }
             }.frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
         }

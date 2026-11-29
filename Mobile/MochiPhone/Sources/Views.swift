@@ -570,9 +570,19 @@ struct Bubble: View {
         case .coordinator:
             HStack(alignment: .bottom, spacing: 8) {
                 MochiAvatar(key: avatar, size: 28, round: true).accessibilityHidden(true)
-                Text(.init(line.text)).font(.callout).textSelection(.enabled)
-                    .padding(.horizontal, 14).padding(.vertical, 10)
-                    .background(Desk.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(.init(line.text)).font(.callout).textSelection(.enabled)
+                        .padding(.horizontal, 14).padding(.vertical, 10)
+                        .background(Desk.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    // Files the answer shows on the Mac: only their names come along, the files stay on the Mac.
+                    ForEach(Array((line.files ?? []).prefix(ChatLine.maxFiles).enumerated()), id: \.offset) { _, name in
+                        Label(t("File on the Mac: \(name)", "Datei auf dem Mac: \(name)"), systemImage: "doc")
+                            .font(.footnote).foregroundStyle(Desk.text).lineLimit(1).truncationMode(.middle)
+                            .padding(.horizontal, 12).padding(.vertical, 8)
+                            .background(Desk.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .accessibilityIdentifier("mac-file")
+                    }
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 40)
         }

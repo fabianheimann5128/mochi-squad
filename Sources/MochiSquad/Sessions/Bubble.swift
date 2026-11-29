@@ -8,12 +8,24 @@ struct TextRow: Equatable, Identifiable {
     /// "•" or "1." for list items, nil for plain paragraphs.
     let marker: String?
     var text: AttributedString
+    /// A Markdown table: header row first, then the body. `text` is empty then.
+    var table: [[AttributedString]]? = nil
 
     /// Splits a block of Markdown into rows. Headings become bold lines, list items keep their marker,
     /// consecutive plain lines stay one paragraph.
     static func rows(_ block: String) -> [TextRow] {
-        var result = [TextRow](), plain = [String]()
+        var result = [TextRow](), plain = [String](), tableLines = [String]()
+        func flushTable() {
+            guard !tableLines.isEmpty else { return }
+            if let cells = table(tableLines) {
+                result.append(TextRow(id: result.count, marker: nil, text: AttributedString(), table: cells.map { $0.map(rich) }))
+            } else {
+                result.append(TextRow(id: result.count, marker: nil, text: rich(tableLines.joined(separator: "\n"))))
+            }
+            tableLines = []
+        }
         func flush() {
+            flushTable()
             guard !plain.isEmpty else { return }
             result.append(TextRow(id: result.count, marker: nil, text: rich(plain.joined(separator: "\n"))))
             plain = []
@@ -21,6 +33,13 @@ struct TextRow: Equatable, Identifiable {
         for raw in block.components(separatedBy: "\n") {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if line.isEmpty { flush(); continue }
+            // Table lines start with "|"; a table needs its separator line ("|---|---|") as the second line.
+            if line.hasPrefix("|") && line.count > 1 {
+                if tableLines.isEmpty { flush() }
+                tableLines.append(line)
+                continue
+            }
+            flushTable()
             if let item = listItem(line) {
                 flush()
                 result.append(TextRow(id: result.count, marker: item.marker, text: rich(item.text)))
@@ -34,6 +53,25 @@ struct TextRow: Equatable, Identifiable {
         }
         flush()
         return result
+    }
+
+    /// The cells of a Markdown table (header first), or nil when the lines are no table: the second line must be the
+    /// separator ("|---|:---:|"). Rows with fewer cells are filled up, extra cells are kept; "\\|" stays a bar.
+    static func table(_ lines: [String]) -> [[String]]? {
+        func cells(_ line: String) -> [String] {
+            var body = line.trimmingCharacters(in: .whitespaces)
+            if body.hasPrefix("|") { body.removeFirst() }
+            if body.hasSuffix("|") && !body.hasSuffix("\\|") { body.removeLast() }
+            let marked = body.replacingOccurrences(of: "\\|", with: "\u{1}")
+            return marked.components(separatedBy: "|").map { $0.replacingOccurrences(of: "\u{1}", with: "|").trimmingCharacters(in: .whitespaces) }
+        }
+        guard lines.count >= 2 else { return nil }
+        let separator = cells(lines[1])
+        guard !separator.isEmpty, separator.allSatisfy({ $0.range(of: #"^:?-{1,}:?$"#, options: .regularExpression) != nil }) else { return nil }
+        var rows = [cells(lines[0])] + lines.dropFirst(2).map(cells)
+        let width = rows.map(\.count).max() ?? 0
+        rows = rows.map { $0 + Array(repeating: "", count: width - $0.count) }
+        return rows
     }
 
     /// "- text", "* text", "• text" or "1. text" → marker and text.
@@ -72,6 +110,9 @@ struct Bubble: Identifiable, Equatable {
     let relayedVia: String?
     /// Files attached to an own message, relative to the project.
     var attachments = [String]()
+    /// Paths an agent answer names (FileMentions.candidates), on the last bubble of the answer; the chat shows
+    /// previews of those that exist.
+    var mentions = [String]()
     /// First bubble of a new day: "Today 9:40".
     let day: String?
     /// Gap above in points.
@@ -107,10 +148,12 @@ struct Bubble: Identifiable, Equatable {
                                      gap: first ? 0 : (follows ? 4 : 14)))
                 continue
             }
-            for (k, part) in paragraphs(line.text).enumerated() {
+            let parts = paragraphs(line.text)
+            let mentions = FileMentions.candidates(in: line.text)
+            for (k, part) in parts.enumerated() {
                 let rows = part.code ? [TextRow(id: 0, marker: nil, text: AttributedString(part.text))] : TextRow.rows(part.text)
                 result.append(Bubble(id: "\(line.id).\(k)", kind: part.code ? .code : .agent, rows: rows, plain: part.text,
-                                     relayedFrom: nil, relayedVia: nil, day: k == 0 ? day : nil,
+                                     relayedFrom: nil, relayedVia: nil, mentions: k == parts.count - 1 ? mentions : [], day: k == 0 ? day : nil,
                                      gap: first && k == 0 ? 0 : (k > 0 || follows ? 4 : 14)))
             }
         }

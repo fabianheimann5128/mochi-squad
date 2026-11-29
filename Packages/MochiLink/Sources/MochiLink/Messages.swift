@@ -22,9 +22,12 @@ public struct ChatLine: Codable, Equatable, Identifiable, Sendable {
     /// For the app's own notices: what the notice says, as a key with its values, so the phone words it in its own
     /// language (NoticeWording). `text` stays the Mac's sentence for older phones and for keys this phone does not know.
     public let word: NoticeWord?
+    /// For the coordinator's answers: names of the files on the Mac that the answer shows (images, videos, tables …).
+    /// The phone shows a card per file; the files themselves stay on the Mac. Optional, for older phones and Macs.
+    public let files: [String]?
 
     public init(id: UUID = UUID(), kind: Kind, from: String, text: String, time: Date = Date(), squad: String? = nil,
-                word: NoticeWord? = nil) {
+                word: NoticeWord? = nil, files: [String]? = nil) {
         self.id = id
         self.kind = kind
         self.from = from
@@ -32,6 +35,8 @@ public struct ChatLine: Codable, Equatable, Identifiable, Sendable {
         self.time = time.millisecond
         self.squad = squad
         self.word = word
+        let names = (files ?? []).prefix(ChatLine.maxFiles).map { String($0.prefix(200)) }
+        self.files = names.isEmpty ? nil : Array(names)
     }
 
     public static func merging(history: [Self], local: [Self], pending: Set<UUID>) -> [Self] {
@@ -42,6 +47,7 @@ public struct ChatLine: Codable, Equatable, Identifiable, Sendable {
     }
 
     public static let maxText = 20_000
+    public static let maxFiles = 8
 }
 
 /// What the phone shows about the team: who is there, who works right now, which routines can be started.

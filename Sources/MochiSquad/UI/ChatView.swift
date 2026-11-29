@@ -92,6 +92,7 @@ struct AgentChat: View {
         }
         .background(Desk.canvas)
         .environment(\.projectFolder, URL(fileURLWithPath: agent.project, isDirectory: true))
+        .environment(\.sessionFolder, session?.outboxFolder)
         .environment(\.routineAgent, agent.id)
         .task(id: session?.id) { await follow() }
         .onChange(of: transcript.turns) { _, turns in if turns.last?.steps.isEmpty == false { Latency.mark("activity", agent.id) } }
@@ -349,7 +350,9 @@ struct RowsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             ForEach(rows) { row in
-                if let marker = row.marker {
+                if let table = row.table {
+                    CellGrid(rows: table)
+                } else if let marker = row.marker {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(marker).monospacedDigit().foregroundStyle(Desk.dim).frame(minWidth: 12, alignment: .trailing)
                         Text(row.text).frame(maxWidth: .infinity, alignment: .leading)
@@ -367,6 +370,7 @@ struct BubbleView: View, Equatable {
     let bubble: Bubble
     let avatar: String?
     @Environment(\.projectFolder) private var project
+    @Environment(\.sessionFolder) private var sessionFolder
 
     static func == (left: BubbleView, right: BubbleView) -> Bool { left.bubble == right.bubble && left.avatar == right.avatar }
 
@@ -380,6 +384,10 @@ struct BubbleView: View, Equatable {
                     ForEach(bubble.attachments.compactMap { Attachments.resolve($0, in: project) }, id: \.self) { AttachmentPreview(file: $0) }
                 }
                 if !bubble.plain.isEmpty || bubble.attachments.isEmpty || project == nil { textBubble(outgoing: outgoing) }
+                // Files the answer names, as previews under it (only those that exist and may be shown).
+                if !outgoing, !bubble.mentions.isEmpty, let project {
+                    FilePreviewList(mentions: bubble.mentions, bases: [project] + (sessionFolder.map { [$0] } ?? [])).padding(.top, 2)
+                }
             }
             .frame(maxWidth: 620, alignment: outgoing ? .trailing : .leading)
             if !outgoing { Spacer(minLength: 120) }

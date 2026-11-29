@@ -51,6 +51,9 @@ GROUP_NOTES = 12
 SKILL_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 LOCAL_URL = re.compile(r"http://127\.0\.0\.1:\d{2,5}/mcp")
 
+# The app previews files an answer names (images, videos, tables, documents) right in the chat.
+FILES_NOTE = ("To show the user an image, video, table or other file, put its path (relative to the project folder) in "
+              "your message; the app previews it in the chat.")
 CHAT_STYLE = ("Your answers appear in Mochi Squad as chat messages. Write the way a good colleague writes in a messenger: "
               "lead with the result or the answer, then what happens next or one concrete question. Keep paragraphs to one to "
               "three sentences and separate them with a blank line. Use a list only for real enumerations of three or more "
@@ -336,6 +339,7 @@ def build_prompt(spec):
                      "and save results as a file in the project.")
     else:
         parts.append(progress_note(owner))
+        parts.append(FILES_NOTE)
     parts.append(CHAT_STYLE)
     return "\n".join(parts) + common.TASK_MARK + str(spec["task"]).strip()
 

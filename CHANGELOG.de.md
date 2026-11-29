@@ -1,5 +1,11 @@
 # Was ist neu
 
+## Nächste Version
+
+- **Dateien direkt im Chat.** Nennt ein Agent in seiner Antwort eine Datei, zeigt der Chat sie unter der Nachricht: Bilder als Vorschau, die sich groß öffnet, Videos (Hochformat-Reels aufrecht statt bildschirmbreit) mit Abspielen/Pause, Spulen und Vollbild, Audio mit einem kleinen Player, die erste Seite eines PDFs, die ersten Zeilen einer CSV-, TSV- oder Excel-Tabelle und die ersten Zeilen von Text und Code. Jede Datei hat „Übersicht“ (auch mit der Leertaste), „Im Finder zeigen“ und „Öffnen“. Gezeigt werden nur Dateien, die es gibt, aus dem Squad-Ordner oder dem Sitzungsordner des Agenten oder volle Pfade in deinem Benutzerordner; nichts außerhalb davon und nichts aus geschützten Ordnern wie .ssh, .claude, .codex oder deinen Schlüsselbunden. Apps und Skripte werden nie per Klick geöffnet. Die Agenten wissen, dass es reicht, den Pfad zu nennen.
+- **Tabellen in Antworten.** Markdown-Tabellen erscheinen als echte Tabellen und lassen sich seitlich scrollen, wenn sie breit sind.
+- **iPhone.** Eine Antwort mit Dateien zeigt auf dem iPhone „Datei auf dem Mac: reel.mp4“; die Dateien selbst bleiben vorerst auf dem Mac.
+
 ## 0.3.2
 
 - **Veraltetes Claude Code oder Codex.** Ist ein Programm zu alt für das Modell eines Agenten, zeigt der Chat nicht mehr den rohen API-Fehler, sondern eine Karte in einfachen Worten („Claude Code ist veraltet (2.1.131). Für dieses Modell braucht es mindestens 2.1.280.“) mit „Jetzt aktualisieren“. Das Update läuft erst nach deinem Klick, als du, ohne Admin-Rechte, mit dem eigenen Updater des Programms (`claude update`; bei Codex brew oder npm oder die ChatGPT-App, mit der es kam), danach startet die Sitzung des Agenten von selbst neu. Klappt das Update nicht, wählst du ein Modell, das die installierte Version kann, oder kopierst den offiziellen Installationsbefehl. Einstellungen und Ersteinrichtung zeigen die installierten Versionen und bieten dasselbe Update an, bevor der erste Agent startet.
