@@ -222,13 +222,24 @@ import Foundation
 
     /// A session that ended at its start, tried again with the very task it was started with (not a settings note).
     func retryStart(_ session: AgentSession) {
-        // One retry per failed start: the first one uses the session up, and an agent that is already running again
-        // (a second click, a message meanwhile) gets no second copy of the same task.
-        guard sessions.contains(where: { $0.id == session.id }), !session.isRunning,
-              let agent = agents.agent(session.agentID), liveSession(for: agent.id) == nil else { return }
-        let task = session.task
-        close(session)
-        do { try launch(agent, task: task, parentChat: resumableChat(for: agent)) } catch { report(error) { [weak self] in self?.retryStart(session) } }
+        guard sessions.contains(where: { $0.id == session.id }), !session.isRunning else { return }
+        retryLaunch(agent: session.agentID, task: session.task, attempt: session.id, replacing: session)
+    }
+
+    /// Retry buttons already used (one try each).
+    private var usedRetries = Set<UUID>()
+
+    /// One try to start the agent with `task` again. Each button is good for one try, so a double click starts
+    /// nothing twice, and an agent that is running again meanwhile gets no second copy; a start that fails once more
+    /// brings a fresh button of its own, independent of the session the first one used up.
+    func retryLaunch(agent id: UUID, task: String, attempt: UUID, replacing old: AgentSession? = nil) {
+        guard !usedRetries.contains(attempt), let agent = agents.agent(id), liveSession(for: id) == nil else { return }
+        usedRetries.insert(attempt)
+        if let old { close(old) }
+        let next = UUID()
+        do { try launch(agent, task: task, parentChat: resumableChat(for: agent)) } catch {
+            report(error) { [weak self] in self?.retryLaunch(agent: id, task: task, attempt: next) }
+        }
     }
 
     /// After a change to the agent: if it now has fewer rights than its running session, that session ends at once.
