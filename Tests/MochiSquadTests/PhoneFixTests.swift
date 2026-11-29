@@ -112,18 +112,27 @@ import Testing
         #expect(w.team.recent(project: w.shop.path).filter { $0.id == young.id }.count == 1)
         #expect(w.hub.phone.inbox.state(of: young.id, pairing: w.settings.messengers.phone!.mac.uuidString) == .received)
         let relayedBefore = w.team.recent(project: w.shop.path).count
-        // The start after a restart: the young message goes to the squad again (here: "no coordinator yet"), without a
-        // second line in the squad chat.
+        // In the same run it is on its way already: a resume does not take it up a second time (finding I01).
         w.hub.resumePhoneMessages()
+        #expect(w.team.recent(project: w.shop.path).count == relayedBefore)
+        // The start after a restart (a new hub on the same inbox): the young message goes to the squad again (here: "no
+        // coordinator yet"), without a second line in the squad chat.
+        let restarted = MessengerHub(manager: w.manager, settings: w.settings, team: w.team, phoneInbox: w.inbox)
+        restarted.routines = w.routines
+        var sent = [LinkMessage]()
+        restarted.phone.onSend = { sent.append($0) }
+        restarted.resumePhoneMessages(only: [young.id])
         let lines = w.team.recent(project: w.shop.path)
         #expect(lines.filter { $0.id == young.id }.count == 1)
         #expect(lines.count == relayedBefore + 1 && lines.last?.kind == .notice)
         // Hours later it is not started any more: marked as failed, and the phone is told.
-        w.sent.messages = []
-        w.hub.resumePhoneMessages(now: Date().addingTimeInterval(2 * 3600))
-        #expect(w.hub.phone.inbox.state(of: young.id, pairing: w.settings.messengers.phone!.mac.uuidString) == .failed)
-        #expect(w.notices.contains { $0.contains("Please check the shop") })
-        #expect(w.receipts == [.receipt(chat: young.id, read: false)])
+        let later = MessengerHub(manager: w.manager, settings: w.settings, team: w.team, phoneInbox: w.inbox)
+        later.phone.onSend = { sent.append($0) }
+        sent = []
+        later.resumePhoneMessages(now: Date().addingTimeInterval(2 * 3600))
+        #expect(later.phone.inbox.state(of: young.id, pairing: w.settings.messengers.phone!.mac.uuidString) == .failed)
+        #expect(sent.contains { if case .chat(let line) = $0 { return line.text.contains("Please check the shop") }; return false })
+        #expect(sent.contains(.receipt(chat: young.id, read: false, failed: true)))
     }
 
     // MARK: 15 · messages bound to their squad

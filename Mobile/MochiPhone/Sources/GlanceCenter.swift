@@ -17,6 +17,9 @@ import WidgetKit
     /// When the Live Activity was last really updated: also an unchanged one is renewed now and then, so its stale
     /// date moves on while the Mac is still in touch.
     private var pushed = Date.distantPast
+    /// The last real contact, kept apart from the widget's state: a contact before the first report of the team
+    /// (no state to write it into yet) is not lost, it goes into the state the report builds (finding I06).
+    private var heard: Date?
 
     private init() {
         #if os(iOS)
@@ -46,7 +49,7 @@ import WidgetKit
             waiting: waiting, waitingAgent: team == nil ? nil : waitingAgent,
             time: last?.sameTeam(as: team, waiting: waiting) == true ? last!.time : Date(),
             // Only a real contact counts (Glance.contact); a fresh start of the app proves nothing.
-            heard: team == nil ? nil : last?.heard)
+            heard: team == nil ? nil : Self.latest(last?.heard, heard))
         guard data != last else { return refreshActivity() }
         last = data
         data.save()
@@ -59,6 +62,7 @@ import WidgetKit
     /// The Mac was heard from (the time it wrote its frame). Written at most every five minutes: often enough for the
     /// widget to tell a stale state.
     func contact(at now: Date = Date()) {
+        heard = Self.latest(heard, now)
         guard var data = last, data.paired else { return }
         if let heard = data.heard, now.timeIntervalSince(heard) < 300 { return }
         data.heard = now
@@ -69,6 +73,28 @@ import WidgetKit
         #endif
         refreshActivity()
     }
+
+    private static func latest(_ a: Date?, _ b: Date?) -> Date? {
+        switch (a, b) {
+        case let (a?, b?): return max(a, b)
+        default: return a ?? b
+        }
+    }
+
+    /// Another Mac or no Mac any more: nothing of the previous pairing stays in the widget or on the lock screen.
+    func reset() {
+        heard = nil
+        last = nil
+        team = nil
+        approvals = []
+        update(team: nil, approvals: [])
+        #if os(iOS)
+        for activity in Activity<TeamActivity>.activities { Task { await activity.end(nil, dismissalPolicy: .immediate) } }
+        #endif
+    }
+
+    /// For tests: what the widget would show now.
+    var current: GlanceData? { last }
 
     /// The app came to the front: a Live Activity that could not start in the background starts now.
     func appeared() { refreshActivity() }

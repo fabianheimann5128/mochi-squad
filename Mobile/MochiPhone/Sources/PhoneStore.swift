@@ -37,6 +37,13 @@ import UIKit
     @Published var unpairedByMac = false
     /// A look around without a Mac (for people who just installed the app, and for App Review).
     @Published private(set) var demo = false
+    #if DEBUG
+    /// UI tests only (`-MochiFixture`): a made-up Mac in memory; what would go to it is noted here instead.
+    @Published private(set) var fixtureSent = [String]()
+    private(set) var fixture = false
+    private var fixtureQueue = [String]()
+    private var fixtureOnSheet: String?
+    #endif
 
     /// The Mac remembers every message of this phone (newer Macs say so in their welcome): sending one again is safe.
     private var macInbox = false
@@ -64,6 +71,7 @@ import UIKit
         // For the App Store screenshots and the UI tests: `-MochiDemo` opens the demo, even on a paired phone,
         // so a test can never tap a real approval.
         if ProcessInfo.processInfo.arguments.contains("-MochiDemo") { startDemo() }
+        else if startFixtureIfAsked() {}
         else if let pairing = Self.loadPairing() { open(pairing) }
     }
 
@@ -98,7 +106,8 @@ import UIKit
         demo = false
         unpairedByMac = false
         UserDefaults.standard.removeObject(forKey: Self.tokenKey)
-        if pairing.mac != self.pairing?.mac { lines = []; team = nil; outbox = Outbox(); macInbox = false; freshness = Freshness(); persist() }
+        // Another Mac: nothing of the previous one stays on screen, in the notifications or in the widget (I12).
+        if pairing.mac != self.pairing?.mac { resetForNewMac(); persist() }
         macName = pairing.name
         open(pairing)
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
@@ -146,7 +155,9 @@ import UIKit
     private func introduce() async {
         guard let link else { return }
         let device = UIDeviceName.current
-        _ = try? await link.send(.hello(device: device, app: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"))
+        // This phone binds every message to the squad it shows (and sends none before it knows one).
+        _ = try? await link.send(.hello(device: device, app: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0",
+                                        binds: true))
         await resendUnsent()
     }
 
@@ -170,10 +181,21 @@ import UIKit
         Self.deletePairing()
         UserDefaults.standard.removeObject(forKey: Self.tokenKey)
         pairing = nil
-        lines = []; team = nil; approvals = []; outbox = Outbox(); answering = [:]; direct = false; heard = nil; macName = ""
-        macInbox = false; freshness = Freshness()
+        resetForNewMac()
         persist()
-        Glance.shared.update(team: nil, approvals: [])
+    }
+
+    /// Everything that belongs to one pairing, at once: the conversation, the team, the questions and answers on
+    /// their way, the contact time, the notifications shown and the widget's state (finding I12).
+    private func resetForNewMac() {
+        lines = []; team = nil; approvals = []; outbox = Outbox(); answering = [:]; direct = false; heard = nil; savedHeard = nil
+        macName = ""; owner = ""; macInbox = false; freshness = Freshness(); approvalsKnown = false; delivering = []
+        let center = UNUserNotificationCenter.current()
+        center.removeDeliveredNotifications(withIdentifiers: announced.map { "approval-" + $0 })
+        center.removePendingNotificationRequests(withIdentifiers: announced.map { "approval-" + $0 })
+        announced = []
+        UserDefaults.standard.removeObject(forKey: "announcedApprovals")
+        Glance.shared.reset()
     }
 
     // MARK: Life cycle
@@ -202,21 +224,32 @@ import UIKit
 
     // MARK: Messages
 
-    func send(_ text: String) {
+    /// Paired, but the Mac has not said yet which squad it is in (right after pairing): nothing is sent until then,
+    /// so a message cannot reach a squad it was not written for (finding I11). An older Mac's team has no squad id
+    /// and is no reason to wait.
+    var awaitingSquad: Bool { paired && !demo && team == nil }
+
+    /// False if nothing was sent: empty, or the squad is not known yet (the caller keeps the draft).
+    @discardableResult
+    func send(_ text: String) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty, !awaitingSquad else { return false }
         // Bound to the squad it was written to: a Mac that has switched squads since does not pass it to another team.
         let line = ChatLine(kind: .user, from: owner, text: trimmed, squad: team?.squad)
         lines.append(line)
         if !demo { outbox.pending.insert(line.id) }
         persist()
-        if demo { return demoAnswer(to: trimmed) }
+        if demo { demoAnswer(to: trimmed); return true }
         Task { await deliver(line) }
+        return true
     }
 
     private func deliver(_ line: ChatLine) async {
         guard outbox.pending.contains(line.id), !outbox.confirmed(line.id), delivering.insert(line.id).inserted else { return }
         defer { delivering.remove(line.id) }
+        #if DEBUG
+        if fixture { _ = await transmit(.chat(line)); outbox.sent(line.id, ok: true); return }
+        #endif
         guard let link else { outbox.sent(line.id, ok: false); persist(); return }
         let ok = (try? await link.send(.chat(line))) ?? false
         guard self.link === link, outbox.pending.contains(line.id) else { return }
@@ -227,12 +260,18 @@ import UIKit
 
     /// "Try again" on a message that failed or got no word from the Mac. A message the Mac refused (it was written
     /// to another squad) goes out as a new message to the squad shown now.
+    /// A message the Mac could not pass on (lost) is sent as a new one as well: the Mac remembers the old one's state.
     func retry(_ line: ChatLine) {
-        guard outbox.state(of: line) != .refused else {
+        let state = outbox.state(of: line)
+        guard state != .refused, state != .lost else {
+            guard !awaitingSquad else { return }
             discard(line)
-            return send(line.text)
+            send(line.text)
+            return
         }
-        // Sent again by hand: it counts as young again for the automatic attempts too.
+        // Sent again by hand: it counts as young again for the automatic attempts too (finding I10).
+        outbox.retried(line.id)
+        persist()
         Task { await deliver(line) }
     }
 
@@ -270,23 +309,23 @@ import UIKit
         _ = try? await link?.send(.refresh)
     }
 
-    private func handle(_ frame: Frame) {
+    func handle(_ frame: Frame) {
         // The contact is the time the Mac wrote the frame: a late copy from iCloud does not pass for news.
         let contact = Freshness.heard(heard, frame: frame.sent)
         if contact != heard { heard = contact }
         Glance.shared.contact(at: contact)
         switch frame.message {
-        case .receipt(let id, let read, let refused):
+        case .receipt(let id, let read, let refused, let failed):
             // The Mac's word, with the time it wrote it; only for this phone's own messages.
             guard lines.contains(where: { $0.id == id && $0.kind == .user }) else { break }
-            outbox.receipt(id, read: read, refused: refused == true, at: frame.sent)
+            outbox.receipt(id, read: read, refused: refused == true, failed: failed == true, at: frame.sent)
             persist()
         case .welcome(let mac, let owner, let inbox):
             macName = mac; self.owner = owner
             macInbox = inbox == true
             persist()
         case .history(let history):
-            guard freshness.accept("history", sent: frame.sent) else { break }
+            guard freshness.accept("history", sent: frame.sent, seq: frame.seq) else { break }
             merge(history)
         case .chat(let line):
             guard !lines.contains(where: { $0.id == line.id }) else { return }
@@ -296,13 +335,15 @@ import UIKit
             if !active, line.kind != .user { notify(line) }
         case .snapshot(let snapshot):
             // An older report of the team (it came the slow way) does not replace a newer one.
-            guard freshness.accept("snapshot", sent: frame.sent), team.map({ snapshot.time >= $0.time }) ?? true else { break }
+            guard freshness.accept("snapshot", sent: frame.sent, seq: frame.seq), team.map({ snapshot.time >= $0.time }) ?? true else { break }
             team = snapshot
             persist()
             // Before the Mac's first list of questions in this run, the widget keeps the number it showed.
             Glance.shared.update(team: snapshot, approvals: approvalsKnown ? approvals : nil)
-        case .approvals(let list):
-            guard freshness.accept("approvals", sent: frame.sent) else { break }
+        case .approvals(let list, let refused):
+            // An answer the Mac did not take: its card is answerable again at once (finding I15), also from a late list.
+            for id in refused ?? [] { answering[id] = nil }
+            guard freshness.accept("approvals", sent: frame.sent, seq: frame.seq) else { break }
             receive(approvals: list)
         case .unpair:
             let old = link
@@ -345,7 +386,7 @@ import UIKit
             Glance.shared.update(team: team, approvals: approvals)
             return true
         }
-        guard let link, (try? await link.send(.answer(approval: approval, option: option))) == true else { return false }
+        guard await transmit(.answer(approval: approval, option: option)) else { return false }
         // On its way, not yet decided: the card stays and says so until the Mac's next list no longer has the question
         // (the Mac took the answer) or brings it back (it refused it). The Mac may be asleep, iCloud slow.
         answering[approval] = Date()
@@ -355,32 +396,47 @@ import UIKit
     /// The answer to this question went out and the Mac has not closed it yet. After two minutes without word the
     /// card is answerable again.
     func isAnswering(_ approval: Approval, now: Date = Date()) -> Bool {
-        answering[approval.id].map { now.timeIntervalSince($0) < 120 } == true
+        answering[approval.id].map { now.timeIntervalSince($0) < Self.answerWait } == true
     }
+    static let answerWait: TimeInterval = 120
 
     /// Makes a routine of a task: the coordinator does it at this time (days 1 = Monday … 7; empty = daily). `squad` is
     /// the squad the form showed when it opened; the Mac refuses the routine if it has switched squads since.
-    func saveRoutine(task: String, hour: Int, minute: Int, days: [Int], squad: (name: String, id: String?)?) async -> Bool {
+    func saveRoutine(task: String, hour: Int, minute: Int, days: [Int], squad: (name: String, id: String?)) async -> Bool {
         if demo {
             let summary = String(format: "%02d:%02d", hour, minute)
             lines.append(ChatLine(kind: .notice, from: "", text: t("🗓 New routine: \(coordinator) · daily at \(summary). You can change it on the Mac.",
                                                                    "🗓 Neue Routine: \(coordinator) · täglich um \(summary). Ändern kannst du sie auf dem Mac.")))
             return true
         }
-        return (try? await link?.send(.saveRoutine(task: task, hour: hour, minute: minute, days: days, squad: squad?.name, squadID: squad?.id))) == true
+        return await transmit(.saveRoutine(task: task, hour: hour, minute: minute, days: days, squad: squad.name, squadID: squad.id))
+    }
+
+    /// Sends one message to the Mac; false if it found no way.
+    private func transmit(_ message: LinkMessage) async -> Bool {
+        #if DEBUG
+        if fixture { fixtureSent.append(Self.describe(message)); return true }
+        #endif
+        guard let link else { return false }
+        return (try? await link.send(message)) == true
     }
 
     private func notify(_ approval: Approval) {
         let content = UNMutableNotificationContent()
         content.title = approval.headline
-        let body = approval.context.isEmpty ? approval.subline : approval.context
+        let shown = approval.shownContext(t)
+        var body = shown.isEmpty ? approval.subline : shown
+        // A folder question names the whole folder: two folders can share their last part (finding I05).
+        if approval.promptKind == .folder, let folder = approval.folder { body += "\n" + folder }
         content.body = body.isEmpty ? t("Open Mochi to answer.", "Öffne Mochi, um zu antworten.") : String(body.prefix(Approval.notificationLimit))
         content.sound = .default
         var info: [String: String] = ["approval": approval.id]
         // Decided from the lock screen only where the notification shows everything there is to decide on: not for a
-        // suggestion, whose full task is read in the app, not for a decision with real consequences, and not for a
-        // question longer than a notification shows.
-        if approval.caution != true, !approval.isIdea, approval.complete, Self.fitsNotification(body), Self.fitsNotification(content.title),
+        // suggestion, whose full task is read in the app, not for a decision with real consequences, not for a
+        // question longer than a notification shows, and not for a folder (decided in the app, on its path; an older
+        // Mac still sends the marks for it).
+        if approval.caution != true, !approval.isIdea, approval.complete, approval.promptKind != .folder,
+           Self.fitsNotification(body), Self.fitsNotification(content.title),
            let allow = approval.allowOption, let deny = approval.denyOption {
             content.categoryIdentifier = Self.approvalCategory
             info["allow"] = allow.key; info["deny"] = deny.key
@@ -409,7 +465,7 @@ import UIKit
     private func notify(_ line: ChatLine) {
         let content = UNMutableNotificationContent()
         content.title = line.kind == .coordinator ? line.from : "Mochi Squad"
-        content.body = String(line.text.prefix(300))
+        content.body = String(line.shown(t).prefix(300))
         content.sound = .default
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: line.id.uuidString, content: content, trigger: nil))
     }
@@ -466,6 +522,7 @@ import UIKit
         /// Receipts and the last contact with the Mac (optional, so older saved states still read).
         var deliveredAt: [UUID: Date]?; var readAt: [UUID: Date]?; var heard: Date?
         var refused: Set<UUID>?; var macInbox: Bool?; var freshness: Freshness?
+        var lost: Set<UUID>?; var attempted: [UUID: Date]?
     }
 
     private static var file: URL {
@@ -476,6 +533,9 @@ import UIKit
 
     private func persist() {
         guard !demo else { return }
+        #if DEBUG
+        guard !fixture else { return }
+        #endif
         // The latest lines, and own messages still on their way (for a week at most); confirmed ones leave with the
         // window, also routine keywords that never show up in the Mac's history.
         let kept = outbox.kept(lines)
@@ -485,7 +545,7 @@ import UIKit
         if box != outbox { outbox = box }
         let saved = Saved(lines: kept, team: team, macName: macName, owner: owner, pending: box.pending, unsent: box.unsent,
                           deliveredAt: box.deliveredAt, readAt: box.readAt, heard: heard,
-                          refused: box.refused, macInbox: macInbox, freshness: freshness)
+                          refused: box.refused, macInbox: macInbox, freshness: freshness, lost: box.lost, attempted: box.attempted)
         if let data = try? JSONEncoder().encode(saved) {
             try? data.write(to: Self.file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             savedHeard = heard
@@ -495,7 +555,8 @@ import UIKit
     private func restore() {
         guard let data = try? Data(contentsOf: Self.file), let saved = try? JSONDecoder().decode(Saved.self, from: data) else { return }
         outbox = Outbox(pending: saved.pending ?? Set(saved.lines.filter { $0.kind == .user }.map(\.id)), unsent: saved.unsent ?? [],
-                        deliveredAt: saved.deliveredAt ?? [:], readAt: saved.readAt ?? [:], refused: saved.refused ?? [])
+                        deliveredAt: saved.deliveredAt ?? [:], readAt: saved.readAt ?? [:], refused: saved.refused ?? [],
+                        lost: saved.lost ?? [], attempted: saved.attempted ?? [:])
         lines = saved.lines; team = saved.team; macName = saved.macName; owner = saved.owner
         heard = saved.heard; savedHeard = saved.heard
         macInbox = saved.macInbox ?? false; freshness = saved.freshness ?? Freshness()
@@ -524,6 +585,95 @@ import UIKit
     }
 
     private static func deletePairing() { SecItemDelete(query() as CFDictionary) }
+}
+
+// MARK: Fixture for the UI tests
+
+extension PhoneStore {
+    /// `-MochiFixture` (debug builds only): a made-up Mac, squads and question in memory. Nothing leaves the phone, no
+    /// pairing is stored in the keychain and no conversation on disk. Further steps come from the launch arguments.
+    fileprivate func startFixtureIfAsked() -> Bool {
+        #if DEBUG
+        guard ProcessInfo.processInfo.arguments.contains("-MochiFixture") else { return false }
+        fixture = true
+        lines = []; team = nil; outbox = Outbox()
+        let arguments = ProcessInfo.processInfo.arguments
+        func value(_ name: String) -> String? { arguments.firstIndex(of: name).flatMap { $0 + 1 < arguments.count ? arguments[$0 + 1] : nil } }
+        fixtureQueue = value("-MochiFixtureSteps")?.split(separator: ",").map(String.init) ?? []
+        fixtureOnSheet = value("-MochiFixtureOnSheet")
+        fixturePair("Fixture Mac")
+        fixtureStep("first")
+        handle(Frame(from: .mac, message: .history([ChatLine(kind: .user, from: "Alex", text: t("Check the shop's prices", "Preise im Shop prüfen"),
+                                                             squad: "first-squad")])))
+        handle(Frame(from: .mac, message: .approvals([Self.fixtureApproval])))
+        return true
+        #else
+        return false
+        #endif
+    }
+
+    #if DEBUG
+    /// The next step of `-MochiFixtureSteps` (the test taps the invisible "fixture-next" button).
+    func fixtureNext() {
+        guard fixture, !fixtureQueue.isEmpty else { return }
+        fixtureStep(fixtureQueue.removeFirst())
+    }
+
+    /// `-MochiFixtureOnSheet <step>`: the step runs a moment after the routine form opened, while it is open.
+    func fixtureSheetAppeared() {
+        guard fixture, let step = fixtureOnSheet else { return }
+        fixtureOnSheet = nil
+        Task { try? await Task.sleep(for: .seconds(1.5)); fixtureStep(step) }
+    }
+
+    private static let fixtureApproval = Approval(
+        id: "fixture-approval", agent: "Otto", avatar: MochiLook.coordinator.key, permission: true, context: "npm test",
+        options: [.init(key: "1", title: "Allow", allow: true, role: AnswerRole.allow.rawValue),
+                  .init(key: "3", title: "Deny", allow: false, role: AnswerRole.deny.rawValue)],
+        title: "Otto asks before going on", kind: PromptKind.approval.rawValue)
+
+    private func fixturePair(_ name: String) {
+        pairing = Pairing(name: name)
+        macName = name
+    }
+
+    private func fixtureStep(_ step: String) {
+        func team(_ name: String, _ squad: String) -> TeamSnapshot {
+            TeamSnapshot(project: name, coordinator: "Mochi", members: [
+                .init(id: UUID(), name: "Mochi", job: "Coordinator", avatar: MochiLook.coordinator.key, working: false, coordinator: true)],
+                routines: [], squad: squad)
+        }
+        switch step {
+        case "first": handle(Frame(from: .mac, message: .snapshot(team("First", "first-squad"))))
+        case "second": handle(Frame(from: .mac, message: .snapshot(team("Second", "second-squad"))))
+        // The Mac did not take the answer: its card is answerable again at once.
+        case "refuse": handle(Frame(from: .mac, message: .approvals([Self.fixtureApproval], refused: [Self.fixtureApproval.id])))
+        // Paired with another Mac that has not reported yet.
+        case "newmac": resetForNewMac(); fixturePair("Other Mac")
+        // That Mac answers: first its welcome (a contact before any team), then its team.
+        case "welcome":
+            handle(Frame(from: .mac, message: .welcome(mac: "Other Mac", owner: "Alex", inbox: true)))
+            handle(Frame(from: .mac, message: .snapshot(team("Third", "third-squad"))))
+        default: break
+        }
+    }
+
+    /// What a frame says, short enough for a test to read it.
+    fileprivate static func describe(_ message: LinkMessage) -> String {
+        switch message {
+        case .saveRoutine(let task, _, _, _, let squad, let id): return "routine|\(task)|\(squad ?? "")|\(id ?? "")"
+        case .answer(let approval, let option): return "answer|\(approval)|\(option)"
+        case .chat(let line): return "chat|\(line.text)|\(line.squad ?? "")"
+        default: return "other"
+        }
+    }
+
+    /// For the UI tests: the last frame that would have gone out, the widget's contact and what is shown.
+    var fixtureState: String {
+        let heard = Glance.shared.current?.heard != nil ? "heard" : "unheard"
+        return [fixtureSent.last ?? "-", heard, macName, team?.project ?? "-", "\(approvals.count)", "\(lines.count)"].joined(separator: " · ")
+    }
+    #endif
 }
 
 /// The phone's name as the user sees it on the Mac ("Alex's iPhone" needs an entitlement; the model name does not).

@@ -12,10 +12,30 @@ public struct Outbox: Codable, Equatable, Sendable {
     public var deliveredAt = [UUID: Date]()
     public var readAt = [UUID: Date]()
     public var refused = Set<UUID>()
+    /// The Mac has the message but could not pass it on (the session closed, the start failed, too old after a restart).
+    public var lost = Set<UUID>()
+    /// When the user last sent a message again by hand ("try again"): from then on it counts as young again, while
+    /// the bubble keeps the time it was written.
+    public var attempted = [UUID: Date]()
 
     public init(pending: Set<UUID> = [], unsent: Set<UUID> = [], deliveredAt: [UUID: Date] = [:], readAt: [UUID: Date] = [:],
-                refused: Set<UUID> = []) {
+                refused: Set<UUID> = [], lost: Set<UUID> = [], attempted: [UUID: Date] = [:]) {
         self.pending = pending; self.unsent = unsent; self.deliveredAt = deliveredAt; self.readAt = readAt; self.refused = refused
+        self.lost = lost; self.attempted = attempted
+    }
+
+    private enum CodingKeys: String, CodingKey { case pending, unsent, deliveredAt, readAt, refused, lost, attempted }
+
+    /// The two newer sets are optional on disk, so a state written by an older version still reads.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(pending: try c.decodeIfPresent(Set<UUID>.self, forKey: .pending) ?? [],
+                  unsent: try c.decodeIfPresent(Set<UUID>.self, forKey: .unsent) ?? [],
+                  deliveredAt: try c.decodeIfPresent([UUID: Date].self, forKey: .deliveredAt) ?? [:],
+                  readAt: try c.decodeIfPresent([UUID: Date].self, forKey: .readAt) ?? [:],
+                  refused: try c.decodeIfPresent(Set<UUID>.self, forKey: .refused) ?? [],
+                  lost: try c.decodeIfPresent(Set<UUID>.self, forKey: .lost) ?? [],
+                  attempted: try c.decodeIfPresent([UUID: Date].self, forKey: .attempted) ?? [:])
     }
 
     /// Under the user's own messages, like in a messenger.
@@ -25,6 +45,8 @@ public struct Outbox: Codable, Equatable, Sendable {
         case failed
         /// The Mac has it but did not pass it on (another squad by now).
         case refused
+        /// The Mac has it but could not pass it on (see `lost`).
+        case lost
         case delivered(Date?)
         case read(Date?)
     }
@@ -36,16 +58,36 @@ public struct Outbox: Codable, Equatable, Sendable {
     /// Lines of the conversation kept on the phone.
     public static let keptLines = 300
 
-    public func confirmed(_ id: UUID) -> Bool { readAt[id] != nil || deliveredAt[id] != nil || refused.contains(id) }
+    public func confirmed(_ id: UUID) -> Bool {
+        readAt[id] != nil || deliveredAt[id] != nil || refused.contains(id) || lost.contains(id)
+    }
+
+    /// The latest attempt to send: when it was written, or sent again by hand.
+    public func lastAttempt(_ line: ChatLine) -> Date { max(line.time, attempted[line.id] ?? .distantPast) }
 
     public func state(of line: ChatLine, now: Date = Date()) -> State {
         // The Mac's word first: a late receipt overrules an earlier failed attempt.
         if refused.contains(line.id) { return .refused }
         if let read = readAt[line.id] { return .read(read) }
+        if lost.contains(line.id) { return .lost }
         if let delivered = deliveredAt[line.id] { return .delivered(delivered) }
         if unsent.contains(line.id) { return .failed }
         guard pending.contains(line.id) else { return .delivered(nil) }
-        return now.timeIntervalSince(line.time) > Self.resendWindow ? .failed : .sending
+        return now.timeIntervalSince(lastAttempt(line)) > Self.resendWindow ? .failed : .sending
+    }
+
+    /// The user sends a message again by hand: it counts as young again for the automatic attempts too.
+    public mutating func retried(_ id: UUID, at now: Date = Date()) {
+        guard pending.contains(id) else { return }
+        attempted[id] = now
+    }
+
+    /// When the bubble's state changes by itself next ("Sending …" turns to "Not sent"), so the view can redraw then.
+    public func nextChange(_ lines: [ChatLine], now: Date = Date()) -> Date? {
+        lines.compactMap { line -> Date? in
+            guard state(of: line, now: now) == .sending else { return nil }
+            return lastAttempt(line).addingTimeInterval(Self.resendWindow + 1)
+        }.min()
     }
 
     /// The result of one attempt to send. A receipt that arrived meanwhile is not taken back by a failed attempt.
@@ -55,9 +97,12 @@ public struct Outbox: Codable, Equatable, Sendable {
     }
 
     /// A receipt of the Mac, with the time it wrote it. Only for the phone's own messages (the caller checks).
-    public mutating func receipt(_ id: UUID, read: Bool, refused isRefused: Bool = false, at time: Date) {
+    public mutating func receipt(_ id: UUID, read: Bool, refused isRefused: Bool = false, failed: Bool = false, at time: Date) {
         unsent.remove(id)
         if isRefused { refused.insert(id); return }
+        if failed, !read { lost.insert(id); deliveredAt[id] = deliveredAt[id] ?? time; return }
+        // Taken up after all (a later receipt): no longer lost.
+        if read { lost.remove(id) }
         if read { readAt[id] = readAt[id] ?? time }
         deliveredAt[id] = deliveredAt[id] ?? time
     }
@@ -75,14 +120,15 @@ public struct Outbox: Codable, Equatable, Sendable {
     public func toResend(_ lines: [ChatLine], now: Date = Date(), inbox: Bool) -> [ChatLine] {
         lines.filter { line in
             guard line.kind == .user, pending.contains(line.id), !confirmed(line.id),
-                  now.timeIntervalSince(line.time) <= Self.resendWindow else { return false }
+                  now.timeIntervalSince(lastAttempt(line)) <= Self.resendWindow else { return false }
             return unsent.contains(line.id) || inbox
         }
     }
 
     /// The user throws away a message that never arrived.
     public mutating func discard(_ id: UUID) {
-        pending.remove(id); unsent.remove(id); refused.remove(id); deliveredAt[id] = nil; readAt[id] = nil
+        pending.remove(id); unsent.remove(id); refused.remove(id); lost.remove(id); deliveredAt[id] = nil; readAt[id] = nil
+        attempted[id] = nil
     }
 
     /// The lines worth keeping on the phone: the latest ones, and own messages still on their way (not for ever).
@@ -96,7 +142,8 @@ public struct Outbox: Codable, Equatable, Sendable {
     /// Forgets everything about lines that are no longer kept.
     public mutating func prune(to lines: [ChatLine]) {
         let ids = Set(lines.map(\.id))
-        pending.formIntersection(ids); unsent.formIntersection(ids); refused.formIntersection(ids)
+        pending.formIntersection(ids); unsent.formIntersection(ids); refused.formIntersection(ids); lost.formIntersection(ids)
+        attempted = attempted.filter { ids.contains($0.key) }
         deliveredAt = deliveredAt.filter { ids.contains($0.key) }
         readAt = readAt.filter { ids.contains($0.key) }
     }
@@ -110,7 +157,7 @@ public struct Outbox: Codable, Equatable, Sendable {
             case .delivered(let at), .read(let at):
                 // Delivered and recent: an answer is on its way, even before the Mac reports the coordinator as working.
                 if at != nil || !pending.contains(last.id), now.timeIntervalSince(last.time) < 300 { return true }
-            case .sending, .failed, .refused:
+            case .sending, .failed, .refused, .lost:
                 return false
             }
         }
@@ -125,12 +172,22 @@ public struct Outbox: Codable, Equatable, Sendable {
 /// questions) counts only if it is not older than the one shown. The time is the Mac's, written into each frame.
 public struct Freshness: Codable, Equatable, Sendable {
     public var latest = [String: Date]()
+    /// The sealing order (Frame.seq) of the newest frame of each kind: two lists of the same millisecond are told
+    /// apart by it. Optional, so a state saved by an older version still reads.
+    public var order: [String: Int]?
     public init() {}
 
-    /// True if a frame of this kind written at `sent` is the newest so far (it is then noted).
-    public mutating func accept(_ kind: String, sent: Date) -> Bool {
-        if let newest = latest[kind], sent < newest { return false }
+    /// True if a frame of this kind written at `sent` is the newest so far (it is then noted). Of two frames of the
+    /// same millisecond the one sealed later wins; without an order (older Macs) both count, as before.
+    public mutating func accept(_ kind: String, sent: Date, seq: Int? = nil) -> Bool {
+        if let newest = latest[kind] {
+            if sent < newest { return false }
+            if sent == newest, let seq, let known = order?[kind], seq <= known { return false }
+        }
         latest[kind] = sent
+        var known = order ?? [:]
+        known[kind] = seq
+        order = known
         return true
     }
 

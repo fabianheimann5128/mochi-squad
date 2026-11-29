@@ -11,6 +11,9 @@ struct ClientPrompt: Equatable {
     let options: [Option]
     /// For menus without numbers: position of the marked line; chosen with arrow keys and Return.
     var marked: Int?
+    /// False when the question's beginning is not on the screen (no frame, rule or gap above it) or more lines belong
+    /// to it than `context` keeps: then it is decided on the Mac only, where the console shows it whole (finding I04).
+    var complete = true
 }
 
 /// What a session needs to start. Written as spec.json for launcher.py.
@@ -442,12 +445,42 @@ enum TerminalPromptScanner {
 
     @MainActor static func scan(_ terminal: LocalProcessTerminalView) -> ClientPrompt? {
         let screen = terminal.getTerminal()
-        let lines = (0..<screen.rows).map { row in
-            (screen.getLine(row: row)?.translateToString(trimRight: true) ?? "")
-                .replacingOccurrences(of: "\u{0}", with: " ")
-                .trimmingCharacters(in: CharacterSet(charactersIn: " \t│|╭╮╰╯─"))
+        let raw = (0..<screen.rows).map { row in
+            (screen.getLine(row: row)?.translateToString(trimRight: true) ?? "").replacingOccurrences(of: "\u{0}", with: " ")
         }
-        return parse(lines)
+        let lines = raw.map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " \t│|╭╮╰╯─")) }
+        // A frame's top or a rule above a question marks where it begins; trimmed, such a line looks empty.
+        return parse(lines, starts: Set(raw.indices.filter { isRule(raw[$0]) }))
+    }
+
+    /// A line drawn only of frame or rule characters (a box's top, a separator).
+    static func isRule(_ line: String) -> Bool {
+        let drawn = line.trimmingCharacters(in: .whitespaces)
+        return drawn.count >= 3 && drawn.allSatisfy { "─━═┌┐└┘╭╮╰╯▔▁-".contains($0) }
+    }
+
+    /// The most lines of a question kept above its answers.
+    static let contextLines = 12
+
+    /// The question's lines above its answers (row `end`), back to where it begins: a frame's top or a rule
+    /// (`starts`, or a drawn line), or two empty lines. Complete only if that beginning is on the screen and no more
+    /// than `contextLines` lines lie between; the top of the screen proves nothing (the start may have scrolled away).
+    static func context(above end: Int, in lines: [String], starts: Set<Int>) -> (lines: [String], complete: Bool) {
+        var kept = [String](), gap = 0, index = end - 1
+        while index >= 0 {
+            let line = lines[index]
+            if starts.contains(index) || isRule(line) { return (kept.reversed(), true) }
+            if line.isEmpty {
+                gap += 1
+                if gap >= 2, !kept.isEmpty { return (kept.reversed(), true) }
+            } else {
+                gap = 0
+                if kept.count == contextLines { return (kept.reversed(), false) }
+                kept.append(line)
+            }
+            index -= 1
+        }
+        return (kept.reversed(), false)
     }
 
     /// Is only the client's prompt character in front of the cursor? Empty terminal cells arrive as NUL, not as spaces.
@@ -456,7 +489,8 @@ enum TerminalPromptScanner {
     }
 
     /// Numbered lines from 1, one of them marked (❯ or ›); otherwise a menu without numbers with "Enter to confirm".
-    static func parse(_ lines: [String]) -> ClientPrompt? {
+    /// `starts`: rows where a question may begin (a frame's top or a rule that the trimming emptied).
+    static func parse(_ lines: [String], starts: Set<Int> = []) -> ClientPrompt? {
         var options = [ClientPrompt.Option](), first = -1, marked = false
         for (index, line) in lines.enumerated() {
             guard let match = line.wholeMatch(of: optionLine) else {
@@ -473,9 +507,10 @@ enum TerminalPromptScanner {
             options.append(.init(key: number, label: String(match.3).trimmingCharacters(in: .whitespaces)))
         }
         if (2...6).contains(options.count), marked, first >= 0 {
-            return ClientPrompt(context: Array(lines[max(0, first - 9)..<first].filter { !$0.isEmpty }.suffix(6)), options: options)
+            let above = context(above: first, in: lines, starts: starts)
+            return ClientPrompt(context: above.lines, options: options, complete: above.complete)
         }
-        return plainMenu(lines) ?? notice(lines)
+        return plainMenu(lines, starts: starts) ?? notice(lines, starts: starts)
     }
 
     /// The one-time introduction to Claude in Chrome: a notice, nothing to decide.
@@ -488,14 +523,15 @@ enum TerminalPromptScanner {
 
     /// A screen the client shows once and that only waits for Return ("Enter to continue"), for example the
     /// introduction to Claude in Chrome. Without a card for it the session would sit there unanswered.
-    private static func notice(_ lines: [String]) -> ClientPrompt? {
+    private static func notice(_ lines: [String], starts: Set<Int>) -> ClientPrompt? {
         guard let hint = lines.lastIndex(where: { $0.localizedCaseInsensitiveContains("enter to continue") }),
               lines[(hint + 1)...].allSatisfy(\.isEmpty) else { return nil }
-        let context = lines[..<hint].filter { !$0.isEmpty && !$0.allSatisfy { "─━-—=".contains($0) } }.suffix(7)
-        return ClientPrompt(context: Array(context), options: [.init(key: continueKey, label: "Continue")])
+        let above = context(above: hint, in: lines, starts: starts)
+        let context = above.lines.filter { !$0.allSatisfy { "─━-—=".contains($0) } }
+        return ClientPrompt(context: context, options: [.init(key: continueKey, label: "Continue")], complete: above.complete)
     }
 
-    private static func plainMenu(_ lines: [String]) -> ClientPrompt? {
+    private static func plainMenu(_ lines: [String], starts: Set<Int>) -> ClientPrompt? {
         guard let pointer = lines.lastIndex(where: { $0.hasPrefix("❯ ") || $0.hasPrefix("› ") }),
               lines[pointer...].prefix(6).contains(where: { $0.localizedCaseInsensitiveContains("enter to confirm") }) else { return nil }
         var start = pointer, end = pointer
@@ -506,7 +542,7 @@ enum TerminalPromptScanner {
         let options = block.enumerated().map { index, line in
             ClientPrompt.Option(key: "pos:\(index)", label: line.replacingOccurrences(of: "^[❯›]\\s*", with: "", options: .regularExpression))
         }
-        return ClientPrompt(context: Array(lines[max(0, start - 10)..<start].filter { !$0.isEmpty }.suffix(7)),
-                            options: options, marked: pointer - start)
+        let above = context(above: start, in: lines, starts: starts)
+        return ClientPrompt(context: above.lines, options: options, marked: pointer - start, complete: above.complete)
     }
 }

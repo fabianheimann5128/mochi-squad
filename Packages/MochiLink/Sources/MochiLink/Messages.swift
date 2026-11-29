@@ -19,14 +19,19 @@ public struct ChatLine: Codable, Equatable, Identifiable, Sendable {
     /// For the user's own lines: the squad they were written to (`SquadID`), so a Mac that has switched squads
     /// meanwhile does not hand them to the wrong one. Optional, so older phones and Macs keep reading each other.
     public let squad: String?
+    /// For the app's own notices: what the notice says, as a key with its values, so the phone words it in its own
+    /// language (NoticeWording). `text` stays the Mac's sentence for older phones and for keys this phone does not know.
+    public let word: NoticeWord?
 
-    public init(id: UUID = UUID(), kind: Kind, from: String, text: String, time: Date = Date(), squad: String? = nil) {
+    public init(id: UUID = UUID(), kind: Kind, from: String, text: String, time: Date = Date(), squad: String? = nil,
+                word: NoticeWord? = nil) {
         self.id = id
         self.kind = kind
         self.from = from
         self.text = String(text.prefix(ChatLine.maxText))
         self.time = time.millisecond
         self.squad = squad
+        self.word = word
     }
 
     public static func merging(history: [Self], local: [Self], pending: Set<UUID>) -> [Self] {
@@ -131,24 +136,32 @@ public struct Approval: Codable, Equatable, Identifiable, Sendable {
     /// What kind of question it is (a PromptKind), so the phone can word it in its own language. Older Macs send
     /// only "folder" and "fullAccess" or nothing; older phones word only those two and show `title` otherwise.
     public let kind: String?
+    /// For a suggestion: its parts, so the phone frames them in its own language (`context` holds them in the Mac's).
+    /// Only when they travel whole; nil from older Macs.
+    public let ideaParts: IdeaParts?
     public init(id: String, agent: String, avatar: String, permission: Bool, context: String, options: [Option], time: Date = Date(),
                 idea: Bool? = nil, title: String? = nil, explanation: String? = nil, caution: Bool? = nil,
-                folder: String? = nil, kind: String? = nil) {
+                folder: String? = nil, kind: String? = nil, shortened: Bool = false, ideaParts: IdeaParts? = nil) {
         self.id = id; self.agent = agent; self.avatar = avatar; self.permission = permission
         self.context = String(context.prefix(Self.maxContext)); self.options = Array(options.prefix(8)); self.time = time.millisecond
-        self.shortened = context.count > Self.maxContext || explanation.map { $0.count > Self.maxExplanation } == true
+        // Also shortened: a question whose start the Mac could not see on the console (`shortened`), and a folder whose
+        // path is longer than travels (two folders could then look the same).
+        self.shortened = shortened || context.count > Self.maxContext || explanation.map { $0.count > Self.maxExplanation } == true
+            || folder.map { $0.count > Self.maxFolder } == true
         self.idea = idea == true ? true : nil
         self.title = title.map { String($0.prefix(200)) }
         self.explanation = explanation.map { String($0.prefix(Self.maxExplanation)) }
         self.caution = caution == true ? true : nil
-        self.folder = folder.map { String($0.prefix(1000)) }
+        self.folder = folder.map { String($0.prefix(Self.maxFolder)) }
         self.kind = kind
+        self.ideaParts = idea == true && context.count <= Self.maxContext ? ideaParts : nil
     }
     public var isIdea: Bool { idea == true }
 
     /// Longest text that travels; a longer question is marked as shortened.
     public static let maxContext = 8000
     public static let maxExplanation = 600
+    public static let maxFolder = 1000
     /// What older phones put into a notification before cutting it.
     public static let notificationLimit = 300
     /// The phone has everything there is to decide on. An older Mac cut at 2,000 characters without saying so.
@@ -161,7 +174,9 @@ public struct Approval: Codable, Equatable, Identifiable, Sendable {
 /// Everything that travels between the two apps.
 public enum LinkMessage: Codable, Equatable, Sendable {
     /// The phone introduces itself (sent on every connection, so the Mac knows the device's name).
-    case hello(device: String, app: String)
+    /// `binds`: this phone binds every message to the squad it shows (newer phones: true). The Mac then passes on no
+    /// message without a squad from it; nil from older phones, whose messages go to the current squad as before.
+    case hello(device: String, app: String, binds: Bool? = nil)
     /// The Mac confirms the pairing and says how it is called. `inbox`: it remembers every message of the phone
     /// across restarts, so sending one again is safe (older Macs: nil, and the phone only resends what never went out).
     case welcome(mac: String, owner: String, inbox: Bool? = nil)
@@ -177,7 +192,9 @@ public enum LinkMessage: Codable, Equatable, Sendable {
     /// The Mac forgets this phone (or the phone this Mac): the pairing ends on both sides.
     case unpair
     /// Every question that waits for the user right now (empty: none). Sent whenever the list changes.
-    case approvals([Approval])
+    /// `refused`: questions whose answer from the phone the Mac did not pass on (changed, too long, no longer open),
+    /// so the phone makes their card answerable again at once. Nil from older Macs.
+    case approvals([Approval], refused: [String]? = nil)
     /// The phone answers a waiting question with one of its options.
     case answer(approval: String, option: String)
     /// The phone makes a routine out of a task: the coordinator does it daily at this time (days 1 = Monday … 7; empty = daily).
@@ -186,8 +203,15 @@ public enum LinkMessage: Codable, Equatable, Sendable {
     case saveRoutine(task: String, hour: Int, minute: Int, days: [Int], squad: String? = nil, squadID: String? = nil)
     /// The Mac confirms a message of the phone: received (read false), or taken up by the coordinator (read true).
     /// `refused`: it arrived but was not passed on (it was written for another squad); nil from older Macs.
+    /// `failed`: it arrived but could not be passed on (the session closed, the start failed, too old after a restart);
+    /// nil from older Macs, which sent a plain "received" for it.
     /// The time is the frame's.
-    case receipt(chat: UUID, read: Bool, refused: Bool? = nil)
+    case receipt(chat: UUID, read: Bool, refused: Bool? = nil, failed: Bool? = nil)
+}
+
+extension LinkMessage {
+    /// The phone's hello: the one message written into a direct connection before the Mac has proved itself.
+    var introduces: Bool { if case .hello = self { return true }; return false }
 }
 
 /// A message as it is sealed: with an id against duplicates and replays, and the time it was written.
@@ -196,8 +220,11 @@ public struct Frame: Codable, Equatable, Sendable {
     public let from: LinkSide
     public let sent: Date
     public let message: LinkMessage
-    public init(id: UUID = UUID(), from: LinkSide, sent: Date = Date(), message: LinkMessage) {
-        self.id = id; self.from = from; self.sent = sent.millisecond; self.message = message
+    /// The order in which one side sealed its frames (per link, counting up): two frames written in the same
+    /// millisecond still have an order. Nil from older apps.
+    public let seq: Int?
+    public init(id: UUID = UUID(), from: LinkSide, sent: Date = Date(), message: LinkMessage, seq: Int? = nil) {
+        self.id = id; self.from = from; self.sent = sent.millisecond; self.message = message; self.seq = seq
     }
 }
 

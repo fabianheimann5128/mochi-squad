@@ -26,7 +26,8 @@ import Testing
         let approval = MessengerHub.approval(ask, agent: agent, session: UUID(), since: nil)
         #expect(approval.title == guide.title)
         #expect(approval.context.isEmpty)
-        #expect(approval.allowOption?.key == yes.key)
+        // No quick actions on the lock screen for a folder: there only the folder's name would show (finding I05).
+        #expect(approval.allowOption == nil && approval.complete && approval.folder == "/Users/alex/Projects/Shop")
     }
 
     @Test func fullAccessIsACarefulDecision() {

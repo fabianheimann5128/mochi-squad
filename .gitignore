@@ -21,3 +21,5 @@ dist/
 !Mobile/MochiPhone.xcodeproj/
 Mobile/MochiPhone.xcodeproj/xcuserdata/
 Mobile/MochiPhone.xcodeproj/project.xcworkspace/xcuserdata/
+# The Apple team used to sign device builds is personal (see Mobile/Signing.xcconfig).
+Mobile/Signing.local.xcconfig

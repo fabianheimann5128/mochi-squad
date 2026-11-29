@@ -1,4 +1,5 @@
 import Foundation
+import MochiLink
 
 /// One line in a project's team chat.
 struct TeamLine: Codable, Identifiable, Equatable {
@@ -13,6 +14,8 @@ struct TeamLine: Codable, Identifiable, Equatable {
     var date = Date()
     /// Where a user line came from when not typed in the app ("Telegram", "WhatsApp").
     var via: String?
+    /// For a notice of the app: what it says as a key with values, so the iPhone words it in its own language.
+    var word: NoticeWord?
 }
 
 /// Team chat per project as JSON lines in the app folder, separate from the clients' histories.
@@ -72,6 +75,11 @@ struct TeamLine: Codable, Identifiable, Equatable {
     }
 
     func notice(_ text: String, project: String) { append(TeamLine(kind: .notice, text: text), project: project) }
+
+    /// A notice the iPhone words itself (see NoticeWording); the squad chat shows it in the Mac's language.
+    func notice(_ word: NoticeWord, project: String) {
+        append(TeamLine(kind: .notice, text: NoticeWording.text(word, t) ?? "", word: word), project: project)
+    }
 
     /// The latest lines as context for an agent that is brought in (only for the open project in memory).
     /// `voices` are the agents whose lines the recipient may see; the user's lines always belong.

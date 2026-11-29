@@ -167,7 +167,7 @@ final class Received: @unchecked Sendable {
         let approval = Approval(id: "a1b2", agent: "Otto", avatar: "mochi:x", permission: true, context: "npm test",
                                 options: [.init(key: "1", title: "Allow", allow: true), .init(key: "3", title: "Deny", detail: "No, and tell Claude", allow: false)])
         let sent = try phone.open(try mac.seal(.approvals([approval])))
-        guard case .approvals(let list) = sent.message else { Issue.record("not approvals"); return }
+        guard case .approvals(let list, _) = sent.message else { Issue.record("not approvals"); return }
         #expect(list == [approval] && list[0].allowOption?.key == "1" && list[0].denyOption?.key == "3")
         let answer = try mac.open(try phone.seal(.answer(approval: "a1b2", option: "1")))
         #expect(answer.message == .answer(approval: "a1b2", option: "1"))

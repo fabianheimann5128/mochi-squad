@@ -87,16 +87,25 @@ public enum PromptWording {
 
     /// What an answer of an everyday approval means, from the program's label (Claude Code's and Codex's wording), and
     /// whether the label says more than the plain words (then it is shown small below them). Nil: no known meaning,
-    /// the label is shown as it is.
+    /// the label is shown as it is. An answer that says how long it holds counts as known only where that is clear
+    /// ("… during this session"); any other scope ("all future runs") keeps the program's words as the label, so a
+    /// lasting permission is never called one for this session.
     public static func approvalRole(_ label: String) -> (role: AnswerRole, showLabel: Bool)? {
-        let lower = label.lowercased()
+        let lower = label.lowercased().trimmingCharacters(in: .whitespaces)
         if lower == "yes" || lower == "yes, proceed" || lower == "allow" { return (.allow, false) }
         if lower == "no" || lower.hasPrefix("no,") || lower.hasPrefix("no ") || lower == "deny" { return (.deny, !(lower == "no" || lower == "deny")) }
         if lower.hasPrefix("yes, and don't ask again") || lower.hasPrefix("yes, and dont ask again") { return (.allowAndDontAsk, true) }
-        if lower.hasPrefix("yes, allow all") || lower.hasPrefix("yes, and allow") { return (.allowForSession, true) }
+        if lower.hasPrefix("yes, allow all") || lower.hasPrefix("yes, and allow") {
+            return lower.range(of: #"\b(this|the current) session\b"#, options: .regularExpression) != nil ? (.allowForSession, true) : nil
+        }
         if lower.hasPrefix("yes, and auto-accept") { return (.allowAutoEdits, true) }
         if lower.hasPrefix("yes, and manually") { return (.allowManualEdits, true) }
-        if lower.hasPrefix("yes") { return (.allow, true) }
+        // A plain yes with more words ("Yes, proceed (y)"): "Allow", the words below. Words about a scope make it no
+        // plain yes any more.
+        if lower.hasPrefix("yes") {
+            let scope = #"\b(all|always|every|everything|future|forever|permanently|remember|session|again|don['’]?t ask)\b"#
+            return lower.range(of: scope, options: .regularExpression) == nil ? (.allow, true) : nil
+        }
         return nil
     }
 }
@@ -114,6 +123,13 @@ public extension Approval {
                                     : t("\(agent) has a question", "\(agent) hat eine Rückfrage"))
     }
 
+    /// What is decided on, as the phone shows it: a suggestion framed in the language of `t` (its task word for word),
+    /// anything else as the Mac sent it.
+    func shownContext(_ t: PromptWording.Translate) -> String {
+        guard isIdea, let ideaParts else { return context }
+        return ideaParts.context(t)
+    }
+
     func subline(_ t: PromptWording.Translate) -> String {
         if isIdea { return t("Nothing happens until you say yes.", "Es passiert nichts, bis du Ja sagst.") }
         // The Mac sends the folder's path whenever the program names one; the card shows it whole besides.
@@ -128,5 +144,11 @@ public extension Approval.Option {
     var answerRole: AnswerRole? { role.flatMap(AnswerRole.init(rawValue:)) }
 
     /// The answer in the language of `t` where its meaning is known; otherwise the Mac's (or the program's) words.
-    func label(_ t: PromptWording.Translate) -> String { answerRole.map { PromptWording.answer($0, t) } ?? title }
+    /// An older Mac called every "Yes, allow all …" an allow for this session: where the program's own words (the
+    /// detail) do not say so, they are the label.
+    func label(_ t: PromptWording.Translate) -> String {
+        guard let role = answerRole else { return title }
+        if role == .allowForSession, let detail, PromptWording.approvalRole(detail)?.role != .allowForSession { return detail }
+        return PromptWording.answer(role, t)
+    }
 }

@@ -176,10 +176,13 @@ public final class LocalClient: @unchecked Sendable {
 
     /// Writes a frame into an open connection. True only if the paired Mac is known to be at the other end: before
     /// that, the caller also takes the other way (iCloud), since an open connection alone proves nothing.
+    /// `beforeProof` false: nothing is written until the Mac has proved itself. A message written into such a
+    /// connection may arrive although the call says false; an older Mac without an inbox would then take a message
+    /// sent again as a second one. Only the introduction goes out before the proof (LinkChannel).
     @discardableResult
-    public func send(_ data: Data) -> Bool {
+    public func send(_ data: Data, beforeProof: Bool = true) -> Bool {
         queue.sync {
-            guard let connection, connection.state == .ready else { return false }
+            guard let connection, connection.state == .ready, confirmed || beforeProof else { return false }
             connection.send(content: Framing.pack(data), completion: .contentProcessed { _ in })
             return confirmed
         }

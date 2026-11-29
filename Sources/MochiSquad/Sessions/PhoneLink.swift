@@ -138,19 +138,35 @@ typealias PhoneLine = MochiLink.ChatLine
     /// One frame of the phone (called by the link; internal for tests).
     func handle(_ frame: Frame) {
         switch frame.message {
-        case .hello(let device, _):
+        case .hello(let device, _, let binds):
             let name = String(device.prefix(60))
             if config?.device != name { settings.messengers.phone?.device = name }
             refreshState(direct: link?.direct ?? false)
+            // A phone that binds its messages to a squad says so; from then on one without a squad is not passed on.
+            if binds == true { phoneBinds = true }
             send(.welcome(mac: Self.macName, owner: settings.value.owner, inbox: true))
             sendState()
+            // Receipts that may have got lost on the way (finding I09): the latest state of the phone's recent messages.
+            for entry in inbox.recent(pairing: pairingID) { acknowledge(entry.id, entry.state) }
         case .chat(let line) where line.kind == .user:
             // The phone sends a message again while no receipt reached it: it gets the state it has, not a second run.
             if let known = inbox.state(of: line.id, pairing: pairingID) { return acknowledge(line.id, known) }
             let text = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else { return }
             // Noted on disk before anything happens: after a restart the Mac still knows it, and what it did with it.
-            inbox.receive(line, pairing: pairingID)
+            // If that fails, nothing happens and nothing is confirmed: the phone sends it again later (finding I02).
+            guard inbox.receive(line, pairing: pairingID) else {
+                send(Self.notice(.notSaved))
+                return
+            }
+            arrived.insert(line.id)
+            // A newer phone always names the squad; one without it was written before the phone knew where it goes
+            // (finding I11): not passed on, rather than to whichever squad the Mac is in now.
+            if line.squad == nil, phoneBinds {
+                mark(line.id, .refused)
+                send(Self.notice(.unbound))
+                return
+            }
             sendReceipt(line.id, read: false)
             onMessage?(line)
         case .refresh:
@@ -183,6 +199,9 @@ typealias PhoneLine = MochiLink.ChatLine
 
     func send(_ line: PhoneLine) { send(.chat(line)) }
 
+    /// A notice of the app, worded on the phone in its own language (NoticeWording).
+    func send(notice key: NoticeKey, _ values: [String] = []) { send(Self.notice(key, values)) }
+
     /// Tells the phone that its message arrived (read false) or that the coordinator took it up (read true).
     func sendReceipt(_ id: UUID, read: Bool) { send(.receipt(chat: id, read: read)) }
 
@@ -191,11 +210,25 @@ typealias PhoneLine = MochiLink.ChatLine
 
     private func acknowledge(_ id: UUID, _ state: PhoneInbox.State) {
         switch state {
-        case .received, .failed: sendReceipt(id, read: false)
+        case .received, .passed: sendReceipt(id, read: false)
+        // Older phones read this as "received", as before; newer ones show that it was not passed on (finding I09).
+        case .failed: send(.receipt(chat: id, read: false, failed: true))
         case .handed: sendReceipt(id, read: true)
         case .refused: send(.receipt(chat: id, read: false, refused: true))
         }
     }
+
+    /// A notice of the app to the phone, in the Mac's words and as a key the phone words itself.
+    static func notice(_ key: NoticeKey, _ values: [String] = []) -> LinkMessage {
+        let word = NoticeWord(key, values)
+        return .chat(PhoneLine(kind: .notice, from: "", text: NoticeWording.text(word, t) ?? "", word: word))
+    }
+
+    /// Messages of the phone that arrived in this run of the app: they are on their way already, a resume after the
+    /// start does not take them up a second time (finding I01).
+    private(set) var arrived = Set<UUID>()
+    /// The paired phone binds its messages to a squad (it said so in its hello, finding I11).
+    private(set) var phoneBinds = false
 
     /// What became of a message of the phone. Only the phone's own messages of this pairing get a receipt; the
     /// squad chat's other lines (also those of another squad) tell the phone nothing.
@@ -206,6 +239,9 @@ typealias PhoneLine = MochiLink.ChatLine
 
     /// Messages that arrived but were never handed on (the Mac quit while they waited), oldest first.
     func unfinished() -> [PhoneInbox.Entry] { inbox.unfinished(pairing: pairingID) }
+
+    /// The answers the phone gave that the Mac did not pass on, with the current list of questions.
+    func send(approvals list: [Approval], refused: [String]) { send(.approvals(list, refused: refused.isEmpty ? nil : refused)) }
 
     /// Sees every message on its way to the phone, also while no link is open (for tests).
     var onSend: ((LinkMessage) -> Void)?
@@ -253,7 +289,10 @@ typealias PhoneLine = MochiLink.ChatLine
     enum State: String, Codable {
         /// Arrived, not yet in a session.
         case received
-        /// Taken up: pasted into the coordinator's session, started with it, or a routine was started.
+        /// Put into a session (pasted, or started with it) or a routine is being started: whether it was taken up is
+        /// not known yet. Never handed on again by itself, also not after a restart (finding I08).
+        case passed
+        /// Taken up: the coordinator's history holds it, or a routine was started.
         case handed
         /// Could not be handed on (the session closed, the start failed, too old after a restart).
         case failed
@@ -268,11 +307,12 @@ typealias PhoneLine = MochiLink.ChatLine
         var text: String?
         var squad: String?
     }
-    private struct Saved: Codable { var pairing: String; var entries: [Entry] }
+    struct Saved: Codable { var pairing: String; var entries: [Entry] }
 
     /// How long ids are remembered: the phone sends nothing again after that (Outbox.resendWindow, Sealer.maxAge).
     static let keep: TimeInterval = 8 * 86_400
-    static let maxEntries = 2000
+    /// Above this many, the oldest settled entries go first; a message that still waits is never dropped (I17).
+    static let maxEntries = 5000
     /// A message that waited when the Mac quit is handed on after the start only if it is this young.
     static let resumeWithin: TimeInterval = 3600
 
@@ -288,21 +328,51 @@ typealias PhoneLine = MochiLink.ChatLine
         return saved!
     }
 
-    private func store(_ value: Saved, now: Date = Date()) {
+    /// Writes the inbox; false if the file could not be written (then only memory knows the change).
+    @discardableResult
+    private func store(_ value: Saved, now: Date = Date()) -> Bool {
+        saved = Self.pruned(value, now: now)
+        do {
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try JSONFile.save(saved, to: file)
+            return true
+        } catch { return false }
+    }
+
+    /// Old entries leave after `keep`; above `maxEntries` the oldest settled ones go, never one that still waits.
+    static func pruned(_ value: Saved, now: Date) -> Saved {
         var value = value
-        value.entries = Array(value.entries.filter { now.timeIntervalSince($0.time) < Self.keep }.suffix(Self.maxEntries))
-        saved = value
-        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? JSONFile.save(value, to: file)
+        value.entries.removeAll { now.timeIntervalSince($0.time) >= keep && $0.state != .received }
+        var excess = value.entries.count - maxEntries
+        if excess > 0 {
+            value.entries.removeAll { entry in
+                guard excess > 0, entry.state != .received else { return false }
+                excess -= 1
+                return true
+            }
+        }
+        return value
     }
 
     func state(of id: UUID, pairing: String) -> State? { load(pairing).entries.first { $0.id == id }?.state }
 
-    func receive(_ line: PhoneLine, pairing: String, now: Date = Date()) {
-        var value = load(pairing)
-        guard !value.entries.contains(where: { $0.id == line.id }) else { return }
+    /// Notes a new message on disk. False if it could not be saved: then it is not noted at all, so a copy the
+    /// phone sends later is a new attempt (finding I02).
+    func receive(_ line: PhoneLine, pairing: String, now: Date = Date()) -> Bool {
+        let before = load(pairing)
+        guard !before.entries.contains(where: { $0.id == line.id }) else { return true }
+        var value = before
         value.entries.append(Entry(id: line.id, state: .received, time: now, text: line.text, squad: line.squad))
-        store(value, now: now)
+        guard store(value, now: now) else {
+            saved = before
+            return false
+        }
+        return true
+    }
+
+    /// The phone's latest messages, for receipts that may have got lost: those of the last day, at most 50.
+    func recent(pairing: String, now: Date = Date()) -> [Entry] {
+        Array(load(pairing).entries.filter { now.timeIntervalSince($0.time) < 86_400 }.suffix(50))
     }
 
     /// False for an id the phone never sent (or one already in that state).
@@ -310,10 +380,13 @@ typealias PhoneLine = MochiLink.ChatLine
     func update(_ id: UUID, to state: State, pairing: String) -> Bool {
         var value = load(pairing)
         guard let index = value.entries.firstIndex(where: { $0.id == id }), value.entries[index].state != state else { return false }
-        // A message that was taken up stays taken up: a later failure of something else does not undo it.
-        if value.entries[index].state == .handed { return false }
+        // A message that was taken up stays taken up: a later failure of something else does not undo it. One that
+        // went into a session does not become "waiting" again.
+        let old = value.entries[index].state
+        if old == .handed || (old == .passed && state == .received) { return false }
         value.entries[index].state = state
         if state != .received { value.entries[index].text = nil }
+        // Memory has the new state for this run in any case; the receipt follows what really happened.
         store(value)
         return true
     }

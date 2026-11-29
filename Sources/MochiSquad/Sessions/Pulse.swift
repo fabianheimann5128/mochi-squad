@@ -208,8 +208,7 @@ struct Idea: Codable, Identifiable, Equatable {
 
     /// What exactly "Do it" sends, word for word: the user sees it before saying yes.
     static func handover(_ idea: Idea) -> String {
-        t("Task for \(idea.agentName.isEmpty ? "the coordinator" : idea.agentName):", "Auftrag an \(idea.agentName.isEmpty ? "den Koordinator" : idea.agentName):")
-            + "\n" + idea.task
+        NoticeWording.taskFor(idea.agentName, t) + "\n" + idea.task
     }
 
     /// How the phone shows a suggestion: like a question, with "Do it", "Later" and "No", and the full task.
@@ -218,8 +217,10 @@ struct Idea: Codable, Identifiable, Equatable {
     /// as it is handed over; otherwise only "Later" and "No" (the Mac checks the same before it starts anything).
     static func approval(_ idea: Idea, coordinator: String, avatar: String) -> Approval {
         // The squad it is for, then the question, then the task word for word.
-        let squad = idea.project.map { "Squad: " + URL(fileURLWithPath: $0).lastPathComponent + "\n\n" } ?? ""
-        let context = squad + idea.text + "\n\n" + handover(idea)
+        // The parts travel too, so the phone frames them in its own language (finding I18); the task stays word for word.
+        let parts = IdeaParts(squad: idea.project.map { URL(fileURLWithPath: $0).lastPathComponent }, text: idea.text,
+                              agent: idea.agentName, task: idea.task)
+        let context = parts.context(t)
         let whole = context.count <= Approval.maxContext
         // The role lets the phone label each answer in its own language.
         func option(_ answer: Answer, _ role: AnswerRole) -> Approval.Option {
@@ -227,6 +228,6 @@ struct Idea: Codable, Identifiable, Equatable {
         }
         let options = (whole ? [option(.yes, .doIt)] : []) + [option(.later, .later), option(.no, .no)]
         return Approval(id: idea.id, agent: coordinator, avatar: avatar, permission: false, context: context,
-                        options: options, time: Timestamp.date(idea.time) ?? Date(), idea: true)
+                        options: options, time: Timestamp.date(idea.time) ?? Date(), idea: true, ideaParts: parts)
     }
 }
