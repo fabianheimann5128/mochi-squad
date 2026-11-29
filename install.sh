@@ -20,11 +20,14 @@ swift build -c release --product MochiSquad
 bin="$(swift build -c release --show-bin-path)"
 binary="$bin/MochiSquad"
 if [[ "${MOCHI_UNIVERSAL:-}" == 1 ]]; then
-    # The command line tools cannot build both architectures in one go: the other one gets its own build folder.
-    other=x86_64; [[ "$(uname -m)" == x86_64 ]] && other=arm64
-    swift build -c release --product MochiSquad --triple "$other-apple-macosx14.0" --scratch-path ".build/$other"
-    binary="$(mktemp -d)/MochiSquad"
-    lipo -create "$bin/MochiSquad" ".build/$other/release/MochiSquad" -output "$binary"
+    # Both architectures in one build through Xcode's build system: it builds the packages' build tools (SwiftTerm's
+    # build-info plugin) for this Mac and only the app for both. A cross build with --triple would build those tools
+    # for the other architecture too, and they cannot run here without Rosetta.
+    developer="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
+    [[ -d "$developer" ]] || { echo "MOCHI_UNIVERSAL needs Xcode (set DEVELOPER_DIR)." >&2; exit 1; }
+    DEVELOPER_DIR="$developer" swift build -c release --product MochiSquad --arch arm64 --arch x86_64 --scratch-path .build/universal
+    binary="$(DEVELOPER_DIR="$developer" swift build -c release --arch arm64 --arch x86_64 --scratch-path .build/universal --show-bin-path)/MochiSquad"
+    [[ "$(lipo -archs "$binary")" == *x86_64* && "$(lipo -archs "$binary")" == *arm64* ]] || { echo "The app is not universal." >&2; exit 1; }
 fi
 
 mkdir -p "$(dirname "$app")"
