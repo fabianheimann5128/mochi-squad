@@ -36,7 +36,7 @@ struct AccessRequestsView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
                 Text(request.agent).font(.system(size: 14, weight: .semibold))
-                Text("\(request.job) · \(request.model)").font(.system(size: 12)).foregroundStyle(Desk.dim).lineLimit(1)
+                Text("\(request.job) · \(request.model) · \(request.plan)").font(.system(size: 12)).foregroundStyle(Desk.dim).lineLimit(1)
                 Spacer()
                 Text(request.date.formatted(.relative(presentation: .named).locale(L10n.language.locale)))
                     .font(.system(size: 11)).foregroundStyle(Desk.faint)

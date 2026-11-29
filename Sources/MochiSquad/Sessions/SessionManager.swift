@@ -1262,7 +1262,9 @@ import Foundation
         let agentID: UUID
         let agent: String
         let job: String
+        /// The model and plan the agent really works with now, a stand-in included.
         let model: String
+        let plan: String
         let lead: String
         /// The squad's folder: two squads may have the same name.
         let squad: String
@@ -1270,6 +1272,11 @@ import Foundation
         let basis: String
         let date: Date
         var squadName: String { URL(fileURLWithPath: squad).lastPathComponent }
+        /// The squad's folder as people read it, with ~ for the home folder: two squads may have the same name.
+        var squadPath: String {
+            let home = NSHomeDirectory()
+            return squad.hasPrefix(home + "/") ? "~" + squad.dropFirst(home.count) : squad
+        }
     }
     /// More would only come from a coordinator that keeps asking; the oldest give way.
     nonisolated static let accessRequestLimit = 20
@@ -1280,8 +1287,10 @@ import Foundation
     /// It waits in `accessRequests` and is shown as a notice at once; a later notice does not lose it.
     func askForFullAccess(_ id: UUID, by lead: Agent) {
         guard let agent = agents.agent(id) else { return }
-        let request = AccessRequest(id: UUID(), agentID: id, agent: agent.name, job: agent.jobTitle, model: agent.modelLabel,
-                                    lead: lead.name, squad: agent.project, basis: Self.fullAccessBasis(agent), date: Date())
+        let running = agent.running
+        let request = AccessRequest(id: UUID(), agentID: id, agent: agent.name, job: agent.jobTitle, model: running.modelLabel,
+                                    plan: planName(runningPlan(of: agent)), lead: lead.name, squad: agent.project,
+                                    basis: Self.fullAccessBasis(agent), date: Date())
         // One open request per agent: the newest describes it as it is now.
         accessRequests.removeAll { $0.agentID == id }
         accessRequests.append(request)
@@ -1290,10 +1299,11 @@ import Foundation
         noticeFix = .confirm(t("Give full access", "Vollzugriff geben")) { [weak self] in self?.answer(request.id, give: true) }
     }
 
-    /// The sentence that asks the user about one request.
+    /// The sentence that asks the user about one request: with the model and plan the agent really works with and the
+    /// squad's folder, so two squads of the same name are told apart.
     static func describe(_ r: AccessRequest) -> String {
-        t("\(r.lead) wants to give \(r.agent) (\(r.job), \(r.model)) in the squad “\(r.squadName)” full access: no sandbox and no questions, every file and app on this Mac. \(r.agent) still asks before spending money.",
-          "\(r.lead) möchte \(r.agent) (\(r.job), \(r.model)) im Squad „\(r.squadName)“ Vollzugriff geben: keine Sandbox und keine Rückfragen, alle Dateien und Apps auf diesem Mac. Bevor \(r.agent) Geld ausgibt, fragt es trotzdem.")
+        t("\(r.lead) wants to give \(r.agent) (\(r.job), \(r.model) with \(r.plan)) in the squad “\(r.squadName)” (\(r.squadPath)) full access: no sandbox and no questions, every file and app on this Mac. \(r.agent) still asks before spending money.",
+          "\(r.lead) möchte \(r.agent) (\(r.job), \(r.model) mit \(r.plan)) im Squad „\(r.squadName)“ (\(r.squadPath)) Vollzugriff geben: keine Sandbox und keine Rückfragen, alle Dateien und Apps auf diesem Mac. Bevor \(r.agent) Geld ausgibt, fragt es trotzdem.")
     }
 
     /// The user's answer to one request: it leaves the list either way. Giving is checked again (grantFullAccess).
@@ -1305,9 +1315,12 @@ import Foundation
         return give && grantFullAccess(asked.agentID, asked: asked.basis)
     }
 
-    /// What a full access request is bound to: who the agent is, where, and how it is set up.
+    /// What a full access request is bound to: who the agent is, where, how it is set up, and what it really runs
+    /// with now: program, model and plan of a stand-in count too, so a request asked about one program never gives
+    /// full access on another.
     nonisolated static func fullAccessBasis(_ agent: Agent) -> String {
-        [agent.id.uuidString, agent.project, agent.archived == true ? "archived" : "", agent.sessionSignature].joined(separator: "\u{1f}")
+        [agent.id.uuidString, agent.project, agent.archived == true ? "archived" : "", agent.sessionSignature, agent.running.sessionSignature]
+            .joined(separator: "\u{1f}")
     }
 
     /// Gives full access if the agent is still the one the request was about. True if it was given.
