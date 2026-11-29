@@ -113,9 +113,12 @@ enum LaunchError: LocalizedError {
     var onJournal: ((String) -> Void)?
     /// Called when the session starts or stops working, so the Mac's sleep setting follows at once.
     var onWorkingChanged: (() -> Void)?
-    /// The client said this plan's limit is reached (showsLimit). Once per stop: a turn that runs again clears it.
+    /// The client said this plan's limit is reached (showsLimit). At most once per turn, and only for a limit line
+    /// that is new on the screen: one still standing above the input after a short turn does not count again.
     @Published private(set) var hitLimit = false
     var onLimit: (() -> Void)?
+    /// Limit lines on the screen at the last look.
+    private var limitLines = 0
 
     /// Launch data and status file. Inside the app data, which agents may neither read nor write.
     private let folder: URL
@@ -210,7 +213,9 @@ enum LaunchError: LocalizedError {
         let now = isRunning && (touched.map { Date().timeIntervalSince($0) < 7 } == true || Self.showsBusy(screenText(lines: 8)))
         if now != working { working = now; onWorkingChanged?() }
         if working, hitLimit { hitLimit = false }
-        if isRunning, !working, !hitLimit, Self.showsLimit(screenText(lines: 8)) { hitLimit = true; onLimit?() }
+        let lines = isRunning ? Self.limitLines(screenText(lines: 8)) : 0
+        if Self.newLimit(working: working, counted: hitLimit, before: limitLines, now: lines) { hitLimit = true; onLimit?() }
+        limitLines = Self.limitBaseline(working: working, before: limitLines, now: lines)
         var ask = isRunning ? TerminalPromptScanner.scan(terminal) : nil
         // The client introduces Claude in Chrome once with a screen that only waits for Return. The user already
         // switched computer use on for this agent, so the app confirms it instead of leaving the session waiting.
@@ -252,13 +257,31 @@ enum LaunchError: LocalizedError {
     /// Claude Code and Codex announce a reached plan limit with a line of their own that begins "You've hit your …":
     /// "… session limit · resets 3pm", "… weekly limit", "… usage limit. Upgrade to …". Only such a line among the
     /// last ones counts, after the client's own marks (⎿ ■ ● …); an agent's answer that mentions a limit mid-sentence
-    /// does not. The fast-mode limit only pauses fast mode and is no plan limit.
-    nonisolated static func showsLimit(_ screen: String) -> Bool {
-        screen.split(separator: "\n").suffix(6).contains { raw in
+    /// does not. A fast-mode limit ("fast limit", "fast mode limit") only pauses fast mode and is no plan limit.
+    ///
+    /// The screen cannot prove who wrote a line (the client, a quote, the agent's answer): it only raises the
+    /// question. Switching on its own also needs the client's usage numbers (SessionManager.limitReached).
+    nonisolated static func showsLimit(_ screen: String) -> Bool { limitLines(screen) > 0 }
+
+    /// How many such lines stand among the last ones.
+    nonisolated static func limitLines(_ screen: String) -> Int {
+        screen.split(separator: "\n").suffix(6).filter { raw in
             let line = raw.lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
                 .trimmingCharacters(in: CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "'")).inverted)
-            return line.hasPrefix("you've hit your") && line.contains("limit") && !line.contains("fast limit")
-        }
+            return line.hasPrefix("you've hit your") && line.contains("limit") && !line.contains("fast")
+        }.count
+    }
+
+    /// A limit counts when the client is idle, it was not counted in this turn yet, and a limit line came onto the
+    /// screen since the last look; one that merely stays visible after another short turn is the old one.
+    nonisolated static func newLimit(working: Bool, counted: Bool, before: Int, now: Int) -> Bool {
+        !working && !counted && now > before
+    }
+
+    /// What the next look compares with. During a turn only lines that leave the screen count (so a line printed at
+    /// the end of the turn is still new once the client is idle); when idle, what is there now.
+    nonisolated static func limitBaseline(working: Bool, before: Int, now: Int) -> Int {
+        working ? min(before, now) : now
     }
 
     /// Only history files in the clients' folders count (links resolved).

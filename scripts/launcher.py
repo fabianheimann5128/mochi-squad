@@ -747,13 +747,16 @@ def status():
         binary = common.find_client(provider)
         logged_in, detail = login_state(provider, binary) if binary else (False, "")
         report[provider] = {"installed": bool(binary), "path": binary or "", "loggedIn": logged_in, "detail": detail}
-    # Extra ChatGPT subscriptions: one sign-in state per folder.
-    accounts = {}
+    # Extra plans: one sign-in state per folder, by program and id ("codex:work", like the usage numbers). Older data
+    # may hold a Claude and a ChatGPT plan with the same id; "accounts" (by id alone) stays for older app versions.
+    plans, accounts = {}, {}
     for provider in common.PROVIDERS:
         binary = common.find_client(provider)
         for home in common.extra_homes(provider) if binary else []:
             env = dict(os.environ, **{common.HOME_VARIABLE[provider]: str(home)})
-            accounts[home.name] = login_state(provider, binary, env=env)[0]
+            plans[provider + ":" + home.name] = login_state(provider, binary, env=env)[0]
+            accounts[home.name] = accounts.get(home.name, False) or plans[provider + ":" + home.name]
+    report["plans"] = plans
     report["accounts"] = accounts
     return report
 

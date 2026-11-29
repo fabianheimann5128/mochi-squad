@@ -182,6 +182,8 @@ struct Agent: Codable, Identifiable, Hashable {
         var since: Date
         /// When the agent's own plan starts over, if its client said so.
         var until: Date?
+        /// A return that failed is tried again from here on; `until` stays the own plan's reset time.
+        var retry: Date?
     }
 
     /// The agent as its sessions start: on its stand-in plan while it has one.
@@ -446,6 +448,12 @@ struct AgentTemplate: Identifiable {
     func keepAccounts(_ accounts: [Account]) -> Int {
         var changed = 0
         for index in agents.indices {
+            // A stand-in on a plan that is gone ends: the agent is never moved to that program's regular sign-in silently.
+            if let standIn = agents[index].standIn, let id = standIn.account,
+               !accounts.contains(where: { $0.id == id && $0.program == standIn.provider }) {
+                agents[index].standIn = nil
+                changed += 1
+            }
             guard let id = agents[index].account else { continue }
             if accounts.contains(where: { $0.id == id && $0.program == agents[index].provider }) { continue }
             agents[index].account = nil
@@ -463,6 +471,11 @@ struct AgentTemplate: Identifiable {
         for index in agents.indices where agents[index].account == id && agents[index].provider == provider {
             agents[index].account = nil
             agents[index] = agents[index].withModel()
+        }
+        // An agent working with that plan as a stand-in goes back to its own plan: its sessions there were closed with
+        // the plan, and the next one must not start on the program's regular sign-in instead.
+        for index in agents.indices where agents[index].standIn?.account == id && agents[index].standIn?.provider == provider {
+            agents[index].standIn = nil
         }
         persist()
     }

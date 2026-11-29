@@ -7,9 +7,16 @@ struct ClientStatus: Decodable {
     struct Entry: Decodable { let installed, loggedIn: Bool; let path, detail: String }
     let claude: Entry
     let codex: Entry
-    /// Sign-in state of extra ChatGPT subscriptions, by id.
+    /// Sign-in state of extra plans by id alone (older helpers); two programs' plans with the same id share one entry.
     let accounts: [String: Bool]?
+    /// Sign-in state of extra plans by program and id ("codex:work", like the usage numbers).
+    let plans: [String: Bool]?
     func entry(_ provider: Provider) -> Entry { provider == .claude ? claude : codex }
+    /// Whether an extra plan is signed in, told apart by its program.
+    func signedIn(_ provider: Provider, _ account: String) -> Bool {
+        if let plans { return plans[Agent.planID(provider, account)] == true }
+        return accounts?[account] == true
+    }
     var allReady: Bool { claude.loggedIn && codex.loggedIn }
     static func load() async -> ClientStatus? { try? await PythonTool.run("launcher", ["status"], as: ClientStatus.self) }
 }
@@ -420,6 +427,7 @@ struct SettingsView: View {
                 guard let account = removing else { return }
                 // First close the sessions that were started with this plan, whatever their agent is set to now.
                 manager.closeSessions(using: account.id, provider: account.program)
+                manager.planRemoved(account.id, provider: account.program)
                 settings.removeAccount(account)
                 agents.releaseAccount(account.id, provider: account.program)
                 removing = nil
@@ -503,8 +511,8 @@ struct SettingsView: View {
                 PillPicker(selection: Binding(get: { settings.value.fallbackMode },
                                               set: { settings.value.fallback = $0 == .ask ? nil : $0.rawValue }),
                            options: Fallback.allCases.map { ($0, $0.title) }).frame(maxWidth: .infinity, alignment: .leading)
-                Text(t("An agent whose plan is used up can go on with another plan of yours: first another plan of the same program, then the other program. The chat is summarised and continues there, and once its own plan starts over, the agent comes back.",
-                       "Ein Agent, dessen Abo aufgebraucht ist, kann mit einem anderen Abo von dir weitermachen: zuerst mit einem weiteren Abo desselben Programms, dann mit dem anderen Programm. Der Chat wird zusammengefasst und geht dort weiter, und sobald sein eigenes Abo neu beginnt, wechselt der Agent zurück."))
+                Text(t("An agent whose plan is used up can go on with another plan of yours: first another plan of the same program, then the other program. For that, its latest chat goes in its original wording to the plan that takes over, which writes a summary, and the chat continues there. Once its own plan starts over, the agent comes back the same way.\n\n“Switch on its own” applies to all squads, and only to another plan of the same program, once the usage numbers confirm the limit. A switch to the other program, and thus to another company, is always asked first.",
+                       "Ein Agent, dessen Abo aufgebraucht ist, kann mit einem anderen Abo von dir weitermachen: zuerst mit einem weiteren Abo desselben Programms, dann mit dem anderen Programm. Dazu geht sein letzter Chat im Wortlaut an das Abo, das übernimmt; es schreibt eine Zusammenfassung, und der Chat geht dort weiter. Sobald sein eigenes Abo neu beginnt, wechselt der Agent auf dieselbe Weise zurück.\n\n„Selbst wechseln“ gilt für alle Squads und nur für ein anderes Abo desselben Programms, sobald die Verbrauchszahlen das Limit bestätigen. Ein Wechsel zum anderen Programm und damit zu einer anderen Firma wird immer vorher gefragt."))
                     .explanation(12)
             }
         }
@@ -515,7 +523,7 @@ struct SettingsView: View {
             Text(provider == .claude ? t("More Claude plans", "Weitere Claude-Abos") : t("More ChatGPT plans", "Weitere ChatGPT-Abos"))
                 .font(.system(size: 13, weight: .semibold)).foregroundStyle(Desk.dim)
             ForEach(settings.accounts(for: provider)) { account in
-                let ready = status?.accounts?[account.id] == true
+                let ready = status?.signedIn(account.program, account.id) == true
                 HStack(spacing: 10) {
                     Image(systemName: ready ? "checkmark.circle.fill" : "person.crop.circle.badge.exclamationmark")
                         .font(.system(size: 16)).foregroundStyle(ready ? Desk.success : Desk.faint)
