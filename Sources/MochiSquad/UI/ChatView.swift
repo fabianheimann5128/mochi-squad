@@ -67,7 +67,8 @@ struct AgentChat: View {
                         Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 12)).foregroundStyle(Desk.dim)
                         Text(t("You changed \(agent.name). The running session still works with the old settings.",
                                "Du hast \(agent.name) geändert. Die laufende Sitzung arbeitet noch mit den alten Einstellungen.")
-                             + (agent.provider == .codex ? t(" Codex starts a new chat on restart.", " Codex beginnt beim Neustart einen neuen Chat.") : ""))
+                             // The program the session really runs, a stand-in included.
+                             + ((agents.agent(agent.id) ?? agent).running.provider == .codex ? t(" Codex starts a new chat on restart.", " Codex beginnt beim Neustart einen neuen Chat.") : ""))
                             .font(.system(size: 12.5)).foregroundStyle(Desk.dim)
                         Spacer(minLength: 8)
                         Button(t("Restart session", "Sitzung neu starten")) { manager.restart(agents.agent(agent.id) ?? agent) }.buttonStyle(.pill)
