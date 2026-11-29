@@ -2,10 +2,10 @@
 
 ## Next version
 
-- **Go on when a plan is used up.** When an agent's plan reaches its limit, it can continue with another plan of yours: another plan of the same program first, then the other program. The chat is summarised and goes on there, and once its own plan starts over, the agent comes back. In Settings you choose: ask each time, switch on its own, or wait.
+- **Go on when a plan is used up.** When an agent's plan reaches its limit, it can continue with another plan of yours: another plan of the same program first, then the other program. The plan that takes over gets the latest chat word for word (at most about 60,000 characters), summarises it, and the chat goes on there; once its own plan starts over, the agent comes back. In Settings you choose: ask each time, switch on its own, or wait. Switching on its own happens only within the same program and only when the usage numbers confirm the limit; a switch to the other program is always asked first, on a card that names the plan, the company and the model. Routines stay on the agent's own plan.
 - **Mochi on your iPhone.** Pair with a QR code, talk to your coordinator, answer your agents' questions, save a task as a routine and see your squad in a widget and a Live Activity.
 - **Hold to talk.** Hold the microphone like a voice message, let go to send, slide to cancel or up to keep talking.
-- **Questions in plain words.** When an agent's program asks something (trust this folder, full access, a command), you read it in simple words with clear buttons, on the Mac and on the phone.
+- **Questions in plain words.** When an agent's program asks something (trust this folder, full access, a command), you read it in simple words with clear buttons, on the Mac and on the phone; the phone offers buttons only when the whole question reached it.
 - **Mochi looks after your squads.** Switch it on in Settings: Mochi notices a failed routine, a stuck agent or a waiting question and suggests what to do; nothing happens until you say yes.
 - **Agents from the chat.** Ask your coordinator for a new agent with a name, role and model; it creates it, and the newcomer introduces itself in the squad chat.
 - **Several Claude plans.** Like ChatGPT plans, further Claude plans can be added and chosen per agent; the usage gauge shows each plan.
@@ -16,10 +16,19 @@
 - **Groups inside a squad.** Put agents into a group such as "Facebook"; members know what the others worked on last, and `@Facebook` in the squad chat reaches all of them.
 - **Archive.** An archived agent leaves the list, the squad chat and the coordinator's reach, and its routines pause. Bring it back at any time, or delete its chats (to the Trash) or the agent from the archive symbol at the top of the list.
 - **Mochi Memory in Obsidian.** "Connect to Obsidian" finds your vault by itself and moves the memory into a folder "Mochi Memory" there. A switch lets restricted agents read your other notes in that vault, read only, never write; it is off until you turn it on.
-- **Full access means no questions.** Agents you gave full access work without asking, in Claude Code and Codex alike; they still ask before anything that costs money. The coordinator can ask for full access for a new agent; you confirm it with one click.
+- **Full access means no start-up questions.** The app answers the start-up and permission questions for agents you gave full access, in Claude Code and Codex alike; real choices still reach you. The agent is told to ask you before anything that costs money; that is an instruction to the model, not a lock. The coordinator can ask for full access for a new agent; you confirm it with one click.
 - **ChatGPT models right after sign-in.** A freshly signed-in Codex offers its models at once.
-- **Sturdier phone link.** Messages from the iPhone are kept on the Mac until they are handled, never run twice and always reach the squad they were written for; the phone shows "delivered" and "read" only when that is true.
-- **Requests, questions, usage.** Every full-access request of the coordinator waits under Requests in the bar on the left until you answer it; questions on the iPhone come in the phone's language; Claude plans used only by routines show their usage too.
+- **Sturdier phone link.** The Mac confirms a message from the iPhone only once it is saved on disk, and keeps it until it is handled. A message handed to a program is not handed on a second time by itself, also after a restart. "Read" means the coordinator's history holds that message; "Not passed on" means the Mac has it but could not hand it on, and you can send it again. A current iPhone sends nothing until it knows the squad, and the Mac does not pass on a message written for another squad (older iPhones name no squad; theirs go to the squad the Mac talks with).
+- **Requests, questions, usage.** Full-access requests of the coordinator wait under Requests in the bar on the left while the app runs: one per agent, at most 20 (the oldest give way), gone when the app quits; questions on the iPhone come in the phone's language; Claude plans used only by routines show their usage too.
+- **New icon.** The coordinator Mochi on navy, for Mac and iPhone; `tools/make-icon.sh` derives the Mac icon from the iPhone icon.
+- **Fixed after the review of 29 November:**
+  - A line on the screen alone no longer switches plans; a stand-in on a removed plan ends and never falls back to the main sign-in; an agent you stopped comes back without a paid run.
+  - Messages that arrive during a switch go to the new session; full-access requests are tied to the program, model and plan in use.
+  - Summaries get the chat on standard input instead of the command line; passing knowledge summarises with the plan that wrote the chat.
+  - Folder questions and questions whose start is not visible are not answered from the lock screen; folder questions are decided in the app, the others on the Mac.
+  - The routine form keeps the squad it was opened for; pairing with another Mac clears everything of the previous one; "Send again" counts from the new try.
+  - Claude routines are read line by line and keep the reason when they fail; Pulse no longer skips commits after a Git error; a failed fetch of the model list keeps the earlier list; an invalid Codex configuration is left untouched.
+  - The retry button works again after a second failed start; deleting an agent waits until its chat list is saved; "Delete chats" recognises one file under two paths.
 - Mochi no longer reads answers aloud; dictation stays.
 
 ## 0.2.1

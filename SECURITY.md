@@ -31,7 +31,7 @@ The client's questions (for example "May I run this command?") appear as a card 
 
 **The coordinator's tools.** A coordinator talks to the app through a local server. The server listens only on `127.0.0.1`, on a random port. **Every coordinator session gets its own token**, created at its start and withdrawn at its end, so the app knows which session is asking. A request is judged by the rights of that session, never by those of another project's coordinator, and a caller the app does not know gets nothing. The token is in no file; the session receives it through its environment. Requests from a browser (with `Origin`) and with a foreign host name are refused. A coordinator loads no tool servers but the app's own.
 
-**Collaboration.** Agents can send each other messages and bring in colleagues in the team chat. Only you reach the coordinator, in its own chat or in the team chat. Agents cannot send it anything, because through its tools it can hand out tasks across projects and read histories. Relays are limited to 24 per half hour per project and sessions to 8 at a time, so no loops arise.
+**Collaboration.** Agents can send each other messages and bring in colleagues in the team chat. An agent's answer goes into the squad chat only after a squad chat or messenger message the app itself handed to that session, matched by a fingerprint of the message's whole text; text that merely looks like such a message (typed into the console or quoted) does not make a private conversation public. Only you reach the coordinator, in its own chat or in the team chat. Agents cannot send it anything, because through its tools it can hand out tasks across projects and read histories. Relays are limited to 24 per half hour per project and sessions to 8 at a time, so no loops arise.
 
 **Credentials.** Mochi Squad stores no passwords or tokens of your subscriptions. The sign-in belongs to Claude Code or Codex. For extra ChatGPT plans Codex keeps its sign-in in an own folder under `~/Library/Application Support/Mochi Squad/accounts/`; that area is locked for all agents.
 
@@ -41,7 +41,7 @@ The client's questions (for example "May I run this command?") appear as a card 
 
 Per agent, the access level "Full access" can be switched on. It is the explicit opposite of the rules above: the agent runs **without a sandbox and without confirmations** (Claude Code in `bypassPermissions` mode, Codex with `danger-full-access`) and can read, change and delete every file and program of your user account, including credentials, the app's data and other agents' outboxes. None of the assurances of this document holds for such an agent or for what it plants on other agents. The default is "Read only"; routines never run with full access. Use the level only for agents you trust completely, and not for agents that process foreign web pages or files.
 
-Such an agent is meant to work without asking. Before its first start in a folder, Mochi Squad enters that folder as trusted in Codex's configuration (only adding an entry, never changing one you made), and the app itself confirms the clients' start-up questions for it: trusting the folder or its hooks, the full-access warning and the security notes. Any other question of the client still reaches you. The agent is told to ask you only before anything that costs money; that is an instruction to the model, not a technical barrier. A coordinator may ask for full access when it creates an agent, but the agent starts with "Edit in the folder" until you confirm the request in the app; the click checks again that it is still the same agent in the same squad with the same settings.
+Such an agent is meant to work without asking. Before its first start in a folder, Mochi Squad enters that folder as trusted in Codex's configuration (only adding an entry, never changing one you made, and leaving a configuration it finds invalid untouched), and the app itself confirms the clients' start-up questions for it: trusting the folder or its hooks, the full-access warning and the security notes. Any other question of the client still reaches you. The agent is told to ask you only before anything that costs money; that is an instruction to the model, not a technical barrier. A coordinator may ask for full access when it creates an agent, but the agent starts with "Edit in the folder" until you confirm the request in the app. The request names the program, model and plan the agent really runs with, and the click checks again that it is still the same agent in the same squad with the same settings and the same program, model and plan; a switch to another plan drops open requests. Requests wait under *Requests* while the app runs, one per agent and at most 20 (the oldest give way); they are not kept when the app quits.
 
 ## Operating the computer
 
@@ -51,7 +51,7 @@ Codex's computer control stays on only if it is genuine: its program must lie in
 
 ## Rights between agents
 
-An agent with full access or computer use can be addressed on its own initiative only by a colleague who may do the same; what counts is what that colleague's running session may do. This applies to agent post, to mentions in the team chat and to a coordinator's tasks. Otherwise it is reserved for you. Answers to someone who wrote within the last half hour are always possible. An agent receives the team chat's recent lines only from voices that could address it directly; the coordinator receives only your lines. Who wrote a line is decided by the agent's id, not by its name, so renaming an agent or reusing a name moves no lines. Between "Read only" and "Edit in project" there is no barrier; both work in the sandbox.
+An agent with full access or computer use can be addressed on its own initiative only by a colleague who may do the same; what counts is what that colleague's running session may do. This applies to agent post, to mentions in the team chat and to a coordinator's tasks. Otherwise it is reserved for you. An agent that put a question to a colleague may receive one answer to it, within half an hour; that answer uses up the exception. An agent receives the team chat's recent lines only from voices that could address it directly; the coordinator receives only your lines. Who wrote a line is decided by the agent's id, not by its name, so renaming an agent or reusing a name moves no lines. Between "Read only" and "Edit in project" there is no barrier; both work in the sandbox.
 
 These rules lower the risk but do not remove it: an agent with full access reads files in the project that a restricted agent left there.
 
@@ -73,7 +73,16 @@ A skill is a folder with instructions (`SKILL.md`) and sometimes scripts. Whatev
 
 ## Tidying up a conversation
 
-"Summarise and start fresh" sends the text of the agent's latest conversation (the newest messages up to 60,000 characters) to a one-off run of the agent's own client, in an empty temporary folder, without saving a session: Claude Code with no tools, no tool servers and no hooks; Codex in a read-only sandbox with its shell, browser, plugins, hooks and your tool servers switched off (if the list of your tool servers cannot be read, nothing runs). The app notes the session, the conversation and the agent's program and plan when you click, and replaces nothing if any of them moved on while the summary was written. The new session starts with the summary; the old conversation stays readable under "More chats". The summary is as reliable as the model that wrote it.
+"Summarise and start fresh" sends the text of the agent's latest conversation (the newest messages up to 60,000 characters) to a one-off run of the agent's own client, with the plan it is working with right now, in an empty temporary folder, without saving a session: Claude Code with no tools, no tool servers and no hooks; Codex in a read-only sandbox with its shell, browser, plugins, hooks and your tool servers switched off (if the list of your tool servers cannot be read, nothing runs). The app notes the session, the conversation and the agent's program and plan when you click, and replaces nothing if any of them moved on while the summary was written. The conversation reaches the client on its standard input, never as a command line argument that other programs on the Mac could read while it runs. The new session starts with the summary (at most 6,000 characters); the old conversation stays readable under "More chats", but what the summary left out is no longer in the agent's context. The summary is as reliable as the model that wrote it.
+
+## Switching to another plan
+
+*(Next version.)* When an agent's plan reaches its limit, it can go on with another plan of yours (see the README). The plan that takes over writes the summary, so **the newest part of the conversation, up to about 60,000 characters, goes in its original wording to the company of that plan, under that plan's account**. That can be the other provider, and a private account where the chat came from a company one, or the other way round. It is sent once, when the switch happens.
+
+- Switching on its own happens only to another plan of the same program, and only when the program's own usage numbers confirm the limit. A switch to the other program is always asked first, on a card that names the plan, the company and the model and says what is sent. Choose *Wait* if nothing may go to another plan.
+- Every condition is checked again on the click and right before the conversation leaves: the agent, its session, its plan and the target plan (registered, signed in, not full). A plan you removed ends the switches to it, and a session never falls back to the main sign-in silently.
+- Routines always stay on the agent's own plan. Passing knowledge to a colleague is summarised with the plan that wrote the chat.
+- Coming back to its own plan, the chat written meanwhile goes the same way to the agent's own plan.
 
 ## Mochi Memory
 
@@ -85,7 +94,14 @@ What is in memory goes into the briefing of the agents, marked as information an
 
 ## Groups and archive
 
-Agents in the same group get, in their briefing, the last task and message of their group colleagues, marked as information. Text is passed on only from colleagues whose rights, at the time they wrote it, were not above the recipient's; a more powerful colleague's notes do reach weaker members, which the group dialog states. An archived agent cannot be started or reached: waiting messages are dropped, every start and delivery checks the archive again, and its routines are not scheduled and refuse to run. "Delete chats" moves only that agent's own session histories to the Trash; histories another agent still lists stay.
+Agents in the same group get, in their briefing, the last task and message of their group colleagues, marked as information. The rule is the same as for agent post: a note is passed on only if its author could address the recipient directly, judged by the rights the author's session had when it wrote the note (and never more than the author has today).
+
+- **Weaker to stronger: no.** Mia (read only) and Leo (full access) are in one group. Leo's briefing gets nothing of Mia's: a restricted agent that read a hostile web page cannot steer a more powerful one through the group.
+- **Stronger to weaker: yes.** Mia's briefing does get Leo's last task and latest message, shortened to a few hundred characters. Whatever Leo worked on, also with files only full access could read, can show up there and so be read by Mia, and by whatever Mia passes it on to. The group dialog states this. Put agents into one group only if the weaker ones may see what the stronger ones do.
+
+Between "Read only" and "Edit in project" there is no barrier either way.
+
+An archived agent cannot be started or reached: waiting messages are dropped, every start and delivery checks the archive again, and its routines are not scheduled and refuse to run. "Delete chats" moves only that agent's own session histories to the Trash; histories another agent still lists stay.
 
 ## Messengers
 
@@ -94,6 +110,15 @@ Telegram and WhatsApp let you write to the coordinator of one project from your 
 - **Telegram.** You create the bot; its token is kept in your macOS keychain and handed to the helper process through a pipe. The app reads the bot by polling; there is no server and no public address. Only private chats count, and after pairing only the one account you confirmed. Pairing needs a random one-time code that is valid for 15 minutes. Messages from anyone else are dropped.
 - **WhatsApp.** The app links this Mac as a device of your account through the unofficial Baileys library, which is downloaded from the npm registry when you set WhatsApp up (install scripts of packages are not run). It reads and writes one chat only, "Message yourself"; all other chats are discarded before they are decrypted. WhatsApp does not permit unofficial clients and may block a number. The session is stored in the app data, which is locked for sandboxed agents.
 - Whoever has your unlocked phone, or control of your Telegram or WhatsApp account, can give your coordinator tasks, with everything the coordinator is allowed to do. Keep that in mind when you choose the coordinator's access level, and lock your phone.
+
+## iPhone app
+
+*(Next version.)* The iPhone app pairs with one Mac through a QR code and, like a messenger, writes to the coordinator of one squad. In the same Wi-Fi it talks to the Mac directly, elsewhere through your own private iCloud; messages are end-to-end encrypted and no Mochi Squad server is involved. Until the Mac has proved its identity on a direct connection, the phone sends it nothing but its greeting.
+
+- **Receipts are honest.** The Mac confirms a message only once it is saved on its disk; a message it cannot save is neither confirmed nor handled. "Read" appears only when the history of the coordinator's program holds exactly that message. A message handed to a program is never handed on a second time by itself, also not after a restart of the Mac; one the Mac could not pass on is shown as "Not passed on".
+- **Squad-bound.** After pairing, the phone sends nothing until it knows the Mac's squad, and the Mac refuses a message written for another squad, and a message or routine from a current iPhone that names no squad. (Older iPhone versions name none; theirs go to the squad the Mac talks with.)
+- **Lock screen.** Quick answers from a notification exist only for questions whose whole text reached the phone. Folder questions are never answered from the lock screen: the notification shows the full path, and you decide in the app. A question whose start is not visible on the Mac's screen is answered on the Mac only; the Mac refuses an answer from the phone.
+- Whoever has your unlocked iPhone can give your coordinator tasks, as with a messenger.
 
 ## Download and updates
 
