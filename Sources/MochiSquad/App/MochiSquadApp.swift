@@ -123,6 +123,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         state.routines.deliverMissed()
         state.messengers.start()
+        // Which versions of Claude Code and Codex are installed: an agent's chat and the settings offer an update
+        // when one is too old for its model.
+        Task { await ClientUpdater.shared.refresh() }
+        // Started from a disk image, Downloads or a translocated place, updates cannot work: offer the move once.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { AppMover.offerIfNeeded() }
     }
 
     /// Back in the app, for example after signing in to a client or installing a skill there: link what is new.

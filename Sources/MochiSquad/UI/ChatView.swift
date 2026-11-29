@@ -64,6 +64,7 @@ struct AgentChat: View {
                         else { do { try manager.launch(agent, task: entry.text, parentChat: manager.resumableChat(for: agent)) } catch { manager.report(error) {} } }
                     }
                     StandInNotice(agent: agents.agent(agent.id) ?? agent)
+                    OutdatedNotice(agent: agents.agent(agent.id) ?? agent, session: session)
                     if let session {
                         SessionNotice(session: session, name: agent.name,
                                       restart: { manager.retryStart(session) }, openSettings: { nav.showSettings = true })
@@ -267,7 +268,8 @@ struct TranscriptList<Extras: View>: View {
                     }
                     if let issue = transcript.issue { NoticeLine(text: issue) }
                     if transcript.loading && transcript.bubbles.isEmpty { ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.top, 40) }
-                    ForEach(transcript.bubbles) { bubble in
+                    // The client's "too old for this model" error is shown as an update card instead (OutdatedNotice).
+                    ForEach(transcript.bubbles.filter { !OutdatedNotice.isClientError($0) }) { bubble in
                         if let day = bubble.day { NoticeLine(text: day).padding(.top, bubble.gap == 0 ? 0 : 22).padding(.bottom, 4) }
                         BubbleView(bubble: bubble, avatar: bubble.relayedFrom.flatMap { peers[$0] }).equatable()
                             .saveAsRoutine(bubble.kind == .user && bubble.relayedFrom == nil ? bubble.plain : "", agent: routineAgent)
@@ -552,7 +554,7 @@ private struct SessionNotice: View {
                  t("Sign in with your plan in the browser window that just opened.",
                    "Melde dich im Browserfenster, das sich gerade geöffnet hat, mit deinem Abo an."),
                  button: (t("Show sign-in", "Anmeldung zeigen"), { signIn = true }), output: nil)
-        } else if !session.isRunning, session.failed, !(session.usage.historyPath.map(FileManager.default.fileExists(atPath:)) ?? false) {
+        } else if !session.isRunning, session.failed, session.clientError == nil, !(session.usage.historyPath.map(FileManager.default.fileExists(atPath:)) ?? false) {
             let output = session.screenText(lines: 6)
             if Self.programMissing(output) {
                 card("exclamationmark.triangle.fill", t("\(name) could not start", "\(name) konnte nicht starten"),
@@ -598,6 +600,60 @@ private struct SessionNotice: View {
         }
         .padding(18).frame(maxWidth: 560, alignment: .leading)
         .background(Desk.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+}
+
+/// The agent's program is too old for its model: said by the program itself (console or chat) or known from the
+/// table of minimum versions. One card with the update; after it the session starts again.
+private struct OutdatedNotice: View {
+    let agent: Agent
+    let session: AgentSession?
+    @EnvironmentObject private var manager: SessionManager
+    @EnvironmentObject private var agents: AgentStore
+    @EnvironmentObject private var transcript: TranscriptStore
+    @ObservedObject private var updater = ClientUpdater.shared
+
+    var body: some View {
+        if let session { Watched(session: session) { card(error: $0) } } else { card(error: nil) }
+    }
+
+    /// Reads the session's console error as it appears.
+    private struct Watched<Content: View>: View {
+        @ObservedObject var session: AgentSession
+        @ViewBuilder let content: (String?) -> Content
+        var body: some View { content(session.clientError) }
+    }
+
+    @ViewBuilder private func card(error: String?) -> some View {
+        let running = agent.running
+        // Only the newest answer counts: an error that a later answer followed is over.
+        let last = transcript.bubbles.last { $0.kind == .agent }.flatMap { Self.isClientError($0) ? $0.plain : nil }
+        let text = [error, last].compactMap { $0 }.joined(separator: "\n")
+        if let outdated = updater.outdated(running.provider, model: running.model, errorText: text.isEmpty ? nil : text) {
+            ClientUpdateCard(outdated: outdated, models: models(running, outdated: outdated), pickModel: { pick($0) },
+                             restart: { manager.restart(agents.agent(agent.id) ?? agent, afterUpdate: true) })
+        }
+    }
+
+    /// Models the installed version can run, other than the current one.
+    private func models(_ running: Agent, outdated: OutdatedClient) -> [(id: String, label: String)] {
+        guard outdated.provider == running.provider else { return [] }
+        let installed = outdated.installed ?? updater.versions[running.provider]
+        // Without a known version nothing can be promised; the short names are left out, they follow the newest model.
+        guard let installed else { return [] }
+        let supported = ClientCheck.supported(running.provider, installed: installed, account: running.account).filter { $0 != running.model }
+        // Claude's short names follow the newest model, which may need a newer version again: only exact models.
+        return (running.provider == .claude ? supported.filter { $0.hasPrefix("claude-") } : supported)
+            .map { ($0, running.provider.label(for: $0, account: running.account)) }
+    }
+
+    private func pick(_ model: String) {
+        agents.update(agent.id) { $0.model = model }
+        manager.restart(agents.agent(agent.id) ?? agent)
+    }
+
+    static func isClientError(_ bubble: Bubble) -> Bool {
+        bubble.kind == .agent && bubble.plain.contains("newer is required") && ClientCheck.reported(in: bubble.plain, provider: .claude) != nil
     }
 }
 

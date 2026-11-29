@@ -1,0 +1,140 @@
+"""Version check and update of the agent programs (0.3.2): version parsing, the update route per install, and the
+update itself with stand-in binaries. Nothing here runs the real `claude update`, brew or npm.
+"""
+import os
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+
+import launcher  # noqa: E402
+
+
+def stub(folder, name, script):
+    """A small executable that stands in for a client."""
+    path = Path(folder) / name
+    path.write_text("#!/bin/sh\n" + script)
+    path.chmod(path.stat().st_mode | stat.S_IXUSR)
+    return str(path)
+
+
+class VersionTests(unittest.TestCase):
+    def test_versions_of_both_clients_are_read(self):
+        self.assertEqual(launcher.parse_version("2.1.131 (Claude Code)"), "2.1.131")
+        self.assertEqual(launcher.parse_version("codex-cli 0.98.0\n"), "0.98.0")
+        self.assertEqual(launcher.parse_version("codex-cli 0.098.00"), "0.98.0")
+        self.assertEqual(launcher.parse_version("no version here"), "")
+        self.assertEqual(launcher.parse_version(None), "")
+
+    def test_the_stub_binary_reports_its_version(self):
+        with tempfile.TemporaryDirectory() as folder:
+            binary = stub(folder, "claude", 'echo "2.1.131 (Claude Code)"\n')
+            self.assertEqual(launcher.client_version(binary), "2.1.131")
+
+    def test_a_client_that_hangs_or_is_missing_has_no_version(self):
+        with tempfile.TemporaryDirectory() as folder:
+            binary = stub(folder, "claude", "sleep 5\n")
+            self.assertEqual(launcher.client_version(binary, timeout=0.3), "")
+        self.assertEqual(launcher.client_version("/nowhere/claude"), "")
+
+    def test_status_carries_version_and_update_route(self):
+        with tempfile.TemporaryDirectory() as folder:
+            binary = stub(folder, "claude", 'echo "2.1.131 (Claude Code)"\n')
+            with mock.patch.object(launcher.common, "find_client", side_effect=lambda p: binary if p == "claude" else None), \
+                 mock.patch.object(launcher.common, "extra_homes", return_value=[]), \
+                 mock.patch.object(launcher, "login_state", return_value=(True, "")):
+                report = launcher.status()
+        self.assertEqual(report["claude"]["version"], "2.1.131")
+        self.assertEqual(report["claude"]["update"], {"how": "self", "automatic": True, "instruction": "claude update"})
+        self.assertEqual(report["codex"]["version"], "")
+        self.assertFalse(report["codex"]["update"]["automatic"])
+
+
+class UpdatePlanTests(unittest.TestCase):
+    def plan(self, provider, real, writable=True, brew="/opt/homebrew/bin/brew"):
+        return launcher.update_plan(provider, "/some/bin/" + provider, realpath=lambda _: real,
+                                    writable=lambda _: writable, brew=lambda: brew)
+
+    def test_claude_uses_its_own_updater(self):
+        plan = self.plan("claude", "/Users/me/.local/share/claude/versions/2.1.131")
+        self.assertEqual(plan["command"], ["/some/bin/claude", "update"])
+
+    def test_brew_installs_are_updated_with_brew(self):
+        self.assertEqual(self.plan("claude", "/opt/homebrew/Caskroom/claude-code/2.1.131/claude")["command"],
+                         ["/opt/homebrew/bin/brew", "upgrade", "--cask", "claude-code"])
+        self.assertEqual(self.plan("codex", "/opt/homebrew/Cellar/codex/0.98.0/bin/codex")["command"],
+                         ["/opt/homebrew/bin/brew", "upgrade", "codex"])
+        without = self.plan("codex", "/opt/homebrew/Cellar/codex/0.98.0/bin/codex", brew=None)
+        self.assertIsNone(without["command"])
+        self.assertEqual(without["instruction"], "brew upgrade codex")
+
+    def test_the_codex_of_the_chatgpt_app_comes_with_that_app(self):
+        plan = self.plan("codex", "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex")
+        self.assertEqual(plan["how"], "app")
+        self.assertIsNone(plan["command"])
+        self.assertIn("ChatGPT", plan["instruction"])
+
+    def test_npm_only_where_the_user_may_write_never_with_sudo(self):
+        with tempfile.TemporaryDirectory() as folder:
+            npm = stub(folder, "npm", "exit 0\n")
+            real = "/Users/me/.npm-global/lib/node_modules/@openai/codex/bin/codex.js"
+            plan = launcher.update_plan("codex", os.path.join(folder, "codex"), realpath=lambda _: real, writable=lambda _: True)
+            self.assertEqual(plan["command"], [npm, "install", "-g", "@openai/codex@latest"])
+            locked = launcher.update_plan("codex", os.path.join(folder, "codex"), realpath=lambda _: real, writable=lambda _: False)
+        self.assertIsNone(locked["command"])
+        self.assertEqual(locked["instruction"], "npm install -g @openai/codex@latest")
+        for plan in (plan, locked):
+            self.assertNotIn("sudo", " ".join(plan["command"] or []) + plan["instruction"])
+
+    def test_an_unknown_codex_install_gets_an_instruction(self):
+        plan = self.plan("codex", "/Users/me/bin/codex")
+        self.assertEqual((plan["how"], plan["command"]), ("manual", None))
+
+
+class UpdateTests(unittest.TestCase):
+    def test_update_runs_the_stub_updater_without_terminal_and_reports_the_new_version(self):
+        with tempfile.TemporaryDirectory() as folder:
+            marker = Path(folder) / "updated"
+            binary = stub(folder, "claude", f'if [ "$1" = update ]; then touch "{marker}"; echo "Updated"; exit 0; fi\n'
+                                            f'if [ -e "{marker}" ]; then echo "2.1.290 (Claude Code)"; else echo "2.1.131 (Claude Code)"; fi\n')
+            calls = []
+
+            def run(command, **options):
+                calls.append(options)
+                return subprocess.run(command, **options)
+            with mock.patch.object(launcher.common, "find_client", return_value=binary):
+                report = launcher.update("claude", run=run, euid=lambda: 501)
+        self.assertTrue(report["ok"])
+        self.assertEqual((report["before"], report["version"]), ("2.1.131", "2.1.290"))
+        self.assertTrue(calls[0]["start_new_session"])
+        self.assertEqual(calls[0]["stdin"], subprocess.DEVNULL)
+        self.assertNotIn("SUDO_ASKPASS", calls[0]["env"])
+
+    def test_a_failed_update_says_so_and_keeps_the_old_version(self):
+        with tempfile.TemporaryDirectory() as folder:
+            binary = stub(folder, "claude", 'if [ "$1" = update ]; then echo "permission denied" >&2; exit 1; fi\necho "2.1.131"\n')
+            with mock.patch.object(launcher.common, "find_client", return_value=binary):
+                report = launcher.update("claude", euid=lambda: 501)
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["version"], "2.1.131")
+        self.assertIn("permission denied", report["output"])
+
+    def test_never_as_root_and_nothing_runs_for_a_manual_route(self):
+        run = mock.Mock()
+        self.assertFalse(launcher.update("claude", run=run, euid=lambda: 0)["ok"])
+        with tempfile.TemporaryDirectory() as folder:
+            binary = stub(folder, "codex", 'echo "codex-cli 0.98.0"\n')
+            with mock.patch.object(launcher.common, "find_client", return_value=binary):
+                report = launcher.update("codex", run=run, euid=lambda: 501)
+        run.assert_not_called()
+        self.assertTrue(report["manual"])
+        self.assertEqual(report["version"], "0.98.0")
+
+
+if __name__ == "__main__":
+    unittest.main()

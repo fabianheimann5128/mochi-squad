@@ -3,6 +3,7 @@
   launcher.py run <spec.json>    interactive session in the app's terminal (replaces itself with the client)
   launcher.py status             JSON: installed clients and their sign-in state
   launcher.py login <provider>   opens the client's sign-in (confirm the subscription in the browser)
+  launcher.py update <provider>  JSON: updates the client with its own updater (only on the user's click in the app)
 
 The app writes the session description (readable by the user only). Every rule that decides an agent's rights or
 task lives in pure functions and is covered in Tests/.
@@ -753,12 +754,105 @@ def login_state(provider, binary, timeout=20, env=None):
     return bool(info.get("loggedIn")), str(info.get("authMethod") or "")
 
 
+VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)")
+CODEX_NPM = "npm install -g @openai/codex@latest"
+
+
+def parse_version(text):
+    """ "2.1.131 (Claude Code)" or "codex-cli 0.98.0" -> "2.1.131"; "" when there is no version in the text."""
+    found = VERSION.search(text or "")
+    return ".".join(str(int(part)) for part in found.groups()) if found else ""
+
+
+def client_version(binary, timeout=10, env=None):
+    """Version the installed client reports for itself, or "" when it does not answer in time."""
+    try:
+        result = subprocess.run([binary, "--version"], capture_output=True, text=True, timeout=timeout, env=env,
+                                stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return parse_version(result.stdout) or parse_version(result.stderr)
+
+
+def _brew():
+    return next((path for path in ("/opt/homebrew/bin/brew", "/usr/local/bin/brew") if os.access(path, os.X_OK)), None)
+
+
+def update_plan(provider, binary, realpath=os.path.realpath, writable=lambda path: os.access(path, os.W_OK), brew=_brew):
+    """How the client at `binary` is updated: {"how", "command", "instruction"}. `command` is None when the app cannot
+    do it safely as the user (it would need admin rights, or the client belongs to another app); then `instruction`
+    is the one line to follow. The updater of the client's own install route is used, so nothing ends up twice."""
+    real = realpath(binary)
+    name = "claude-code" if provider == "claude" else "codex"
+    if "/Caskroom/" in real or "/Cellar/" in real:
+        cask = "/Caskroom/" in real
+        line = "brew upgrade " + ("--cask " if cask else "") + name
+        tool = brew()
+        return {"how": "brew", "command": [tool, "upgrade", *(["--cask"] if cask else []), name] if tool else None, "instruction": line}
+    if provider == "claude":
+        # Claude Code's own updater knows the native install and an npm install alike.
+        return {"how": "self", "command": [binary, "update"], "instruction": "claude update"}
+    if ".app/Contents/" in real:
+        # The Codex inside the ChatGPT app is updated with that app.
+        return {"how": "app", "command": None,
+                "instruction": t("Update the ChatGPT app: open it and choose ChatGPT › Check for Updates…",
+                                 "Aktualisiere die ChatGPT-App: öffne sie und wähle ChatGPT › Nach Updates suchen …")}
+    marker = "/node_modules/@openai/codex/"
+    if marker in real:
+        modules = real.split(marker)[0]
+        npm = os.path.join(os.path.dirname(binary), "npm")
+        if writable(modules) and os.access(npm, os.X_OK):
+            return {"how": "npm", "command": [npm, "install", "-g", "@openai/codex@latest"], "instruction": CODEX_NPM}
+        # A global npm folder owned by root would need sudo, which the app never uses.
+        return {"how": "npm", "command": None, "instruction": CODEX_NPM}
+    return {"how": "manual", "command": None, "instruction": CODEX_NPM}
+
+
+def update(provider, run=subprocess.run, euid=os.geteuid):
+    """Runs the client's own updater as the user: no sudo, no terminal to ask for a password, outside every agent
+    sandbox (the app calls this itself, only after the user clicked). Always a JSON report, also when it fails."""
+    report = {"ok": False, "before": "", "version": "", "output": "", "how": "", "instruction": ""}
+    if euid() == 0:
+        report["output"] = t("Mochi Squad does not update programs as root.", "Mochi Squad aktualisiert Programme nicht als root.")
+        return report
+    binary = common.find_client(provider)
+    if not binary:
+        report["output"] = t("The program is not installed on this Mac.", "Das Programm ist auf diesem Mac nicht installiert.")
+        return report
+    env = common.client_path_env(common.clean_child_env())
+    for name in ("SUDO_ASKPASS", "SSH_ASKPASS"):
+        env.pop(name, None)
+    env.update(NONINTERACTIVE="1", HOMEBREW_NO_ENV_HINTS="1")
+    report["before"] = report["version"] = client_version(binary, env=env)
+    plan = update_plan(provider, binary)
+    report["how"], report["instruction"] = plan["how"], plan["instruction"]
+    if not plan["command"]:
+        report["manual"] = True
+        return report
+    try:
+        # A new session without a terminal: nothing in the update can stop and wait for a password.
+        result = run(plan["command"], capture_output=True, text=True, timeout=900, env=env, stdin=subprocess.DEVNULL,
+                     start_new_session=True)
+        output, code = (result.stdout or "") + (result.stderr or ""), result.returncode
+    except subprocess.TimeoutExpired:
+        output, code = t("The update took too long and was stopped.", "Das Update hat zu lange gedauert und wurde abgebrochen."), 1
+    except OSError as error:
+        output, code = str(error), 1
+    report["output"] = output.strip()[-2000:]
+    report["version"] = client_version(common.find_client(provider) or binary, env=env) or report["before"]
+    report["ok"] = code == 0
+    return report
+
+
 def status():
     report = {}
     for provider in common.PROVIDERS:
         binary = common.find_client(provider)
         logged_in, detail = login_state(provider, binary) if binary else (False, "")
-        report[provider] = {"installed": bool(binary), "path": binary or "", "loggedIn": logged_in, "detail": detail}
+        plan = update_plan(provider, binary) if binary else {"how": "", "command": None, "instruction": ""}
+        report[provider] = {"installed": bool(binary), "path": binary or "", "loggedIn": logged_in, "detail": detail,
+                            "version": client_version(binary) if binary else "",
+                            "update": {"how": plan["how"], "automatic": bool(plan["command"]), "instruction": plan["instruction"]}}
     # Extra plans: one sign-in state per folder, by program and id ("codex:work", like the usage numbers). Older data
     # may hold a Claude and a ChatGPT plan with the same id; "accounts" (by id alone) stays for older app versions.
     plans, accounts = {}, {}
@@ -876,6 +970,8 @@ def main(argv):
         print(json.dumps(status()))
     elif len(argv) in (2, 3) and argv[0] == "login" and argv[1] in common.PROVIDERS:
         login(*argv[1:])
+    elif len(argv) == 2 and argv[0] == "update" and argv[1] in common.PROVIDERS:
+        print(json.dumps(update(argv[1])))
     elif len(argv) == 2 and argv[0] == "run":
         run(argv[1])
     else:

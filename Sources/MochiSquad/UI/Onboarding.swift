@@ -4,7 +4,21 @@ import SwiftUI
 
 /// State of the agent programs (from launcher.py status).
 struct ClientStatus: Decodable {
-    struct Entry: Decodable { let installed, loggedIn: Bool; let path, detail: String }
+    struct Entry: Decodable {
+        let installed, loggedIn: Bool
+        let path, detail: String
+        /// "2.1.131"; empty when the client did not say (older helpers leave it out).
+        var version: String? = nil
+        /// How the client is updated (launcher.update_plan).
+        var update: UpdateRoute? = nil
+        var clientVersion: ClientVersion? { version.flatMap(ClientVersion.init) }
+    }
+    struct UpdateRoute: Decodable, Equatable {
+        let how: String
+        /// The app can run the update itself; otherwise `instruction` is the one line to follow.
+        let automatic: Bool
+        let instruction: String
+    }
     let claude: Entry
     let codex: Entry
     /// Sign-in state of extra plans by id alone (older helpers); two programs' plans with the same id share one entry.
@@ -18,16 +32,36 @@ struct ClientStatus: Decodable {
         return accounts?[account] == true
     }
     var allReady: Bool { claude.loggedIn && codex.loggedIn }
-    static func load() async -> ClientStatus? { try? await PythonTool.run("launcher", ["status"], as: ClientStatus.self) }
+    static func load() async -> ClientStatus? {
+        let status = try? await PythonTool.run("launcher", ["status"], as: ClientStatus.self)
+        // Every look also tells the update card which versions are installed now.
+        if let status { await MainActor.run { ClientUpdater.shared.absorb(status) } }
+        return status
+    }
 }
 
 /// Row for an agent program: status, sign-in with the own subscription, or install guide.
 struct ClientRow: View {
     let provider: Provider
     let entry: ClientStatus.Entry?
+    /// Models the program has to run (the user's agents, or the default for a first agent): an update is offered
+    /// here when the installed version is too old for one of them.
+    var models: [String] = []
+    /// After a good update.
+    var updated: () -> Void = {}
     let login: () -> Void
+    @ObservedObject private var updater = ClientUpdater.shared
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            row
+            if let entry, entry.installed, let outdated = ClientCheck.needed(provider, models: models, installed: updater.versions[provider] ?? entry.clientVersion) {
+                ClientUpdateCard(outdated: outdated, restart: updated, compact: true)
+            }
+        }
+    }
+
+    private var row: some View {
         HStack(spacing: 12) {
             Image(systemName: entry?.loggedIn == true ? "checkmark.circle.fill" : entry?.installed == true ? "person.crop.circle.badge.exclamationmark" : "circle.dashed")
                 .font(.system(size: 18)).foregroundStyle(entry?.loggedIn == true ? Desk.success : Desk.faint)
@@ -52,7 +86,8 @@ struct ClientRow: View {
         guard let entry else { return t("checking …", "wird geprüft …") }
         if !entry.installed { return t("not installed", "nicht installiert") }
         let plan = provider == .claude ? "Claude" : "ChatGPT"
-        return entry.loggedIn ? t("signed in", "angemeldet") : t("installed · sign in with your \(plan) plan", "installiert · mit deinem \(plan)-Abo anmelden")
+        let version = (updater.versions[provider] ?? entry.clientVersion).map { " · \($0)" } ?? ""
+        return (entry.loggedIn ? t("signed in", "angemeldet") : t("installed · sign in with your \(plan) plan", "installiert · mit deinem \(plan)-Abo anmelden")) + version
     }
 }
 
@@ -228,7 +263,8 @@ struct Onboarding: View {
                   t("Mochi Squad uses Claude Code and Codex with your existing Claude or ChatGPT subscription.\n\nOne of the two is enough; every agent, the coordinator included, can run on either.",
                     "Mochi Squad nutzt Claude Code und Codex mit deinem bestehenden Claude- oder ChatGPT-Abo.\n\nEines von beiden genügt; jeder Agent, auch der Koordinator, kann mit beiden laufen."))
             ForEach(Provider.allCases) { provider in
-                ClientRow(provider: provider, entry: status?.entry(provider)) { login = provider }
+                // The first agent gets the default model: offer the update before it starts.
+                ClientRow(provider: provider, entry: status?.entry(provider), models: provider == .claude ? [ClaudeModels.standard] : []) { login = provider }
             }
             if status.map({ !$0.claude.installed && $0.codex.installed }) == true {
                 note(t("Claude Code is not installed, so your coordinator will run with Codex.", "Claude Code ist nicht installiert, dein Koordinator läuft deshalb mit Codex."), Desk.dim)
@@ -400,7 +436,8 @@ struct SettingsView: View {
             Rectangle().fill(Desk.rule).frame(height: 1)
             Text(t("Agent programs", "Agent-Programme")).font(.system(size: 13, weight: .semibold)).foregroundStyle(Desk.dim)
             ForEach(Provider.allCases) { provider in
-                ClientRow(provider: provider, entry: status?.entry(provider)) { login = provider }
+                ClientRow(provider: provider, entry: status?.entry(provider), models: agentModels(provider),
+                          updated: { manager.restartAfterUpdate(provider) }) { login = provider }
             }
             Text(t("You sign in inside the respective program with your subscription. Mochi Squad stores no credentials.",
                    "Angemeldet wird im jeweiligen Programm mit deinem Abo. Mochi Squad speichert keine Zugangsdaten."))
@@ -443,6 +480,12 @@ struct SettingsView: View {
             Text(t("The sign-in and all chat histories of this plan are deleted from this Mac. Agents that use it then work with the main plan.",
                    "Die Anmeldung und alle Chat-Verläufe dieses Abos werden von diesem Mac gelöscht. Agenten, die es nutzen, arbeiten danach mit dem Haupt-Abo."))
         }
+    }
+
+    /// The models the program runs for the user's agents (stand-ins included), or the default when it has none yet.
+    private func agentModels(_ provider: Provider) -> [String] {
+        let models = agents.agents.filter { $0.archived != true }.map(\.running).filter { $0.provider == provider }.map(\.model)
+        return models.isEmpty && provider == .claude ? [ClaudeModels.standard] : models
     }
 
     /// Extra ChatGPT subscriptions: each with its own sign-in, selectable per agent.

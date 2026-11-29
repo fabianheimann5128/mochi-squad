@@ -216,13 +216,23 @@ import Foundation
 
     /// Restarts an agent's session so that a changed model or changed rights apply at once. Claude agents continue
     /// in the same chat. Messages that were waiting for the old session go to the new one.
-    func restart(_ agent: Agent) {
+    func restart(_ agent: Agent, afterUpdate: Bool = false) {
         if let live = liveSession(for: agent.id) { close(live, keepWaiting: true) }
         // Only Claude agents continue their chat; Codex begins a new one.
         let next = (agents.agent(agent.id) ?? agent).running
-        let task = RelayedMessage.postPrefix + AppPaths.appName + ": Your settings were just changed (model \(next.model), access \(next.access.rawValue)). Confirm that briefly in one sentence"
+        let what = afterUpdate ? "\(next.provider.title) was just updated, so the last request may not have reached you"
+                               : "Your settings were just changed (model \(next.model), access \(next.access.rawValue))"
+        let task = RelayedMessage.postPrefix + AppPaths.appName + ": " + what + ". Confirm that briefly in one sentence"
             + (next.provider == .claude ? " and then carry on where we were." : ".")
-        do { try launch(agent, task: task, parentChat: resumableChat(for: agent)) } catch { report(error) { [weak self] in self?.restart(agent) } }
+        do { try launch(agent, task: task, parentChat: resumableChat(for: agent)) } catch { report(error) { [weak self] in self?.restart(agent, afterUpdate: afterUpdate) } }
+    }
+
+    /// After an update of a program: every agent whose latest session hit the "too old" error starts again.
+    func restartAfterUpdate(_ provider: Provider) {
+        let stuck = Set(sessions.filter { $0.provider == provider && $0.clientError != nil }.map(\.agentID))
+        for id in stuck where latestSession(for: id)?.clientError != nil {
+            if let agent = agents.agent(id) { restart(agent, afterUpdate: true) }
+        }
     }
 
     /// A session that ended at its start, tried again with the very task it was started with (not a settings note).

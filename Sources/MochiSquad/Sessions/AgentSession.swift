@@ -87,6 +87,8 @@ enum LaunchError: LocalizedError {
     let signature: String
     /// The launcher waits in the console for a sign-in to the client.
     @Published private(set) var needsLogin = false
+    /// The console lines in which the client said it is too old for its model (see ClientCheck.reported).
+    @Published private(set) var clientError: String?
     let project: URL
     let provider: Provider
     let task: String
@@ -254,7 +256,17 @@ enum LaunchError: LocalizedError {
         // While no history exists yet, the launcher may be waiting at the sign-in (see launcher.LOGIN_NOTICE).
         let login = isRunning && usage.historyPath == nil && screenText().contains("MOCHI-SIGN-IN")
         if login != needsLogin { needsLogin = login }
+        if isRunning { noteClientError() }
         collectPost()
+    }
+
+    /// Keeps the client's "too old for this model" error, which the chat shows as an update card instead.
+    private func noteClientError() {
+        let screen = screenText(lines: 16)
+        let lower = screen.lowercased()
+        guard lower.contains("newer is required") || lower.contains("permission profiles") || lower.contains("rechteprofile"),
+              ClientCheck.reported(in: screen, provider: provider) != nil, screen != clientError else { return }
+        clientError = screen
     }
 
     /// Both clients show "esc to interrupt" in their status line for as long as a turn is running.
@@ -327,11 +339,13 @@ enum LaunchError: LocalizedError {
         prompt = nil
         endedAt = Date()
         failed = exitCode != 0
+        noteClientError()
         status = exitCode == 0 ? t("Finished", "Beendet") : t("Interrupted", "Unterbrochen")
         // The client writes its last lines shortly after the end; clean up after that.
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(2.5))
             self?.tick()
+            self?.noteClientError()
             self?.stopObserving()
         }
     }
