@@ -81,6 +81,26 @@ class PromptTests(unittest.TestCase):
         self.assertIn("coordinator", prompt)
         self.assertIn("scheduled routine", prompt)
 
+    def test_interactive_sessions_confirm_tasks_and_report_progress(self):
+        prompt = launcher.build_prompt(make_spec(self.dir.name))
+        briefing = prompt.split(common.TASK_MARK)[0]
+        self.assertIn("first reply with one short sentence that confirms what you will do next", briefing)
+        self.assertIn("one-line status update", briefing)
+        self.assertIn("do not narrate every tool call", briefing)
+        self.assertIn("Write them in Alex's language", briefing)
+        # Posts of other agents and the app's own cues get no acknowledgement.
+        self.assertIn("\"Message from \"", briefing)
+        self.assertIn("\"Mochi Squad · \"", briefing)
+        coordinator = launcher.build_prompt(make_spec(self.dir.name, isCoordinator=True, job=""))
+        self.assertIn("first reply with one short sentence", coordinator)
+
+    def test_routines_stay_quiet(self):
+        spec = make_spec(self.dir.name)
+        spec["unattended"] = True
+        prompt = launcher.build_prompt(spec)
+        self.assertNotIn("first reply with one short sentence", prompt)
+        self.assertNotIn("status update", prompt)
+
     def test_post_instructions_only_with_post_tool(self):
         spec = make_spec(self.dir.name)
         self.assertNotIn(" list`", launcher.build_prompt(spec))

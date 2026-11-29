@@ -58,6 +58,16 @@ CHAT_STYLE = ("Your answers appear in Mochi Squad as chat messages. Write the wa
               "its whole path, unless the path matters. Long content belongs in a file: mention only the file name in the chat.")
 
 
+def progress_note(owner):
+    """Interactive sessions only: the user sees at once that the task arrived, and hears from the agent during long work.
+    Routines stay quiet, and posts of other agents or cues of the app get no such reply."""
+    return (f"When {owner} gives you a new task, first reply with one short sentence that confirms what you will do next "
+            "(for example that you are starting the research and will report back), then work. On a task that takes longer "
+            "than a few minutes, post a one-line status update at each major step or every few minutes. Keep updates short "
+            f"and do not narrate every tool call. Write them in {owner}'s language. This does not apply to messages that "
+            "start with \"Message from \" or \"Mochi Squad · \", nor to questions you can answer right away.")
+
+
 class SpecError(ValueError):
     pass
 
@@ -323,6 +333,8 @@ def build_prompt(spec):
     if spec["unattended"]:
         parts.append(f"This is a scheduled routine; {owner} is not at the computer. Do not ask questions, work on your own "
                      "and save results as a file in the project.")
+    else:
+        parts.append(progress_note(owner))
     parts.append(CHAT_STYLE)
     return "\n".join(parts) + common.TASK_MARK + str(spec["task"]).strip()
 
