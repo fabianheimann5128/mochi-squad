@@ -73,7 +73,7 @@ struct TeamChat: View {
                     TextField(t("Message the squad, @name brings in an agent", "Nachricht an den Squad, @Name holt einen Agenten dazu"), text: $draft, axis: .vertical)
                         .textFieldStyle(.plain).lineLimit(1...6).font(.system(size: 15)).focused($focused).onSubmit(send)
                         .padding(.vertical, 8).frame(minHeight: 34)
-                    MicControl(draft: $draft)
+                    MicControl(draft: $draft, project: project.path)
                     Button(action: send) { SendGlyph() }.buttonStyle(.press).keyboardShortcut(.return, modifiers: .command)
                         .accessibilityLabel(t("Send", "Senden"))
                         .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

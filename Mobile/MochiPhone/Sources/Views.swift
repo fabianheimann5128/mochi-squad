@@ -431,7 +431,7 @@ struct ChatScreen: View {
                     holding = true; locked = false; holdHint = false; pressedAt = Date()
                     typing = false
                     UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                    voice.start({ if !store.send($0) { draft = $0 } }, interrupted: { draft = $0 }, held: true)
+                    voice.start({ if !store.send($0) { draft = $0 } }, interrupted: { draft = $0 }, held: true, team: store.team)
                 }
                 guard !locked else { return }
                 drag = value.translation
@@ -466,7 +466,7 @@ struct ChatScreen: View {
         .accessibilityLabel(voice.listening ? t("Stop and send", "Stoppen und senden") : t("Talk", "Sprechen"))
         .accessibilityAddTraits(.isButton)
         .accessibilityAction {
-            if voice.listening { voice.release() } else { voice.start({ if !store.send($0) { draft = $0 } }, interrupted: { draft = $0 }, held: true) }
+            if voice.listening { voice.release() } else { voice.start({ if !store.send($0) { draft = $0 } }, interrupted: { draft = $0 }, held: true, team: store.team) }
         }
         .accessibilityAction(named: t("Discard recording", "Aufnahme verwerfen")) { if voice.listening { voice.cancel() } }
     }

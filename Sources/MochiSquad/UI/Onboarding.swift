@@ -385,6 +385,12 @@ struct SettingsView: View {
                 PillPicker(selection: Binding(get: { settings.language }, set: { chosen in apply(); settings.value.language = chosen }),
                            options: Language.allCases.map { ($0, $0.title) }).frame(maxWidth: .infinity, alignment: .leading)
             }
+            // The language spoken into the microphone, independent of the interface (dictating German with an English interface, say).
+            line(t("Dictation", "Diktat")) {
+                PillPicker(selection: Binding(get: { settings.value.dictation ?? "" }, set: { chosen in apply(); settings.value.dictation = chosen.isEmpty ? nil : chosen }),
+                           options: [("", t("Like the interface", "Wie die Oberfläche")), ("de", "Deutsch"), ("en", "English")])
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             line(t("Tour", "Tour")) {
                 Button(t("Show the tour again", "Tour noch einmal zeigen")) {
                     apply(); dismiss()

@@ -2,6 +2,100 @@ import AVFoundation
 import Speech
 import SwiftUI
 
+/// What dictation writes into the input field, kept apart in two parts so nothing is ever written twice:
+/// `committed` is the text that was in the field when dictation began plus every finished segment, appended exactly
+/// once; `live` is the segment still being recognised, and each new result replaces it as a whole.
+struct DictationText: Equatable {
+    private(set) var committed: String
+    private(set) var live = ""
+    /// The user changed the field while a segment of the speech analyzer was still open: what it says about that
+    /// stretch is already in the field, so its remaining results are skipped up to its final one.
+    private(set) var skipping = false
+
+    init(_ field: String) { committed = field.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var text: String { SpeechInput.join(committed, live) }
+
+    /// A provisional result of the current segment: it replaces the previous one.
+    mutating func volatile(_ spoken: String) {
+        guard !skipping else { return }
+        live = spoken.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// The finished text of the current segment: it takes the live part's place and is kept from now on.
+    mutating func final(_ spoken: String) {
+        if skipping { skipping = false; live = ""; return }
+        committed = SpeechInput.join(committed, spoken.trimmingCharacters(in: .whitespacesAndNewlines))
+        live = ""
+    }
+
+    /// The segment ended without a final result (an error, a restart): what it heard so far is kept.
+    mutating func keepLive() {
+        committed = SpeechInput.join(committed, live)
+        live = ""
+    }
+
+    /// The older recogniser sometimes starts over inside a segment and from then on reports only what came after:
+    /// what it had heard is kept, and the new start becomes the live part.
+    mutating func legacy(_ spoken: String) {
+        if SpeechInput.startedOver(previous: live, latest: spoken) { keepLive() }
+        volatile(spoken)
+    }
+
+    /// The user typed in the field. `restart`: the recogniser begins a fresh segment, so nothing of the old one comes
+    /// again. Otherwise (speech analyzer) the live words stay live if the user only changed what was before them.
+    mutating func edited(_ field: String, restart: Bool) {
+        let trimmed = field.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !restart, !live.isEmpty, trimmed.hasSuffix(live) {
+            committed = String(trimmed.dropLast(live.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+            return
+        }
+        skipping = !restart && !live.isEmpty
+        committed = trimmed
+        live = ""
+    }
+}
+
+/// Which recogniser dictation uses, and in which language.
+enum DictationSetup {
+    enum Engine: Equatable {
+        /// macOS 26 and later: SpeechAnalyzer with SpeechTranscriber, Apple's newer on-device model for long speech.
+        case analyzer
+        /// Older systems, or a language the analyzer does not offer: SFSpeechRecognizer.
+        case legacy
+    }
+
+    static func engine(analyzerOS: Bool, analyzerAvailable: Bool, languageSupported: Bool) -> Engine {
+        analyzerOS && analyzerAvailable && languageSupported ? .analyzer : .legacy
+    }
+
+    /// The language the user speaks: chosen in the settings ("de", "en"), or else the interface language.
+    static func locale(_ choice: String?, interface: Language) -> Locale {
+        switch choice {
+        case "de": return Language.de.locale
+        case "en": return Language.en.locale
+        default: return interface.locale
+        }
+    }
+
+    /// Words the recogniser should expect: the squad's agents, the squads, the coordinator and the app's own terms.
+    /// Names come first; the list is short because recognisers weigh a few strong hints better than many.
+    static let fixedTerms = ["Mochi", "Mochi Squad", "Squad", "Claude", "Claude Code", "Codex", "ChatGPT", "Obsidian", "Telegram", "WhatsApp"]
+
+    static func vocabulary(agents: [Agent], project: String?, squads: [String], coordinator: String) -> [String] {
+        let own = agents.filter { $0.archived != true && (project == nil || $0.project == project) }.map(\.name)
+        let lead = coordinator.trimmingCharacters(in: .whitespaces)
+        let folders = squads.map { URL(fileURLWithPath: $0).lastPathComponent }
+        var seen = Set<String>(), result = [String]()
+        for term in own + [lead] + folders + fixedTerms {
+            let clean = term.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !clean.isEmpty, clean.count <= 60, seen.insert(clean.lowercased()).inserted else { continue }
+            result.append(clean)
+        }
+        return Array(result.prefix(100))
+    }
+}
+
 /// Speech input: records through the microphone, writes the recognised words into the input field as they come
 /// and provides the level for the display.
 @MainActor final class SpeechInput: ObservableObject {
@@ -10,29 +104,34 @@ import SwiftUI
     /// Latest levels from 0 to 1, the newest last.
     @Published private(set) var levels = [CGFloat](repeating: 0, count: SpeechInput.bars)
     @Published var issue: String?
+    /// One line while something takes a moment before recording starts (the language model is downloaded once).
+    @Published private(set) var note: String?
 
     /// Passes the audio on to the recognition in progress; the tap runs on an audio thread.
     private final class Feed: @unchecked Sendable {
         private let lock = NSLock()
         private var request: SFSpeechAudioBufferRecognitionRequest?
-        func set(_ next: SFSpeechAudioBufferRecognitionRequest?) { lock.lock(); request = next; lock.unlock() }
-        func append(_ buffer: AVAudioPCMBuffer) { lock.lock(); request?.append(buffer); lock.unlock() }
-        func end() { lock.lock(); request?.endAudio(); request = nil; lock.unlock() }
+        private var sink: ((AVAudioPCMBuffer) -> Void)?
+        func set(_ next: SFSpeechAudioBufferRecognitionRequest?) { lock.lock(); request = next; sink = nil; lock.unlock() }
+        func set(sink next: ((AVAudioPCMBuffer) -> Void)?) { lock.lock(); sink = next; request = nil; lock.unlock() }
+        func append(_ buffer: AVAudioPCMBuffer) { lock.lock(); request?.append(buffer); sink?(buffer); lock.unlock() }
+        func end() { lock.lock(); request?.endAudio(); request = nil; sink = nil; lock.unlock() }
     }
 
     private let engine = AVAudioEngine()
     private let feed = Feed()
     private var recognizer: SFSpeechRecognizer?
     private var task: SFSpeechRecognitionTask?
+    /// The speech analyzer's run (macOS 26 and later), ended by stop().
+    private var modern: (any DictationRun)?
+    private var hints = [String]()
     /// Counts recordings and segments: results of older segments are discarded.
     private var round = 0
-    /// Text that was already in the field before the current segment.
-    private var committed = ""
+    /// Recording or getting ready to: a second start meanwhile does nothing.
+    private var starting = false
+    private var dictation = DictationText("")
     /// What the recognition wrote into the field last; if the field differs, the user typed.
     private var written = ""
-    /// The latest result of the current segment, and where in the audio it begins.
-    private var heard = ""
-    private var heardStart: TimeInterval?
     private var peak: CGFloat = 0
     private var lastLevel = Date.distantPast
 
@@ -40,14 +139,15 @@ import SwiftUI
     /// (after the user left the chat or the app) cannot switch the microphone on.
     private var wanted: UUID?
 
-    func toggle(text: Binding<String>) {
-        if listening || wanted != nil { stop() } else { start(text) }
+    func toggle(text: Binding<String>, locale: Locale, vocabulary: [String]) {
+        if listening || starting || wanted != nil { stop() } else { start(text, locale: locale, vocabulary: vocabulary) }
     }
 
-    private func start(_ text: Binding<String>) {
+    private func start(_ text: Binding<String>, locale: Locale, vocabulary: [String]) {
         issue = nil
         let request = UUID()
         wanted = request
+        hints = vocabulary
         SFSpeechRecognizer.requestAuthorization { status in
             AVCaptureDevice.requestAccess(for: .audio) { granted in
                 Task { @MainActor in
@@ -60,24 +160,60 @@ import SwiftUI
                     }
                     // Recording starts only in front of the user's eyes.
                     guard NSApp.isActive, !NSApp.isHidden else { return }
-                    self.begin(text)
+                    await self.begin(text, locale: locale)
                 }
             }
         }
     }
 
-    private func begin(_ text: Binding<String>) {
-        guard !listening else { return }
-        // Dictation follows the interface language; if that is not offered, the system's language.
-        guard let recognizer = SFSpeechRecognizer(locale: L10n.language.locale) ?? SFSpeechRecognizer(), recognizer.isAvailable else {
+    private func begin(_ text: Binding<String>, locale: Locale) async {
+        guard !listening, !starting else { return }
+        starting = true
+        defer { starting = false }
+        round += 1
+        let current = round
+        #if compiler(>=6.2)
+        if #available(macOS 26, *), let run = await AnalyzerRun.prepare(locale: locale, hints: hints, note: { [weak self] in self?.note = $0 }) {
+            note = nil
+            // Stopped while the model was prepared.
+            guard round == current else { return }
+            dictation = DictationText(text.wrappedValue)
+            written = text.wrappedValue
+            guard startEngine() else { run.cancel(); return }
+            modern = run
+            feed.set(sink: run.feed)
+            listening = true
+            run.results { [weak self] spoken, final in
+                guard let self, self.round == current, self.listening else { return }
+                if text.wrappedValue != self.written { self.dictation.edited(text.wrappedValue, restart: false) }
+                if final { self.dictation.final(spoken) } else { self.dictation.volatile(spoken) }
+                self.write(into: text)
+            } failed: { [weak self] in
+                guard let self, self.round == current else { return }
+                self.stop()
+            }
+            return
+        }
+        #endif
+        note = nil
+        guard round == current else { return }
+        // The language the user speaks; if the Mac does not offer it, the system's language.
+        guard let recognizer = SFSpeechRecognizer(locale: locale) ?? SFSpeechRecognizer(), recognizer.isAvailable else {
             issue = t("Speech recognition is not available right now.", "Die Spracherkennung ist gerade nicht verfügbar.")
             return
         }
-        let input = engine.inputNode, format = input.outputFormat(forBus: 0)
-        guard format.sampleRate > 0 else { issue = t("No microphone was found.", "Es wurde kein Mikrofon gefunden."); return }
         self.recognizer = recognizer
-        committed = text.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        dictation = DictationText(text.wrappedValue)
         written = text.wrappedValue
+        guard startEngine() else { return }
+        listening = true
+        recognize(into: text)
+    }
+
+    /// Microphone on; its audio goes to whatever the feed is set to.
+    private func startEngine() -> Bool {
+        let input = engine.inputNode, format = input.outputFormat(forBus: 0)
+        guard format.sampleRate > 0 else { issue = t("No microphone was found.", "Es wurde kein Mikrofon gefunden."); return false }
         input.removeTap(onBus: 0)
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self, feed] buffer, _ in
             feed.append(buffer)
@@ -87,60 +223,63 @@ import SwiftUI
         do {
             engine.prepare()
             try engine.start()
+            return true
         } catch {
             issue = t("The microphone could not be started.", "Das Mikrofon ließ sich nicht starten.")
             input.removeTap(onBus: 0)
-            return
+            return false
         }
-        listening = true
-        recognize(into: text)
     }
 
-    /// Starts a recognition segment. After a pause in speech the recognition completes it; then the next begins
-    /// without interrupting the recording.
+    private func write(into text: Binding<String>) {
+        let joined = dictation.text
+        if text.wrappedValue != joined { text.wrappedValue = joined }
+        written = text.wrappedValue
+    }
+
+    /// Starts a segment of the older recogniser. After a pause in speech the recognition completes it; then the next
+    /// begins without interrupting the recording.
     private func recognize(into text: Binding<String>) {
         guard listening, let recognizer else { return }
         round += 1
         let current = round
-        heard = ""
-        heardStart = nil
         task?.cancel()
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
-        // Where possible, recognition stays on the Mac.
-        if recognizer.supportsOnDeviceRecognition { request.requiresOnDeviceRecognition = true }
+        request.addsPunctuation = true
+        request.contextualStrings = hints
+        // Not forced onto the device: the older on-device model recognises much worse. macOS decides, within the
+        // user's system settings, whether Apple's servers help (see SECURITY.md, Dictation).
+        request.requiresOnDeviceRecognition = false
         feed.set(request)
         task = recognizer.recognitionTask(with: request) { [weak self] result, error in
             let spoken = result?.bestTranscription.formattedString ?? ""
-            let start = result?.bestTranscription.segments.first?.timestamp
             let final = result?.isFinal == true, failed = error != nil
             Task { @MainActor in
                 guard let self, self.round == current else { return }
-                // If the user typed in between, their text is the basis for everything that follows.
-                // The current segment is then already in the field; a fresh segment delivers only what is new.
+                // If the user typed in between, their text is the basis for everything that follows. The current
+                // segment is then already in the field; a fresh segment delivers only what is new.
                 if text.wrappedValue != self.written {
-                    self.committed = text.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                    self.dictation.edited(text.wrappedValue, restart: true)
                     self.written = text.wrappedValue
                     self.recognize(into: text)
                     return
                 }
-                // During a long stretch of speech the recognition may start over inside the same segment and from
-                // then on report only what came after. What it had heard so far is kept, not overwritten.
-                if Self.startedOver(previous: self.heard, latest: spoken, previousStart: self.heardStart, latestStart: start) {
-                    self.committed = Self.join(self.committed, self.heard)
-                }
-                if !spoken.isEmpty { self.heard = spoken; self.heardStart = start }
-                let joined = Self.join(self.committed, self.heard)
-                if !self.heard.isEmpty, text.wrappedValue != joined { text.wrappedValue = joined }
-                self.written = text.wrappedValue
                 if final {
-                    self.committed = joined
+                    self.dictation.final(spoken)
+                    self.write(into: text)
                     self.recognize(into: text)
                 } else if failed {
                     // A segment ends with an error after a long time (or a short network hiccup). The text is kept;
                     // recording goes on with a new segment, unless this one never heard anything.
-                    self.committed = joined
-                    if self.heard.isEmpty { self.stop() } else { self.recognize(into: text) }
+                    let heardNothing = self.dictation.live.isEmpty && spoken.isEmpty
+                    if !spoken.isEmpty { self.dictation.legacy(spoken) }
+                    self.dictation.keepLive()
+                    self.write(into: text)
+                    if heardNothing { self.stop() } else { self.recognize(into: text) }
+                } else if !spoken.isEmpty {
+                    self.dictation.legacy(spoken)
+                    self.write(into: text)
                 }
             }
         }
@@ -150,14 +289,17 @@ import SwiftUI
     /// later results of the recognition are no longer taken over.
     func stop() {
         wanted = nil
+        round += 1
+        note = nil
         guard listening else { return }
         listening = false
-        round += 1
         engine.stop()
         engine.inputNode.removeTap(onBus: 0)
         feed.end()
         task?.cancel()
         task = nil
+        modern?.cancel()
+        modern = nil
         peak = 0
         levels = [CGFloat](repeating: 0, count: Self.bars)
     }
@@ -173,20 +315,18 @@ import SwiftUI
         peak = 0
     }
 
-    /// True if `latest` is not a revision of `previous` but the start of a new stretch of speech. The recogniser
-    /// tells where in the audio a result begins: a later start means new speech, a revision starts at the same place.
-    /// Without usable times only a different beginning counts, never a shorter or longer text.
-    nonisolated static func startedOver(previous: String, latest: String, previousStart: TimeInterval? = nil, latestStart: TimeInterval? = nil) -> Bool {
+    /// True if `latest` is not a revision of `previous` but the start of a new stretch of speech.
+    ///
+    /// Only the words count. The recogniser's times used to decide this too, but partial results carry no times (zero)
+    /// and the final one does: every final result then looked like new speech, and the segment was written twice
+    /// ("Diktat doppelt", 29 November 2026). A corrected word at the start is no sign of new speech either: only a
+    /// longer stretch followed by a beginning that has nothing in common with it counts.
+    nonisolated static func startedOver(previous: String, latest: String) -> Bool {
         func words(_ text: String) -> [String] {
             text.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
         }
         let before = words(previous), now = words(latest)
-        guard !before.isEmpty, !now.isEmpty else { return false }
-        // Both positions known, zero included: the same place is a revision, a clearly later one new speech.
-        if let a = previousStart, let b = latestStart { return b - a > 0.5 }
-        // Without times a corrected word at the start is no sign of new speech: only a longer stretch followed by
-        // a beginning that has nothing in common with it counts.
-        guard before.count >= 3 else { return false }
+        guard before.count >= 3, !now.isEmpty else { return false }
         return now.first != before.first && Set(now.prefix(2)).isDisjoint(with: Set(before.prefix(2)))
     }
 
@@ -204,6 +344,108 @@ import SwiftUI
 
     nonisolated static func scaled(rms: Float) -> CGFloat { CGFloat(min(1, max(0, rms * 14))) }
 }
+
+/// A running recognition of the speech analyzer, kept behind a protocol so the class compiles on older systems.
+@MainActor protocol DictationRun: AnyObject {
+    /// Takes the microphone's audio; called on the audio thread.
+    nonisolated var feed: @Sendable (AVAudioPCMBuffer) -> Void { get }
+    func results(_ update: @escaping (String, Bool) -> Void, failed: @escaping () -> Void)
+    func cancel()
+}
+
+#if compiler(>=6.2)
+/// macOS 26 and later: Apple's SpeechAnalyzer with a SpeechTranscriber, on the Mac itself. Provisional results show
+/// at once and are replaced; finished ones are kept. The language model is downloaded once if it is missing.
+@available(macOS 26, *)
+@MainActor final class AnalyzerRun: DictationRun {
+    private let analyzer: SpeechAnalyzer
+    private let transcriber: SpeechTranscriber
+    private let input: AsyncStream<AnalyzerInput>.Continuation
+    private var reading: Task<Void, Never>?
+    nonisolated let feed: @Sendable (AVAudioPCMBuffer) -> Void
+
+    private init(analyzer: SpeechAnalyzer, transcriber: SpeechTranscriber, input: AsyncStream<AnalyzerInput>.Continuation,
+                 feed: @escaping @Sendable (AVAudioPCMBuffer) -> Void) {
+        self.analyzer = analyzer; self.transcriber = transcriber; self.input = input; self.feed = feed
+    }
+
+    /// Nil when the analyzer cannot take this language (or is not there): dictation then uses the older recogniser.
+    static func prepare(locale: Locale, hints: [String], note: @escaping (String?) -> Void) async -> AnalyzerRun? {
+        let available = SpeechTranscriber.isAvailable
+        let supported = available ? await SpeechTranscriber.supportedLocale(equivalentTo: locale) : nil
+        guard DictationSetup.engine(analyzerOS: true, analyzerAvailable: available, languageSupported: supported != nil) == .analyzer,
+              let supported else { return nil }
+        let transcriber = SpeechTranscriber(locale: supported, preset: .progressiveTranscription)
+        let status = await AssetInventory.status(forModules: [transcriber])
+        if status == .unsupported { return nil }
+        if status != .installed {
+            let name = supported.localizedString(forLanguageCode: supported.language.languageCode?.identifier ?? "") ?? supported.identifier
+            note(t("Loading the speech model for \(name) once …", "Das Sprachmodell für \(name) wird einmalig geladen …"))
+            do {
+                if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) { try await request.downloadAndInstall() }
+            } catch { return nil }
+        }
+        guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else { return nil }
+        let (stream, input) = AsyncStream.makeStream(of: AnalyzerInput.self)
+        let analyzer = SpeechAnalyzer(modules: [transcriber])
+        do {
+            // Names of the squad and the app's terms. Whether the transcriber weighs them is up to macOS; it may not.
+            if !hints.isEmpty {
+                let context = AnalysisContext()
+                context.contextualStrings[.general] = hints
+                try await analyzer.setContext(context)
+            }
+            try await analyzer.prepareToAnalyze(in: format)
+            try await analyzer.start(inputSequence: stream)
+        } catch { return nil }
+        let convert = Converter(to: format)
+        return AnalyzerRun(analyzer: analyzer, transcriber: transcriber, input: input) { buffer in
+            if let converted = convert.run(buffer) { input.yield(AnalyzerInput(buffer: converted)) }
+        }
+    }
+
+    func results(_ update: @escaping (String, Bool) -> Void, failed: @escaping () -> Void) {
+        let transcriber = self.transcriber
+        reading = Task { @MainActor in
+            do {
+                for try await result in transcriber.results {
+                    update(String(result.text.characters), result.isFinal)
+                }
+            } catch { if !Task.isCancelled { failed() } }
+        }
+    }
+
+    func cancel() {
+        input.finish()
+        reading?.cancel()
+        let analyzer = self.analyzer
+        Task { await analyzer.cancelAndFinishNow() }
+    }
+
+    /// Brings the microphone's audio into the format the analyzer wants.
+    private final class Converter: @unchecked Sendable {
+        private let format: AVAudioFormat
+        private var converter: AVAudioConverter?
+        init(to format: AVAudioFormat) { self.format = format }
+
+        func run(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+            if buffer.format == format { return buffer }
+            if converter?.inputFormat != buffer.format { converter = AVAudioConverter(from: buffer.format, to: format) }
+            guard let converter else { return nil }
+            let capacity = AVAudioFrameCount(Double(buffer.frameLength) * format.sampleRate / buffer.format.sampleRate + 1)
+            guard let output = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity) else { return nil }
+            var given = false, error: NSError?
+            converter.convert(to: output, error: &error) { _, status in
+                if given { status.pointee = .noDataNow; return nil }
+                given = true
+                status.pointee = .haveData
+                return buffer
+            }
+            return error == nil && output.frameLength > 0 ? output : nil
+        }
+    }
+}
+#endif
 
 /// Level display: soft bars that move with the voice.
 struct Waveform: View {
@@ -224,16 +466,25 @@ struct Waveform: View {
 /// Microphone button with level display. The recognised words go straight into `draft`.
 struct MicControl: View {
     @Binding var draft: String
+    /// The squad whose names the recogniser should expect.
+    var project: String? = nil
     @StateObject private var speech = SpeechInput()
+    @EnvironmentObject private var agents: AgentStore
+    @EnvironmentObject private var settings: SettingsStore
 
     var body: some View {
         HStack(spacing: 8) {
+            if let note = speech.note {
+                Text(note).font(.system(size: 12)).foregroundStyle(Desk.dim).lineLimit(1).transition(.opacity)
+            }
             if speech.listening {
                 Waveform(levels: speech.levels).frame(width: CGFloat(SpeechInput.bars) * 4 - 2, height: 24)
                     .transition(.opacity.combined(with: .scale(scale: 0.6, anchor: .trailing)))
             }
             Button {
-                speech.toggle(text: $draft)
+                speech.toggle(text: $draft, locale: DictationSetup.locale(settings.value.dictation, interface: settings.language),
+                              vocabulary: DictationSetup.vocabulary(agents: agents.agents, project: project, squads: settings.value.projects,
+                                                                    coordinator: settings.value.coordinatorName))
             } label: {
                 Image(systemName: speech.listening ? "stop.fill" : "mic").font(.system(size: speech.listening ? 11 : 14, weight: .medium))
                     .foregroundStyle(speech.listening ? Color.white : Desk.dim)

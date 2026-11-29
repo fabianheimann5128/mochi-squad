@@ -357,14 +357,13 @@ import Testing
         #expect(!SpeechInput.startedOver(previous: "Wir treffen uns morgen um zehn Uhr", latest: "Wir treffen"))
         // A new stretch of speech, also when it is as long or longer (3.2).
         #expect(SpeechInput.startedOver(previous: "First I want to say that the team chat works well now", latest: "and then"))
-        // A11: without times a corrected first word is a revision; with equal positions (zero too) as well.
+        // A11: a corrected first word is a revision.
         #expect(!SpeechInput.startedOver(previous: "Erste Frage", latest: "zweite Frage"))
-        #expect(SpeechInput.startedOver(previous: "Erste Frage", latest: "zweite Frage", previousStart: 0.1, latestStart: 3.0))
-        #expect(!SpeechInput.startedOver(previous: "Wie geht", latest: "Wir gehen", previousStart: 0, latestStart: 0))
         #expect(!SpeechInput.startedOver(previous: "Wie geht", latest: "Wir gehen"))
-        // With times from the recogniser: a later start is new speech, the same start a revision.
-        #expect(SpeechInput.startedOver(previous: "Erste Frage", latest: "Erste Frage und mehr", previousStart: 0.2, latestStart: 4.1))
-        #expect(!SpeechInput.startedOver(previous: "Wie geht", latest: "Wir gehen", previousStart: 0.2, latestStart: 0.2))
+        // Diktat doppelt: the recogniser's times no longer count. A result that still holds the earlier words is a
+        // revision however its start moved (a dropped "ähm", a final result with times after partials without).
+        #expect(!SpeechInput.startedOver(previous: "Ähm erste Frage an Nora", latest: "erste Frage an Nora und mehr"))
+        #expect(!SpeechInput.startedOver(previous: "Erste Frage an Nora", latest: "Erste Frage an Nora und mehr"))
     }
 
     @Test func imagePreviewsKeepTheirProportions() {

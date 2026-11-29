@@ -140,3 +140,99 @@ import Testing
         #expect(try JSONDecoder().decode(ChatPage.self, from: Data(old.utf8)).steps == nil)
     }
 }
+
+/// Dictation (29 November 2026): words appeared twice in the field, the language followed the interface, and the
+/// recogniser knew none of the squad's names. No audio is recorded here: the recogniser's callbacks are fed by hand.
+@MainActor struct DictationTests {
+    /// The callbacks of a long dictation with the older recogniser: partial results that grow and get revised, a final
+    /// result, the next segment after a restart, and a second final. Every word is in the field exactly once.
+    @Test func partialAndFinalResultsNeverDuplicate() {
+        var text = DictationText("Notiz:")
+        for partial in ["Hallo", "Hallo Nora", "Hallo Nora wie", "Hallo Nora, wie geht"] { text.legacy(partial) }
+        #expect(text.text == "Notiz: Hallo Nora, wie geht")
+        // The final result replaces the live part; before, it was taken as new speech and appended a second time.
+        text.final("Hallo Nora, wie geht's?")
+        #expect(text.text == "Notiz: Hallo Nora, wie geht's?")
+        // Restart: the next segment brings only what is new.
+        for partial in ["Bitte", "Bitte prüfe", "Bitte prüfe die Quellen"] { text.legacy(partial) }
+        text.final("Bitte prüfe die Quellen.")
+        #expect(text.text == "Notiz: Hallo Nora, wie geht's? Bitte prüfe die Quellen.")
+        // A segment that breaks off keeps what it heard, once.
+        text.legacy("Und dann")
+        text.keepLive()
+        text.keepLive()
+        #expect(text.text == "Notiz: Hallo Nora, wie geht's? Bitte prüfe die Quellen. Und dann")
+    }
+
+    @Test func aStartOverInsideTheSegmentKeepsTheEarlierWords() {
+        var text = DictationText("")
+        text.legacy("Zuerst möchte ich sagen dass der Squad gut läuft")
+        text.legacy("und dann")
+        text.legacy("und dann noch etwas")
+        #expect(text.text == "Zuerst möchte ich sagen dass der Squad gut läuft und dann noch etwas")
+    }
+
+    /// The speech analyzer: volatile results replace each other, finished ones are appended once.
+    @Test func analyzerResultsReplaceTheLivePart() {
+        var text = DictationText("")
+        text.volatile("Hallo")
+        text.volatile("Hallo Nora")
+        text.final("Hallo Nora.")
+        text.volatile("Wie")
+        text.volatile("Wie geht's")
+        #expect(text.text == "Hallo Nora. Wie geht's")
+        text.final("Wie geht's?")
+        #expect(text.text == "Hallo Nora. Wie geht's?")
+    }
+
+    @Test func typingWhileDictatingKeepsTheUsersText() {
+        var text = DictationText("")
+        text.volatile("Hallo Nora")
+        // The user fixed something before the live words: they stay live and are updated, not added again.
+        text.edited("Hi Hallo Nora", restart: false)
+        text.volatile("Hallo Nora wie")
+        #expect(text.text == "Hi Hallo Nora wie")
+        // The user changed the live words themselves: the rest of that stretch is skipped, the next one counts.
+        text.edited("Hi Hallo Lena", restart: false)
+        text.volatile("Hallo Nora wie geht")
+        text.final("Hallo Nora, wie geht's?")
+        #expect(text.text == "Hi Hallo Lena")
+        text.volatile("Danke")
+        #expect(text.text == "Hi Hallo Lena Danke")
+        // The older recogniser starts a fresh segment after an edit, so nothing is skipped.
+        var legacy = DictationText("")
+        legacy.legacy("Hallo Nora")
+        legacy.edited("Hallo Lena", restart: true)
+        legacy.legacy("wie geht's")
+        #expect(legacy.text == "Hallo Lena wie geht's")
+    }
+
+    @Test func dictationLanguageIsIndependentOfTheInterface() {
+        #expect(DictationSetup.locale(nil, interface: .en).identifier == "en_US")
+        #expect(DictationSetup.locale(nil, interface: .de).identifier == "de_DE")
+        #expect(DictationSetup.locale("de", interface: .en).identifier == "de_DE")
+        #expect(DictationSetup.locale("en", interface: .de).identifier == "en_US")
+        #expect(DictationSetup.locale("fr", interface: .de).identifier == "de_DE")
+    }
+
+    @Test func theNewerRecogniserOnlyWhereItCanWork() {
+        #expect(DictationSetup.engine(analyzerOS: true, analyzerAvailable: true, languageSupported: true) == .analyzer)
+        #expect(DictationSetup.engine(analyzerOS: false, analyzerAvailable: true, languageSupported: true) == .legacy)
+        #expect(DictationSetup.engine(analyzerOS: true, analyzerAvailable: false, languageSupported: true) == .legacy)
+        #expect(DictationSetup.engine(analyzerOS: true, analyzerAvailable: true, languageSupported: false) == .legacy)
+    }
+
+    @Test func vocabularyNamesTheSquadFirst() {
+        let nora = Agent(name: "Nora", job: "", project: "/u/Lagebild")
+        let karo = Agent(name: "Karo", job: "", project: "/u/Website")
+        var gone = Agent(name: "Alt", job: "", project: "/u/Lagebild")
+        gone.archived = true
+        let words = DictationSetup.vocabulary(agents: [nora, karo, gone], project: "/u/Lagebild",
+                                              squads: ["/u/Lagebild", "/u/Website"], coordinator: "Mochi")
+        #expect(Array(words.prefix(4)) == ["Nora", "Mochi", "Lagebild", "Website"])
+        #expect(!words.contains("Karo") && !words.contains("Alt"))
+        #expect(words.contains("Claude Code") && words.contains("WhatsApp") && words.contains("Mochi Squad"))
+        // "Mochi" as coordinator and as a fixed term counts once.
+        #expect(words.filter { $0 == "Mochi" }.count == 1)
+    }
+}

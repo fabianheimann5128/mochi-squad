@@ -59,6 +59,8 @@ struct AppSettings: Codable, Equatable {
     var accounts: [Account]?
     /// Interface language the user picked; nil means: follow the Mac's language.
     var language: Language?
+    /// The language the user dictates in: "de" or "en"; nil means: like the interface.
+    var dictation: String?
     var messengers: Messengers?
     /// Keeps the Mac from going to sleep on its own while the app is open (for a Mac that serves as the agents' computer).
     var alwaysAwake: Bool?

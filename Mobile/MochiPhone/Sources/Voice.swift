@@ -35,11 +35,27 @@ import Speech
     /// Numbers the recordings: a late permission answer, recognition result or timer of an earlier one does nothing.
     private var recording = 0
 
+    /// Words the recogniser should expect: the squad's names (from the Mac's snapshot) and the app's terms.
+    private var hints = [String]()
+
+    static let fixedTerms = ["Mochi", "Mochi Squad", "Squad", "Claude", "Claude Code", "Codex", "ChatGPT", "Obsidian", "Telegram", "WhatsApp"]
+
+    /// The squad's members and coordinator first, then its name and the fixed terms; each once.
+    nonisolated static func vocabulary(_ team: TeamSnapshot?) -> [String] {
+        let names = (team?.members.map(\.name) ?? []) + [team?.coordinator ?? "", team?.project ?? ""]
+        var seen = Set<String>()
+        return (names + fixedTerms).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && $0.count <= 60 && seen.insert($0.lowercased()).inserted }
+            .prefix(100).map { $0 }
+    }
+
     private var locale: Locale { Locale(identifier: (Locale.preferredLanguages.first ?? "en").hasPrefix("de") ? "de-DE" : "en-US") }
 
     /// Starts listening; `done` gets the text once the user stops talking (or taps again).
-    func start(_ done: @escaping (String) -> Void, interrupted keep: @escaping (String) -> Void = { _ in }, held hold: Bool = false) {
+    func start(_ done: @escaping (String) -> Void, interrupted keep: @escaping (String) -> Void = { _ in }, held hold: Bool = false,
+               team: TeamSnapshot? = nil) {
         guard !listening else { return }
+        hints = Self.vocabulary(team)
         problem = nil
         finished = done
         interrupted = keep
@@ -157,6 +173,7 @@ import Speech
             // On the phone, when it can: what is said does not leave the device.
             request.requiresOnDeviceRecognition = true
             request.addsPunctuation = true
+            request.contextualStrings = hints
             let input = engine.inputNode
             input.removeTap(onBus: 0)
             input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { buffer, _ in

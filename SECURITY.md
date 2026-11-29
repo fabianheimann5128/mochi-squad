@@ -127,7 +127,7 @@ The download is signed with the maintainer's Developer ID and notarized by Apple
 ## Attachments, dictation, background
 
 - **Attachments** are copied to `<project>/.mochi-squad/attachments` and stay there; every agent of the project can read them. A message without files creates nothing, so plain text also works in a read-only project. If one of several files cannot be attached, none is left behind. The app shows previews only for files in that folder, only on your own messages, and only while the folder really lies inside the project. A click opens images; other files are revealed in Finder and never run directly.
-- **Dictation** uses the microphone and speech recognition of macOS. Where macOS offers on-device recognition, the audio stays on the Mac; otherwise Apple processes it. Recording ends when you send, when you press stop and as soon as the app goes to the background. A permission answer that arrives after you left does not start a recording.
+- **Dictation** uses the microphone and speech recognition of macOS. From macOS 26 on it uses Apple's SpeechAnalyzer, which recognises on the Mac itself; the audio stays on the Mac. On older macOS it uses the system's speech recognition, which may send the audio to Apple for processing, as your system settings allow. The recogniser is given the names of your squad's agents and squads and a few fixed terms, nothing else. Recording ends when you send, when you press stop and as soon as the app goes to the background. A permission answer that arrives after you left does not start a recording.
 - **Running in the background** means: the app stays open and is only hidden. Open sessions keep working, including those with full access.
 
 ## Known limits

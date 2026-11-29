@@ -114,7 +114,7 @@ Your use remains subject to the terms of Anthropic ([Consumer Terms](https://www
 Mochi Squad stores everything it keeps on your Mac and runs no server of its own. What leaves your Mac:
 
 - **Your tasks and the files your agents read** go to Anthropic or OpenAI, through Claude Code or Codex, exactly as when you use those programs directly.
-- **Dictation** stays on the Mac where macOS offers on-device recognition; otherwise Apple processes the audio.
+- **Dictation** is recognised on the Mac itself from macOS 26 on (Apple's SpeechAnalyzer; the language model is downloaded once). On older macOS the system's speech recognition decides, within your system settings, whether Apple processes the audio on its servers. The dictation language can be set apart from the interface language in Settings.
 - **Messengers**, if you connect them: what you write and what your squad answers there travels through Telegram or WhatsApp.
 - **Another plan**, if an agent switches plans: its latest conversation goes word for word to the company of the plan that takes over, which can be the other provider. See [Switching plans and tidying up](#switching-plans-and-tidying-up).
 - **The iPhone app**, if you pair it: in the same Wi-Fi the iPhone talks to your Mac directly; elsewhere, with iCloud switched on, through your own private iCloud. Messages between the two are end-to-end encrypted, and Mochi Squad runs no server for it. The iPhone keeps the recent conversation, the squad overview and your answers' receipts on the device; dictation there is recognised on the iPhone itself.
