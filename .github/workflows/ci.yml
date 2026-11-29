@@ -1,15 +1,32 @@
 name: CI
 on:
   push:
-    branches: [main]
+    branches: [main, iphone-app]
   pull_request:
 
 jobs:
-  test:
+  # The Mac app, the Python helpers and the MochiLink package.
+  mac:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - name: Build
         run: swift build
-      - name: Tests
-        run: ./tools/test.sh
+      - name: Tests (Mac, Python, MochiLink)
+        run: ./tools/test.sh mac python link
+
+  # The iPhone app's UI tests on an iOS Simulator of the runner, with the newest Xcode installed there.
+  iphone:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Newest Xcode on the runner
+        run: |
+          xcode=$(ls -d /Applications/Xcode_*.app | grep -iv -e beta -e rc | sort -V | tail -1)
+          sudo xcode-select -s "$xcode"
+          xcodebuild -version
+          xcrun simctl list devices available | grep -m 3 iPhone || true
+      - name: Tests (iPhone)
+        env:
+          MOCHI_REQUIRE_ALL: "1"
+        run: ./tools/test.sh iphone
