@@ -1,5 +1,13 @@
 # What's new
 
+## 0.3.1
+
+- **You see what your agents do.** A message you send appears at once, with "Waiting until … is free" and then "Delivered"; if it cannot be delivered, "Send again" is right there. While an agent works, its steps show live in plain words ("reads …", "searches the web for …"), and each answer keeps a short "N steps" summary.
+- **Agents report back.** On a new task an agent first confirms in one sentence what it will do and gives short updates on longer work. Quiet routines stay quiet.
+- **Much faster chat.** The app reacts to new answers within a fraction of a second instead of checking every two seconds.
+- **Better dictation.** On macOS 26 and newer the app uses Apple's newer speech recognition, knows the names of your agents and squads, and has its own dictation language. Words no longer appear twice.
+- **Calmer start.** The panel on the right starts closed. The console is no longer in the chat; you find it under View › Show console, and a sign-in opens in its own window when needed.
+
 ## 0.3.0
 
 - Includes everything listed under 0.2.1, which never came as a download.

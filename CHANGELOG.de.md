@@ -1,5 +1,13 @@
 # Was ist neu
 
+## 0.3.1
+
+- **Du siehst, was deine Agenten tun.** Eine Nachricht steht sofort im Chat, mit „Wartet, bis … frei ist“ und dann „Zugestellt“; klappt die Zustellung nicht, steht „Erneut senden“ direkt daneben. Während ein Agent arbeitet, siehst du seine Schritte live in Klartext („liest …“, „sucht im Web nach …“), und unter jeder Antwort bleibt eine kurze Zusammenfassung „N Schritte“.
+- **Agenten melden sich.** Bei einem neuen Auftrag bestätigt ein Agent zuerst in einem Satz, was er tut, und gibt bei längerer Arbeit kurze Zwischenstände. Stille Routinen bleiben still.
+- **Viel schnellerer Chat.** Die App reagiert in Sekundenbruchteilen auf neue Antworten, statt nur alle zwei Sekunden nachzusehen.
+- **Bessere Spracheingabe.** Ab macOS 26 nutzt die App Apples neuere Spracherkennung, kennt die Namen deiner Agenten und Squads und hat eine eigene Diktiersprache. Wörter erscheinen nicht mehr doppelt.
+- **Ruhigerer Start.** Die Leiste rechts ist beim Start zu. Die Konsole ist nicht mehr im Chat; du findest sie unter Darstellung › Konsole zeigen, und eine Anmeldung öffnet sich bei Bedarf in einem eigenen Fenster.
+
 ## 0.3.0
 
 - Enthält alles, was unter 0.2.1 steht; 0.2.1 gab es nie als Download.
