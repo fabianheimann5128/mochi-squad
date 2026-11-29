@@ -5,6 +5,8 @@ import UserNotifications
 /// macOS asks once for permission; without it, nothing is shown and nothing fails.
 enum Notifier {
     static func post(title: String, body: String) {
+        // Only an app has a notification centre; a test run or a plain build would stop here.
+        guard Bundle.main.bundleURL.pathExtension == "app" else { return }
         let center = UNUserNotificationCenter.current()
         center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
             guard granted else { return }

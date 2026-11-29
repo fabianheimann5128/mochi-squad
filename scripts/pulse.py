@@ -165,8 +165,10 @@ def project_changes(project, since_head=None):
                 commits = [line for line in listed.splitlines() if line]
             else:
                 known = git_run(project, "rev-parse", "--verify", "--quiet", f"{since_head}^{{commit}}")
-                if known is None or known[0] == 0:
-                    # The old reading point still exists (or git could not even tell): try again on the next look.
+                # Only a clear "no such commit" (exit 1 of --verify --quiet) means the history was rewritten. The old
+                # reading point still existing, git not running, or git failing itself (128: a locked or damaged
+                # repository) all keep it: tried again on the next look, so no commit is skipped.
+                if known is None or known[0] != 1:
                     commits = []
                     head = ""
         if commits is None:

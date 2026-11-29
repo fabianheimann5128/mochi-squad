@@ -206,7 +206,8 @@ private struct ComputerView: View {
                         .toggleStyle(.switch).controlSize(.mini).labelsHidden()
                 }.font(.system(size: 12.5))
                 if agent.computerUse == true {
-                    Text(agent.provider == .claude ? t("Takes over screen, mouse and keyboard in any app, and controls Chrome through the Claude extension.\n\nmacOS asks once to allow Mochi Squad under Accessibility and Screen Recording.\n\nChrome is opened for you; if the extension does not connect the first time, quit and reopen Chrome once.",
+                    // Explained for the program the agent really works with now; a stand-in may be the other one.
+                    Text(agent.running.provider == .claude ? t("Takes over screen, mouse and keyboard in any app, and controls Chrome through the Claude extension.\n\nmacOS asks once to allow Mochi Squad under Accessibility and Screen Recording.\n\nChrome is opened for you; if the extension does not connect the first time, quit and reopen Chrome once.",
                                                     "Übernimmt Bildschirm, Maus und Tastatur in jedem Programm und steuert Chrome über die Claude-Erweiterung.\n\nmacOS fragt einmal, ob Mochi Squad unter Bedienungshilfen und Bildschirmaufnahme erlaubt wird.\n\nChrome wird für dich geöffnet; verbindet sich die Erweiterung beim ersten Mal nicht, Chrome einmal beenden und neu öffnen.")
                          : t("Takes over screen, apps and browser through Codex's computer control.", "Übernimmt Bildschirm, Programme und Browser über die Computersteuerung von Codex."))
                         .font(.system(size: 11.5)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
@@ -215,7 +216,7 @@ private struct ComputerView: View {
                 if let live = manager.liveSession(for: agent.id), live.signature != agent.running.sessionSignature {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(t("The running session still works with the old settings.", "Die laufende Sitzung arbeitet noch mit den alten Einstellungen.")
-                             + (agent.provider == .codex ? t(" Codex starts a new chat on restart.", " Codex beginnt beim Neustart einen neuen Chat.") : ""))
+                             + (agent.running.provider == .codex ? t(" Codex starts a new chat on restart.", " Codex beginnt beim Neustart einen neuen Chat.") : ""))
                             .font(.system(size: 11.5)).foregroundStyle(Desk.dim)
                             .fixedSize(horizontal: false, vertical: true)
                         Button(t("Restart session", "Sitzung neu starten")) { manager.restart(agent) }.buttonStyle(.pill)

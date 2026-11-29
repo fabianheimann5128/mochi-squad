@@ -24,12 +24,29 @@ import Foundation
     @Published private(set) var accessRequests = [AccessRequest]()
     /// Agents whose plan reached its limit while the user is asked whether they go on with another one (StandIn.swift).
     @Published var limitOffers = [UUID: LimitOffer]()
-    /// How full a plan is (highest window, 0–100) and when it starts over, by plan id; set by the app from LimitStore.
-    var planUsage: (String) -> (percent: Double, resets: Date?) = { _ in (0, nil) }
+    /// How full a plan is (highest window, 0–100, nil when nothing is known), when it starts over and when that was
+    /// reported, by plan id; set by the app from LimitStore.
+    var planUsage: (String) -> PlanUsage = { _ in PlanUsage() }
     /// Which programs and extra plans are signed in (launcher.py status); replaced in tests.
     var clientStatus: () async -> ClientStatus? = { await ClientStatus.load() }
     /// Agents switching to or from a stand-in plan right now.
     var switching = Set<UUID>()
+    /// Plans seen at their limit, by plan id, until when (StandIn.swift).
+    var blockedPlans = [String: Date]()
+    /// Writes the summary for a hand-over (compact.py); replaced in tests, where no client may run.
+    var summarise: ([String]) async -> CompactResult? = { args in try? await PythonTool.run("compact", args, as: CompactResult.self) }
+    /// Starts the fresh session of a hand-over and returns its id; replaced in tests, where no client may run.
+    var startHandover: ((Agent, String, String) throws -> UUID)?
+    /// Fetches a Codex plan's model list if it has none yet (free, no model runs); replaced in tests.
+    var fetchCatalog: (String?) async -> Void = { _ = await CodexCatalog.fetchIfMissing(account: $0) }
+    /// The id of an agent's running session as tests stand it in (no real client runs there); nil: the real one.
+    var sessionProbe: ((UUID) -> UUID?)?
+
+    /// The id of the agent's running session.
+    func runningSessionID(_ agent: UUID) -> UUID? { sessionProbe?(agent) ?? liveSession(for: agent)?.id }
+
+    /// What compact.py answers.
+    struct CompactResult: Decodable { let summary: String?; let error: String?; let revision: String? }
 
     /// What the button under a notice does.
     enum Fix {
@@ -137,11 +154,18 @@ import Foundation
 
     /// Starts a session for the agent as it is stored now: an old copy (an open editor, a waiting message, a process
     /// row) can neither start an archived or removed agent nor bring back settings it no longer has.
+    /// `brief` is what the agent's group colleagues read as its last task, when that is not `task` itself: a hand-over
+    /// starts with a summary of a chat that was not theirs to see.
     @discardableResult
-    func launch(_ agent: Agent, task: String, parentChat: String? = nil) throws -> AgentSession {
+    func launch(_ agent: Agent, task: String, parentChat: String? = nil, brief: String? = nil) throws -> AgentSession {
+        guard let stored = agents.agent(agent.id), stored.archived != true else { throw SessionError.archived }
+        // A stand-in plan that was removed is never swapped for that program's regular sign-in.
+        if let standIn = stored.standIn, let id = standIn.account, !settings.accounts(for: standIn.provider).contains(where: { $0.id == id }) {
+            agents.update(stored.id) { $0.standIn = nil }
+            throw SessionError.planGone
+        }
         // On the stand-in plan while the agent has one (Agent.running).
-        guard var agent = agents.agent(agent.id)?.running else { throw SessionError.archived }
-        guard agent.archived != true else { throw SessionError.archived }
+        var agent = stored.running
         // Only a plan of the agent's own program; anything else starts with the regular sign-in.
         agent.account = effectiveAccount(agent)
         let project = URL(fileURLWithPath: agent.project, isDirectory: true)
@@ -168,7 +192,10 @@ import Foundation
             guard let self, let session else { return "Session ended." }
             return self.deliver(from: session, to: to, text: text)
         }
-        session.onJournal = { [weak self] path in self?.agents.remember(journal: path, for: agent.id) }
+        session.onJournal = { [weak self, id = session.id] path in
+            self?.agents.remember(journal: path, for: agent.id)
+            self?.journalWritten(by: id)
+        }
         session.onWorkingChanged = { [weak self] in self?.keepAwake() }
         session.onLimit = { [weak self, weak session] in if let self, let session { self.limitReached(session) } }
         do { try session.launch(spec: spec, tools: tools) } catch {
@@ -177,7 +204,7 @@ import Foundation
             throw error
         }
         let reach = Agent.reach(session.access, computer: session.computerUse)
-        agents.update(agent.id) { $0.lastTask = task; $0.lastLine = nil; $0.lastReach = reach; $0.updated = Date() }
+        agents.update(agent.id) { $0.lastTask = brief ?? task; $0.lastLine = nil; $0.lastReach = reach; $0.updated = Date() }
         sessions.append(session)
         return session
     }
@@ -195,13 +222,24 @@ import Foundation
 
     /// A session that ended at its start, tried again with the very task it was started with (not a settings note).
     func retryStart(_ session: AgentSession) {
-        // One retry per failed start: the first one uses the session up, and an agent that is already running again
-        // (a second click, a message meanwhile) gets no second copy of the same task.
-        guard sessions.contains(where: { $0.id == session.id }), !session.isRunning,
-              let agent = agents.agent(session.agentID), liveSession(for: agent.id) == nil else { return }
-        let task = session.task
-        close(session)
-        do { try launch(agent, task: task, parentChat: resumableChat(for: agent)) } catch { report(error) { [weak self] in self?.retryStart(session) } }
+        guard sessions.contains(where: { $0.id == session.id }), !session.isRunning else { return }
+        retryLaunch(agent: session.agentID, task: session.task, attempt: session.id, replacing: session)
+    }
+
+    /// Retry buttons already used (one try each).
+    private var usedRetries = Set<UUID>()
+
+    /// One try to start the agent with `task` again. Each button is good for one try, so a double click starts
+    /// nothing twice, and an agent that is running again meanwhile gets no second copy; a start that fails once more
+    /// brings a fresh button of its own, independent of the session the first one used up.
+    func retryLaunch(agent id: UUID, task: String, attempt: UUID, replacing old: AgentSession? = nil) {
+        guard !usedRetries.contains(attempt), let agent = agents.agent(id), liveSession(for: id) == nil else { return }
+        usedRetries.insert(attempt)
+        if let old { close(old) }
+        let next = UUID()
+        do { try launch(agent, task: task, parentChat: resumableChat(for: agent)) } catch {
+            report(error) { [weak self] in self?.retryLaunch(agent: id, task: task, attempt: next) }
+        }
     }
 
     /// After a change to the agent: if it now has fewer rights than its running session, that session ends at once.
@@ -228,6 +266,8 @@ import Foundation
             }
         }
         feeds[session.id] = nil
+        // A question about a plan limit belongs to the session that reported it.
+        limitOffers = limitOffers.filter { $0.value.session != session.id }
         pinned.remove(session.id)
         bridge.revoke(session: session.id)
         session.end()
@@ -277,26 +317,37 @@ import Foundation
     /// Agents whose conversation is being summarised right now.
     @Published private(set) var compacting = Set<UUID>()
 
-    /// A fresh session after tidying up, until its client has written its own history: the agent's chats as they
-    /// were before, to put back if the new session ends without one.
-    private struct PendingHandover { let session: UUID; let agent: UUID; let journals: [String]; let standIn: Agent.StandIn? }
+    /// A fresh session after a hand-over, until its client has written a history of its own: the agent's chats and
+    /// plan as they were before, to put back if the new session ends, or is closed, without one.
+    private struct PendingHandover { let session: UUID; let agent: UUID; let journals: [String]; let archived: [String]?; let standIn: Agent.StandIn? }
     private var handovers = [PendingHandover]()
+    /// Fresh sessions of a hand-over whose client has written its history: the hand-over holds.
+    private var journaled = Set<UUID>()
 
-    private func settleHandovers() {
+    func journalWritten(by session: UUID) {
+        if handovers.contains(where: { $0.session == session }) { journaled.insert(session) }
+    }
+
+    func settleHandovers() {
         handovers.removeAll { handover in
-            guard let session = sessions.first(where: { $0.id == handover.session }) else { return true }
-            if journalAppeared(for: handover) { return true }
-            guard !session.isRunning else { return false }
+            if journaled.remove(handover.session) != nil { return true }
+            if let session = sessions.first(where: { $0.id == handover.session }), session.isRunning { return false }
             // The new session ended without a history of its own: the old chat and plan are the agent's again.
-            agents.update(handover.agent) { $0.journals = handover.journals; $0.standIn = handover.standIn }
+            restore(handover)
             notice = t("The fresh session could not start; the chat stays as it was.", "Die frische Sitzung konnte nicht starten; der Chat bleibt, wie er war.")
             return true
         }
     }
 
-    private func journalAppeared(for handover: PendingHandover) -> Bool {
-        guard let agent = agents.agent(handover.agent) else { return true }
-        return agent.journals.contains { !handover.journals.contains($0) && FileManager.default.fileExists(atPath: $0) }
+    /// Puts back the chats and plan an agent had before a hand-over. Histories that came in meanwhile (a routine's
+    /// run) stay; conversations moved to "More chats" by it come back from there.
+    private func restore(_ handover: PendingHandover) {
+        agents.update(handover.agent) { agent in
+            let added = agent.journals.filter { !handover.journals.contains($0) }
+            agent.journals = Array((handover.journals + added).suffix(Agent.journalLimit))
+            agent.archivedJournals = handover.archived
+            agent.standIn = handover.standIn
+        }
     }
 
     /// The newest conversation of an agent that a person had (not a routine run), as a history file.
@@ -304,81 +355,137 @@ import Foundation
         agent.journals.reversed().first { !(agent.routineJournals ?? []).contains($0) && FileManager.default.fileExists(atPath: $0) }
     }
 
+    /// Something is going on in the session that a hand-over would cut off: a turn, a message pasted whose Return is
+    /// still due, or a question of the client waiting for an answer (other than the limit's own menu).
+    nonisolated static func busy(working: Bool, submitPending: Bool, prompt: ClientPrompt?) -> Bool {
+        working || submitPending || prompt.map { !limitMenu($0) } == true
+    }
+
+    /// The menu a client shows with its limit line ("You've hit your limit …", "Stop and wait for limit to reset").
+    nonisolated static func limitMenu(_ prompt: ClientPrompt) -> Bool {
+        AgentSession.showsLimit(prompt.context.joined(separator: "\n"))
+            || prompt.options.contains { $0.label.lowercased().contains("wait for limit") }
+    }
+
+    static func busy(_ session: AgentSession) -> Bool {
+        busy(working: session.working, submitPending: session.submitPending, prompt: session.prompt)
+    }
+
+    /// How a hand-over ended: done (the fresh session started), busy (try again when it is quiet), cancelled (the
+    /// situation it was meant for is gone) or failed. Only `done` changed anything.
+    enum HandoverOutcome: Equatable {
+        case done, busy(String), cancelled(String), failed(String)
+        var problem: String? {
+            switch self {
+            case .done: return nil
+            case .busy(let text), .cancelled(let text), .failed(let text): return text
+            }
+        }
+    }
+
     /// "Tidy up": the agent's long conversation is summarised and the agent goes on in a fresh session that starts
     /// with the summary. The old conversation moves to "More chats". Returns an error text, or nil on success.
     func compact(_ agent: Agent) async -> String? {
         await handOver(agent, archive: true, idle: t("\(agent.name) is working right now. Tidy up once the answer is there.",
                                                       "\(agent.name) arbeitet gerade. Räum auf, sobald die Antwort da ist."),
-                       task: Self.compactTask)
+                       task: Self.compactTask).problem
     }
 
     /// Summarises the agent's latest conversation and continues it in a fresh session, after `change` was applied
     /// (another plan for a stand-in, or none). The summary is written by the plan the agent works on afterwards: the
     /// one it leaves may be at its limit. With `archive` the old conversation moves to "More chats"; otherwise the
-    /// chat simply goes on below it. Returns an error text, or nil on success.
+    /// chat simply goes on below it.
+    ///
+    /// `startsAnyway` (a switch to a stand-in): without a history the agent simply goes on with the other plan, and a
+    /// short chat is carried over as it is instead of being summarised. `still` says why the hand-over is no longer
+    /// wanted; it is asked right before the conversation goes to the plan that summarises it and again before the switch.
     ///
     /// Everything the summary depends on is noted at the start (session, history and the exact content summarised,
-    /// provider and plan) and checked again before the switch: if anything moved on meanwhile, nothing is replaced.
+    /// provider and plan) and checked again after the last wait, with nothing awaited from there to the switch: if
+    /// anything moved on meanwhile, nothing is replaced. Messages waiting for the old session go to the new one.
     /// What the new session needs is checked before the old one ends, and the old chat comes back if the new
-    /// session does not start.
-    func handOver(_ agent: Agent, change: (inout Agent) -> Void = { _ in }, archive: Bool, idle: String,
-                  task: (String) -> String) async -> String? {
+    /// session does not start or ends without a history of its own.
+    func handOver(_ agent: Agent, change: (inout Agent) -> Void = { _ in }, archive: Bool, startsAnyway: Bool = false,
+                  idle: String, task: (String) -> String, still: () -> String? = { nil }) async -> HandoverOutcome {
         // As stored now: a view's older copy may not know a stand-in that began meanwhile.
-        let agent = agents.agent(agent.id) ?? agent
-        guard !compacting.contains(agent.id) else { return nil }
-        let before = latestSession(for: agent.id)
-        if let before, before.isRunning, before.working { return idle }
-        guard let journal = latestConversation(of: agent) else {
-            return t("There is no conversation to hand over yet.", "Es gibt noch keinen Verlauf zum Übergeben.")
+        guard let agent = agents.agent(agent.id) else { return .cancelled(t("The agent was removed.", "Der Agent wurde entfernt.")) }
+        guard !compacting.contains(agent.id) else {
+            return .busy(t("\(agent.name)'s chat is being summarised right now. Try again in a moment.",
+                           "Der Chat von \(agent.name) wird gerade zusammengefasst. Versuch es gleich noch einmal."))
         }
+        let before = latestSession(for: agent.id)
+        let live = before?.isRunning == true ? before : nil
+        if let live, Self.busy(live) { return .busy(idle) }
         var target = agent
         change(&target)
-        let liveID = before?.isRunning == true ? before?.id : nil
-        if let problem = startProblem(for: target, replacing: liveID) { return problem }
+        if let problem = startProblem(for: target, replacing: live?.id) { return .failed(problem) }
+        guard let journal = latestConversation(of: agent) else {
+            guard startsAnyway else { return .failed(t("There is no conversation to hand over yet.", "Es gibt noch keinen Verlauf zum Übergeben.")) }
+            if let problem = still() { return .cancelled(problem) }
+            // Nothing written yet: the agent goes on with the other plan; a session that never got to write starts there
+            // again with its own task.
+            guard let live else { agents.update(agent.id) { change(&$0) }; return .done }
+            return finish(agent, change: change, archive: false, replacing: live, task: live.task)
+        }
         let now = agent.running, next = target.running
         // The history is read in the format of the program that wrote it.
         let format: Provider = URL(fileURLWithPath: journal).lastPathComponent.hasPrefix("rollout-") ? .codex : .claude
+        // Right before the conversation leaves the Mac for the plan that summarises it.
+        if let problem = still() { return .cancelled(problem) }
         compacting.insert(agent.id)
         defer { compacting.remove(agent.id) }
-        struct Result: Decodable { let summary: String?; let error: String?; let revision: String? }
-        let args = [format.rawValue, next.provider.rawValue, journal, next.account ?? "", next.provider == .codex ? next.model : ""]
-        guard let result = try? await PythonTool.run("compact", args, as: Result.self) else {
-            return t("The summary could not be made.", "Die Zusammenfassung ließ sich nicht erstellen.")
+        let args = [format.rawValue, next.provider.rawValue, journal, effectiveAccount(next) ?? "", next.provider == .codex ? next.model : "",
+                    startsAnyway ? "keep-short" : ""]
+        guard let result = await summarise(args) else {
+            return .failed(t("The summary could not be made.", "Die Zusammenfassung ließ sich nicht erstellen."))
         }
-        guard let summary = result.summary, !summary.isEmpty else { return result.error ?? t("The summary is empty.", "Die Zusammenfassung ist leer.") }
-        // Checked again after the wait.
-        guard let current = agents.agent(agent.id) else { return nil }
-        guard current.running.provider == now.provider, current.running.account == now.account, current.standIn == agent.standIn else {
-            return t("\(agent.name)'s program or plan changed meanwhile; nothing was handed over. Try again.",
-                     "Programm oder Abo von \(agent.name) wurden zwischendurch geändert; nichts wurde übergeben. Versuch es noch einmal.")
-        }
-        let latest = latestSession(for: agent.id)
-        let latestID = latest?.isRunning == true ? latest?.id : nil
-        if liveID != nil, latestID == nil {
-            return t("The session was ended meanwhile, so nothing was handed over.", "Die Sitzung wurde zwischendurch beendet, daher wurde nichts übergeben.")
-        }
+        guard let summary = result.summary, !summary.isEmpty else { return .failed(result.error ?? t("The summary is empty.", "Die Zusammenfassung ist leer.")) }
         // The same content, not just the same size: a correction of equal length counts too.
         let revision = await Task.detached { Self.revision(of: journal) }.value
-        let moved = latestConversation(of: current) != journal || result.revision == nil || revision != result.revision
-            || latestID != liveID || latest?.working == true
-        guard !moved else {
-            return t("The chat went on while the summary was being written; nothing was replaced. Try again when it is quiet.",
-                     "Der Chat ging weiter, während die Zusammenfassung entstand; nichts wurde ersetzt. Versuch es noch einmal, wenn Ruhe ist.")
+        // From here on nothing is awaited: what is checked now is what is switched.
+        guard let current = agents.agent(agent.id), current.archived != true else {
+            return .cancelled(t("\(agent.name) was archived or removed meanwhile; nothing was handed over.",
+                                "\(agent.name) wurde inzwischen archiviert oder entfernt; nichts wurde übergeben."))
         }
+        guard current.running.provider == now.provider, current.running.account == now.account, current.standIn == agent.standIn else {
+            return .cancelled(t("\(agent.name)'s program or plan changed meanwhile; nothing was handed over. Try again.",
+                                "Programm oder Abo von \(agent.name) wurden zwischendurch geändert; nichts wurde übergeben. Versuch es noch einmal."))
+        }
+        if let problem = still() { return .cancelled(problem) }
+        let latest = latestSession(for: agent.id)
+        let latestLive = latest?.isRunning == true ? latest : nil
+        if live != nil, latestLive == nil {
+            return .cancelled(t("The session was ended meanwhile, so nothing was handed over.", "Die Sitzung wurde zwischendurch beendet, daher wurde nichts übergeben."))
+        }
+        let moved = latestConversation(of: current) != journal || result.revision == nil || revision != result.revision
+            || latestLive?.id != live?.id || latestLive.map(Self.busy) == true
+        guard !moved else {
+            return .busy(t("The chat went on while the summary was being written; nothing was replaced. Try again when it is quiet.",
+                           "Der Chat ging weiter, während die Zusammenfassung entstand; nichts wurde ersetzt. Versuch es noch einmal, wenn Ruhe ist."))
+        }
+        return finish(current, change: change, archive: archive, replacing: latestLive, task: task(summary))
+    }
+
+    /// The switch itself, without waiting: the old session ends (its waiting messages go to the new one), the change
+    /// and the archiving apply, and the fresh session starts with `task`. Open requests for full access were about the
+    /// agent as it ran before; they are dropped and asked again if still needed.
+    private func finish(_ current: Agent, change: (inout Agent) -> Void, archive: Bool, replacing live: AgentSession?, task: String) -> HandoverOutcome {
         var changed = current
         change(&changed)
-        if let problem = startProblem(for: changed, replacing: latestID) { return problem }
-        let previous = current
-        if let latest, latest.isRunning { close(latest) }
+        if let problem = startProblem(for: changed, replacing: live?.id) { return .failed(problem) }
+        let previous = PendingHandover(session: UUID(), agent: current.id, journals: current.journals, archived: current.archivedJournals, standIn: current.standIn)
+        if let live { close(live, keepWaiting: true) }
         agents.update(current.id) { change(&$0) }
         if archive { agents.archiveConversations(of: current.id) }
+        if current.running.sessionSignature != changed.running.sessionSignature { accessRequests.removeAll { $0.agentID == current.id } }
         do {
-            let session = try launch(changed, task: task(summary))
-            handovers.append(PendingHandover(session: session.id, agent: current.id, journals: previous.journals, standIn: previous.standIn))
-            return nil
+            // Group colleagues keep seeing the task the user gave, not the summary of a chat they were not part of.
+            let id = try startHandover?(changed, task, current.lastTask) ?? launch(changed, task: task, brief: current.lastTask).id
+            handovers.append(PendingHandover(session: id, agent: current.id, journals: previous.journals, archived: previous.archived, standIn: previous.standIn))
+            return .done
         } catch {
-            agents.update(current.id) { $0.journals = previous.journals; $0.standIn = previous.standIn }
-            return error.localizedDescription + " " + t("The chat stays as it was.", "Der Chat bleibt, wie er war.")
+            restore(previous)
+            return .failed(error.localizedDescription + " " + t("The chat stays as it was.", "Der Chat bleibt, wie er war."))
         }
     }
 
@@ -388,6 +495,10 @@ import Foundation
         guard FileManager.default.fileExists(atPath: agent.project) else { return SessionError.projectMissing.localizedDescription }
         guard live != nil || runningCount < Self.maxRunning else { return SessionError.tooMany.localizedDescription }
         if agent.isCoordinator, bridge.mcpConfig == nil { return SessionError.toolsNotReady.localizedDescription }
+        // A stand-in plan must still be one of the user's plans: nothing falls back to the program's regular sign-in.
+        if let standIn = agent.standIn, let id = standIn.account, !settings.accounts(for: standIn.provider).contains(where: { $0.id == id }) {
+            return SessionError.planGone.localizedDescription
+        }
         return nil
     }
 
@@ -442,7 +553,8 @@ import Foundation
     ///
     /// `from` is the agent whose words the message carries (nil for the user and the app) and `personal` whether it
     /// was addressed to this agent by name: a message that has to wait is checked again before it goes in (see refusal).
-    func hand(_ message: String, to agent: Agent, line: UUID? = nil, from: UUID? = nil, personal: Bool = true) -> Handover {
+    /// `answer`: it went through as the one answer to an open question of the recipient (useAnswer).
+    func hand(_ message: String, to agent: Agent, line: UUID? = nil, from: UUID? = nil, personal: Bool = true, answer: Bool = false) -> Handover {
         // Resolved now, not from the caller's copy: an archived or removed agent takes nothing.
         guard let agent = agents.agent(agent.id), agent.archived != true else {
             lost(line)
@@ -451,7 +563,7 @@ import Foundation
         if let live = liveSession(for: agent.id) {
             if !Self.shouldHold(working: live.working, waited: 0), live.send(message) { note(message, for: live); taken(line, in: live); return .delivered(live) }
             var post = WaitingPost(session: live.id, agent: agent.id, message: message, since: Date(), line: line)
-            post.from = from; post.personal = personal; post.project = agent.project
+            post.from = from; post.personal = personal; post.project = agent.project; post.answer = answer
             waiting.append(post)
             return .queued(live)
         }
@@ -482,11 +594,17 @@ import Foundation
     }
 
     /// What identifies a squad chat or messenger message across the way through a client's history: its kind, sender
-    /// and the start of its text without spacing (clients may rewrap pasted text).
+    /// and a fingerprint of its whole text without spacing and control characters (clients may rewrap pasted text, and
+    /// AgentSession.send drops control characters). Two messages that differ anywhere, also after a long equal start,
+    /// have different keys; only the very same message twice shares one.
     nonisolated static func routingKey(_ text: String) -> String? {
-        func start(_ body: String) -> String { String(body.filter { !$0.isWhitespace }.prefix(80)) }
-        if let remote = RelayedMessage.parseMessenger(text) { return "m|" + remote.channel + "|" + remote.sender + "|" + start(remote.body) }
-        if let team = RelayedMessage.parseTeam(text) { return "t|" + team.sender + "|" + start(team.body) }
+        func whole(_ body: String) -> String {
+            let skip = CharacterSet.whitespacesAndNewlines.union(.controlCharacters)
+            let kept = String(String.UnicodeScalarView(body.unicodeScalars.filter { !skip.contains($0) }))
+            return SHA256.hash(data: Data(kept.utf8)).map { String(format: "%02x", $0) }.joined()
+        }
+        if let remote = RelayedMessage.parseMessenger(text) { return "m|" + remote.channel + "|" + remote.sender + "|" + whole(remote.body) }
+        if let team = RelayedMessage.parseTeam(text) { return "t|" + team.sender + "|" + whole(team.body) }
         return nil
     }
 
@@ -503,12 +621,22 @@ import Foundation
             while let session, Date() < deadline {
                 switch Self.handover(started: started, running: session.isRunning, working: session.working,
                                      history: session.usage.historyPath != nil, inputEmpty: !started && session.inputIsEmpty) {
-                case true?: self?.onTaken?(line); return
+                case true?: self?.arrived(line); return
                 case false?: self?.lost(line); return
                 case nil: try? await Task.sleep(for: .milliseconds(started ? 1000 : 300))
                 }
             }
+            // No sign either way: the phone keeps "delivered". The app's own messages (the greeting) count as in while
+            // their session still runs: it was pasted and its Return sent.
+            self?.watchers.removeValue(forKey: line)?(session?.isRunning == true)
         }
+    }
+
+    /// The app's own messages that wait to hear whether they arrived (the greeting after the tour), by their line.
+    private var watchers = [UUID: (Bool) -> Void]()
+
+    private func arrived(_ line: UUID) {
+        if let watcher = watchers.removeValue(forKey: line) { watcher(true) } else { onTaken?(line) }
     }
 
     /// Whether a message handed to a session has arrived: true taken, false lost (the session ended), nil not yet known.
@@ -518,14 +646,18 @@ import Foundation
         return (started ? history : inputEmpty) ? true : nil
     }
 
-    private func lost(_ line: UUID?) { if let line { onLost?(line) } }
+    private func lost(_ line: UUID?) {
+        guard let line else { return }
+        if let watcher = watchers.removeValue(forKey: line) { watcher(false) } else { onLost?(line) }
+    }
 
-    /// Who wrote to whom last (recipient → sender → time), so that answers always stay possible.
+    /// Open questions between agents (recipient → sender → time): the recipient may answer the sender once, within
+    /// half an hour, whatever their rights. The answer uses the question up (useAnswer).
     private var contacts = [UUID: [UUID: Date]]()
 
     /// May `sender` address `target` on its own? An agent with full access or computer use takes tasks only from
     /// colleagues with the same rights; otherwise a restricted agent could trigger more through it than it may itself.
-    /// Answers to someone who wrote within the last half hour always go through.
+    /// The one answer to an open question of `target` always goes through (`replies`).
     func mayReach(_ sender: Agent, _ target: Agent, replies: Bool = true) -> Bool {
         if replies, let asked = contacts[sender.id]?[target.id], Date().timeIntervalSince(asked) < 1800 { return true }
         // What counts is what the sender's running session may do, not what is configured by now.
@@ -535,6 +667,17 @@ import Foundation
         let full = target.access != .full || senderFull
         let computer = target.computerUse != true || senderComputer || senderFull
         return full && computer
+    }
+
+    /// `sender` put a question to `recipient`, who may answer it once.
+    func asked(_ recipient: UUID, by sender: UUID) { contacts[recipient, default: [:]][sender] = Date() }
+
+    /// `sender` writes to `target` personally: true if only the answer exception lets it through, which is then used up.
+    /// A further message needs the rights, or a new question of `target`.
+    func useAnswer(from sender: Agent, to target: Agent) -> Bool {
+        guard !mayReach(sender, target, replies: false) else { return false }
+        contacts[sender.id]?[target.id] = nil
+        return true
     }
 
     /// The same rule for text that was written earlier: judged by the rights of the session that wrote it (Agent.lastReach),
@@ -586,11 +729,12 @@ import Foundation
         guard allowRelays(1, project: origin.project.path) else {
             return "The limit of \(Self.relayLimit) agent messages per half hour is reached. Summarise the state in the chat."
         }
-        contacts[target.id, default: [:]][origin.agentID] = Date()
+        let answer = sender.map { useAnswer(from: $0, to: target) } ?? false
+        asked(target.id, by: origin.agentID)
         // The header must stay readable for the chat: name and job without colons or brackets, as long as the parser allows.
         let message = RelayedMessage.postPrefix + RelayedMessage.headerName(sender?.name ?? "Agent") + " ("
             + RelayedMessage.headerJob(sender?.jobTitle ?? "") + "): " + String(body.prefix(12_000))
-        switch hand(message, to: target, from: origin.agentID) {
+        switch hand(message, to: target, from: origin.agentID, answer: answer) {
         case .delivered: return "Delivered to \(target.name). The answer will appear as a new message in your chat."
         case .queued: return "\(target.name) is busy. The message will be delivered as soon as the input is free; if the session is closed before that, it is lost."
         case .started: return "\(target.name) was started with your message."
@@ -639,7 +783,7 @@ import Foundation
                        "Eine Nachricht an \(agent?.name ?? "einen Agenten") konnte 20 Minuten lang nicht zugestellt werden."))
             } else if let agent {
                 // The session is gone (ended or restarted): the agent's current or a fresh session takes the message.
-                let result = hand(item.message, to: agent, line: item.line, from: item.from, personal: item.personal)
+                let result = hand(item.message, to: agent, line: item.line, from: item.from, personal: item.personal, answer: item.answer)
                 if forTeam { track(result, agent: agent) } else if case .failed(let reason) = result { tell(agent.name + ": " + reason) }
             }
         }
@@ -661,7 +805,8 @@ import Foundation
               source.isCoordinator || source.project == target.project else {
             return dropped + t("its sender was archived or removed meanwhile.", "Der Absender wurde inzwischen archiviert oder entfernt.")
         }
-        guard mayReach(source, target, replies: item.personal) else {
+        // The answer to an open question was allowed when it was written and used that question up.
+        guard item.answer || mayReach(source, target, replies: false) else {
             return dropped + t("\(target.name) now has more rights than its sender.", "\(target.name) hat inzwischen mehr Rechte als der Absender.")
         }
         return nil
@@ -788,6 +933,13 @@ import Foundation
         return name.hasPrefix("rollout-") && codex.contains { file.path.hasPrefix(real($0) + "/") }
     }
 
+    /// What a path leads to: the file's device and inode where it exists, otherwise the path with links resolved.
+    nonisolated static func fileIdentity(_ path: String) -> String {
+        var info = stat()
+        if stat(path, &info) == 0 { return "\(info.st_dev):\(info.st_ino)" }
+        return URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath().path
+    }
+
     /// Moves an archived agent's chat histories to the Trash (they can be restored from there) and forgets them.
     /// Only the agent's own session histories are moved: one another agent still lists stays and is only let go here.
     /// What could not be moved (a drive that is not connected, say) stays listed, so it can be tried again.
@@ -798,11 +950,15 @@ import Foundation
         // The record as it is now, not the dialog's copy: it may have been brought back meanwhile.
         guard let current = agents.agent(agent.id), current.archived == true else { return TrashResult() }
         let roots = Self.historyRoots ?? defaultHistoryRoots()
-        let others = Set(agents.agents.filter { $0.id != current.id }.flatMap { $0.journals + ($0.routineJournals ?? []) + ($0.archivedJournals ?? []) })
+        // Every other reference counts, by the file it leads to: another agent's lists and the squads' list of chats of
+        // deleted agents (kept-chats.json), however the path is spelled (/tmp or /private/tmp, a link).
+        let kept = (JSONFile.load([AgentStore.KeptChat].self, from: agents.keptFile) ?? []).map(\.path)
+        let others = Set((agents.agents.filter { $0.id != current.id }.flatMap { $0.journals + ($0.routineJournals ?? []) + ($0.archivedJournals ?? []) } + kept)
+            .map(Self.fileIdentity))
         let mine = Set(current.journals + (current.routineJournals ?? []) + (current.archivedJournals ?? []))
         var result = TrashResult(), remaining = Set<String>()
         for path in mine {
-            if others.contains(path) { result.kept += 1; continue }
+            if others.contains(Self.fileIdentity(path)) { result.kept += 1; continue }
             guard Self.isSessionHistory(path, claude: roots.claude, codex: roots.codex) else { continue }
             if (try? Self.trash(URL(fileURLWithPath: path))) != nil { result.moved += 1 }
             else { result.failed += 1; remaining.insert(path) }
@@ -834,6 +990,20 @@ import Foundation
         return nil
     }
 
+    /// The plan whose client wrote a history: an extra plan's folder (accounts/<program>/<id>), otherwise the program's
+    /// regular sign-in, told by the file name (Codex writes rollout-… files).
+    nonisolated static func plan(ofHistory path: String, support: URL = AppPaths.support) -> Plan {
+        func real(_ url: URL) -> String { url.standardizedFileURL.resolvingSymlinksInPath().path }
+        let file = real(URL(fileURLWithPath: path))
+        for provider in Provider.allCases {
+            let base = real(support.appendingPathComponent("accounts/\(provider.rawValue)", isDirectory: true)) + "/"
+            if file.hasPrefix(base), let id = file.dropFirst(base.count).split(separator: "/").first, AppPaths.accountHome(String(id), provider: provider, root: support) != nil {
+                return Plan(provider: provider, account: String(id))
+            }
+        }
+        return Plan(provider: URL(fileURLWithPath: path).lastPathComponent.hasPrefix("rollout-") ? .codex : .claude, account: nil)
+    }
+
     /// Agents whose knowledge is being summarised for a colleague right now.
     @Published private(set) var sharing = Set<UUID>()
 
@@ -846,12 +1016,19 @@ import Foundation
         guard let journal = latestConversation(of: source) else {
             return t("\(source.name) has no chat yet to pass on.", "\(source.name) hat noch keinen Chat, den es weitergeben könnte.")
         }
+        // The chat goes back only to the plan that wrote it: on a stand-in that is not the agent's own plan, and no
+        // other plan or company gets the original text to summarise it.
+        let writer = Self.plan(ofHistory: journal)
+        if let account = writer.account, !settings.accounts(for: writer.provider).contains(where: { $0.id == account }) {
+            return t("The plan that wrote \(source.name)'s latest chat was removed, so nobody can summarise it. Nothing was handed over.",
+                     "Das Abo, das den letzten Chat von \(source.name) geschrieben hat, wurde entfernt; niemand kann ihn zusammenfassen. Es wurde nichts übergeben.")
+        }
         sharing.insert(source.id)
         defer { sharing.remove(source.id) }
         let format: Provider = URL(fileURLWithPath: journal).lastPathComponent.hasPrefix("rollout-") ? .codex : .claude
-        struct Result: Decodable { let summary: String?; let error: String? }
-        let args = [format.rawValue, source.provider.rawValue, journal, effectiveAccount(source) ?? "", source.provider == .codex ? source.model : ""]
-        guard let result = try? await PythonTool.run("compact", args, as: Result.self) else {
+        let model = writer.provider == .codex && runningPlan(of: source) == writer ? source.running.model : ""
+        let args = [format.rawValue, writer.provider.rawValue, journal, writer.account ?? "", model]
+        guard let result = await summarise(args) else {
             return t("The summary could not be made. Try again in a moment.", "Die Zusammenfassung ließ sich nicht erstellen. Versuch es gleich noch einmal.")
         }
         // The helper's own reason, for example a chat that is still too short, says more than a general sentence.
@@ -872,22 +1049,35 @@ import Foundation
             team.notice(t("📚 \(from.name)'s knowledge waits for \(now.name), who is busy; it goes in once \(now.name) is free.",
                           "📚 Das Wissen von \(from.name) wartet auf \(now.name), der gerade arbeitet; es kommt an, sobald \(now.name) frei ist."), project: now.project)
         case .delivered, .started:
-            team.notice(t("📚 \(from.name) passed its knowledge on to \(now.name).", "📚 \(from.name) hat sein Wissen an \(now.name) weitergegeben."), project: now.project)
+            team.notice(t("📚 \(from.name) passed its knowledge on to \(now.name) (summarised by \(planName(writer))).",
+                          "📚 \(from.name) hat sein Wissen an \(now.name) weitergegeben (zusammengefasst von \(planName(writer)))."), project: now.project)
         }
         return nil
     }
 
     /// After the tour: Mochi greets the user and asks what they are working on, to hire the first agents with them.
-    /// True once the greeting is in Mochi's session; otherwise the user is told and can try again.
+    /// False if the greeting could not be handed on; the user is told and can try again. `done` learns later whether
+    /// it really arrived: a greeting that waits for a busy Mochi is not in yet, and one dropped with its session is
+    /// lost (the user is told and can try again).
     @discardableResult
-    func welcome(_ coordinator: Agent, again: (() -> Void)? = nil) -> Bool {
+    func welcome(_ coordinator: Agent, again: (() -> Void)? = nil, done: ((Bool) -> Void)? = nil) -> Bool {
         let owner = settings.value.owner
         let message = RelayedMessage.appPrefix + "\(owner) has just set up Mochi Squad and finished the tour. Greet \(owner) in one short, "
             + "warm sentence and ask what they are working on right now. Then, from the answer, suggest one to three fitting agents "
             + "(name, role, model) in plain words; once \(owner) agrees, create them with create_agent. Keep every message short and "
             + "free of technical terms. Write in the language \(owner) uses (\(L10n.language.rawValue))."
+        let line = UUID()
+        if let done {
+            watchers[line] = { [weak self] arrived in
+                if !arrived, let self {
+                    self.notice = t("\(coordinator.name)'s greeting did not arrive.", "Die Begrüßung von \(coordinator.name) ist nicht angekommen.")
+                    if let again { self.noticeFix = .retry(again) }
+                }
+                done(arrived)
+            }
+        }
         // Not tracked as a team message: the conversation belongs in Mochi's own chat, not in the squad chat.
-        if case .failed(let reason) = hand(message, to: coordinator) {
+        if case .failed(let reason) = hand(message, to: coordinator, line: done == nil ? nil : line) {
             notice = coordinator.name + ": " + reason
             if let again { noticeFix = .retry(again) }
             return false
@@ -968,7 +1158,8 @@ import Foundation
         // The header must stay recognisable: a name without colons and line breaks, at most 40 characters.
         let sender = RelayedMessage.headerName(origin?.name ?? settings.value.owner)
         for target in targets {
-            if let origin { contacts[target.id, default: [:]][origin.id] = Date() }
+            let answer = origin.map { addressing.personal.contains(target.id) && useAnswer(from: $0, to: target) } ?? false
+            if let origin { asked(target.id, by: origin.id) }
             // The context holds only voices that could address this recipient directly; the coordinator sees only the user.
             let voices = everyone.filter { $0.id == target.id || (!target.isCoordinator && mayReach($0, target, replies: false)) }
             // From a messenger the user talks with the coordinator; the app shows it as such ("from the iPhone").
@@ -977,7 +1168,7 @@ import Foundation
                 + team.context(project: project.path, owner: settings.value.owner, voices: voices) + RelayedMessage.teamHint
                 + (remote ? "The user wrote this from their phone and reads your answer there. Answer yourself, briefly and in plain sentences. Use your tools to look up the state of agents and processes or to hand out work; do not mention anyone with @name."
                           : "Answer briefly for everyone in the team chat. With @name you bring in a colleague when their role is needed; otherwise mention nobody.")
-            track(hand(message, to: target, line: line, from: origin?.id, personal: addressing.personal.contains(target.id)), agent: target)
+            track(hand(message, to: target, line: line, from: origin?.id, personal: addressing.personal.contains(target.id), answer: answer), agent: target)
         }
         return Set(targets.map(\.id))
     }
@@ -1141,7 +1332,9 @@ import Foundation
         let agentID: UUID
         let agent: String
         let job: String
+        /// The model and plan the agent really works with now, a stand-in included.
         let model: String
+        let plan: String
         let lead: String
         /// The squad's folder: two squads may have the same name.
         let squad: String
@@ -1149,6 +1342,11 @@ import Foundation
         let basis: String
         let date: Date
         var squadName: String { URL(fileURLWithPath: squad).lastPathComponent }
+        /// The squad's folder as people read it, with ~ for the home folder: two squads may have the same name.
+        var squadPath: String {
+            let home = NSHomeDirectory()
+            return squad.hasPrefix(home + "/") ? "~" + squad.dropFirst(home.count) : squad
+        }
     }
     /// More would only come from a coordinator that keeps asking; the oldest give way.
     nonisolated static let accessRequestLimit = 20
@@ -1159,8 +1357,10 @@ import Foundation
     /// It waits in `accessRequests` and is shown as a notice at once; a later notice does not lose it.
     func askForFullAccess(_ id: UUID, by lead: Agent) {
         guard let agent = agents.agent(id) else { return }
-        let request = AccessRequest(id: UUID(), agentID: id, agent: agent.name, job: agent.jobTitle, model: agent.modelLabel,
-                                    lead: lead.name, squad: agent.project, basis: Self.fullAccessBasis(agent), date: Date())
+        let running = agent.running
+        let request = AccessRequest(id: UUID(), agentID: id, agent: agent.name, job: agent.jobTitle, model: running.modelLabel,
+                                    plan: planName(runningPlan(of: agent)), lead: lead.name, squad: agent.project,
+                                    basis: Self.fullAccessBasis(agent), date: Date())
         // One open request per agent: the newest describes it as it is now.
         accessRequests.removeAll { $0.agentID == id }
         accessRequests.append(request)
@@ -1169,10 +1369,11 @@ import Foundation
         noticeFix = .confirm(t("Give full access", "Vollzugriff geben")) { [weak self] in self?.answer(request.id, give: true) }
     }
 
-    /// The sentence that asks the user about one request.
+    /// The sentence that asks the user about one request: with the model and plan the agent really works with and the
+    /// squad's folder, so two squads of the same name are told apart.
     static func describe(_ r: AccessRequest) -> String {
-        t("\(r.lead) wants to give \(r.agent) (\(r.job), \(r.model)) in the squad “\(r.squadName)” full access: no sandbox and no questions, every file and app on this Mac. \(r.agent) still asks before spending money.",
-          "\(r.lead) möchte \(r.agent) (\(r.job), \(r.model)) im Squad „\(r.squadName)“ Vollzugriff geben: keine Sandbox und keine Rückfragen, alle Dateien und Apps auf diesem Mac. Bevor \(r.agent) Geld ausgibt, fragt es trotzdem.")
+        t("\(r.lead) wants to give \(r.agent) (\(r.job), \(r.model) with \(r.plan)) in the squad “\(r.squadName)” (\(r.squadPath)) full access: no sandbox and no questions, every file and app on this Mac. \(r.agent) still asks before spending money.",
+          "\(r.lead) möchte \(r.agent) (\(r.job), \(r.model) mit \(r.plan)) im Squad „\(r.squadName)“ (\(r.squadPath)) Vollzugriff geben: keine Sandbox und keine Rückfragen, alle Dateien und Apps auf diesem Mac. Bevor \(r.agent) Geld ausgibt, fragt es trotzdem.")
     }
 
     /// The user's answer to one request: it leaves the list either way. Giving is checked again (grantFullAccess).
@@ -1184,9 +1385,12 @@ import Foundation
         return give && grantFullAccess(asked.agentID, asked: asked.basis)
     }
 
-    /// What a full access request is bound to: who the agent is, where, and how it is set up.
+    /// What a full access request is bound to: who the agent is, where, how it is set up, and what it really runs
+    /// with now: program, model and plan of a stand-in count too, so a request asked about one program never gives
+    /// full access on another.
     nonisolated static func fullAccessBasis(_ agent: Agent) -> String {
-        [agent.id.uuidString, agent.project, agent.archived == true ? "archived" : "", agent.sessionSignature].joined(separator: "\u{1f}")
+        [agent.id.uuidString, agent.project, agent.archived == true ? "archived" : "", agent.sessionSignature, agent.running.sessionSignature]
+            .joined(separator: "\u{1f}")
     }
 
     /// Gives full access if the agent is still the one the request was about. True if it was given.
@@ -1278,9 +1482,11 @@ import Foundation
 }
 
 enum SessionError: LocalizedError {
-    case projectMissing, tooMany, toolsNotReady, archived
+    case projectMissing, tooMany, toolsNotReady, archived, planGone
     var errorDescription: String? {
         switch self {
+        case .planGone: return t("The plan this agent was working with meanwhile was removed. It works with its own plan again; send your message once more.",
+                                 "Das Abo, mit dem dieser Agent vorübergehend gearbeitet hat, wurde entfernt. Er arbeitet wieder mit seinem eigenen Abo; schick deine Nachricht noch einmal.")
         case .archived: return t("This agent is in the archive or was removed. Bring it back from the archive first.",
                                  "Dieser Agent ist im Archiv oder wurde entfernt. Hol ihn zuerst aus dem Archiv zurück.")
         case .toolsNotReady: return t("Mochi is still getting ready. Try again in a moment.",
@@ -1316,4 +1522,6 @@ struct WaitingPost {
     var from: UUID? = nil
     var personal = true
     var project: String? = nil
+    /// It went through as the one answer to an open question of the recipient (SessionManager.useAnswer).
+    var answer = false
 }

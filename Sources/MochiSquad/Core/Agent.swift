@@ -182,6 +182,8 @@ struct Agent: Codable, Identifiable, Hashable {
         var since: Date
         /// When the agent's own plan starts over, if its client said so.
         var until: Date?
+        /// A return that failed is tried again from here on; `until` stays the own plan's reset time.
+        var retry: Date?
     }
 
     /// The agent as its sessions start: on its stand-in plan while it has one.
@@ -446,6 +448,12 @@ struct AgentTemplate: Identifiable {
     func keepAccounts(_ accounts: [Account]) -> Int {
         var changed = 0
         for index in agents.indices {
+            // A stand-in on a plan that is gone ends: the agent is never moved to that program's regular sign-in silently.
+            if let standIn = agents[index].standIn, let id = standIn.account,
+               !accounts.contains(where: { $0.id == id && $0.program == standIn.provider }) {
+                agents[index].standIn = nil
+                changed += 1
+            }
             guard let id = agents[index].account else { continue }
             if accounts.contains(where: { $0.id == id && $0.program == agents[index].provider }) { continue }
             agents[index].account = nil
@@ -463,6 +471,11 @@ struct AgentTemplate: Identifiable {
         for index in agents.indices where agents[index].account == id && agents[index].provider == provider {
             agents[index].account = nil
             agents[index] = agents[index].withModel()
+        }
+        // An agent working with that plan as a stand-in goes back to its own plan: its sessions there were closed with
+        // the plan, and the next one must not start on the program's regular sign-in instead.
+        for index in agents.indices where agents[index].standIn?.account == id && agents[index].standIn?.provider == provider {
+            agents[index].standIn = nil
         }
         persist()
     }
@@ -535,25 +548,41 @@ struct AgentTemplate: Identifiable {
         if copy != agents[index] { agents[index] = copy; persist() }
     }
 
-    func remove(_ agent: Agent) {
-        guard !agent.isCoordinator else { return }
+    /// Deletes an agent. False, with nothing removed, if its chats could not be added to the squad's own list first:
+    /// the agent's record would otherwise be the only way to some of them, and the dialog promises they stay readable.
+    @discardableResult
+    func remove(_ agent: Agent) -> Bool {
+        guard !agent.isCoordinator else { return false }
         // "More chats" finds some conversations only through the agent's record (Codex histories without an index
         // entry): they move to the squad's own list first, so the dialog's "chats stay readable" holds.
-        if let stored = self.agent(agent.id) { keep(stored.journals + (stored.routineJournals ?? []) + (stored.archivedJournals ?? []), project: stored.project) }
+        if let stored = self.agent(agent.id),
+           !keep(stored.journals + (stored.routineJournals ?? []) + (stored.archivedJournals ?? []), project: stored.project) { return false }
         agents.removeAll { $0.id == agent.id }
         persist()
+        return true
+    }
+
+    static func removeFailed(_ name: String) -> String {
+        t("\(name) was not deleted: the list that keeps its chats readable could not be saved. Nothing was changed; try again.",
+          "\(name) wurde nicht gelöscht: Die Liste, die seine Chats lesbar hält, ließ sich nicht speichern. Es wurde nichts geändert; versuch es noch einmal.")
     }
 
     /// Conversations of deleted agents, per squad (kept-chats.json, read by history.py list).
     struct KeptChat: Codable, Equatable { let project: String; let path: String }
     var keptFile: URL { file.deletingLastPathComponent().appendingPathComponent("kept-chats.json") }
 
-    private func keep(_ paths: [String], project: String) {
-        guard !paths.isEmpty else { return }
-        var kept = JSONFile.load([KeptChat].self, from: keptFile) ?? []
+    /// Adds the paths to the list, written at once. Nothing is pushed out to make room: only entries whose file is gone
+    /// leave it. False if the list could not be read or written; it is then left as it was.
+    private func keep(_ paths: [String], project: String) -> Bool {
+        guard !paths.isEmpty else { return true }
+        var kept = [KeptChat]()
+        if FileManager.default.fileExists(atPath: keptFile.path) {
+            guard let stored = JSONFile.load([KeptChat].self, from: keptFile) else { return false }
+            kept = stored.filter { FileManager.default.fileExists(atPath: $0.path) }
+        }
         for path in paths where !kept.contains(KeptChat(project: project, path: path)) { kept.append(KeptChat(project: project, path: path)) }
-        let list = Array(kept.suffix(2000))
-        SaveGuard.save(t("chat list", "Chatliste")) { [keptFile] in try JSONFile.save(list, to: keptFile) }
+        do { try JSONFile.save(kept, to: keptFile) } catch { return false }
+        return true
     }
 
     func removeProject(_ project: URL) {

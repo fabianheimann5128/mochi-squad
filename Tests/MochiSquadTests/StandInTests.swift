@@ -92,14 +92,15 @@ import Testing
         let now = Date()
         let withReset = Agent.StandIn(provider: .codex, model: "m", effort: "", account: nil, since: now.addingTimeInterval(-600),
                                       until: now.addingTimeInterval(60))
-        #expect(!SessionManager.ownPlanBack(withReset, usage: 0, now: now))
-        #expect(SessionManager.ownPlanBack(withReset, usage: 10, now: now.addingTimeInterval(120)))
-        // Past the reset, but the numbers still say full.
-        #expect(!SessionManager.ownPlanBack(withReset, usage: 99, now: now.addingTimeInterval(120)))
+        typealias Usage = SessionManager.PlanUsage
+        #expect(!SessionManager.ownPlanBack(withReset, usage: Usage(percent: 0), now: now))
+        #expect(SessionManager.ownPlanBack(withReset, usage: Usage(percent: 10), now: now.addingTimeInterval(120)))
+        // Past the reset, but numbers reported after the switch still say full.
+        #expect(!SessionManager.ownPlanBack(withReset, usage: Usage(percent: 99, stamp: now), now: now.addingTimeInterval(120)))
         // Without a reset time: after five hours.
         let without = Agent.StandIn(provider: .codex, model: "m", effort: "", account: nil, since: now, until: nil)
-        #expect(!SessionManager.ownPlanBack(without, usage: 0, now: now.addingTimeInterval(3600)))
-        #expect(SessionManager.ownPlanBack(without, usage: 0, now: now.addingTimeInterval(5 * 3600 + 1)))
+        #expect(!SessionManager.ownPlanBack(without, usage: Usage(percent: 0), now: now.addingTimeInterval(3600)))
+        #expect(SessionManager.ownPlanBack(without, usage: Usage(percent: 0), now: now.addingTimeInterval(5 * 3600 + 1)))
     }
 
     // MARK: Stored and edited

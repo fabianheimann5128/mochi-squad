@@ -1,13 +1,17 @@
 #!/usr/bin/python3
 """Summarises a long agent conversation, so the agent can go on in a fresh, small session.
 
-  compact.py <format> <client> <history file> [account] [model]
+  compact.py <format> <client> <history file> [account] [model] [keep-short]
       format: claude|codex, the program that wrote the history; client: claude|codex, the one that summarises
-      prints {"summary": "..."} or {"error": "..."}
+      keep-short: a conversation too short to summarise is handed back as it is (a switch to another plan), instead
+      of an error (tidying up); no client runs then
+      prints {"summary": "...", "revision": "..."} or {"error": "..."}
 
 The summary comes from a one-off run of the agent's client with the user's subscription, in an empty temporary
 folder: Claude without any tools, hooks or tool servers and without saving a session; Codex with its shell, browser,
 plugins, hooks, sub-agents and the user's tool servers switched off, in a read-only sandbox, without saving a session.
+The conversation reaches the client on its standard input, never as a command line argument, which other programs on
+the Mac could read while it runs.
 Before a Codex summary, the tools that Codex would offer are checked against a stand-in on this Mac; if it offers any
 that act, there is no summary.
 """
@@ -85,14 +89,16 @@ CODEX_ALLOWED_TOOLS = {"request_user_input"}
 PROBE_TIMEOUT = 60
 
 
-def claude_command(binary, prompt):
+def claude_command(binary):
+    """The summary run; the prompt comes on standard input (`claude -p` reads it from there without an argument)."""
     return [binary, "-p", "--model", CLAUDE_MODEL, "--tools", "", "--no-session-persistence", "--strict-mcp-config",
-            "--setting-sources", "user", "--settings", json.dumps({"disableAllHooks": True}), "--output-format", "text", prompt]
+            "--setting-sources", "user", "--settings", json.dumps({"disableAllHooks": True}), "--output-format", "text"]
 
 
 def codex_command(binary, prompt, folder, out, model="", servers=(), probe=None):
     """The summary run. With `probe` (a local address) the run goes to that address instead of the model service,
-    with exactly the same options otherwise, to see which tools Codex would offer."""
+    with exactly the same options otherwise, to see which tools Codex would offer. A prompt of "-" makes Codex read
+    it from standard input."""
     args = [binary, "exec", "--ephemeral", "--sandbox", "read-only", "--skip-git-repo-check", "-o", str(out),
             "-c", 'model_reasoning_effort="low"', "-c", 'web_search="disabled"', "-c", "notify=[]"]
     for feature in CODEX_OFF:
@@ -149,7 +155,7 @@ def offered_tools(command, folder, env):
     return seen[0] if seen else None
 
 
-def summarise(source, provider, path, account="", model=""):
+def summarise(source, provider, path, account="", model="", keep_short=False):
     if provider not in ("claude", "codex") or source not in ("claude", "codex"):
         return {"error": t("Unknown client.", "Unbekannter Client.")}
     journal = Path(path)
@@ -166,6 +172,9 @@ def summarise(source, provider, path, account="", model=""):
     except OSError:
         return {"error": t("The conversation could not be read.", "Der Verlauf konnte nicht gelesen werden.")}
     if len(text) < 200:
+        if keep_short:
+            # Nothing worth a summary: the few lines go on as they are, and no client runs for them.
+            return {"summary": text or "(No messages yet.)", "revision": before}
         return {"error": t("The conversation is still short; there is nothing to tidy up.",
                            "Der Verlauf ist noch kurz; es gibt nichts aufzuräumen.")}
     binary = common.find_client(provider)
@@ -193,11 +202,11 @@ def summarise(source, provider, path, account="", model=""):
                                    "Diese Codex-Version gäbe dem Zusammenfassen Werkzeuge zum Handeln, daher nutzt Mochi Squad sie "
                                    "dafür nicht. Aktualisiere Codex oder nutze für diesen Agenten Claude Code.")
                         + (" (" + ", ".join(sorted(set(tools) - CODEX_ALLOWED_TOOLS)) + ")" if tools else "")}
-            result = subprocess.run(codex_command(binary, prompt, folder, out, model, servers), cwd=folder, env=env,
-                                    stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=TIMEOUT)
+            result = subprocess.run(codex_command(binary, "-", folder, out, model, servers), cwd=folder, env=env,
+                                    input=prompt, capture_output=True, text=True, timeout=TIMEOUT)
             summary = out.read_text(encoding="utf-8") if out.is_file() else ""
         else:
-            result = subprocess.run(claude_command(binary, prompt), cwd=folder, env=env, stdin=subprocess.DEVNULL,
+            result = subprocess.run(claude_command(binary), cwd=folder, env=env, input=prompt,
                                     capture_output=True, text=True, timeout=TIMEOUT)
             summary = result.stdout
     except subprocess.TimeoutExpired:
@@ -214,6 +223,6 @@ def summarise(source, provider, path, account="", model=""):
 
 
 if __name__ == "__main__":
-    args = sys.argv[1:] + ["", ""]
-    json.dump(summarise(args[0], args[1], args[2], args[3], args[4]) if len(sys.argv) >= 4 else {"error": "usage"}, sys.stdout,
-              ensure_ascii=False)
+    args = sys.argv[1:] + ["", "", ""]
+    json.dump(summarise(args[0], args[1], args[2], args[3], args[4], args[5] == "keep-short") if len(sys.argv) >= 4 else {"error": "usage"},
+              sys.stdout, ensure_ascii=False)

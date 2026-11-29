@@ -1,8 +1,8 @@
 """Just enough TOML to change Codex's config.toml without ever breaking it (Python 3.9 has no tomllib).
 
 parse() reads the structure of a TOML document: tables, array tables, dotted keys, inline tables, arrays and
-strings, with TOML's rules on what may be defined twice. Other values (numbers, dates, booleans) are kept as their
-text. Where TOML's rules are subtle, it errs on the side of refusing: a file it refuses is left as it is.
+strings, with TOML's rules on what may be defined twice. Other values (numbers, dates, booleans) are checked against
+TOML's grammar and kept as their text. Where TOML's rules are subtle, it errs on the side of refusing: a file it refuses is left as it is.
 string() writes a basic string TOML accepts for any text.
 """
 import re
@@ -10,6 +10,21 @@ import re
 BARE = re.compile(r"[A-Za-z0-9_-]+")
 SCALAR = re.compile(r"[0-9A-Za-z+\-_.:]+")
 DATE_TIME = re.compile(r"\d{4}-\d{2}-\d{2}[ ]\d{2}:")
+# What an unquoted value may be (TOML 1.0): a boolean, an integer, a float, a date, a time or both.
+_DEC = r"[+-]?(?:0|[1-9](?:_?[0-9])*)"
+_FRACTION = r"\.[0-9](?:_?[0-9])*"
+_EXPONENT = r"[eE][+-]?[0-9](?:_?[0-9])*"
+_TIME = r"[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?"
+_DATE = r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
+VALUE = re.compile("|".join((
+    r"true|false",
+    _DEC,
+    r"0x[0-9A-Fa-f](?:_?[0-9A-Fa-f])*|0o[0-7](?:_?[0-7])*|0b[01](?:_?[01])*",
+    _DEC + "(?:" + _FRACTION + "(?:" + _EXPONENT + ")?|" + _EXPONENT + ")",
+    r"[+-]?(?:inf|nan)",
+    _DATE + "(?:[Tt ]" + _TIME + "(?:[Zz]|[+-][0-9]{2}:[0-9]{2})?)?",
+    _TIME,
+)))
 ESCAPES = {"b": "\b", "t": "\t", "n": "\n", "f": "\f", "r": "\r", '"': '"', "\\": "\\", "e": "\x1b"}
 
 
@@ -221,6 +236,9 @@ class _Parser:
         if not found:
             self.fail("expected a value")
         raw = self.text[self.i:found.end()]
+        # A word that is no TOML value ("maybe") makes the whole file invalid: it is refused, and so left as it is.
+        if not VALUE.fullmatch(raw):
+            self.fail("not a valid value: " + raw[:40])
         self.i = found.end()
         return raw
 

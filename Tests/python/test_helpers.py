@@ -390,7 +390,7 @@ class ContextBaseTests(unittest.TestCase):
 
 class CompactTests(unittest.TestCase):
     def test_commands_run_without_tools_or_saved_sessions(self):
-        claude = compact.claude_command("/bin/claude", "P")
+        claude = compact.claude_command("/bin/claude")
         self.assertIn("--no-session-persistence", claude)
         self.assertEqual(claude[claude.index("--tools") + 1], "")
         self.assertIn("--strict-mcp-config", claude)

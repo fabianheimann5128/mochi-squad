@@ -14,7 +14,9 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import uuid
+from collections import deque
 from pathlib import Path
 
 import common
@@ -234,43 +236,102 @@ def execute(spec, binary):
     # caffeinate keeps the Mac from falling asleep in the middle of the run; it ends with the client.
     if Path(CAFFEINATE).is_file():
         args = [CAFFEINATE, "-i", *args]
-    result = subprocess.run(args, cwd=spec["project"], env=env, capture_output=True, text=True, timeout=TIMEOUT)
-    output = result.stdout
-    if spec["provider"] != "codex":
-        output = claude_answer(result.stdout, spec["account"])
+    if spec["provider"] == "codex":
+        result = subprocess.run(args, cwd=spec["project"], env=env, capture_output=True, text=True, timeout=TIMEOUT)
+        code, output, errors = result.returncode, result.stdout, result.stderr
+    else:
+        # Claude's stream output can be long (every step of a long run): it is read line by line, and only what is
+        # needed is kept (claude_answer).
+        code, output, errors = stream_run(args, spec["project"], env, lambda lines: claude_answer(lines, spec["account"]))
     if spec["provider"] == "codex":
         # Codex names its history file itself; the session line in the prompt leads to it.
         found = context.locate_rollout(spec["project"], spec["sessionId"])
         journal = found[0] if found else None
     else:
         journal = str(common.claude_journal(spec["project"], spec["sessionId"]))
-    return result.returncode, (output or result.stderr)[-6000:], journal
+    return code, (output or errors)[-KEEP:], journal
+
+
+# How much of a run's text is kept for the log and the notification.
+KEEP = 6000
+
+
+def stream_run(args, folder, env, read, timeout=TIMEOUT):
+    """(exit code, what `read` makes of the output lines, end of the error output) of a run whose output is read
+    while it comes, so a long output is never held in memory as a whole. Stopped after `timeout` like subprocess.run."""
+    tail = deque(maxlen=64)
+    stopped = threading.Event()
+    # Leaving the block closes both pipes and waits for the process.
+    with subprocess.Popen(args, cwd=folder, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, text=True, errors="replace") as process:
+        reader = threading.Thread(target=lambda: tail.extend(line[-400:] for line in process.stderr), daemon=True)
+        reader.start()
+        timer = threading.Timer(timeout, lambda: (stopped.set(), process.kill()))
+        timer.start()
+        try:
+            output = read(process.stdout)
+            code = process.wait()
+        finally:
+            timer.cancel()
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+            reader.join(5)
+    if stopped.is_set():
+        raise subprocess.TimeoutExpired(args, timeout)
+    return code, output, "".join(tail)
 
 
 def claude_answer(stream, account=""):
-    """The answer of a Claude run from its stream output; the plan limits in it are stored for the usage display,
-    as a chat's status line does (limits-claude-<id>.json for a further plan). Lines that are no JSON are kept as
-    they are: an older client or an early error may print plain text."""
-    events, plain, answer = [], [], None
-    for line in str(stream or "").splitlines():
+    """The answer of a Claude run from its stream output (text, or the output's lines one by one); the plan limits in
+    it are stored for the usage display, as a chat's status line does (limits-claude-<id>.json for a further plan).
+    Lines that are no JSON are kept as they are: an older client or an early error may print plain text.
+
+    Only what is needed is kept while reading: the answer, the messages of error events (a run that ended with an
+    error may have no answer text, and its reason must not vanish), the latest report of each limit window and the
+    end of the plain text. Everything else, such as each step's progress, is dropped right away."""
+    lines = stream.splitlines() if isinstance(stream, str) else (stream or ())
+    plain, size, answer, errors, rates = deque(), 0, None, [], {}
+    for line in lines:
+        line = line.rstrip("\n")
         try:
-            event = json.loads(line)
+            event = json.loads(line) if line.lstrip().startswith("{") else None
         except ValueError:
             event = None
         if not isinstance(event, dict):
             if line.strip():
-                plain.append(line)
+                plain.append(line[-KEEP:])
+                size += len(plain[-1]) + 1
+                while size > KEEP and len(plain) > 1:
+                    size -= len(plain.popleft()) + 1
             continue
-        events.append(event)
-        if event.get("type") == "result" and isinstance(event.get("result"), str):
-            answer = event["result"]
+        if event.get("type") == "rate_limit_event":
+            rates.update(limits.rates_from_stream([event]))
+        elif event.get("type") == "result":
+            if isinstance(event.get("result"), str) and event["result"]:
+                answer = event["result"]
+            if event.get("is_error") is True:
+                errors += error_messages(event)
     try:
-        rates = limits.rates_from_stream(events)
         if rates:
             limits.remember_claude(rates, account=account, partial=True)
     except Exception:  # noqa: BLE001 – the display must never cost a run its result
         pass
-    return answer if answer is not None else "\n".join(plain)
+    if answer is not None:
+        return answer
+    if errors:
+        return t("The run ended with an error: ", "Der Lauf endete mit einem Fehler: ") + "; ".join(errors)[:KEEP]
+    return "\n".join(plain)
+
+
+def error_messages(event):
+    """Readable reasons from an error event: its messages as text, short, never the raw event."""
+    found = event.get("errors")
+    texts = [item for item in found if isinstance(item, str)] if isinstance(found, list) else []
+    texts += [item.get("message") for item in found if isinstance(item, dict) and isinstance(item.get("message"), str)] if isinstance(found, list) else []
+    if not texts and isinstance(event.get("subtype"), str) and event["subtype"].startswith("error"):
+        texts = [event["subtype"].replace("_", " ")]
+    return [text.strip()[:500] for text in texts if text.strip()][:5]
 
 
 def append_record(record, path=None):

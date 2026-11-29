@@ -155,9 +155,9 @@ struct Workspace: View {
                 }).dialogStyle()
             } else {
                 AgentEditor(agent: agent, save: store) {
+                    guard agents.remove(agent) else { manager.notice = AgentStore.removeFailed(agent.name); return }
                     if let live = manager.liveSession(for: agent.id) { manager.close(live) }
                     routines.removeRoutines(of: [agent.id])
-                    agents.remove(agent)
                     nav.selection = agents.coordinator(in: current).map { .agent($0.id) }
                 }.dialogStyle()
             }
@@ -243,12 +243,15 @@ struct Workspace: View {
         let defaults = UserDefaults.standard
         guard defaults.bool(forKey: TourStep.welcomePendingKey), !defaults.bool(forKey: TourStep.welcomeKey),
               !greetPaused || retry, let coordinator = agents.coordinator(in: current) else { return }
-        // Marked as sent only once Mochi really has it: if its tools are not ready yet, the greeting stays due and
-        // the notice offers to try again (no new attempt with every change of an agent meanwhile).
-        guard manager.welcome(coordinator, again: { greetIfDue(retry: true) }) else { greetPaused = true; return }
-        greetPaused = false
-        defaults.set(true, forKey: TourStep.welcomeKey)
-        defaults.set(false, forKey: TourStep.welcomePendingKey)
+        // Marked as sent only once Mochi really has it: not when it merely waits for a busy Mochi, and not if it is
+        // dropped with the session. Until then, and after a failure, there is no new attempt with every change of an
+        // agent; the notice offers to try again, and the next launch greets again while it is still due.
+        greetPaused = true
+        manager.welcome(coordinator, again: { greetIfDue(retry: true) }) { arrived in
+            guard arrived else { return }
+            defaults.set(true, forKey: TourStep.welcomeKey)
+            defaults.set(false, forKey: TourStep.welcomePendingKey)
+        }
     }
 
     private func newAgent() { editing = Agent(name: "", job: "", project: current.path) }

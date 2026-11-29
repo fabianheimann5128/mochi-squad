@@ -16,6 +16,7 @@ import json
 import os
 import sqlite3
 import sys
+import threading
 from pathlib import Path
 
 import common
@@ -77,7 +78,13 @@ def remember_claude(rates, data=None, now=None, account="", partial=False):
     if account and not common.ACCOUNT_ID.fullmatch(account):
         return
     target = Path(data or common.DATA) / claude_file(account)
-    if partial:
+    # Read, merge and replace under one lock per plan: two routines of the same plan reporting at once would
+    # otherwise both read the old record, and the second write would drop the window the first one added.
+    with open(target.with_name(target.name + ".lock"), "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not partial:
+            write(target, entry)
+            return
         stored = common.read_json(target, None)
         stored = stored if isinstance(stored, dict) else {}
         moment = datetime.datetime.now(datetime.timezone.utc).timestamp()
@@ -85,7 +92,7 @@ def remember_claude(rates, data=None, now=None, account="", partial=False):
             kept = checked(stored.get(key))
             if entry[key] is None and kept and kept["resets"] and kept["resets"] > moment:
                 entry[key] = kept
-    write(target, entry)
+        write(target, entry)
 
 
 def rates_from_stream(events):
@@ -117,7 +124,8 @@ def rates_from_stream(events):
 
 
 def write(target, entry):
-    temp = target.with_name("." + target.name + "." + str(os.getpid()))
+    # One temporary file per writer, also for two threads of one process.
+    temp = target.with_name("." + target.name + "." + str(os.getpid()) + "." + str(threading.get_ident()))
     temp.write_text(json.dumps(entry), encoding="utf-8")
     os.replace(temp, target)
 
