@@ -11,6 +11,19 @@ struct RootView: View {
         Group {
             if store.paired || store.demo { MainView() } else { WelcomeView() }
         }
+        #if DEBUG
+        // UI tests read the fixture's state here (debug builds with -MochiFixture only).
+        .overlay(alignment: .topLeading) {
+            if store.fixture {
+                VStack(spacing: 0) {
+                    Color.clear.frame(width: 1, height: 1).accessibilityElement()
+                        .accessibilityIdentifier("fixture-state").accessibilityLabel(store.fixtureState)
+                    Button { store.fixtureNext() } label: { Color.clear.frame(width: 44, height: 44).contentShape(Rectangle()) }
+                        .accessibilityIdentifier("fixture-next")
+                }
+            }
+        }
+        #endif
         .background(Desk.canvas.ignoresSafeArea())
         .animation(.easeInOut(duration: 0.3), value: store.paired)
     }
@@ -207,7 +220,10 @@ struct ChatScreen: View {
     @EnvironmentObject private var store: PhoneStore
     @ObservedObject private var voice = Voice.shared
     @State private var draft = ""
-    @State private var routineTask: ChatLine?
+    /// The form "Save as routine" opened with: the task and the squad as they were at that moment (finding I03).
+    @State private var routineDraft: RoutineDraft?
+    /// Changes when a message's state turns by itself ("Sending …" to "Not sent"), so the bubbles are drawn anew.
+    @State private var clock = Date()
     @FocusState private var typing: Bool
     /// Hold to talk, like a voice message: the finger is down, the recording is locked (slid up), the finger has
     /// slid left far enough to throw it away.
@@ -220,6 +236,7 @@ struct ChatScreen: View {
     private static let cancelDistance: CGFloat = 100
 
     var body: some View {
+        let _ = clock
         NavigationStack {
             VStack(spacing: 0) {
                 ScrollViewReader { scroller in
@@ -274,8 +291,15 @@ struct ChatScreen: View {
                     }
                 }
             }
-            // The squad is taken when the form opens and shown in it: a switch on the Mac meanwhile does not move it.
-            .sheet(item: $routineTask) { line in RoutineSheet(task: line.text, squad: store.team.map { ($0.project, $0.squad) }) }
+            // The squad is taken when the menu is used and handed to the form as it was then: a report of the Mac that
+            // comes in while the form is open does not move it (finding I03).
+            .sheet(item: $routineDraft) { draft in RoutineSheet(draft: draft) }
+            // "Sending …" turns to "Not sent" after half an hour without word: redrawn then, without any other event.
+            .task(id: store.outbox.nextChange(store.lines, now: clock)) {
+                guard let next = store.outbox.nextChange(store.lines, now: clock) else { return }
+                try? await Task.sleep(for: .seconds(max(1, next.timeIntervalSinceNow)))
+                if !Task.isCancelled { clock = Date() }
+            }
             // Leaving the chat (another tab) stops a recording, also a locked one; its text stays as a draft.
             .onDisappear { voice.suspend(); resetHold() }
             .alert(t("Microphone", "Mikrofon"), isPresented: Binding(get: { voice.problem != nil }, set: { if !$0 { voice.cancel() } })) {
@@ -293,8 +317,10 @@ struct ChatScreen: View {
 
     @ViewBuilder private func menu(for line: ChatLine) -> some View {
         Button { UIPasteboardCopy(line.text) } label: { Label(t("Copy", "Kopieren"), systemImage: "doc.on.doc") }
-        if line.kind == .user {
-            Button { routineTask = line } label: { Label(t("Save as routine", "Als Routine speichern"), systemImage: "clock.arrow.circlepath") }
+        if line.kind == .user, let team = store.team {
+            Button {
+                routineDraft = RoutineDraft(task: line.text, squadName: team.project, squadID: team.squad, coordinator: team.coordinator)
+            } label: { Label(t("Save as routine", "Als Routine speichern"), systemImage: "clock.arrow.circlepath") }
         }
     }
 
@@ -317,7 +343,19 @@ struct ChatScreen: View {
 
     private var composer: some View {
         let empty = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        return HStack(alignment: .bottom, spacing: 10) {
+        return VStack(spacing: 4) {
+            if store.awaitingSquad {
+                // Right after pairing: nothing goes out before the Mac has said which squad it is in (finding I11).
+                Text(t("Waiting for your Mac to say which squad it is in …", "Warte, bis dein Mac sagt, in welchem Squad er ist …"))
+                    .font(.footnote).foregroundStyle(Desk.dim).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16)
+                    .accessibilityIdentifier("awaiting-squad")
+            }
+            composerRow(empty: empty)
+        }
+    }
+
+    private func composerRow(empty: Bool) -> some View {
+        HStack(alignment: .bottom, spacing: 10) {
             Group {
                 if voice.listening || holding {
                     RecordingBar(voice: voice, locked: locked, discarding: drag.width < -Self.cancelDistance / 2)
@@ -349,14 +387,14 @@ struct ChatScreen: View {
                 micButton
             } else {
                 Button {
-                    store.send(draft)
-                    draft = ""
+                    if store.send(draft) { draft = "" }
                     typing = false
                 } label: {
                     Image(systemName: "arrow.up").font(.body.weight(.bold)).foregroundStyle(Desk.onPrimary)
                         .frame(width: 40, height: 40).background(Desk.primary, in: Circle())
                 }
                 .buttonStyle(.press)
+                .disabled(store.awaitingSquad)
                 .accessibilityLabel(t("Send", "Senden"))
             }
         }
@@ -393,7 +431,7 @@ struct ChatScreen: View {
                     holding = true; locked = false; holdHint = false; pressedAt = Date()
                     typing = false
                     UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                    voice.start({ store.send($0) }, interrupted: { draft = $0 }, held: true)
+                    voice.start({ if !store.send($0) { draft = $0 } }, interrupted: { draft = $0 }, held: true)
                 }
                 guard !locked else { return }
                 drag = value.translation
@@ -428,7 +466,7 @@ struct ChatScreen: View {
         .accessibilityLabel(voice.listening ? t("Stop and send", "Stoppen und senden") : t("Talk", "Sprechen"))
         .accessibilityAddTraits(.isButton)
         .accessibilityAction {
-            if voice.listening { voice.release() } else { voice.start({ store.send($0) }, interrupted: { draft = $0 }, held: true) }
+            if voice.listening { voice.release() } else { voice.start({ if !store.send($0) { draft = $0 } }, interrupted: { draft = $0 }, held: true) }
         }
         .accessibilityAction(named: t("Discard recording", "Aufnahme verwerfen")) { if voice.listening { voice.cancel() } }
     }
@@ -503,7 +541,8 @@ struct Bubble: View {
     var body: some View {
         switch line.kind {
         case .notice:
-            Text(line.text).font(.footnote).foregroundStyle(Desk.dim).multilineTextAlignment(.center)
+            // The app's own notices in the phone's language, where the Mac sent what they say (finding I18).
+            Text(line.shown(t)).font(.footnote).foregroundStyle(Desk.dim).multilineTextAlignment(.center)
                 .padding(.horizontal, 14).padding(.vertical, 8).background(Desk.card.opacity(0.6), in: Capsule())
                 .frame(maxWidth: .infinity)
         case .user:
@@ -511,13 +550,15 @@ struct Bubble: View {
                 Text(line.text).font(.callout).foregroundStyle(.white).textSelection(.enabled)
                     .padding(.horizontal, 14).padding(.vertical, 10)
                     .background(Desk.bubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                if receipt == .failed || receipt == .refused {
-                    // No word from the Mac (or it did not pass the message on): the user decides, nothing goes again by itself.
+                if receipt == .failed || receipt == .refused || receipt == .lost {
+                    // No word from the Mac (or it did not or could not pass the message on): the user decides, nothing
+                    // goes again by itself.
                     HStack(spacing: 14) {
                         Button(action: retry) {
-                            Label(receipt == .refused ? t("Not passed on · send again", "Nicht weitergegeben · nochmal")
-                                                      : t("Not sent · try again", "Nicht gesendet · nochmal"), systemImage: "exclamationmark.circle")
+                            Label(receipt == .failed ? t("Not sent · try again", "Nicht gesendet · nochmal")
+                                                     : t("Not passed on · send again", "Nicht weitergegeben · nochmal"), systemImage: "exclamationmark.circle")
                         }
+                        .accessibilityIdentifier("receipt-retry")
                         Button(t("Discard", "Verwerfen"), role: .destructive, action: discard)
                     }
                     .font(.caption).foregroundStyle(Desk.warning)
@@ -604,6 +645,8 @@ struct ApprovalCard: View {
     @State private var lastKey: String?
     /// A long text opens in full on request: nothing to decide on stays hidden behind a cut.
     @State private var expanded = false
+    /// Redrawn when the wait for the Mac's word on a sent answer ends (two minutes), without any other event (I15).
+    @State private var clock = Date()
 
     private func send(_ key: String) {
         sending = key
@@ -617,10 +660,12 @@ struct ApprovalCard: View {
     private var caution: Bool { approval.caution == true }
     private var tint: Color { caution ? Desk.warning : Desk.accent }
     /// Longer than this, the text shows its start and a button for the rest.
-    private var long: Bool { approval.context.count > 600 || approval.context.split(separator: "\n", omittingEmptySubsequences: false).count > 10 }
+    private var context: String { approval.shownContext(t) }
+    private var long: Bool { context.count > 600 || context.split(separator: "\n", omittingEmptySubsequences: false).count > 10 }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        let _ = clock
+        return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 12) {
                 MochiAvatar(key: approval.avatar, size: 38, round: true)
                 VStack(alignment: .leading, spacing: 4) {
@@ -635,11 +680,11 @@ struct ApprovalCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(12).background(Desk.canvas.opacity(0.6), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
-            if !approval.context.isEmpty {
+            if !context.isEmpty {
                 // Everything there is to decide on can be read here: a suggestion in full ("Do it" sends exactly this
                 // task), a long command or plan after "Show all".
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(approval.context).font(approval.isIdea ? .callout : .footnote.monospaced()).foregroundStyle(Desk.text.opacity(0.85))
+                    Text(context).font(approval.isIdea ? .callout : .footnote.monospaced()).foregroundStyle(Desk.text.opacity(0.85))
                         .lineLimit(approval.isIdea || expanded || !long ? nil : 10)
                         .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                     if long, !approval.isIdea {
@@ -684,6 +729,11 @@ struct ApprovalCard: View {
         .padding(16)
         .background(Desk.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .overlay { RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(caution ? Desk.warning.opacity(0.4) : tint.opacity(0.18)) }
+        .task(id: store.answering[approval.id]) {
+            guard let sent = store.answering[approval.id] else { return }
+            try? await Task.sleep(for: .seconds(max(1, PhoneStore.answerWait - Date().timeIntervalSince(sent) + 0.5)))
+            if !Task.isCancelled { clock = Date() }
+        }
         .alert(t("Couldn’t send to your Mac", "Mac nicht erreicht"), isPresented: $failed) {
             Button(t("Send again", "Nochmal senden")) { if let key = lastKey { send(key) } }
             // The question stays open here and on the Mac; it can be answered once the Mac is back.
@@ -692,11 +742,20 @@ struct ApprovalCard: View {
     }
 }
 
+/// What "Save as routine" was used on: the task and the squad shown at that moment, fixed for the form.
+struct RoutineDraft: Identifiable {
+    let id = UUID()
+    let task: String
+    let squadName: String
+    let squadID: String?
+    let coordinator: String
+}
+
 /// A task from the chat becomes a routine: the coordinator does it again at the chosen time.
 struct RoutineSheet: View {
-    let task: String
-    /// The squad shown when the form opened (name, id): the routine is made for it, whatever the Mac shows by now.
-    let squad: (name: String, id: String?)?
+    /// The task and the squad as they were when the menu was used: the routine is made for that squad. If the Mac
+    /// reports another squad while the form is open, the form says so and does not save (finding I03).
+    let draft: RoutineDraft
     @EnvironmentObject private var store: PhoneStore
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
@@ -710,7 +769,7 @@ struct RoutineSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField(t("What should \(store.coordinator) do?", "Was soll \(store.coordinator) tun?"), text: $text, axis: .vertical).lineLimit(2...8)
+                    TextField(t("What should \(draft.coordinator) do?", "Was soll \(draft.coordinator) tun?"), text: $text, axis: .vertical).lineLimit(2...8)
                 } header: { Text(t("Task", "Auftrag")) } footer: {
                     // The same limit as on the Mac, said before saving instead of cutting the task afterwards.
                     if tooLong {
@@ -719,8 +778,14 @@ struct RoutineSheet: View {
                             .foregroundStyle(Desk.warning)
                     }
                 }
-                if let squad {
-                    Section(t("Squad", "Squad")) { Text(squad.name) }
+                Section {
+                    Text(draft.squadName).accessibilityIdentifier("routine-squad")
+                } header: { Text(t("Squad", "Squad")) } footer: {
+                    if moved {
+                        Text(t("Your Mac is in another squad now (“\(store.team?.project ?? "")”). This routine was meant for “\(draft.squadName)”, so it is not saved. Close the form and open it again in the new squad.",
+                               "Dein Mac ist jetzt in einem anderen Squad („\(store.team?.project ?? "")“). Diese Routine war für „\(draft.squadName)“ gedacht und wird darum nicht gespeichert. Schließ das Formular und öffne es im neuen Squad noch einmal."))
+                            .foregroundStyle(Desk.warning).accessibilityIdentifier("routine-moved")
+                    }
                 }
                 Section {
                     DatePicker(t("Time", "Uhrzeit"), selection: $time, displayedComponents: .hourAndMinute)
@@ -737,8 +802,8 @@ struct RoutineSheet: View {
                         }
                     }
                 } header: { Text(t("When", "Wann")) } footer: {
-                    Text(t("\(store.coordinator) does this on your Mac at that time, even when Mochi Squad is closed. The result comes here.",
-                           "\(store.coordinator) erledigt das zu dieser Zeit auf deinem Mac, auch wenn Mochi Squad geschlossen ist. Das Ergebnis kommt hierher."))
+                    Text(t("\(draft.coordinator) does this on your Mac at that time, even when Mochi Squad is closed. The result comes here.",
+                           "\(draft.coordinator) erledigt das zu dieser Zeit auf deinem Mac, auch wenn Mochi Squad geschlossen ist. Das Ergebnis kommt hierher."))
                 }
             }
             .navigationTitle(t("New routine", "Neue Routine")).inlineTitle()
@@ -750,17 +815,28 @@ struct RoutineSheet: View {
                         let parts = Calendar.current.dateComponents([.hour, .minute], from: time)
                         Task {
                             let ok = await store.saveRoutine(task: trimmed, hour: parts.hour ?? 8, minute: parts.minute ?? 0,
-                                                             days: days.count == 7 ? [] : days.sorted(), squad: squad)
+                                                             days: days.count == 7 ? [] : days.sorted(), squad: (draft.squadName, draft.squadID))
                             saving = false
                             if ok { dismiss() } else { failed = true }
                         }
-                    }.disabled(saving || trimmed.isEmpty || tooLong)
+                    }.disabled(saving || trimmed.isEmpty || tooLong || moved)
                 }
             }
             .alert(t("Couldn’t send to your Mac", "Mac nicht erreicht"), isPresented: $failed) { Button("OK") {} }
-            .onAppear { text = task }
+            .onAppear {
+                text = draft.task
+                #if DEBUG
+                store.fixtureSheetAppeared()
+                #endif
+            }
         }
         .presentationDetents([.medium, .large])
+    }
+
+    /// The Mac reports another squad than the one the form was opened for.
+    private var moved: Bool {
+        guard let team = store.team else { return false }
+        return draft.squadID.map { team.squad != $0 } ?? (team.project != draft.squadName)
     }
 
     private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
