@@ -1,6 +1,6 @@
 # Was ist neu
 
-## Nächste Version
+## 0.3.2
 
 - **Veraltetes Claude Code oder Codex.** Ist ein Programm zu alt für das Modell eines Agenten, zeigt der Chat nicht mehr den rohen API-Fehler, sondern eine Karte in einfachen Worten („Claude Code ist veraltet (2.1.131). Für dieses Modell braucht es mindestens 2.1.280.“) mit „Jetzt aktualisieren“. Das Update läuft erst nach deinem Klick, als du, ohne Admin-Rechte, mit dem eigenen Updater des Programms (`claude update`; bei Codex brew oder npm oder die ChatGPT-App, mit der es kam), danach startet die Sitzung des Agenten von selbst neu. Klappt das Update nicht, wählst du ein Modell, das die installierte Version kann, oder kopierst den offiziellen Installationsbefehl. Einstellungen und Ersteinrichtung zeigen die installierten Versionen und bieten dasselbe Update an, bevor der erste Agent startet.
 - **In den Programme-Ordner verschieben.** Vom Disk-Image, aus „Downloads“ oder von einem Ort gestartet, an den macOS sie verlegt hat, bietet Mochi Squad einmal an, sich in den Programme-Ordner zu verschieben (oder in „Programme“ in deinem Benutzerordner, wenn es sonst Admin-Rechte bräuchte), damit Updates funktionieren. Eine ältere Kopie kommt in den Papierkorb, das Disk-Image wird ausgeworfen, deine Daten bleiben, wo sie sind.

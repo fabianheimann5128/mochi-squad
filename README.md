@@ -54,9 +54,9 @@
 
 | What | Where you get it | What it contains |
 |---|---|---|
-| Mac app 0.3.1 | [Download](https://github.com/fabianheimann5128/mochi-squad/releases/latest) | The signed app that updates itself. It contains everything [CHANGELOG.md](CHANGELOG.md) lists up to 0.3.1, including 0.2.1, which never came as a download of its own. |
-| Mac app from source | Build from source on `main` | 0.3.1, the same as the download, but a copy you build yourself does not update itself. |
-| iPhone app 0.3.1 | Build from source on `main` with Xcode | The iPhone app and its widget. It is not in the App Store; see [Build the iPhone app](#build-the-iphone-app). |
+| Mac app 0.3.2 | [Download](https://github.com/fabianheimann5128/mochi-squad/releases/latest) | The signed app that updates itself. It contains everything [CHANGELOG.md](CHANGELOG.md) lists up to 0.3.2, including 0.2.1, which never came as a download of its own. |
+| Mac app from source | Build from source on `main` | 0.3.2, the same as the download, but a copy you build yourself does not update itself. |
+| iPhone app 0.3.2 | Build from source on `main` with Xcode | The iPhone app and its widget. It is not in the App Store; see [Build the iPhone app](#build-the-iphone-app). |
 
 **[Download Mochi Squad](https://github.com/fabianheimann5128/mochi-squad/releases/latest)** (free, macOS 14 or newer, Apple silicon and Intel). Open the disk image, drag Mochi Squad to Applications and start it. The app updates itself; "Check for Updates…" is in the app menu.
 
@@ -65,7 +65,7 @@ On first launch the app checks for Apple's command line tools (its helpers run o
 ### Build from source
 
 ```bash
-git clone https://github.com/fabianheimann5128/mochi-squad.git     # main: 0.3.1
+git clone https://github.com/fabianheimann5128/mochi-squad.git     # main: 0.3.2
 cd mochi-squad
 ./setup.sh
 ```

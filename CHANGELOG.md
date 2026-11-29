@@ -1,6 +1,6 @@
 # What's new
 
-## Next version
+## 0.3.2
 
 - **Out-of-date Claude Code or Codex.** If a program is too old for an agent's model, the chat no longer shows the raw API error but a card that says so in plain words ("Claude Code is out of date (2.1.131). This model needs at least 2.1.280.") with "Update now". The update runs only after your click, as you, without admin rights, with the program's own updater (`claude update`; for Codex brew or npm, or the ChatGPT app it came with), and the agent's session then starts again by itself. If the update does not work, you can choose another model the installed version can run, or copy the official install command. Settings and the first setup show the installed versions and offer the same update before the first agent starts.
 - **Move to the Applications folder.** Started from the disk image, from Downloads or from a place macOS moved it to, Mochi Squad offers once to move itself into the Applications folder (or into Applications in your home folder when that needs no admin rights), so that updates work. An older copy goes to the Trash, the disk image is ejected, and your data stays where it is.
