@@ -10,6 +10,9 @@ struct ChatEntry: Decodable, Identifiable, Hashable {
 struct ChatLine: Decodable, Identifiable, Equatable {
     let id: Int
     let role, text, timestamp: String
+    /// A message the client only queued while it worked (Claude Code's queued_command): its time is when it was
+    /// queued, not when the agent read it.
+    var queued: Bool? = nil
 }
 
 struct ChatPage: Decodable {
@@ -98,7 +101,8 @@ struct WorkTurn: Equatable {
 
     /// For finished rounds: the id of the bubble each round's steps go under, the last answer bubble of the round.
     static func placement(_ turns: [WorkTurn], bubbles: [Bubble]) -> [String: WorkTurn] {
-        let byTurn = Dictionary(turns.filter { !$0.team && !$0.steps.isEmpty }.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
+        // Steps whose round is unknown (the reading began in its middle) are held back: they may belong to a squad round.
+        let byTurn = Dictionary(turns.filter { !$0.team && !$0.id.isEmpty && !$0.steps.isEmpty }.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
         var last = [String: String](), current = ""
         for bubble in bubbles {
             if bubble.kind == .user { current = String(bubble.id.split(separator: ".").first ?? ""); continue }
@@ -193,36 +197,54 @@ struct ActivityEvent: Decodable, Identifiable, Equatable {
     private var lastShown: ChatLine?
     private var position = 0
     private var file: String?
+    /// The history file on screen.
+    var path: String? { file }
+    /// The opened file behind `file`: a file replaced under the same name (even with the same size) is read anew.
+    private var identity: FileIdentity?
     private var generation = UUID()
     private var limit = 40
     private var busy = false
+    /// Whose history this is (the agent of the chat on screen). A read started for another chat is dropped.
+    private(set) var owner: UUID?
+    /// Lines and bubbles kept in memory beyond the page: older ones go, "earlier messages" brings them back.
+    static let keepLines = 1_000
 
-    func reset() {
-        generation = UUID(); file = nil; position = 0; lines = []; bubbles = []; lineCount = 0; lastLine = nil
-        inTeamRound = false; lastShown = nil; turns = []; stepsAfter = [:]; again = false
+    func reset(owner: UUID? = nil) {
+        generation = UUID(); file = nil; identity = nil; position = 0; lines = []; bubbles = []; lineCount = 0; lastLine = nil
+        inTeamRound = false; lastShown = nil; turns = []; stepsAfter = [:]; again = false; againMore = false
         older = false; usage = Usage(); issue = nil; limit = 40; busy = false; loading = false
+        self.owner = owner
     }
 
     /// A load was asked for while one ran: it runs again right after, so a change seen meanwhile is not left for the
     /// next regular look.
     private var again = false
+    /// "Earlier messages" was asked for while a read ran: the next read loads the larger page.
+    private var againMore = false
 
-    /// Loads new lines from `path`. `earlier` are older histories of the same agent that appear before it.
-    func load(_ path: String, provider: Provider, earlier: [String] = [], more: Bool = false) async {
-        if file == path, busy { again = true; return }
+    /// Loads new lines from `path`. `earlier` are older histories of the same agent that appear before it. `owner`
+    /// is the chat the read is for: once another chat is on screen (reset with another owner), nothing is applied.
+    func load(_ path: String, provider: Provider, earlier: [String] = [], more: Bool = false, owner: UUID? = nil) async {
+        if let owner, owner != self.owner { return }
+        if file == path, busy { again = true; if more { againMore = true }; return }
         await loadOnce(path, provider: provider, earlier: earlier, more: more)
-        while again, file == path, !busy {
+        while again, file == path, !busy, owner == nil || owner == self.owner {
             again = false
-            await loadOnce(path, provider: provider, earlier: earlier)
+            let wider = againMore
+            againMore = false
+            await loadOnce(path, provider: provider, earlier: earlier, more: wider)
         }
     }
 
     private func loadOnce(_ path: String, provider: Provider, earlier: [String] = [], more: Bool = false) async {
-        if file != path { reset(); file = path }
+        if file != path { let keep = owner; reset(owner: keep); file = path }
         guard !busy else { return }
         if more { limit += 60; position = 0 }
+        let now = FileIdentity(URL(fileURLWithPath: path))
+        if now != identity, identity != nil { position = 0 }
         guard let size = (try? FileManager.default.attributesOfItem(atPath: path)[.size] as? NSNumber)?.intValue,
-              size != position else { return }
+              size != position || now != identity else { return }
+        identity = now
         if size < position { position = 0 }
         let initial = position == 0, token = generation
         busy = true; loading = initial
@@ -243,6 +265,13 @@ struct ActivityEvent: Decodable, Identifiable, Equatable {
             } else {
                 lines.append(contentsOf: page.messages)
             }
+            // A chat open for days does not keep every line: the oldest go, "earlier messages" reads them again.
+            var trimmed = false
+            if lines.count > limit + Self.keepLines {
+                lines.removeFirst(lines.count - limit - Self.keepLines)
+                older = true
+                trimmed = true
+            }
             position = page.position
             if page.usage.used != nil {
                 // A read that continues where the last one stopped knows nothing about the session's start: keep it.
@@ -262,6 +291,9 @@ struct ActivityEvent: Decodable, Identifiable, Equatable {
                 let own = Self.personal(page.messages, inTeamRound: inTeamRound)
                 bubbles += Bubble.make(from: own.shown, after: lastShown)
                 inTeamRound = own.inTeamRound; lastShown = own.shown.last ?? lastShown
+                if trimmed, let first = lines.first?.id {
+                    bubbles.removeAll { (Int($0.id.split(separator: ".").first ?? "") ?? .max) < first }
+                }
             }
             let rounds = WorkTurn.add(page.steps ?? [], to: initial ? [] : turns)
             if rounds != turns { turns = rounds }
@@ -276,12 +308,16 @@ struct ActivityEvent: Decodable, Identifiable, Equatable {
     }
 
     /// The user's own message is in the history, written at or after `since` (a little leeway for the clocks).
-    func shows(_ text: String, since: Date) -> Bool {
+    func shows(_ text: String, since: Date) -> Bool { receipt(for: text, since: since, taken: []) != nil }
+
+    /// The history line that shows the user's message, written at or after `since`, among the lines not `taken` by
+    /// another message yet: two equal messages need two lines. Only lines of this history count.
+    func receipt(for text: String, since: Date, taken: Set<Int>) -> Int? {
         for line in lines.reversed() {
-            if let stamp = Timestamp.date(line.timestamp), stamp < since.addingTimeInterval(-5) { return false }
-            if line.role == "user", ChatOutbox.matches(text, line.text) { return true }
+            if let stamp = Timestamp.date(line.timestamp), stamp < since.addingTimeInterval(-5) { return nil }
+            if line.role == "user", !taken.contains(line.id), ChatOutbox.matches(text, line.text) { return line.id }
         }
-        return false
+        return nil
     }
 
     /// The lines of the agent's own conversation: a team chat or messenger message and everything the agent says

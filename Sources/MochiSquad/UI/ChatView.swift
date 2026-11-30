@@ -2,6 +2,13 @@ import SwiftTerm
 import MochiLink
 import SwiftUI
 
+/// What the user typed into an agent's input and the files picked for it, kept while another chat is open; only
+/// sending clears it. In memory for the running app.
+@MainActor enum ComposerDrafts {
+    static var texts = [UUID: String]()
+    static var files = [UUID: [URL]]()
+}
+
 /// Chat with an agent: header, history or console, input.
 struct AgentChat: View {
     let agent: Agent
@@ -65,11 +72,7 @@ struct AgentChat: View {
                     if let session, !sent(session), !RelayedMessage.isTeam(session.task), !session.task.hasPrefix(RelayedMessage.appPrefix),
                        RelayedMessage.parse(session.task) == nil { pending(session.task) }
                     // Messages typed while the session runs: on screen at once, with their state, until the history has them.
-                    OutboxBubbles(agent: agent, outbox: manager.outbox) { entry in
-                        manager.outbox.remove(entry.id)
-                        if manager.liveSession(for: agent.id) != nil { manager.post(entry.text, to: agent.id) }
-                        else { do { try manager.launch(agent, task: entry.text, parentChat: manager.resumableChat(for: agent)) } catch { manager.report(error) {} } }
-                    }
+                    OutboxBubbles(agent: agent, outbox: manager.outbox) { entry in resend(entry) }
                     StandInNotice(agent: agents.agent(agent.id) ?? agent)
                     OutdatedNotice(agent: agents.agent(agent.id) ?? agent, session: session)
                     if let session {
@@ -102,7 +105,11 @@ struct AgentChat: View {
         .environment(\.sessionFolder, session?.outboxFolder)
         .environment(\.routineAgent, agent.id)
         .task(id: session?.id) { await follow() }
-        .onAppear(perform: takeForward)
+        .onAppear {
+            if draft.isEmpty { draft = ComposerDrafts.texts[agent.id] ?? "" }
+            takeForward()
+        }
+        .onChange(of: draft) { _, text in ComposerDrafts.texts[agent.id] = text.isEmpty ? nil : text }
         .onChange(of: nav.forwardDraft) { _, _ in takeForward() }
         .onChange(of: transcript.turns) { _, turns in if turns.last?.steps.isEmpty == false { Latency.mark("activity", agent.id) } }
         .onChange(of: transcript.lastLine) { _, line in
@@ -110,10 +117,29 @@ struct AgentChat: View {
             Latency.mark("answer", agent.id)
             // The preview also reaches group colleagues: it carries the rights of the session that wrote it, or none
             // known for an older chat read without one (see SessionManager.mayReach(writtenBy:)).
+            // Only this chat's own history: a line read for another agent never becomes this agent's preview.
+            guard transcript.owner == agent.id, let shownHistory, transcript.path == shownHistory else { return }
             let reach = (session?.usage.historyPath == shownHistory ? session : nil).map { Agent.reach($0.access, computer: $0.computerUse) }
             agents.update(agent.id) { $0.lastLine = String(line.text.prefix(160)); $0.lastReach = reach }
         }
         .onDisappear { watch.stop(); manager.pinned.subtract(manager.sessions.filter { $0.agentID == agent.id }.map(\.id)) }
+    }
+
+    /// "Send again": the old entry goes only once the message is in the outbox again or a session started with it.
+    /// If the start fails, the entry stays and its text comes back into the input field, so nothing is lost.
+    private func resend(_ entry: ChatOutbox.Entry) {
+        if manager.liveSession(for: agent.id) != nil {
+            manager.post(entry.text, to: agent.id)
+            manager.outbox.remove(entry.id)
+            return
+        }
+        do {
+            try manager.launch(agent, task: entry.text, parentChat: manager.resumableChat(for: agent))
+            manager.outbox.remove(entry.id)
+        } catch {
+            if draft.isEmpty { draft = entry.text }
+            manager.report(error) { resend(entry) }
+        }
     }
 
     private var peers: [String: String] {
@@ -137,7 +163,7 @@ struct AgentChat: View {
 
     /// Reads the history while this chat is open.
     private func follow() async {
-        transcript.reset()
+        transcript.reset(owner: agent.id)
         // The session on screen is kept even when it ends; earlier sessions of this agent are released.
         manager.pinned.subtract(manager.sessions.filter { $0.agentID == agent.id }.map(\.id))
         if let session { manager.pinned.insert(session.id) }
@@ -151,17 +177,22 @@ struct AgentChat: View {
 
     /// Messages of the outbox the history now shows are taken out; they appear as bubbles of the history instead.
     private func settleOutbox() {
-        manager.outbox.settle(agent: agent.id, running: manager.liveSession(for: agent.id) != nil) { transcript.shows($0.text, since: $0.sent) }
+        guard transcript.owner == agent.id else { return }
+        manager.outbox.settle(agent: agent.id, running: manager.liveSession(for: agent.id) != nil) { entry, taken in
+            transcript.receipt(for: entry.text, since: entry.sent, taken: taken)
+        }
     }
 
     private func refresh(more: Bool = false) async {
+        // A read scheduled for this chat after another chat took the screen does nothing.
+        guard transcript.owner == agent.id else { return }
         let fresh = agents.agent(agent.id) ?? agent
         let journals = fresh.journals.filter { FileManager.default.fileExists(atPath: $0) }
         // A session that has just started has no history file yet: until it has, the agent's earlier chat stays on screen.
         let live = manager.latestSession(for: agent.id)?.usage.historyPath
         guard let current = live.flatMap({ FileManager.default.fileExists(atPath: $0) ? $0 : nil }) ?? journals.last else {
             // Nothing to show any more ("New chat" moved the conversation away): the old bubbles go as well.
-            if shownHistory != nil || !transcript.bubbles.isEmpty { shownHistory = nil; transcript.reset() }
+            if shownHistory != nil || !transcript.bubbles.isEmpty { shownHistory = nil; transcript.reset(owner: agent.id) }
             return
         }
         shownHistory = current
@@ -173,7 +204,7 @@ struct AgentChat: View {
         }
         // The history belongs to the program that wrote it, even if the agent has switched provider since.
         let writer: Provider = URL(fileURLWithPath: current).lastPathComponent.hasPrefix("rollout-") ? .codex : .claude
-        await transcript.load(current, provider: writer, earlier: journals.filter { $0 != current }, more: more)
+        await transcript.load(current, provider: writer, earlier: journals.filter { $0 != current }, more: more, owner: agent.id)
     }
 }
 
@@ -198,13 +229,16 @@ struct ArchiveChat: View {
         }
         .background(Desk.canvas)
         .task {
-            transcript.reset()
+            transcript.reset(owner: owner)
             await load()
         }
     }
 
+    /// This view's claim on the shared transcript: a read for another chat is not applied here.
+    @State private var owner = UUID()
+
     private func load(more: Bool = false) async {
-        await transcript.load(entry.path, provider: entry.providerKind, more: more)
+        await transcript.load(entry.path, provider: entry.providerKind, more: more, owner: owner)
     }
 }
 
@@ -280,9 +314,10 @@ struct TranscriptList<Extras: View>: View {
                     ForEach(transcript.bubbles.filter { !OutdatedNotice.isClientError($0) }) { bubble in
                         if let day = bubble.day { NoticeLine(text: day).padding(.top, bubble.gap == 0 ? 0 : 22).padding(.bottom, 4) }
                         BubbleView(bubble: bubble, avatar: bubble.relayedFrom.flatMap { peers[$0] }).equatable()
-                            .messageMenu(bubble.plain, routineAgent: bubble.kind == .user && bubble.relayedFrom == nil ? routineAgent : nil)
+                            .messageMenu(bubble.message.isEmpty ? bubble.plain : bubble.message,
+                                         routineAgent: bubble.kind == .user && bubble.relayedFrom == nil ? routineAgent : nil)
                             .padding(.top, bubble.gap)
-                        if bubble.kind == .user, bubble.relayedFrom == nil, let read = bubble.read { ReadLine(date: read) }
+                        if bubble.kind == .user, bubble.relayedFrom == nil, let read = bubble.read { ReadLine(date: read, queued: bubble.queued) }
                         if let round = transcript.stepsAfter[bubble.id] {
                             if let session, round.id == transcript.turns.last?.id { LatestSteps(session: session, turn: round) }
                             else { StepsSummary(turn: round) }
@@ -422,13 +457,20 @@ struct BubbleView: View, Equatable {
 /// Under an own message, small as in messengers: "Read at 18:36".
 struct ReadLine: View {
     let date: Date
+    /// Only queued by the client while it was busy: that is when it was queued, not when the agent read it.
+    var queued = false
     var body: some View {
         let time = date.formatted(.dateTime.hour().minute().locale(L10n.language.locale))
         HStack(spacing: 4) {
-            Image(systemName: "checkmark").font(.system(size: 9, weight: .semibold))
-                .overlay(alignment: .leading) { Image(systemName: "checkmark").font(.system(size: 9, weight: .semibold)).offset(x: 4) }
-                .padding(.trailing, 4)
-            Text(t("Read at \(time)", "Gelesen um \(time)"))
+            if queued {
+                Image(systemName: "tray.and.arrow.down").font(.system(size: 9, weight: .semibold)).padding(.trailing, 2)
+                Text(t("Queued at \(time)", "Eingereiht um \(time)"))
+            } else {
+                Image(systemName: "checkmark").font(.system(size: 9, weight: .semibold))
+                    .overlay(alignment: .leading) { Image(systemName: "checkmark").font(.system(size: 9, weight: .semibold)).offset(x: 4) }
+                    .padding(.trailing, 4)
+                Text(t("Read at \(time)", "Gelesen um \(time)"))
+            }
         }
         .font(.system(size: 11)).foregroundStyle(Desk.faint)
         .frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 6).padding(.top, 4)
@@ -445,7 +487,7 @@ private struct LiveExtras: View {
     var body: some View {
         if session.isRunning {
             PromptCard(session: session, name: name, openConsole: openConsole)
-            if session.working, session.prompt == nil { WorkingBlock(name: name, avatar: AppState.shared.agents.agent(session.agentID)?.avatar, turn: transcript.turns.last) }
+            if session.working, session.prompt == nil { WorkingBlock(name: name, avatar: AppState.shared.agents.agent(session.agentID)?.avatar, turn: transcript.turns.last.flatMap { $0.team || $0.id.isEmpty ? nil : $0 }) }
         }
     }
 }
@@ -841,6 +883,8 @@ private struct Composer: View {
                 return !dropped.isEmpty
             }
         }.frame(maxWidth: 960).padding(.horizontal, 24).padding(.top, 6).padding(.bottom, 24).frame(maxWidth: .infinity)
+        .onAppear { if files.isEmpty { files = ComposerDrafts.files[agent.id] ?? [] } }
+        .onChange(of: files) { _, picked in ComposerDrafts.files[agent.id] = picked.isEmpty ? nil : picked }
     }
 
     private func send() {

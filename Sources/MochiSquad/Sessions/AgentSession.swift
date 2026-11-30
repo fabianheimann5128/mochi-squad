@@ -135,6 +135,10 @@ enum LaunchError: LocalizedError {
     private let outbox: URL
     /// The session's own folder outside the project (its outbox); the chat looks up files the agent names there too.
     var outboxFolder: URL { outbox }
+    /// What a message typed for this session is bound to (ChatOutbox.Target).
+    var target: ChatOutbox.Target {
+        ChatOutbox.Target(session: id, project: project.path, account: account, provider: provider.rawValue)
+    }
     private var watcher: Process?
     private var timer: Timer?
     private var pendingSubmit: Date?
@@ -428,7 +432,8 @@ enum LaunchError: LocalizedError {
         return TerminalPromptScanner.isInputPrompt(row.translateToString(trimRight: true, startCol: 0, endCol: cursor.x))
     }
 
-    func send(_ text: String) -> Bool {
+    /// `submitted` reports whether the Return went in after the paste (false when the session ended first).
+    func send(_ text: String, submitted: ((Bool) -> Void)? = nil) -> Bool {
         // If a menu is on screen right now, the Return would confirm a question.
         guard isRunning, !submitPending, TerminalPromptScanner.scan(terminal) == nil else { return false }
         let screen = terminal.getTerminal()
@@ -444,8 +449,9 @@ enum LaunchError: LocalizedError {
         terminal.send(txt: "\u{1b}[200~" + clean + "\u{1b}[201~")
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(100))
-            guard let self, self.isRunning else { return }
+            guard let self, self.isRunning else { submitted?(false); return }
             self.terminal.send(txt: "\r")
+            submitted?(true)
             self.lastSent = Date()
             if !self.working { self.working = true; self.onWorkingChanged?() }
         }

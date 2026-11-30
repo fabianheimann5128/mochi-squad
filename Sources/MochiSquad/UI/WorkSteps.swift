@@ -156,7 +156,7 @@ struct OutboxBubbles: View {
                     Text(Attachments.split(entry.text.replacingOccurrences(of: RelayedMessage.neutralMark, with: "")).text)
                         .font(.system(size: 15)).foregroundStyle(Desk.text).lineSpacing(4)
                         .padding(.horizontal, 16).padding(.vertical, 10)
-                        .background(Desk.bubble.opacity(entry.state == .delivered ? 1 : 0.6), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .background(Desk.bubble.opacity(entry.state == .delivered || entry.state == .unconfirmed ? 1 : 0.6), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                         .messageMenu(Attachments.split(entry.text.replacingOccurrences(of: RelayedMessage.neutralMark, with: "")).text, routineAgent: agent.id)
                 }
                 state(entry)
@@ -170,17 +170,36 @@ struct OutboxBubbles: View {
             case .waiting:
                 Image(systemName: "clock")
                 Text(t("Waiting until \(agent.name) is free", "Wartet, bis \(agent.name) frei ist"))
+            case .typed:
+                ProgressView().controlSize(.mini)
+                Text(t("Handing over …", "Wird übergeben …"))
             case .delivered:
                 Image(systemName: "checkmark")
                 Text(t("Delivered", "Zugestellt"))
             case .failed:
                 Image(systemName: "exclamationmark.circle").foregroundStyle(Desk.warning)
-                Text(t("Not delivered: the session ended", "Nicht zugestellt: Die Sitzung wurde beendet"))
+                Text(Self.failure(entry.reason, name: agent.name))
+                Button(t("Send again", "Erneut senden")) { resend(entry) }.buttonStyle(.press).foregroundStyle(Desk.accent)
+                Button(t("Remove", "Entfernen")) { outbox.remove(entry.id) }.buttonStyle(.press)
+            case .unconfirmed:
+                Image(systemName: "questionmark.circle").foregroundStyle(Desk.warning)
+                Text(t("Not confirmed: the session ended before \(agent.name) showed it", "Nicht bestätigt: Die Sitzung endete, bevor \(agent.name) sie angezeigt hat"))
                 Button(t("Send again", "Erneut senden")) { resend(entry) }.buttonStyle(.press).foregroundStyle(Desk.accent)
                 Button(t("Remove", "Entfernen")) { outbox.remove(entry.id) }.buttonStyle(.press)
             }
         }
         .font(.system(size: 11.5)).foregroundStyle(Desk.faint).padding(.trailing, 6)
         .accessibilityElement(children: .combine)
+    }
+
+    static func failure(_ reason: ChatOutbox.Reason?, name: String) -> String {
+        switch reason {
+        case .otherSession?:
+            return t("Not delivered: \(name) now runs another session, so it was not handed over there", "Nicht zugestellt: \(name) läuft inzwischen in einer anderen Sitzung, darum wurde sie dort nicht übergeben")
+        case .quit?:
+            return t("Not delivered: Mochi Squad was quit first", "Nicht zugestellt: Mochi Squad wurde vorher beendet")
+        default:
+            return t("Not delivered: the session ended", "Nicht zugestellt: Die Sitzung wurde beendet")
+        }
     }
 }

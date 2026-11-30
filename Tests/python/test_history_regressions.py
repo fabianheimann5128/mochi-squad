@@ -1,0 +1,104 @@
+"""Genuine synthetic histories only. No clients, home directories or network are used."""
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+import history
+
+
+def write_rows(path, rows):
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+
+
+class HistoryRegressionTests(unittest.TestCase):
+    def setUp(self):
+        self.area = tempfile.TemporaryDirectory()
+        self.addCleanup(self.area.cleanup)
+        self.path = Path(self.area.name) / "history.jsonl"
+
+    def test_long_round_keeps_its_original_audience(self):
+        start = {"type": "user", "message": {"content": "Team chat · Test: Entwurf prüfen"}}
+        read = {"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "name": "Read", "input": {"file_path": "Entwurf.md"}}
+        ]}}
+        write_rows(self.path, [start] + [read] * 620)
+        page = history.read(self.path, "claude", 0, 40)
+        self.assertTrue(any(item["kind"] == "turn" and "Team chat" in item["detail"]
+                            for item in page["steps"]))
+
+    def test_a_protocol_term_in_a_user_question_preserves_legacy_steps(self):
+        question = {"type": "event_msg", "payload": {
+            "type": "user_message", "message": "Was heißt item_completed in der Doku?"
+        }}
+        command = {"type": "response_item", "payload": {
+            "type": "function_call", "name": "exec_command",
+            "arguments": json.dumps({"cmd": "echo Entwurf"})
+        }}
+        write_rows(self.path, [question, command])
+        page = history.read(self.path, "codex", 0, 40)
+        self.assertEqual([s["tool"] for s in page["steps"] if s["kind"] == "tool"], ["run"])
+
+    def test_side_chain_text_stays_out_of_the_computer_panel(self):
+        write_rows(self.path, [
+            {"type": "assistant", "message": {"content": [{"type": "text", "text": "Offen"}]}},
+            {"type": "assistant", "isSidechain": True,
+             "message": {"content": [{"type": "text", "text": "Hilfsrunde"}]}}
+        ])
+        self.assertEqual([event["text"] for event in history.activity(self.path, "claude")], ["Offen"])
+
+    def test_complete_line_split_across_two_updates_is_shown_once(self):
+        message = {"type": "user", "message": {"content": "Prüfnotiz"}}
+        self.path.write_bytes(json.dumps(message).encode())
+        initial = history.read(self.path, "claude", 0, 40)
+        self.assertEqual(initial["messages"], [])
+        with self.path.open("ab") as file:
+            file.write(b"\n")
+        later = history.read(self.path, "claude", initial["position"], 40)
+        self.assertEqual([m["text"] for m in later["messages"]], ["Prüfnotiz"])
+
+    def test_a_line_of_unexpected_shape_does_not_stop_the_chat(self):
+        write_rows(self.path, [
+            {"type": "user", "message": "kein Objekt"},
+            [1, 2, 3],
+            {"type": "user", "message": {"content": "Danach normal"}},
+        ])
+        page = history.read(self.path, "claude", 0, 40)
+        self.assertEqual([m["text"] for m in page["messages"]], ["Danach normal"])
+
+    def test_an_overlong_line_is_skipped(self):
+        long = {"type": "user", "message": {"content": "x" * (history.MAX_LINE + 10)}}
+        write_rows(self.path, [long, {"type": "user", "message": {"content": "kurz"}}])
+        page = history.read(self.path, "claude", 0, 40)
+        self.assertEqual([m["text"] for m in page["messages"]], ["kurz"])
+
+    def test_first_base_reads_no_more_than_its_limit(self):
+        filler = {"type": "user", "message": {"content": "y" * 8192}}
+        usage = {"type": "assistant", "message": {"model": "m", "content": [], "usage": {"input_tokens": 5}}}
+        write_rows(self.path, [filler, usage])
+        with self.path.open("rb") as f:
+            self.assertIsNone(history.first_base(f, "claude", limit=512))
+            self.assertEqual(history.first_base(f, "claude"), 5)
+
+    def test_queued_messages_are_marked(self):
+        write_rows(self.path, [{"type": "attachment", "timestamp": "2026-11-29T08:00:00Z",
+                                "attachment": {"type": "queued_command", "prompt": "Später bitte"}}])
+        page = history.read(self.path, "claude", 0, 40)
+        self.assertEqual(page["messages"][0].get("queued"), True)
+
+    def test_codex_command_arguments_are_filtered_in_the_computer_panel(self):
+        done = {"type": "event_msg", "payload": {"type": "item_completed", "item": {
+            "type": "CommandExecution", "command": ["bash", "-lc", "curl -H 'Authorization: Bearer abcdefghijklmnop' --token geheim123 x"]}}}
+        write_rows(self.path, [done])
+        text = history.activity(self.path, "codex")[0]["text"]
+        self.assertNotIn("geheim123", text)
+        self.assertNotIn("abcdefghijklmnop", text)
+
+    def test_a_fifo_is_not_read(self):
+        fifo = Path(self.area.name) / "pipe.jsonl"
+        import os
+        os.mkfifo(fifo)
+        with self.assertRaises(OSError):
+            history.read(fifo, "claude", 0, 40)

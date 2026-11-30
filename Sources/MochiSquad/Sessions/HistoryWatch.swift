@@ -7,7 +7,9 @@ import os
 @MainActor final class HistoryWatch {
     private var source: DispatchSourceFileSystemObject?
     private(set) var path: String?
-    private var pending = false
+    private var pending: Task<Void, Never>?
+    /// Counts every start and stop: a read scheduled for an earlier file (another chat) never runs after a switch.
+    private(set) var generation = 0
     /// Writes come in bursts (one line per block); one read shortly after the first is enough.
     nonisolated static let settle: Duration = .milliseconds(60)
 
@@ -17,19 +19,21 @@ import os
         stop()
         self.path = path
         guard let path else { return }
+        let started = generation
         let descriptor = open(path, O_EVTONLY)
         guard descriptor >= 0 else { return }
         let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: descriptor, eventMask: [.write, .extend, .delete, .rename], queue: .main)
         source.setEventHandler { [weak self] in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                let gone = !source.data.isDisjoint(with: [.delete, .rename])
-                if gone { self.stop(); self.path = nil }
-                guard !self.pending else { return }
-                self.pending = true
-                Task { @MainActor [weak self] in
+                guard self.generation == started else { return }
+                // A file replaced or removed is watched again at the next look; the read below still runs for it.
+                if !source.data.isDisjoint(with: [.delete, .rename]) { self.source?.cancel(); self.source = nil; self.path = nil }
+                guard self.pending == nil else { return }
+                self.pending = Task { @MainActor [weak self] in
                     try? await Task.sleep(for: Self.settle)
-                    self?.pending = false
+                    guard let self, !Task.isCancelled, self.generation == started else { return }
+                    self.pending = nil
                     changed()
                 }
             }
@@ -39,10 +43,13 @@ import os
         source.resume()
     }
 
+    /// Stops watching and cancels a read that was scheduled but has not run yet.
     func stop() {
         source?.cancel()
         source = nil
-        pending = false
+        pending?.cancel()
+        pending = nil
+        generation += 1
     }
 
     deinit { source?.cancel() }

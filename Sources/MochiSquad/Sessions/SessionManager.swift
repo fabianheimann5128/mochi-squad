@@ -91,18 +91,31 @@ import Foundation
     let team: TeamLog
     let bridge = ToolBridge()
     /// What the user typed into an agent's chat, until the client's history shows it.
-    let outbox = ChatOutbox()
+    let outbox: ChatOutbox
 
     private var feeds = [UUID: TeamFeed]()
     private var waiting = [WaitingPost]()
     private var relays = [String: [Date]]()
     private var loops = [Task<Void, Never>]()
 
-    init(agents: AgentStore, settings: SettingsStore, routines: RoutineStore, team: TeamLog) {
+    /// `outboxFile` keeps the user's open messages across launches (the app passes its private file; tests none).
+    init(agents: AgentStore, settings: SettingsStore, routines: RoutineStore, team: TeamLog, outboxFile: URL? = nil) {
         self.agents = agents
         self.settings = settings
         self.routines = routines
         self.team = team
+        outbox = ChatOutbox(file: outboxFile, confirms: true)
+        // A message bound to a session goes into that session only: after a restart, a plan or squad switch it is
+        // marked instead of reaching another recipient than the one on screen when it was sent.
+        outbox.stale = { [weak self] entry in
+            guard let self, let target = entry.target, let live = self.liveSession(for: entry.agent) else { return false }
+            return !Self.sameTarget(target, live.target)
+        }
+    }
+
+    /// The target a message for this session is bound to.
+    nonisolated static func sameTarget(_ a: ChatOutbox.Target, _ b: ChatOutbox.Target) -> Bool {
+        a.session == b.session && a.project == b.project && a.account == b.account && a.provider == b.provider
     }
 
     func start() {
@@ -559,7 +572,7 @@ import Foundation
     @discardableResult
     func post(_ text: String, to agent: UUID) -> ChatOutbox.Entry {
         Latency.sent(agent)
-        return outbox.add(text, agent: agent) { [weak self] in self?.offer($0) }
+        return outbox.add(text, agent: agent, target: liveSession(for: agent)?.target) { [weak self] in self?.offer($0) }
     }
 
     /// Waiting messages of the user, tried again every second.
@@ -570,7 +583,8 @@ import Foundation
 
     private func offer(_ entry: ChatOutbox.Entry) -> Bool? {
         guard let live = liveSession(for: entry.agent) else { return nil }
-        let taken = live.send(entry.text)
+        let id = entry.id
+        let taken = live.send(entry.text) { [weak self] submitted in self?.outbox.submitted(id, submitted) }
         if taken { Latency.mark("handed", entry.agent) }
         return taken
     }

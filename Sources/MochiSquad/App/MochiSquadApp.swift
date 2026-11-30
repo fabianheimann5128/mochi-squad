@@ -18,7 +18,7 @@ import SwiftUI
     let messengers: MessengerHub
 
     private init() {
-        manager = SessionManager(agents: agents, settings: settings, routines: routines, team: team)
+        manager = SessionManager(agents: agents, settings: settings, routines: routines, team: team, outboxFile: AppPaths.file("outbox.json"))
         memory = MemoryStore(folder: MemoryStore.folder(chosen: settings.value.memoryFolder))
         manager.memory = memory
         messengers = MessengerHub(manager: manager, settings: settings, team: team)

@@ -56,14 +56,14 @@ import Testing
         // No session at all: marked as not delivered, never dropped.
         outbox.add("ohne Sitzung", agent: nora) { _ in nil }
         #expect(outbox.entries(for: nora).map(\.state) == [.failed, .failed])
-        // A delivered one whose session ended goes only after a while, when the history is final.
+        // A delivered one whose session ended and whose history never showed it is kept, as unconfirmed, with its text.
         let start = Date()
         outbox.add("zugestellt", agent: nora, now: start) { _ in true }
         outbox.settle(agent: nora, now: start.addingTimeInterval(10), running: false) { _ in false }
-        #expect(outbox.entries(for: nora).contains { $0.text == "zugestellt" })
+        #expect(outbox.entries(for: nora).first { $0.text == "zugestellt" }?.state == .delivered)
         outbox.settle(agent: nora, now: start.addingTimeInterval(ChatOutbox.afterEnd + 1), running: false) { _ in false }
-        #expect(!outbox.entries(for: nora).contains { $0.text == "zugestellt" })
-        #expect(outbox.entries(for: nora).count == 2)
+        #expect(outbox.entries(for: nora).first { $0.text == "zugestellt" }?.state == .unconfirmed)
+        #expect(outbox.entries(for: nora).count == 3)
     }
 
     @Test func managerPostsTheUsersMessageWithoutHoldingIt() throws {

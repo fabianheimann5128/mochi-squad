@@ -6,6 +6,7 @@ import json
 import os
 import re
 import sqlite3
+import stat
 import sys
 from collections import deque
 from pathlib import Path
@@ -54,17 +55,60 @@ def codex_item(item):
     return "assistant", agent_text(text)
 
 
+# One history line is read at most this long; a longer one is skipped without being held in memory.
+MAX_LINE = 4 * 1024 * 1024
+
+
+def bounded_line(f, limit=MAX_LINE):
+    """The next line, at most `limit` bytes. (line, complete): a longer line is consumed up to its end and given
+    back as b"" with complete=True, so it is skipped; a line without its newline yet is not consumed (complete=False)."""
+    start = f.tell()
+    line = f.readline(limit + 1)
+    if len(line) <= limit:
+        if line.endswith(b"\n"):
+            return line, True
+        f.seek(start)
+        return line, False
+    while True:
+        rest = f.readline(1024 * 1024)
+        if not rest:
+            f.seek(start)
+            return b"", False
+        if rest.endswith(b"\n"):
+            return b"", True
+
+
 def records(f):
+    """(position, row) for each complete JSON object line. Lines that are too long, no JSON or no object are
+    skipped; an unfinished last line is left for the next read."""
     while True:
         start = f.tell()
-        line = f.readline()
-        if not line or not line.endswith(b"\n"):
-            f.seek(start)
+        line, complete = bounded_line(f)
+        if not complete:
             break
+        if not line:
+            continue
         try:
-            yield start, json.loads(line)
-        except (ValueError, TypeError):
-            pass
+            row = json.loads(line)
+        except (ValueError, TypeError, RecursionError):
+            continue
+        if isinstance(row, dict):
+            yield start, row
+
+
+def open_history(path):
+    """A history file opened for reading only if it is a regular file: opened without waiting (a pipe would block)
+    and checked on the opened file itself, so an object swapped in meanwhile is not read."""
+    descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0))
+    try:
+        info = os.fstat(descriptor)
+        if not stat.S_ISREG(info.st_mode):
+            raise OSError(f"not a regular file: {path}")
+        os.set_blocking(descriptor, True)
+        return os.fdopen(descriptor, "rb")
+    except BaseException:
+        os.close(descriptor)
+        raise
 
 
 def claude_dir(project, home=None):
@@ -354,70 +398,83 @@ def messages(f, provider, stats, from_start, steps=None, modern=False):
     a new group (its id is the message's). `modern`: the Codex history reports finished items (item_completed), so
     its raw model items are not counted a second time."""
     for pos, row in records(f):
-        kind = row.get("type")
-        role, text = "", ""
-        if steps is not None and not row.get("isSidechain"):
-            if provider == "claude" and kind == "assistant":
-                claude_steps(steps, pos, row)
-            elif provider != "claude":
-                codex_steps(steps, pos, row, modern)
-        if provider == "claude":
-            if kind == "attachment" and (row.get("attachment") or {}).get("type") == "queued_command" and not row.get("isSidechain"):
-                # Message delivered while the agent worked: counts like a user line.
-                queued = user_text((row.get("attachment") or {}).get("prompt"))
-                if queued:
-                    if steps is not None:
-                        steps.append(dict(id=str(pos), kind="turn", tool="", detail=queued[:160]))
-                    yield dict(id=pos, role="user", text=queued, timestamp=row.get("timestamp") or "")
-                continue
-            if kind == "attachment":
-                attachment = row.get("attachment") or {}
-                if attachment.get("type") == "skill_listing" and attachment.get("skillCount") is not None:
-                    stats["skills"] = attachment["skillCount"]
-            if kind == "api-request-shape":
-                tools = (row.get("shape") or {}).get("tools")
-                if isinstance(tools, list):
-                    stats["tools"] = len(tools)
-            if kind not in ("assistant", "user") or row.get("isMeta") or row.get("isSidechain"):
-                continue
-            msg = row.get("message") or {}
-            body = msg.get("content")
-            if isinstance(body, list):
-                body = "\n\n".join(x.get("text", "") for x in body if isinstance(x, dict) and x.get("type") == "text")
-            if kind == "assistant":
-                used = claude_usage(row)
-                if msg.get("model") != "<synthetic>":
-                    stats["model"] = msg.get("model") or stats.get("model")
-                if used is not None:
-                    usage = msg["usage"]
-                    stats["fresh"] = usage["input_tokens"]
-                    stats["cacheWrite"] = usage.get("cache_creation_input_tokens", 0)
-                    stats["cached"] = usage.get("cache_read_input_tokens", 0)
-                    stats["used"] = used
-                    if from_start and "base" not in stats:
-                        stats["base"] = used
-                    stats["output"] = usage.get("output_tokens")
-                text = body or ""
-            else:
-                text = user_text(body)
-            role = kind
+        try:
+            found = message_of(pos, row, provider, stats, from_start, steps, modern)
+        except (AttributeError, TypeError, KeyError, ValueError):
+            # A line of unexpected shape is skipped instead of stopping the whole chat from loading.
+            continue
+        if found:
+            yield found
+
+
+def message_of(pos, row, provider, stats, from_start, steps, modern):
+    """The message one history line holds, or None; steps and usage numbers are collected on the way."""
+    kind = row.get("type")
+    role, text = "", ""
+    if steps is not None and not row.get("isSidechain"):
+        if provider == "claude" and kind == "assistant":
+            claude_steps(steps, pos, row)
+        elif provider != "claude":
+            codex_steps(steps, pos, row, modern)
+    if provider == "claude":
+        if kind == "attachment" and (row.get("attachment") or {}).get("type") == "queued_command" and not row.get("isSidechain"):
+            # Message delivered while the agent worked: counts like a user line.
+            queued = user_text((row.get("attachment") or {}).get("prompt"))
+            if queued:
+                if steps is not None:
+                    steps.append(dict(id=str(pos), kind="turn", tool="", detail=queued[:160]))
+                # Only queued so far: its time is when it was queued, not when the agent read it.
+                return dict(id=pos, role="user", text=queued, timestamp=row.get("timestamp") or "", queued=True)
+            return None
+        if kind == "attachment":
+            attachment = row.get("attachment") or {}
+            if attachment.get("type") == "skill_listing" and attachment.get("skillCount") is not None:
+                stats["skills"] = attachment["skillCount"]
+        if kind == "api-request-shape":
+            tools = (row.get("shape") or {}).get("tools")
+            if isinstance(tools, list):
+                stats["tools"] = len(tools)
+        if kind not in ("assistant", "user") or row.get("isMeta") or row.get("isSidechain"):
+            return None
+        msg = row.get("message") or {}
+        body = msg.get("content")
+        if isinstance(body, list):
+            body = "\n\n".join(x.get("text", "") for x in body if isinstance(x, dict) and x.get("type") == "text")
+        if kind == "assistant":
+            used = claude_usage(row)
+            if msg.get("model") != "<synthetic>":
+                stats["model"] = msg.get("model") or stats.get("model")
+            if used is not None:
+                usage = msg["usage"]
+                stats["fresh"] = usage["input_tokens"]
+                stats["cacheWrite"] = usage.get("cache_creation_input_tokens", 0)
+                stats["cached"] = usage.get("cache_read_input_tokens", 0)
+                stats["used"] = used
+                if from_start and "base" not in stats:
+                    stats["base"] = used
+                stats["output"] = usage.get("output_tokens")
+            text = body or ""
         else:
-            had_base = "base" in stats
-            codex_record(stats, row)
-            if not from_start and not had_base:
-                stats.pop("base", None)
-            payload = row.get("payload") or {}
-            if kind == "event_msg" and payload.get("type") in ("agent_message", "user_message"):
-                role = "assistant" if payload["type"] == "agent_message" else "user"
-                text = payload.get("message", "")
-                text = user_text(text) if role == "user" else agent_text(text)
-            elif kind == "event_msg" and payload.get("type") == "item_completed":
-                # Newer Codex versions report messages as completed items.
-                role, text = codex_item(payload.get("item"))
-        if isinstance(text, str) and text.strip():
-            if steps is not None and role == "user":
-                steps.append(dict(id=str(pos), kind="turn", tool="", detail=text.strip()[:160]))
-            yield dict(id=pos, role=role, text=text.strip(), timestamp=row.get("timestamp") or "")
+            text = user_text(body)
+        role = kind
+    else:
+        had_base = "base" in stats
+        codex_record(stats, row)
+        if not from_start and not had_base:
+            stats.pop("base", None)
+        payload = row.get("payload") or {}
+        if kind == "event_msg" and payload.get("type") in ("agent_message", "user_message"):
+            role = "assistant" if payload["type"] == "agent_message" else "user"
+            text = payload.get("message", "")
+            text = user_text(text) if role == "user" else agent_text(text)
+        elif kind == "event_msg" and payload.get("type") == "item_completed":
+            # Newer Codex versions report messages as completed items.
+            role, text = codex_item(payload.get("item"))
+    if isinstance(text, str) and text.strip():
+        if steps is not None and role == "user":
+            steps.append(dict(id=str(pos), kind="turn", tool="", detail=text.strip()[:160]))
+        return dict(id=pos, role=role, text=text.strip(), timestamp=row.get("timestamp") or "")
+    return None
 
 
 def claude_usage(row):
@@ -432,15 +489,54 @@ def claude_usage(row):
 
 
 def reports_items(f, provider, end, limit=1024 * 1024):
-    """True if a Codex history reports finished items: its first turn, near the start, already has one."""
+    """True if a Codex history reports finished items: its first turn, near the start, already has one. Only a real
+    event counts (an event_msg of type item_completed), not the word inside a message someone wrote."""
     if provider == "claude":
         return False
     here = f.tell()
     try:
         f.seek(0)
-        return b"item_completed" in f.read(min(end, limit))
+        while f.tell() < min(end, limit):
+            line, complete = bounded_line(f, limit)
+            if not complete:
+                return False
+            if b"item_completed" not in line:
+                continue
+            try:
+                row = json.loads(line)
+            except (ValueError, TypeError, RecursionError):
+                continue
+            if isinstance(row, dict) and row.get("type") == "event_msg" and isinstance(row.get("payload"), dict) \
+                    and row["payload"].get("type") == "item_completed":
+                return True
+        return False
     finally:
         f.seek(here)
+
+
+class StepWindow:
+    """The last STEP_LIMIT steps, and the round they belong to: when a long round has more steps than are kept,
+    the "turn" that opened it is kept in front, so the app still knows whose round (personal or squad) it is."""
+
+    def __init__(self, limit=STEP_LIMIT):
+        self.steps = deque(maxlen=limit)
+        self.turn = None
+        self.dropped = 0
+
+    def append(self, item):
+        if len(self.steps) == self.steps.maxlen:
+            first = self.steps[0]
+            if first.get("kind") == "turn":
+                self.turn = first
+            self.dropped += 1
+        self.steps.append(item)
+
+    def list(self):
+        steps = list(self.steps)
+        if self.dropped and steps and steps[0].get("kind") != "turn" and self.turn is not None:
+            # The window starts inside a round: the turn that opened it leads the window.
+            steps.insert(0, self.turn)
+        return steps
 
 
 def read(path, provider, offset, count):
@@ -450,8 +546,8 @@ def read(path, provider, offset, count):
     The base (what the session started with) always comes from the session's first usage: from this read if it
     began at the start, otherwise from a look at the file's beginning, the same way for both clients."""
     result = deque(maxlen=count)
-    total, stats, steps = 0, {}, deque(maxlen=STEP_LIMIT)
-    with open(path, "rb") as f:
+    total, stats, steps = 0, {}, StepWindow()
+    with open_history(path) as f:
         size = os.fstat(f.fileno()).st_size
         modern = reports_items(f, provider, size)
         skipped = offset == 0 and size > TAIL_BYTES and count * 40_000 <= TAIL_BYTES
@@ -468,7 +564,7 @@ def read(path, provider, offset, count):
                 stats["base"] = base
         # Claude reports the context without the answer just written; Codex counts the answer in. The display needs to know.
         stats["answerInside"] = provider == "codex"
-        return dict(messages=list(result), position=f.tell(), older=total > count or skipped, usage=stats, steps=list(steps))
+        return dict(messages=list(result), position=f.tell(), older=total > count or skipped, usage=stats, steps=steps.list())
 
 
 def first_base(f, provider, limit=2 * 1024 * 1024):
@@ -479,16 +575,19 @@ def first_base(f, provider, limit=2 * 1024 * 1024):
         f.seek(0)
         read_bytes = 0
         while read_bytes < limit:
-            line = f.readline()
-            if not line:
+            before = f.tell()
+            line, complete = bounded_line(f, limit - read_bytes)
+            if not complete:
                 break
-            read_bytes += len(line)
+            read_bytes += f.tell() - before
             marker = b'"input_tokens"' if provider == "claude" else b'"token_count"'
             if marker not in line:
                 continue
             try:
                 row = json.loads(line)
             except ValueError:
+                continue
+            if not isinstance(row, dict):
                 continue
             if provider == "claude":
                 used = claude_usage(row)
@@ -508,11 +607,14 @@ def activity(path, provider):
     """Recent public updates and tool names. Read a bounded tail even for long-running jobs."""
     events = deque(maxlen=14)
     modern = False  # Codex with item_completed: commands come from there
-    with open(path, "rb") as f:
+    with open_history(path) as f:
         f.seek(max(0, os.fstat(f.fileno()).st_size - 512 * 1024))
         if f.tell():
-            f.readline()
+            bounded_line(f)
         for pos, row in records(f):
+            # Side rounds (helpers of the agent) stay out, as in the chat.
+            if row.get("isSidechain"):
+                continue
             stamp = row.get("timestamp") or ""
             def add(index, label, file=None):
                 if not label:
@@ -523,13 +625,13 @@ def activity(path, provider):
                 for i, block in enumerate(blocks):
                     if not isinstance(block, dict):
                         continue
-                    if block.get("type") == "text" and block.get("text"):
+                    if block.get("type") == "text" and isinstance(block.get("text"), str) and block["text"]:
                         add(i, block["text"])
                     elif block.get("type") == "tool_use":
-                        args = block.get("input") or {}
+                        args = block.get("input") if isinstance(block.get("input"), dict) else {}
                         filename = args.get("file_path") or args.get("path")
-                        name = block.get("name", "tool")
-                        add(i, name + (" · " + Path(filename).name if isinstance(filename,str) else ""), filename if isinstance(filename,str) else None)
+                        name = short(str(block.get("name") or "tool").split("__")[-1], 40)
+                        add(i, name + (" · " + file_name(filename) if isinstance(filename, str) else ""), filename if isinstance(filename, str) else None)
             elif provider == "codex":
                 item = row.get("payload") or {}
                 if row.get("type") == "event_msg" and item.get("type") == "agent_message":
@@ -540,10 +642,12 @@ def activity(path, provider):
                     if done.get("type") == "AgentMessage":
                         add(0, codex_item(done)[1])
                     elif done.get("type") == "CommandExecution":
-                        command = done.get("command")
-                        add(0, "$ " + (command[-1] if isinstance(command, list) and command else str(command or ""))[:160])
+                        # The same short, filtered wording as the steps: secrets hidden, long paths cut.
+                        found = []
+                        codex_command(found, "0", done)
+                        add(0, "$ " + (found[0]["detail"] if found and found[0]["detail"] else "…"))
                 elif row.get("type") == "response_item" and item.get("type") in ("function_call","custom_tool_call") and not modern:
-                    add(0, item.get("name") or "tool")
+                    add(0, short(str(item.get("name") or "tool"), 40))
     return list(events)
 
 

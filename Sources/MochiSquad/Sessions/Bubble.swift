@@ -115,6 +115,11 @@ struct Bubble: Identifiable, Equatable {
     var mentions = [String]()
     /// Own messages: when the agent's client took the message into its history, shown as "Read at 18:36".
     var read: Date?
+    /// The message was only queued by the client while it worked: `read` is then the time it was queued.
+    var queued = false
+    /// The whole message this bubble is part of (an answer is split into several bubbles): "Copy message" and
+    /// "Forward to" take all of it, not just the paragraph clicked.
+    var message = ""
     /// First bubble of a new day: "Today 9:40".
     let day: String?
     /// Gap above in points.
@@ -146,7 +151,8 @@ struct Bubble: Identifiable, Equatable {
                 let parts = relay == nil ? Attachments.split(line.text) : (text: relay!.body, files: [])
                 let shown = parts.text
                 result.append(Bubble(id: "\(line.id).0", kind: .user, rows: [TextRow(id: 0, marker: nil, text: AttributedString(shown))], plain: shown,
-                                     relayedFrom: relay?.sender, relayedVia: relay?.via, attachments: parts.files, read: date, day: day,
+                                     relayedFrom: relay?.sender, relayedVia: relay?.via, attachments: parts.files, read: date,
+                                     queued: line.queued == true, message: shown, day: day,
                                      gap: first ? 0 : (follows ? 4 : 14)))
                 continue
             }
@@ -155,7 +161,8 @@ struct Bubble: Identifiable, Equatable {
             for (k, part) in parts.enumerated() {
                 let rows = part.code ? [TextRow(id: 0, marker: nil, text: AttributedString(part.text))] : TextRow.rows(part.text)
                 result.append(Bubble(id: "\(line.id).\(k)", kind: part.code ? .code : .agent, rows: rows, plain: part.text,
-                                     relayedFrom: nil, relayedVia: nil, mentions: k == parts.count - 1 ? mentions : [], day: k == 0 ? day : nil,
+                                     relayedFrom: nil, relayedVia: nil, mentions: k == parts.count - 1 ? mentions : [], message: line.text,
+                                     day: k == 0 ? day : nil,
                                      gap: first && k == 0 ? 0 : (k > 0 || follows ? 4 : 14)))
             }
         }
