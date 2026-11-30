@@ -19,6 +19,12 @@ struct MemoryView: View {
     @State private var obsidian = false
     @State private var vaults = [Obsidian.Vault]()
     @State private var connectedVault: URL?
+    /// Documents of the topic on screen (MemoryDocuments), and the state of a drop or an import.
+    @State private var documents = [MemoryDocument]()
+    @State private var dropping = false
+    @State private var importing = 0
+    /// For rendering in tests only: a vault to show as connected.
+    var previewVault: URL? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -31,13 +37,35 @@ struct MemoryView: View {
             footer
         }
         .padding(24).frame(width: 820)
-        .onAppear { memory.reload() }
+        // Files can be dropped anywhere in the window; they go to the topic on screen.
+        .overlay {
+            if dropping {
+                RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Desk.accent, style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
+                    .background(Desk.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .overlay {
+                        Label(selected == nil ? t("Drop to keep it in “About you”", "Loslassen, um es unter „Über dich“ zu behalten")
+                                              : t("Drop to keep it for this squad", "Loslassen, um es für diesen Squad zu behalten"),
+                              systemImage: "tray.and.arrow.down.fill")
+                            .font(.system(size: 15, weight: .semibold)).foregroundStyle(Desk.text)
+                            .padding(.horizontal, 18).frame(height: 44).background(Desk.dialog, in: Capsule())
+                    }
+                    .padding(8).allowsHitTesting(false).transition(.opacity)
+            }
+        }
+        .dropDestination(for: URL.self) { urls, _ in
+            importDocuments(urls)
+            return !urls.isEmpty
+        } isTargeted: { inside in withAnimation(.easeOut(duration: 0.15)) { dropping = inside } }
+        .onAppear { memory.reload(); loadDocuments() }
+        .onChange(of: selected) { _, _ in loadDocuments() }
+        .onChange(of: memory.folder) { _, _ in loadDocuments() }
         .task(id: memory.folder) {
             let folder = memory.folder
             let found = await Task.detached(priority: .utility) {
                 (Obsidian.installed, Obsidian.vaults(), Obsidian.vault(containing: folder))
             }.value
             (obsidian, vaults, connectedVault) = found
+            if let previewVault { connectedVault = previewVault }
         }
         // Facts an agent saves while the window is open appear right away.
         .task {
@@ -67,7 +95,7 @@ struct MemoryView: View {
             // Named after what really opens: without Obsidian the folder is shown in Finder.
             Button(obsidian ? t("View in Obsidian", "In Obsidian ansehen") : t("Show in Finder", "Im Finder zeigen")) {
                 Obsidian.show((note ?? memory.profile)?.url ?? memory.folder, fallback: memory.folder, known: vaults)
-            }.buttonStyle(.press).font(.system(size: 11.5, weight: .medium)).foregroundStyle(Desk.accent)
+            }.buttonStyle(.press).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Desk.accent)
         } else if obsidian {
             if vaults.count > 1 {
                 Menu(t("Connect to Obsidian …", "Mit Obsidian verbinden …")) {
@@ -77,11 +105,11 @@ struct MemoryView: View {
                     }
                 }
                 .menuStyle(.button).buttonStyle(.press).menuIndicator(.hidden).fixedSize()
-                .font(.system(size: 11.5, weight: .medium)).foregroundStyle(Desk.accent)
+                .font(.system(size: 12.5, weight: .medium)).foregroundStyle(Desk.accent)
             } else {
                 Button(t("Connect to Obsidian", "Mit Obsidian verbinden")) {
                     if let vault = vaults.first { connect(vault.url) } else { chooseFolder() }
-                }.buttonStyle(.press).font(.system(size: 11.5, weight: .medium)).foregroundStyle(Desk.accent)
+                }.buttonStyle(.press).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Desk.accent)
             }
         }
     }
@@ -143,6 +171,7 @@ struct MemoryView: View {
                     .onSubmit(add)
                 Button(t("Remember", "Merken"), action: add).buttonStyle(.primaryPill).disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty)
             }
+            documentStrip
             if let notice {
                 Label(notice, systemImage: "exclamationmark.triangle.fill").font(.system(size: 12)).foregroundStyle(Desk.warning)
                     .fixedSize(horizontal: false, vertical: true)
@@ -239,30 +268,50 @@ struct MemoryView: View {
         return [who, day].compactMap { $0 }.joined(separator: " · ")
     }
 
+    /// Where the memory lives, the Obsidian switch (only with a connected vault) and the rule on secrets, each on a
+    /// line of its own so nothing is cut off.
     private var footer: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "folder").font(.system(size: 11)).foregroundStyle(Desk.faint)
-            Text(memory.folder.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")).font(.system(size: 11.5)).foregroundStyle(Desk.faint).lineLimit(1).truncationMode(.head)
-            Button(t("Change folder …", "Ordner ändern …"), action: chooseFolder).buttonStyle(.press).font(.system(size: 11.5, weight: .medium)).foregroundStyle(Desk.accent)
-            obsidianLink
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Image(systemName: "folder.fill").font(.system(size: 12)).foregroundStyle(Desk.accent)
+                Text(t("Saved in", "Gespeichert in")).font(.system(size: 12.5)).foregroundStyle(Desk.dim).fixedSize()
+                Text(memory.folder.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")).font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(Desk.text).lineLimit(1).truncationMode(.middle).help(memory.folder.path)
+                Spacer(minLength: 12)
+                obsidianLink.fixedSize()
+                Button(t("Change folder …", "Ordner ändern …"), action: chooseFolder).buttonStyle(.pill).fixedSize()
+            }
+            .padding(.horizontal, 14).frame(height: 46).field(12)
             if let vault = connectedVault {
                 let inside = Obsidian.squads(settings.value.projects, inside: vault)
-                // Off until the user turns it on: a vault can hold private things.
-                Toggle(t("Agents may read my other notes in \(vault.lastPathComponent)", "Agenten dürfen meine anderen Notizen in \(vault.lastPathComponent) lesen"),
-                       isOn: Binding(get: { settings.value.obsidianNotes.map { Obsidian.canonical(URL(fileURLWithPath: $0)).path } == vault.path },
-                                     set: { settings.value.obsidianNotes = $0 ? vault.path : nil }))
-                    .toggleStyle(.switch).controlSize(.mini).font(.system(size: 11.5)).foregroundStyle(Desk.dim).fixedSize()
-                    .help(Self.notesHelp(squadsInside: inside.map { URL(fileURLWithPath: $0).lastPathComponent }))
-                if !inside.isEmpty {
-                    Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 10.5)).foregroundStyle(Desk.warning)
-                        .help(Self.notesHelp(squadsInside: inside.map { URL(fileURLWithPath: $0).lastPathComponent }))
-                        .accessibilityLabel(Self.notesHelp(squadsInside: inside.map { URL(fileURLWithPath: $0).lastPathComponent }))
+                let help = Self.notesHelp(squadsInside: inside.map { URL(fileURLWithPath: $0).lastPathComponent })
+                HStack(alignment: .center, spacing: 12) {
+                    Image(systemName: "books.vertical.fill").font(.system(size: 13)).foregroundStyle(Desk.accent)
+                        .frame(width: 30, height: 30).background(Desk.accent.opacity(0.13), in: Circle())
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(t("Let agents read your other Obsidian notes", "Agenten deine übrigen Obsidian-Notizen lesen lassen"))
+                            .font(.system(size: 13, weight: .semibold))
+                        Text(t("Your notes folder “\(vault.lastPathComponent)”. Agents may read the notes there but never change them. Off: they don't see them.",
+                               "Dein Notizordner „\(vault.lastPathComponent)“. Agenten dürfen die Notizen dort lesen, aber nie ändern. Aus: Sie sehen sie nicht."))
+                            .font(.system(size: 12)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+                        if !inside.isEmpty {
+                            Label(t("Squads inside this folder can always read it.", "Squads in diesem Ordner können ihn immer lesen."), systemImage: "exclamationmark.triangle.fill")
+                                .font(.system(size: 11.5)).foregroundStyle(Desk.warning).help(help)
+                        }
+                    }
+                    Spacer(minLength: 12)
+                    // Off until the user turns it on: a vault can hold private things.
+                    Toggle("", isOn: Binding(get: { settings.value.obsidianNotes.map { Obsidian.canonical(URL(fileURLWithPath: $0)).path } == vault.path },
+                                             set: { settings.value.obsidianNotes = $0 ? vault.path : nil }))
+                        .toggleStyle(.switch).labelsHidden()
+                        .accessibilityLabel(t("Let agents read your other Obsidian notes", "Agenten deine übrigen Obsidian-Notizen lesen lassen"))
                 }
+                .padding(.horizontal, 14).padding(.vertical, 10).field(12).help(help)
             }
-            Spacer()
-            Text(t("Anything that looks like a password, key or token is refused. Do not add such things yourself.",
-                   "Was nach Passwort, Schlüssel oder Zugangsschlüssel aussieht, wird abgelehnt. Trag so etwas auch selbst nicht ein."))
-                .font(.system(size: 11.5)).foregroundStyle(Desk.faint).lineLimit(2).multilineTextAlignment(.trailing)
+            Label(t("Anything that looks like a password, key or token is refused. Please don't add such things yourself either.",
+                    "Was nach Passwort, Schlüssel oder Zugangsschlüssel aussieht, wird abgelehnt. Trag so etwas bitte auch selbst nicht ein."),
+                  systemImage: "lock.fill")
+                .font(.system(size: 11.5)).foregroundStyle(Desk.faint).fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -274,6 +323,76 @@ struct MemoryView: View {
         let names = squadsInside.joined(separator: ", ")
         return base + "\n\n" + t("This does not hold for squads that lie inside this vault (\(names)): their agents work in the vault, so they can read its other notes, and with editing rights change the notes in their squad's folder.",
                                  "Für Squads, die in diesem Obsidian-Notizordner liegen (\(names)), gilt das nicht: Ihre Agenten arbeiten im Notizordner. Sie können seine anderen Notizen lesen und mit Bearbeitungsrecht die Notizen im Ordner ihres Squads ändern.")
+    }
+
+    // MARK: Documents
+
+    /// The topic's documents as chips, and a tile to add more (drop or choose).
+    private var documentStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                Button(action: chooseDocuments) {
+                    HStack(spacing: 8) {
+                        if importing > 0 { ProgressView().controlSize(.small) } else {
+                            Image(systemName: "doc.badge.plus").font(.system(size: 13, weight: .semibold)).foregroundStyle(Desk.accent)
+                        }
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(importing > 0 ? t("Reading …", "Wird gelesen …") : t("Add documents", "Unterlagen hinzufügen"))
+                                .font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Desk.text)
+                            Text(t("Drop PDF, Word or text here", "PDF, Word oder Text hierher ziehen")).font(.system(size: 11)).foregroundStyle(Desk.faint)
+                        }
+                    }
+                    .padding(.horizontal, 12).frame(height: 44)
+                    .background(Desk.accent.opacity(0.06), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    .overlay { RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Desk.accent.opacity(0.45), style: StrokeStyle(lineWidth: 1, dash: [5, 4])) }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.press).disabled(importing > 0)
+                .help(t("Your agents get the text of these files from their next start. Long documents are shortened for them.",
+                        "Deine Agenten bekommen den Text dieser Dateien ab ihrem nächsten Start. Lange Dokumente werden für sie gekürzt."))
+                ForEach(documents) { document in DocumentChip(document: document) { removeDocument(document) } }
+            }
+            .padding(.vertical, 1)
+            .animation(.spring(response: 0.35, dampingFraction: 0.85), value: documents)
+        }
+    }
+
+    private func loadDocuments() {
+        documents = MemoryDocuments.list(memory: memory.folder, project: selected)
+    }
+
+    private func chooseDocuments() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true; panel.canChooseDirectories = false; panel.allowsMultipleSelection = true
+        panel.prompt = t("Add", "Hinzufügen")
+        panel.message = t("PDF, Word, RTF, ODT, text, Markdown or CSV. Your agents get their text.",
+                          "PDF, Word, RTF, ODT, Text, Markdown oder CSV. Deine Agenten bekommen ihren Text.")
+        guard panel.runModal() == .OK else { return }
+        importDocuments(panel.urls)
+    }
+
+    /// Reads the files off the main thread (a long PDF takes a moment) and keeps each as a document note.
+    private func importDocuments(_ urls: [URL]) {
+        let files = Array(urls.filter { $0.isFileURL && !$0.hasDirectoryPath }.prefix(20))
+        guard !files.isEmpty else { return }
+        let root = memory.folder, project = selected
+        importing += files.count
+        notice = nil
+        Task {
+            let problems = await Task.detached(priority: .userInitiated) { () -> [String] in
+                files.compactMap { file in
+                    do { try MemoryDocuments.add(file, memory: root, project: project); return nil } catch { return error.localizedDescription }
+                }
+            }.value
+            importing = max(0, importing - files.count)
+            notice = problems.isEmpty ? nil : problems.joined(separator: "\n")
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { loadDocuments() }
+        }
+    }
+
+    private func removeDocument(_ document: MemoryDocument) {
+        do { try MemoryDocuments.remove(document); notice = nil } catch { notice = error.localizedDescription }
+        withAnimation(.easeOut(duration: 0.2)) { loadDocuments() }
     }
 
     // MARK: Actions
@@ -367,67 +486,104 @@ struct MemoryView: View {
 
 /// The idea in three steps, with a light that travels from one to the next: an agent learns something, it is
 /// written into memory, and every agent knows it from its next start.
+/// One document of Mochi Memory: its kind, name and size; a click shows the kept text, × moves it to the bin.
+private struct DocumentChip: View {
+    let document: MemoryDocument
+    let remove: () -> Void
+    @State private var hovered = false
+
+    private var symbol: String {
+        switch URL(fileURLWithPath: document.source).pathExtension.lowercased() {
+        case "pdf": return "doc.richtext.fill"
+        case "docx", "doc", "odt", "rtf", "rtfd": return "doc.text.fill"
+        case "csv", "tsv": return "tablecells.fill"
+        default: return "doc.plaintext.fill"
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol).font(.system(size: 13)).foregroundStyle(Desk.accent)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(document.source).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Desk.text).lineLimit(1).truncationMode(.middle)
+                Text(document.characters > MemoryDocuments.briefingCharacters
+                     ? t("Long: agents get the first part", "Lang: Agenten bekommen den Anfang")
+                     : t("Agents get all of it", "Agenten bekommen alles"))
+                    .font(.system(size: 11)).foregroundStyle(Desk.faint).lineLimit(1)
+            }
+            .frame(maxWidth: 180, alignment: .leading)
+            Button(action: remove) {
+                Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(Desk.dim)
+                    .frame(width: 18, height: 18).background(Desk.hover, in: Circle())
+            }
+            .buttonStyle(.press).opacity(hovered ? 1 : 0.4)
+            .help(t("Remove (goes to the bin)", "Entfernen (kommt in den Papierkorb)"))
+        }
+        .padding(.leading, 12).padding(.trailing, 8).frame(height: 44)
+        .background(Desk.card, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(hovered ? Desk.accent.opacity(0.35) : Desk.edge) }
+        .onHover { hovered = $0 }
+        .animation(.easeOut(duration: 0.12), value: hovered)
+        .onTapGesture(count: 2) { NSWorkspace.shared.open(document.url) }
+        .help(t("Double-click to open the kept text", "Doppelklick öffnet den gespeicherten Text"))
+        .transition(.scale(scale: 0.9).combined(with: .opacity))
+    }
+}
+
 private struct HowItWorks: View {
     let team: [String]
     @Environment(\.accessibilityReduceMotion) private var still
 
+    /// Three numbered steps side by side; a soft light walks from one to the next so the order reads by itself.
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30, paused: still)) { clock in
-            let phase = still ? 0.5 : (clock.date.timeIntervalSinceReferenceDate / 4.5).truncatingRemainder(dividingBy: 1)
+        TimelineView(.animation(minimumInterval: 1 / 20, paused: still)) { clock in
+            let phase = still ? -1 : (clock.date.timeIntervalSinceReferenceDate / 6).truncatingRemainder(dividingBy: 1)
+            let lit = phase < 0 ? -1 : Int(phase * 3)
             HStack(spacing: 0) {
-                step(active: Self.near(phase, 0.0), title: t("An agent learns something", "Ein Agent lernt etwas"),
-                     detail: t("while it works with you", "während er mit dir arbeitet")) {
-                    MochiAvatar(key: team.first ?? "mochi", size: 34, round: true)
+                step(1, lit: lit == 0, title: t("An agent learns something", "Ein Agent lernt etwas"),
+                     detail: t("while working with you", "beim Arbeiten mit dir")) {
+                    MochiAvatar(key: team.first ?? MochiLook.coordinator.key, size: 36, round: true)
                 }
-                arrow(progress: Self.segment(phase, from: 0.08, to: 0.42))
-                step(active: Self.near(phase, 0.5), title: t("It is saved here", "Es wird hier gespeichert"),
-                     detail: t("as a note you can change", "als Notiz. Du kannst sie ändern")) {
-                    Image(systemName: "brain").font(.system(size: 16, weight: .medium)).foregroundStyle(.white)
-                        .frame(width: 34, height: 34).background(Desk.accent, in: Circle())
+                joint
+                step(2, lit: lit == 1, title: t("Mochi Memory keeps it", "Mochi Memory merkt es"),
+                     detail: t("as a note you can edit", "als Notiz zum Bearbeiten")) {
+                    Image(systemName: "brain").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                        .frame(width: 36, height: 36).background(Desk.accent, in: Circle())
                 }
-                arrow(progress: Self.segment(phase, from: 0.58, to: 0.92))
-                step(active: Self.near(phase, 1.0), title: t("Every agent knows it", "Jeder Agent weiß es"),
-                     detail: t("from its next start", "ab seinem nächsten Start")) {
-                    GroupAvatar(keys: team.isEmpty ? ["mochi"] : team, size: 34, round: true)
+                joint
+                step(3, lit: lit == 2, title: t("Every agent knows it", "Alle Agenten wissen es"),
+                     detail: t("from their next start", "ab ihrem nächsten Start")) {
+                    GroupAvatar(keys: team.isEmpty ? [MochiLook.coordinator.key] : team, size: 36, round: true)
                 }
             }
         }
-        .padding(.horizontal, 16).padding(.vertical, 12)
-        .background(Desk.card.opacity(0.5), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .combine)
     }
 
-    /// Close to `point` on the loop (with wrap-around), for the gentle highlight of the step the light is at.
-    static func near(_ phase: Double, _ point: Double) -> Bool {
-        let distance = min(abs(phase - point), 1 - abs(phase - point))
-        return distance < 0.09
+    private var joint: some View {
+        Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold)).foregroundStyle(Desk.faint).frame(width: 26)
     }
 
-    /// 0…1 while the light crosses an arrow, nil when it is elsewhere.
-    static func segment(_ phase: Double, from: Double, to: Double) -> Double? {
-        phase >= from && phase <= to ? (phase - from) / (to - from) : nil
-    }
-
-    private func step<Icon: View>(active: Bool, title: String, detail: String, @ViewBuilder icon: () -> Icon) -> some View {
-        HStack(spacing: 10) {
-            icon().scaleEffect(active ? 1.08 : 1).shadow(color: Desk.accent.opacity(active ? 0.6 : 0), radius: 8)
-                .animation(.easeOut(duration: 0.3), value: active)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.system(size: 12.5, weight: .semibold)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                Text(detail).font(.system(size: 11.5)).foregroundStyle(Desk.dim).lineLimit(2).fixedSize(horizontal: false, vertical: true)
-            }
-        }.frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func arrow(progress: Double?) -> some View {
-        GeometryReader { area in
-            ZStack(alignment: .leading) {
-                Capsule().fill(Color.white.opacity(0.1)).frame(height: 2)
-                if let progress {
-                    Circle().fill(Desk.accent).frame(width: 7, height: 7).shadow(color: Desk.accent, radius: 5)
-                        .offset(x: (area.size.width - 7) * progress)
+    private func step<Icon: View>(_ number: Int, lit: Bool, title: String, detail: String, @ViewBuilder icon: () -> Icon) -> some View {
+        HStack(spacing: 12) {
+            icon()
+                .overlay(alignment: .topLeading) {
+                    Text("\(number)").font(.system(size: 10, weight: .bold).monospacedDigit()).foregroundStyle(Desk.onPrimary)
+                        .frame(width: 17, height: 17).background(Desk.primary, in: Circle())
+                        .overlay { Circle().strokeBorder(Desk.dialog, lineWidth: 2) }
+                        .offset(x: -5, y: -5)
                 }
-            }.frame(maxHeight: .infinity)
-        }.frame(width: 44).padding(.horizontal, 6)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Desk.text).lineLimit(1).minimumScaleFactor(0.9)
+                Text(detail).font(.system(size: 12)).foregroundStyle(Desk.dim).lineLimit(1).minimumScaleFactor(0.9)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 12)
+        .frame(maxWidth: .infinity)
+        .background(Desk.card.opacity(lit ? 0.95 : 0.6), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(lit ? Desk.accent.opacity(0.45) : Desk.edge) }
+        .animation(.easeInOut(duration: 0.6), value: lit)
     }
 }

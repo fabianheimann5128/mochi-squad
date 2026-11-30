@@ -40,5 +40,14 @@ import Testing
         save(VStack(spacing: 40) { GoalPicker(compact: false) { _ in }; GoalPicker(compact: true) { _ in } }.padding(30).background(Desk.canvas),
              "5-ziele", CGSize(width: 760, height: 620))
         save(Glossary().background(Desk.dialog), "6-begriffe", CGSize(width: 520, height: 620))
+        let memoryFolder = home.appendingPathComponent("Mochi Memory", isDirectory: true)
+        for (name, text) in [("Brand Guide.txt", String(repeating: "Blau und Weiß. ", count: 2000)), ("Preise.txt", "Kaffee 3 Euro")] {
+            let file = home.appendingPathComponent(name)
+            try text.write(to: file, atomically: true, encoding: .utf8)
+            try MemoryDocuments.add(file, memory: memoryFolder, project: nil)
+        }
+        let memory = MemoryStore(folder: memoryFolder)
+        save(MemoryView(previewVault: URL(fileURLWithPath: "/tmp/Claude-Wissen")).environmentObject(memory).background(Desk.dialog),
+             "7-memory", CGSize(width: 820, height: 760))
     }
 }

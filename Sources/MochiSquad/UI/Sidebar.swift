@@ -82,7 +82,7 @@ struct IconRail: View {
             Spacer(minLength: 0)
             UsageGauge().tourAnchor(.usage)
             RailButton(label: t("Help and feedback", "Hilfe und Feedback"), active: showHelp, action: { showHelp = true }) {
-                Image(systemName: "questionmark")
+                Image(systemName: "questionmark.bubble")
             }
             .tourAnchor(.help)
             .popover(isPresented: $showHelp, arrowEdge: .trailing) {

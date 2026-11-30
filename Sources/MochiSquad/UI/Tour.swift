@@ -141,7 +141,7 @@ struct TourOverlay: View {
         case .processes: return "waveform.path.ecg"
         case .tools: return "square.grid.2x2"
         case .usage: return "gauge.with.dots.needle.50percent"
-        case .help: return "questionmark"
+        case .help: return "questionmark.bubble"
         case .settings: return "gearshape"
         }
     }
