@@ -40,6 +40,34 @@ struct Routine: Codable, Identifiable, Equatable {
     var keyword: String?
     /// For `.link`: the secret part of the start link.
     var key: String?
+    /// A watcher: it checks a condition at its own interval and reports only when the condition is met.
+    var watch: Watch?
+
+    /// What a watcher looks for and how often. routine.py keeps the rules: nothing at night (unless `night` is false),
+    /// and after a report a rest of `cooldown` hours before it checks again.
+    struct Watch: Codable, Equatable {
+        /// The condition in plain words ("the price of … is below 200 €").
+        var condition: String
+        /// Minutes between two checks, at least `minMinutes`.
+        var minutes: Int
+        /// Hours of rest after a report (default 6).
+        var cooldown: Int?
+        /// Silent between 22:00 and 07:00 (default true).
+        var night: Bool?
+
+        static let minMinutes = 15
+        static let choices = [15, 30, 60, 120, 240, 480, 1440]
+        var interval: Int { max(Self.minMinutes, min(minutes, 1440)) }
+        var checksPerDay: Int { (night == false ? 24 * 60 : 15 * 60) / interval }
+        /// More than this many checks a day weigh noticeably on the plan.
+        var heavy: Bool { checksPerDay > 24 }
+        var rhythm: String {
+            interval < 60 ? t("every \(interval) minutes", "alle \(interval) Minuten")
+                : interval == 60 ? t("every hour", "jede Stunde")
+                : interval % 60 == 0 && interval < 1440 ? t("every \(interval / 60) hours", "alle \(interval / 60) Stunden")
+                : t("once a day", "einmal am Tag")
+        }
+    }
 
     enum Trigger: String, Codable, CaseIterable { case time, hours, folder, keyword, link }
     static let hourChoices = [1, 2, 3, 4, 6, 12]
@@ -56,7 +84,8 @@ struct Routine: Codable, Identifiable, Equatable {
     /// The part the user edits. Two routines that agree here differ at most in what the app keeps current itself.
     var plan: [String] {
         [task, "\(hour)", "\(minute)", days.map(String.init).joined(separator: ","), "\(active)", "\(allowWeb)",
-         kind.rawValue, "\(hours)", folder ?? "", "\(quiet == true)", keyword ?? "", key ?? ""]
+         kind.rawValue, "\(hours)", folder ?? "", "\(quiet == true)", keyword ?? "", key ?? "",
+         watch.map { "\($0.condition)|\($0.interval)|\($0.cooldown ?? 6)|\($0.night ?? true)" } ?? ""]
     }
 
     /// "#Report " → "#report"; nil when nothing usable is left. One word, so it cannot swallow normal sentences.
@@ -86,6 +115,7 @@ struct Routine: Codable, Identifiable, Equatable {
 
     /// One line for lists: "daily at 08:00", "every 2 hours", "when Downloads changes".
     var summary: String {
+        if let watch { return t("Watches ", "Beobachtet ") + watch.rhythm }
         switch kind {
         case .time: return rhythm + t(" at ", " um ") + time
         case .hours: return hours == 1 ? t("every hour", "jede Stunde") : t("every \(hours) hours", "alle \(hours) Stunden")
@@ -121,6 +151,8 @@ struct RoutineRun: Decodable, Identifiable {
     let journal: String?
     /// A quiet routine found nothing new.
     let silent: Bool?
+    /// A watcher found its condition not met: what it saw (for "last checked").
+    let seen: String?
     /// The run's own id (older logs have none).
     let run: String?
     /// Started from the app (a test run, a keyword or a start link) rather than by macOS.
@@ -369,7 +401,7 @@ struct RoutineRun: Decodable, Identifiable {
         ]
         switch routine.kind {
         case .time: content["StartCalendarInterval"] = intervals
-        case .hours: content["StartInterval"] = routine.hours * 3600
+        case .hours: content["StartInterval"] = routine.watch.map { $0.interval * 60 } ?? routine.hours * 3600
         case .keyword, .link: return
         case .folder:
             guard let folder = routine.folder else { uninstall(routine.id); return }

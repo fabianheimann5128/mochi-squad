@@ -30,6 +30,7 @@ struct IconRail: View {
     @State private var showTools = false
     @State private var showHelp = false
     @State private var showGlossary = false
+    @State private var showWatchers = false
     @EnvironmentObject private var nav: Navigation
 
     private func startTour() { nav.tour = .coordinator }
@@ -81,6 +82,8 @@ struct IconRail: View {
                           text: t("What your agents know how to do", "Was deine Agenten können")) { showTools = false; openSkills() },
                     .init(symbol: "brain", title: "Mochi Memory",
                           text: t("What your agents remember about you", "Was deine Agenten sich über dich merken")) { showTools = false; openMemory() },
+                    .init(symbol: "eye", title: t("Watchers", "Beobachter"),
+                          text: t("What Mochi keeps an eye on for you", "Worauf Mochi für dich aufpasst")) { showTools = false; showWatchers = true },
                 ])
             }
             Spacer(minLength: 0)
@@ -128,6 +131,7 @@ struct IconRail: View {
         .frame(width: Self.width).frame(maxHeight: .infinity).background(Desk.canvas)
         .sheet(isPresented: $showNews) { WhatsNew().dialogStyle() }
         .sheet(isPresented: $showGlossary) { Glossary().dialogStyle() }
+        .sheet(isPresented: $showWatchers) { WatchersView().dialogStyle() }
         .sheet(isPresented: $showRequests) { AccessRequestsView().dialogStyle() }
     }
 }

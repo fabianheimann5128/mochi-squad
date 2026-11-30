@@ -391,3 +391,64 @@ struct BoardSplit<Chat: View>: View {
         .accessibilityLabel(t("Border between chat and whiteboard", "Grenze zwischen Chat und Whiteboard"))
     }
 }
+
+// MARK: - Watcher proposal
+
+/// A watcher the coordinator proposed: one sentence, how often, and Start or No. Nothing runs before "Start".
+struct WatcherCard: View {
+    let proposal: WatcherProposal
+    @EnvironmentObject private var manager: SessionManager
+    @State private var minutes: Int
+
+    init(proposal: WatcherProposal) {
+        self.proposal = proposal
+        _minutes = State(initialValue: proposal.minutes)
+    }
+
+    var body: some View {
+        let watch = Routine.Watch(condition: proposal.condition, minutes: minutes, cooldown: 6, night: true)
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "eye.fill").font(.system(size: 14, weight: .semibold)).foregroundStyle(Desk.accent)
+                    .frame(width: 36, height: 36).background(Desk.accent.opacity(0.14), in: Circle())
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(t("Proposed watcher", "Vorschlag: Beobachter")).font(.system(size: 12, weight: .semibold)).foregroundStyle(Desk.faint)
+                    Text(proposal.sentence).font(.system(size: 15, weight: .semibold)).foregroundStyle(Desk.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            HStack(spacing: 8) {
+                Menu {
+                    ForEach(Routine.Watch.choices, id: \.self) { choice in
+                        Button(Routine.Watch(condition: "", minutes: choice).rhythm) { minutes = choice }
+                    }
+                } label: {
+                    Label(watch.rhythm, systemImage: "clock").font(.system(size: 12.5, weight: .medium))
+                }
+                .menuStyle(.button).buttonStyle(.pill).fixedSize()
+                if proposal.web {
+                    Label(t("uses the web", "nutzt das Internet"), systemImage: "globe").font(.system(size: 12)).foregroundStyle(Desk.dim)
+                }
+                Label(t("quiet at night", "nachts still"), systemImage: "moon.zzz").font(.system(size: 12)).foregroundStyle(Desk.dim)
+            }
+            if watch.heavy {
+                Label(t("Checks \(watch.checksPerDay) times a day; that uses your plan noticeably.",
+                        "Prüft \(watch.checksPerDay)-mal am Tag; das verbraucht spürbar von deinem Abo."), systemImage: "gauge.with.dots.needle.67percent")
+                    .font(.system(size: 12)).foregroundStyle(Desk.warning)
+            }
+            HStack(spacing: 8) {
+                Text(t("It reports only when this happens, once, then rests for 6 hours.",
+                       "Er meldet sich nur, wenn das eintritt, einmal, und ruht dann 6 Stunden."))
+                    .font(.system(size: 11.5)).foregroundStyle(Desk.faint).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                Button(t("No", "Nein")) { withAnimation(.easeOut(duration: 0.2)) { manager.declineWatcher(proposal.id) } }.buttonStyle(.pill)
+                Button(t("Start", "Starten")) { withAnimation(.easeOut(duration: 0.2)) { _ = manager.startWatcher(proposal.id, minutes: minutes) } }
+                    .buttonStyle(.primaryPill)
+            }
+        }
+        .padding(18).frame(maxWidth: 560, alignment: .leading)
+        .background(Desk.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Desk.accent.opacity(0.3)) }
+        .rise(0, distance: 10)
+    }
+}

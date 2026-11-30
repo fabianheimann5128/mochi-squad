@@ -457,7 +457,7 @@ private struct RoutinePanel: View {
                     ForEach(saved) { routine in
                         Button { draft = routine } label: {
                             HStack(spacing: 10) {
-                                Image(systemName: ["folder": "folder", "keyword": "number", "link": "link"][routine.kind.rawValue] ?? "clock").font(.system(size: 12)).foregroundStyle(Desk.dim)
+                                Image(systemName: routine.watch != nil ? "eye" : ["folder": "folder", "keyword": "number", "link": "link"][routine.kind.rawValue] ?? "clock").font(.system(size: 12)).foregroundStyle(Desk.dim)
                                 Text(routine.summary.prefix(1).uppercased() + routine.summary.dropFirst()).font(.system(size: 13, weight: .medium)).lineLimit(1)
                                 Spacer()
                                 Circle().fill(routine.active ? Desk.success : Desk.faint).frame(width: 6, height: 6)

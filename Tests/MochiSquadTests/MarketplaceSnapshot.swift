@@ -58,6 +58,24 @@ import Testing
         var nora = Agent(name: "Nora", job: "Content Creator", project: home.path)
         nora.access = .edit
         save(AgentEditor(agent: nora, save: { _ in }, remove: {}).dialogStyle(), "10-agent", CGSize(width: 560, height: 900))
+        let wagents = AgentStore(file: home.appendingPathComponent("wagents.json"))
+        let lead = Agent(name: "Mochi", job: "", project: home.path, isCoordinator: true)
+        wagents.save(lead)
+        let wroutines = RoutineStore(file: home.appendingPathComponent("wroutines.json"), runFile: home.appendingPathComponent("wruns.jsonl"))
+        let wmanager = SessionManager(agents: wagents, settings: settings, routines: wroutines, team: team)
+        _ = settings.addProject(home)
+        _ = wmanager.proposeWatcher(["sentence": "Ich schaue alle 2 Stunden nach dem Preis der Lampe und melde mich, sobald sie unter 200 € kostet.",
+                                     "condition": "Der Preis der Lampe liegt unter 200 €", "task": "Preis lesen.", "minutes": "120", "web": "yes"],
+                                    in: home, by: lead)
+        if let proposal = wmanager.watcherProposals.first {
+            save(WatcherCard(proposal: proposal).environmentObject(wmanager).padding(24).background(Desk.canvas), "11-watcher-card", CGSize(width: 620, height: 300))
+            _ = wmanager.startWatcher(proposal.id)
+        }
+        var mail = Routine(agent: lead)
+        mail.active = false
+        mail.watch = Routine.Watch(condition: "Ein Kunde schreibt eine Mail an info@", minutes: 30)
+        wroutines.save(mail, agent: lead)
+        save(WatchersView().environmentObject(wroutines).environmentObject(wagents).dialogStyle(), "12-watchers", CGSize(width: 600, height: 520))
         let memory = MemoryStore(folder: memoryFolder)
         save(MemoryView(previewVault: URL(fileURLWithPath: "/tmp/Claude-Wissen")).environmentObject(memory).background(Desk.dialog),
              "7-memory", CGSize(width: 820, height: 760))

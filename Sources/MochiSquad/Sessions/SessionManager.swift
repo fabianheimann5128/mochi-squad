@@ -26,6 +26,14 @@ import Foundation
     /// Full access the coordinators asked for and the user has not answered yet, oldest first. A notice can be replaced
     /// by the next one; this list keeps every request until the user gives or declines it (kept while the app runs).
     @Published private(set) var accessRequests = [AccessRequest]()
+    /// Watchers a coordinator proposed; each waits for the user's "Start" (WatcherCard), at most ten.
+    @Published private(set) var watcherProposals = [WatcherProposal]()
+    func addProposal(_ proposal: WatcherProposal) {
+        watcherProposals.removeAll { $0.project == proposal.project && $0.condition == proposal.condition }
+        watcherProposals.append(proposal)
+        if watcherProposals.count > 10 { watcherProposals.removeFirst(watcherProposals.count - 10) }
+    }
+    func dropProposal(_ id: String) { watcherProposals.removeAll { $0.id == id } }
     /// Agents whose plan reached its limit while the user is asked whether they go on with another one (StandIn.swift).
     @Published var limitOffers = [UUID: LimitOffer]()
     /// How full a plan is (highest window, 0–100, nil when nothing is known), when it starts over and when that was
@@ -1450,6 +1458,8 @@ import Foundation
             }
         case "create_agent":
             return createAgent(args, in: project, by: lead)
+        case "propose_watcher":
+            return proposeWatcher(args, in: project, by: lead)
         case "list_chats", "read_chat":
             guard let rows = try? await PythonTool.run("history", ["list", project.path], as: [ChatEntry].self) else {
                 return ["error": "The histories cannot be read."]

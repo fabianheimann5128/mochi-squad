@@ -85,6 +85,10 @@ struct AgentChat: View {
                     // Messages typed while the session runs: on screen at once, with their state, until the history has them.
                     OutboxBubbles(agent: agent, outbox: manager.outbox) { entry in resend(entry) }
                     StandInNotice(agent: agents.agent(agent.id) ?? agent)
+                    // Watchers this coordinator proposed wait here for "Start".
+                    if agent.isCoordinator {
+                        ForEach(manager.watcherProposals.filter { $0.coordinator == agent.id }) { WatcherCard(proposal: $0) }
+                    }
                     OutdatedNotice(agent: agents.agent(agent.id) ?? agent, session: session)
                     if let session {
                         SessionNotice(session: session, name: agent.name,

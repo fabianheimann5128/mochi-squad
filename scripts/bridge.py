@@ -50,6 +50,16 @@ TOOLS = dict([
     tool("list_jobs", "List live agent sessions with their state."),
     tool("list_chats", "List saved chats of a project.", PROJECT),
     tool("read_chat", "Read the recent messages of a saved chat.", PROJECT, ("chat", "Chat id from list_chats.")),
+    tool("propose_watcher", "When the user asks you to keep an eye on something ('tell me when the price falls below 200 €', "
+         "'when a customer mails, draft a reply'), propose a watcher: a check at an interval that reports only when the "
+         "condition is met. The user sees your sentence as a card and starts it or not; nothing runs before. Prefer 60 "
+         "minutes or more, it saves the user's plan. A watcher never sends, buys, publishes or deletes on its own; replies "
+         "are drafts the user approves. Mails only through services the user connected.",
+         PROJECT, ("sentence", "One plain sentence for the user, e.g. 'I check the lamp's price every 2 hours and tell you once it is below 200 €.'"),
+         ("condition", "The condition in plain words, checkable by looking, e.g. 'The price on <link> is below 200 €'."),
+         ("task", "What to look at, and what to do once the condition is met (report, write a draft and ask)."),
+         ("minutes", "Minutes between two checks: 15, 30, 60, 120, 240, 480 or 1440."),
+         ("web", "'yes' if checking needs the internet, otherwise 'no'.")),
 ])
 
 

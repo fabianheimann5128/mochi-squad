@@ -659,6 +659,21 @@ enum Keychain {
     /// Everything that waits for the user: the questions of the agents' programs, then the coordinator's suggestions.
     private func waitingApprovals() -> [Approval] {
         programApprovals() + openIdeas().map { Pulse.approval($0, coordinator: coordinatorName, avatar: coordinatorAvatar) }
+            + watcherProposals().map { $0.approval(coordinator: coordinatorName, avatar: coordinatorAvatar) }
+    }
+
+    /// Watchers the coordinator of the messenger squad proposed, waiting for "Start".
+    func watcherProposals() -> [WatcherProposal] {
+        guard let project = settings.messengerProject?.path else { return [] }
+        return manager.watcherProposals.filter { $0.project == project }
+    }
+
+    /// "Start" or "No" to a proposed watcher, from the phone or a messenger. False if it is no longer open.
+    func answerWatcher(_ id: String, option: String) -> Bool {
+        guard let proposal = watcherProposals().first(where: { $0.approvalID == id }) else { return false }
+        if option == "start" { return manager.startWatcher(proposal.id) }
+        manager.declineWatcher(proposal.id)
+        return true
     }
 
     /// The coordinator of the messenger project (every project has its own).
@@ -742,6 +757,14 @@ enum Keychain {
     /// once more before it types anything.
     private func answerFromPhone(_ id: String, option key: String) {
         guard let project = settings.messengerProject?.path else { return }
+        if id.hasPrefix("watch-") {
+            if !answerWatcher(id, option: key) {
+                phone.send(notice: .suggestionNotOpen)
+                refusedAnswers.insert(id)
+            }
+            lastApprovals = []
+            return sendApprovalsIfChanged()
+        }
         if id.hasPrefix("idea-") {
             // "Do it" counts only for a suggestion the phone could show whole (an older phone may offer it anyway).
             if let answer = Pulse.Answer(rawValue: key), let idea = openIdeas().first(where: { $0.id == id }),
