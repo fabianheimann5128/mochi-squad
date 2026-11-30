@@ -29,7 +29,6 @@ struct MemoryView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             header
-            HowItWorks(team: agents.agents.prefix(3).map(\.avatar))
             HStack(alignment: .top, spacing: 16) {
                 topics.frame(width: 210)
                 entries.frame(maxWidth: .infinity)
@@ -78,10 +77,27 @@ struct MemoryView: View {
         }
     }
 
+    @State private var showHow = false
+
+    /// Title, one quiet line on what this is, and the three steps only on request.
     private var header: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text("Mochi Memory").font(.system(size: 22, weight: .semibold))
-            Text(t("\(total) things remembered", "\(total) Dinge gemerkt")).font(.system(size: 13)).foregroundStyle(Desk.dim)
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text("Mochi Memory").font(.system(size: 22, weight: .semibold))
+                    Text(t("\(total) things remembered", "\(total) Dinge gemerkt")).font(.system(size: 13)).foregroundStyle(Desk.faint)
+                }
+                HStack(spacing: 6) {
+                    Text(t("What your agents know about you and your squads. Every agent knows it from its next start.",
+                           "Was deine Agenten über dich und deine Squads wissen. Jeder Agent kennt es ab seinem nächsten Start."))
+                        .font(.system(size: 13)).foregroundStyle(Desk.dim)
+                    Button { showHow = true } label: { Image(systemName: "info.circle").font(.system(size: 13)).foregroundStyle(Desk.faint) }
+                        .buttonStyle(.press).help(t("How it works", "So funktioniert's"))
+                        .popover(isPresented: $showHow, arrowEdge: .bottom) {
+                            HowItWorks(team: agents.agents.prefix(3).map(\.avatar)).padding(14).frame(width: 300).preferredColorScheme(.dark)
+                        }
+                }
+            }
             Spacer()
             Button(t("Done", "Fertig")) { dismiss() }.buttonStyle(.primaryPill).keyboardShortcut(.cancelAction)
         }
@@ -332,24 +348,20 @@ struct MemoryView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 Button(action: chooseDocuments) {
-                    HStack(spacing: 8) {
-                        if importing > 0 { ProgressView().controlSize(.small) } else {
-                            Image(systemName: "doc.badge.plus").font(.system(size: 13, weight: .semibold)).foregroundStyle(Desk.accent)
+                    HStack(spacing: 6) {
+                        if importing > 0 { ProgressView().controlSize(.mini) } else {
+                            Image(systemName: "plus").font(.system(size: 11, weight: .bold))
                         }
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(importing > 0 ? t("Reading …", "Wird gelesen …") : t("Add documents", "Unterlagen hinzufügen"))
-                                .font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Desk.text)
-                            Text(t("Drop PDF, Word or text here", "PDF, Word oder Text hierher ziehen")).font(.system(size: 11)).foregroundStyle(Desk.faint)
-                        }
+                        Text(importing > 0 ? t("Reading …", "Wird gelesen …") : t("Documents", "Unterlagen")).font(.system(size: 12.5, weight: .medium))
                     }
-                    .padding(.horizontal, 12).frame(height: 44)
-                    .background(Desk.accent.opacity(0.06), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                    .overlay { RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Desk.accent.opacity(0.45), style: StrokeStyle(lineWidth: 1, dash: [5, 4])) }
-                    .contentShape(Rectangle())
+                    .foregroundStyle(Desk.dim)
+                    .padding(.horizontal, 12).frame(height: 30)
+                    .overlay { Capsule().strokeBorder(Desk.edge, style: StrokeStyle(lineWidth: 1, dash: [4, 3])) }
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(.press).disabled(importing > 0)
-                .help(t("Your agents get the text of these files from their next start. Long documents are shortened for them.",
-                        "Deine Agenten bekommen den Text dieser Dateien ab ihrem nächsten Start. Lange Dokumente werden für sie gekürzt."))
+                .help(t("Add PDF, Word or text files, or drop them anywhere in this window. Your agents get their text from their next start; long documents are shortened.",
+                        "PDF-, Word- oder Textdateien hinzufügen oder einfach irgendwo in dieses Fenster ziehen. Deine Agenten bekommen ihren Text ab ihrem nächsten Start; lange Dokumente werden gekürzt."))
                 ForEach(documents) { document in DocumentChip(document: document) { removeDocument(document) } }
             }
             .padding(.vertical, 1)
@@ -502,88 +514,56 @@ private struct DocumentChip: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: symbol).font(.system(size: 13)).foregroundStyle(Desk.accent)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(document.source).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Desk.text).lineLimit(1).truncationMode(.middle)
-                Text(document.characters > MemoryDocuments.briefingCharacters
-                     ? t("Long: agents get the first part", "Lang: Agenten bekommen den Anfang")
-                     : t("Agents get all of it", "Agenten bekommen alles"))
-                    .font(.system(size: 11)).foregroundStyle(Desk.faint).lineLimit(1)
-            }
-            .frame(maxWidth: 180, alignment: .leading)
+        HStack(spacing: 6) {
+            Image(systemName: symbol).font(.system(size: 11)).foregroundStyle(Desk.accent)
+            Text(document.source).font(.system(size: 12.5)).foregroundStyle(Desk.text).lineLimit(1).truncationMode(.middle).frame(maxWidth: 170)
             Button(action: remove) {
-                Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(Desk.dim)
-                    .frame(width: 18, height: 18).background(Desk.hover, in: Circle())
+                Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).foregroundStyle(Desk.dim).frame(width: 16, height: 16)
             }
-            .buttonStyle(.press).opacity(hovered ? 1 : 0.4)
+            .buttonStyle(.press).opacity(hovered ? 1 : 0)
             .help(t("Remove (goes to the bin)", "Entfernen (kommt in den Papierkorb)"))
         }
-        .padding(.leading, 12).padding(.trailing, 8).frame(height: 44)
-        .background(Desk.card, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(hovered ? Desk.accent.opacity(0.35) : Desk.edge) }
+        .padding(.leading, 10).padding(.trailing, 6).frame(height: 30)
+        .background(Desk.card, in: Capsule())
+        .overlay { Capsule().strokeBorder(hovered ? Desk.accent.opacity(0.35) : Desk.edge) }
         .onHover { hovered = $0 }
         .animation(.easeOut(duration: 0.12), value: hovered)
         .onTapGesture(count: 2) { NSWorkspace.shared.open(document.url) }
-        .help(t("Double-click to open the kept text", "Doppelklick öffnet den gespeicherten Text"))
+        .help(document.characters > MemoryDocuments.briefingCharacters
+              ? t("Long document: agents get the first part. Double-click opens the kept text.", "Langes Dokument: Agenten bekommen den Anfang. Doppelklick öffnet den gespeicherten Text.")
+              : t("Agents get all of it. Double-click opens the kept text.", "Agenten bekommen alles. Doppelklick öffnet den gespeicherten Text."))
         .transition(.scale(scale: 0.9).combined(with: .opacity))
     }
 }
 
 private struct HowItWorks: View {
     let team: [String]
-    @Environment(\.accessibilityReduceMotion) private var still
 
-    /// Three numbered steps side by side; a soft light walks from one to the next so the order reads by itself.
+    /// The three steps, one below the other, for the small "How it works" popover.
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 20, paused: still)) { clock in
-            let phase = still ? -1 : (clock.date.timeIntervalSinceReferenceDate / 6).truncatingRemainder(dividingBy: 1)
-            let lit = phase < 0 ? -1 : Int(phase * 3)
-            HStack(spacing: 0) {
-                step(1, lit: lit == 0, title: t("An agent learns something", "Ein Agent lernt etwas"),
-                     detail: t("while working with you", "beim Arbeiten mit dir")) {
-                    MochiAvatar(key: team.first ?? MochiLook.coordinator.key, size: 36, round: true)
-                }
-                joint
-                step(2, lit: lit == 1, title: t("Mochi Memory keeps it", "Mochi Memory merkt es"),
-                     detail: t("as a note you can edit", "als Notiz zum Bearbeiten")) {
-                    Image(systemName: "brain").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
-                        .frame(width: 36, height: 36).background(Desk.accent, in: Circle())
-                }
-                joint
-                step(3, lit: lit == 2, title: t("Every agent knows it", "Alle Agenten wissen es"),
-                     detail: t("from their next start", "ab ihrem nächsten Start")) {
-                    GroupAvatar(keys: team.isEmpty ? [MochiLook.coordinator.key] : team, size: 36, round: true)
-                }
+        VStack(alignment: .leading, spacing: 12) {
+            step(1, t("An agent learns something", "Ein Agent lernt etwas"), t("while working with you", "beim Arbeiten mit dir")) {
+                MochiAvatar(key: team.first ?? MochiLook.coordinator.key, size: 30, round: true)
+            }
+            step(2, t("Mochi Memory keeps it", "Mochi Memory merkt es"), t("as a note you can edit", "als Notiz zum Bearbeiten")) {
+                Image(systemName: "brain").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+                    .frame(width: 30, height: 30).background(Desk.accent, in: Circle())
+            }
+            step(3, t("Every agent knows it", "Alle Agenten wissen es"), t("from their next start", "ab ihrem nächsten Start")) {
+                GroupAvatar(keys: team.isEmpty ? [MochiLook.coordinator.key] : team, size: 30, round: true)
             }
         }
-        .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .combine)
     }
 
-    private var joint: some View {
-        Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold)).foregroundStyle(Desk.faint).frame(width: 26)
-    }
-
-    private func step<Icon: View>(_ number: Int, lit: Bool, title: String, detail: String, @ViewBuilder icon: () -> Icon) -> some View {
+    private func step<Icon: View>(_ number: Int, _ title: String, _ detail: String, @ViewBuilder icon: () -> Icon) -> some View {
         HStack(spacing: 12) {
+            Text("\(number)").font(.system(size: 11, weight: .bold).monospacedDigit()).foregroundStyle(Desk.faint).frame(width: 12)
             icon()
-                .overlay(alignment: .topLeading) {
-                    Text("\(number)").font(.system(size: 10, weight: .bold).monospacedDigit()).foregroundStyle(Desk.onPrimary)
-                        .frame(width: 17, height: 17).background(Desk.primary, in: Circle())
-                        .overlay { Circle().strokeBorder(Desk.dialog, lineWidth: 2) }
-                        .offset(x: -5, y: -5)
-                }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Desk.text).lineLimit(1).minimumScaleFactor(0.9)
-                Text(detail).font(.system(size: 12)).foregroundStyle(Desk.dim).lineLimit(1).minimumScaleFactor(0.9)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.system(size: 13, weight: .semibold))
+                Text(detail).font(.system(size: 12)).foregroundStyle(Desk.dim)
             }
-            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 14).padding(.vertical, 12)
-        .frame(maxWidth: .infinity)
-        .background(Desk.card.opacity(lit ? 0.95 : 0.6), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(lit ? Desk.accent.opacity(0.45) : Desk.edge) }
-        .animation(.easeInOut(duration: 0.6), value: lit)
     }
 }
