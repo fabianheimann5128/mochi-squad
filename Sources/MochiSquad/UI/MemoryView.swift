@@ -261,7 +261,7 @@ struct MemoryView: View {
             }
             Spacer()
             Text(t("Anything that looks like a password, key or token is refused. Do not add such things yourself.",
-                   "Was nach Passwort, Schlüssel oder Token aussieht, wird abgelehnt. Trag so etwas auch selbst nicht ein."))
+                   "Was nach Passwort, Schlüssel oder Zugangsschlüssel aussieht, wird abgelehnt. Trag so etwas auch selbst nicht ein."))
                 .font(.system(size: 11.5)).foregroundStyle(Desk.faint).lineLimit(2).multilineTextAlignment(.trailing)
         }
     }
@@ -269,11 +269,11 @@ struct MemoryView: View {
     /// What the switch really does, said plainly, including where it cannot hold (scripts/launcher.py, vault_rules).
     static func notesHelp(squadsInside: [String]) -> String {
         let base = t("On: agents may read the notes in this notes folder (vault), but never change them. Off: they cannot read it at all. Mochi Memory itself always stays out of their reach. A change applies from each agent's next start. Agents with full access can reach everything on this Mac either way.",
-                     "An: Agenten dürfen die Notizen in diesem Notizordner (Vault) lesen, aber nie ändern. Aus: Sie können ihn gar nicht lesen. Mochi Memory selbst bleibt für sie immer unzugänglich. Eine Änderung gilt ab dem nächsten Start eines Agenten. Agenten mit Vollzugriff erreichen ohnehin alles auf diesem Mac.")
+                     "An: Agenten dürfen die Notizen in diesem Obsidian-Notizordner lesen, aber nie ändern. Aus: Sie können ihn gar nicht lesen. Mochi Memory selbst bleibt für sie immer unzugänglich. Eine Änderung gilt ab dem nächsten Start eines Agenten. Agenten mit Vollzugriff erreichen ohnehin alles auf diesem Mac.")
         guard !squadsInside.isEmpty else { return base }
         let names = squadsInside.joined(separator: ", ")
         return base + "\n\n" + t("This does not hold for squads that lie inside this vault (\(names)): their agents work in the vault, so they can read its other notes, and with editing rights change the notes in their squad's folder.",
-                                 "Für Squads, die in diesem Vault liegen (\(names)), gilt das nicht: Ihre Agenten arbeiten im Vault. Sie können seine anderen Notizen lesen und mit Bearbeitungsrecht die Notizen im Ordner ihres Squads ändern.")
+                                 "Für Squads, die in diesem Obsidian-Notizordner liegen (\(names)), gilt das nicht: Ihre Agenten arbeiten im Notizordner. Sie können seine anderen Notizen lesen und mit Bearbeitungsrecht die Notizen im Ordner ihres Squads ändern.")
     }
 
     // MARK: Actions
@@ -308,7 +308,7 @@ struct MemoryView: View {
         // Starts in Documents, where vaults usually live, not wherever the last panel was.
         panel.directoryURL = Obsidian.userHome.appendingPathComponent("Documents", isDirectory: true)
         panel.message = t("Choose where Mochi Memory keeps its notes, for example your Obsidian notes folder (vault).",
-                          "Wähle, wo Mochi Memory seine Notizen ablegt, zum Beispiel deinen Obsidian-Notizordner (Vault).")
+                          "Wähle, wo Mochi Memory seine Notizen ablegt, zum Beispiel deinen Obsidian-Notizordner.")
         guard panel.runModal() == .OK, let url = panel.url else { return }
         // The same test as for Obsidian's own list and at each agent's start: a folder ".obsidian", by canonical path.
         if Obsidian.hasMarker(url) { connect(url) } else { move(to: url) }
@@ -318,19 +318,19 @@ struct MemoryView: View {
     private func connect(_ vault: URL) {
         guard Obsidian.usable(vault, home: Obsidian.userHome) else {
             notice = t("This folder cannot be used as a notes folder (vault): it is your home folder or contains it. Choose the vault folder itself.",
-                       "Dieser Ordner geht nicht als Notizordner (Vault): Er ist dein Benutzerordner oder enthält ihn. Wähle den Vault-Ordner selbst.")
+                       "Dieser Ordner geht nicht als Obsidian-Notizordner: Er ist dein Benutzerordner oder enthält ihn. Wähle den Notizordner selbst.")
             return
         }
         let base = Obsidian.canonical(vault)
         let target = base.appendingPathComponent(Obsidian.memoryFolder, isDirectory: true)
         guard (try? FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)) != nil else {
-            notice = t("Mochi could not write into this vault. Choose another one.", "Mochi konnte nicht in diesen Vault schreiben. Wähle einen anderen.")
+            notice = t("Mochi could not write into this vault. Choose another one.", "Mochi konnte nicht in diesen Obsidian-Notizordner schreiben. Wähle einen anderen.")
             return
         }
         // "Mochi Memory" might be a link to somewhere else: the memory moves only where it really lies inside the vault.
         guard Obsidian.canonical(target).path.hasPrefix(base.path + "/"), Obsidian.vault(containing: target)?.path == base.path else {
             notice = t("The folder \"\(Obsidian.memoryFolder)\" in this vault leads somewhere else. Rename it in Finder, then connect again.",
-                       "Der Ordner „\(Obsidian.memoryFolder)“ in diesem Vault führt woandershin. Benenne ihn im Finder um und verbinde dann erneut.")
+                       "Der Ordner „\(Obsidian.memoryFolder)“ in diesem Obsidian-Notizordner führt woandershin. Benenne ihn im Finder um und verbinde dann erneut.")
             return
         }
         guard move(to: target) else { return }

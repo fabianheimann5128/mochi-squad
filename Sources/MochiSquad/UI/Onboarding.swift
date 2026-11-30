@@ -582,7 +582,7 @@ struct SettingsView: View {
             }.toggleStyle(.switch).controlSize(.small).padding(.top, 6)
             if pulse.enabled, pulse.running == false {
                 HStack(spacing: 10) {
-                    Label(t("macOS has not started the pulse yet.", "macOS hat den Puls noch nicht gestartet."), systemImage: "exclamationmark.triangle.fill")
+                    Label(t("macOS has not started the automatic check yet.", "macOS hat die automatische Prüfung noch nicht gestartet."), systemImage: "exclamationmark.triangle.fill")
                         .font(.system(size: 12)).foregroundStyle(Desk.warning).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                     Button(t("Start again", "Neu starten")) { pulse.setEnabled(false); pulse.setEnabled(true) }.buttonStyle(.pill)

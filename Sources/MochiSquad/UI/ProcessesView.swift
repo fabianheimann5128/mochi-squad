@@ -22,7 +22,7 @@ struct ProcessesView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(t("Processes", "Prozesse")).font(.system(size: 22, weight: .semibold))
+                    Text(t("Running tasks", "Laufende Aufgaben")).font(.system(size: 22, weight: .semibold))
                     let working = manager.sessions.filter { Self.state(of: $0) == .working }.count
                     if working > 0 {
                         Text(t("\(working) working", "\(working) arbeiten")).font(.system(size: 13)).foregroundStyle(Desk.dim)
@@ -185,13 +185,13 @@ struct ConnectorsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text(t("Connectors", "Konnektoren")).font(.system(size: 22, weight: .semibold))
+                Text(t("Connected services", "Verbundene Dienste")).font(.system(size: 22, weight: .semibold))
                 Spacer()
                 Button(t("Done", "Fertig")) { dismiss() }.buttonStyle(.primaryPill).keyboardShortcut(.cancelAction)
             }
             .padding(.bottom, -2)
             Text(t("Connectors link your agents to other services, for example Google Drive, Notion or your database.",
-                   "Konnektoren verbinden deine Agenten mit anderen Diensten, zum Beispiel Google Drive, Notion oder deiner Datenbank."))
+                   "Verbundene Dienste geben deinen Agenten Zugang zu anderen Angeboten, zum Beispiel Google Drive, Notion oder deiner Datenbank."))
                 .explanation()
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: "hand.raised").font(.system(size: 11)).foregroundStyle(Desk.faint).padding(.top, 2)
@@ -224,7 +224,7 @@ struct ConnectorsView: View {
                     }
                     if rows.isEmpty {
                         if busy { ProgressView().controlSize(.small).padding(.top, 40) }
-                        else { Text(t("No connectors set up yet.", "Noch keine Konnektoren eingerichtet.")).font(.system(size: 12.5)).foregroundStyle(Desk.dim).padding(.vertical, 12) }
+                        else { Text(t("No services connected yet.", "Noch keine Dienste verbunden.")).font(.system(size: 12.5)).foregroundStyle(Desk.dim).padding(.vertical, 12) }
                     }
                 }.frame(maxWidth: .infinity).padding(.bottom, 4)
             }.frame(height: 300)
@@ -250,7 +250,7 @@ struct ConnectorsView: View {
         defer { busy = false }
         let base = [provider.rawValue, project.path]
         guard let result = try? await PythonTool.run("connectors", [action] + base + args, as: Result.self) else {
-            notice = t("The connectors could not be loaded.", "Die Konnektoren konnten nicht geladen werden.")
+            notice = t("The connected services could not be loaded.", "Die verbundenen Dienste konnten nicht geladen werden.")
             return
         }
         notice = result.error ?? result.message ?? ""

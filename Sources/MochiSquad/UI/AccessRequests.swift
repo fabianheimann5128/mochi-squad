@@ -44,8 +44,8 @@ struct AccessRequestsView: View {
             Text(t("Squad “\(request.squadName)”, asked by \(request.lead)", "Squad „\(request.squadName)“, angefragt von \(request.lead)"))
                 .font(.system(size: 12.5))
             Text(request.squad).font(.system(size: 11)).foregroundStyle(Desk.faint).lineLimit(1).truncationMode(.middle).help(request.squad)
-            Text(t("No sandbox and no questions: every file and app on this Mac. It still asks before spending money.",
-                   "Keine Sandbox und keine Rückfragen: alle Dateien und Apps auf diesem Mac. Bevor Geld ausgegeben wird, fragt es trotzdem."))
+            Text(t("No protected work area and no questions: every file and app on this Mac. The agent is told to ask before spending money; that is an instruction, not a lock.",
+                   "Kein geschützter Arbeitsbereich und keine Rückfragen: alle Dateien und Apps auf diesem Mac. Der Agent soll vor dem Geldausgeben fragen; das ist eine Anweisung, keine Sperre."))
                 .font(.system(size: 11.5)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()

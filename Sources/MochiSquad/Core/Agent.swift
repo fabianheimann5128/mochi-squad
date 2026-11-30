@@ -228,10 +228,10 @@ struct Agent: Codable, Identifiable, Hashable {
             switch self {
             case .read: return t("Reads in the squad's folder and asks you in the chat when it needs more.",
                                  "Liest im Ordner des Squads und fragt dich im Chat, wenn mehr nötig ist.")
-            case .edit: return t("Works in a sandbox that may only write inside the squad's folder.",
-                                 "Arbeitet in einer Sandbox, die nur in den Ordner des Squads schreiben darf.")
-            case .full: return t("No sandbox and no confirmations: the agent can read, change and delete every file and app on this Mac. Only for agents you trust completely.",
-                                 "Ohne Sandbox und ohne Rückfragen: Der Agent kann alle Dateien und Programme dieses Macs lesen, ändern und löschen. Nur für Agenten, denen du voll vertraust.")
+            case .edit: return t("Works in a protected work area that may only write inside the squad's folder.",
+                                 "Arbeitet in einem geschützten Arbeitsbereich, der nur in den Ordner des Squads schreiben darf.")
+            case .full: return t("No protected work area and no confirmations: the agent can read, change and delete every file and app on this Mac. Only for agents you trust completely.",
+                                 "Ohne geschützten Arbeitsbereich und ohne Rückfragen: Der Agent kann alle Dateien und Programme dieses Macs lesen, ändern und löschen. Nur für Agenten, denen du voll vertraust.")
             }
         }
     }

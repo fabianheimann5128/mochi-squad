@@ -9,7 +9,7 @@ enum PanelTab: String, CaseIterable, Identifiable {
         switch self {
         case .computer: return "Computer"
         case .routines: return t("Routines", "Routinen")
-        case .context: return t("Context", "Kontext")
+        case .context: return t("Chat load", "Auslastung")
         }
     }
 }

@@ -224,7 +224,7 @@ struct SkillsView: View {
                    "Skills sind Anweisungen und manchmal Skripte, denen deine Agenten folgen. Nutze nur Skills aus Quellen, denen du vertraust.")
                  + (store.skills.count > 1000
                     ? t(" An agent's briefing names its first 1,000 skills; assign fewer per agent so none is left out.",
-                        " Das Briefing eines Agenten nennt seine ersten 1.000 Skills; weise einem Agenten weniger zu, damit keiner fehlt.") : ""))
+                        " Die Startanleitung eines Agenten nennt seine ersten 1.000 Skills; weise einem Agenten weniger zu, damit keiner fehlt.") : ""))
                 .font(.system(size: 11.5)).foregroundStyle(Desk.faint).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             let restorable = store.restorable()

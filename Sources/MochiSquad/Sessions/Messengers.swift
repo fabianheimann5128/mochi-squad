@@ -167,7 +167,7 @@ enum Keychain {
         if event["ready"] as? Bool == true, let bot = event["bot"] as? String, !bot.isEmpty {
             if fresh {
                 guard Keychain.save(token, as: Self.tokenName) else {
-                    state = .failed(t("The token could not be stored in the keychain.", "Das Token konnte nicht im Schlüsselbund gespeichert werden."))
+                    state = .failed(t("The token could not be stored in the keychain.", "Der Zugangsschlüssel konnte nicht im Schlüsselbund gespeichert werden."))
                     process?.stop()
                     return
                 }
@@ -178,7 +178,7 @@ enum Keychain {
             process?.send(["allow": config?.userID.map { NSNumber(value: $0) } ?? NSNull()])
         } else if let reason = event["error"] as? String {
             switch reason {
-            case "token": state = .failed(t("Telegram does not accept this token. Copy it again from BotFather.", "Telegram akzeptiert dieses Token nicht. Kopiere es noch einmal aus BotFather."))
+            case "token": state = .failed(t("Telegram does not accept this token. Copy it again from BotFather.", "Telegram akzeptiert diesen Zugangsschlüssel nicht. Kopiere ihn noch einmal aus BotFather."))
             // After a successful start these are passing troubles: the helper keeps trying, the link stays up.
             case "conflict": if state != .ready { state = .failed(t("Another program is already reading this bot. Use a bot of its own for Mochi Squad.", "Ein anderes Programm liest diesen Bot bereits. Nutze für Mochi Squad einen eigenen Bot.")) }
             default: if state == .connecting { state = .failed(t("Telegram cannot be reached right now. Mochi Squad keeps trying.", "Telegram ist gerade nicht erreichbar. Mochi Squad versucht es weiter.")) }

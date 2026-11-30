@@ -26,7 +26,7 @@ struct IconRail: View {
         VStack(spacing: 10) {
             RailButton(label: t("New agent: add someone to your squad", "Neuer Agent: jemanden zum Squad hinzufügen"), action: newAgent) { Image(systemName: "plus") }
                 .keyboardShortcut("n").tourAnchor(.newAgent)
-            RailButton(label: t("Processes: what is running right now", "Prozesse: was gerade läuft"), active: showProcesses, action: { showProcesses = true }) {
+            RailButton(label: t("Running tasks: what is happening right now", "Laufende Aufgaben: was gerade passiert"), active: showProcesses, action: { showProcesses = true }) {
                 Image(systemName: "waveform.path.ecg")
             }
             .overlay(alignment: .topTrailing) {
@@ -49,7 +49,7 @@ struct IconRail: View {
                         .offset(x: 3, y: -3).allowsHitTesting(false)
                 }
             }
-            RailButton(label: t("Connectors: services your agents may use", "Konnektoren: Dienste, die deine Agenten nutzen dürfen"), action: openConnectors) {
+            RailButton(label: t("Connected services your agents may use", "Verbundene Dienste, die deine Agenten nutzen dürfen"), action: openConnectors) {
                 Image(systemName: "puzzlepiece.extension")
             }.tourAnchor(.connectors)
             RailButton(label: t("Skills: what your agents know how to do", "Skills: was deine Agenten können"), action: openSkills) {

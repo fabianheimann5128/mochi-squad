@@ -154,7 +154,7 @@ enum ContextPart: CaseIterable {
     case base, conversation, answer, free
     var title: String {
         switch self {
-        case .base: return t("Basics (instructions, skills)", "Grundwissen (Anweisungen, Skills)")
+        case .base: return t("Instructions and skills", "Anweisungen und Skills")
         case .conversation: return t("Chat so far", "Bisheriger Chat")
         case .answer: return t("Last answer", "Letzte Antwort")
         case .free: return t("Still free", "Noch frei")

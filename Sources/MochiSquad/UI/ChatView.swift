@@ -91,7 +91,7 @@ struct AgentChat: View {
                              + ((agents.agent(agent.id) ?? agent).running.provider == .codex ? t(" Codex starts a new chat on restart.", " Codex beginnt beim Neustart einen neuen Chat.") : ""))
                             .font(.system(size: 12.5)).foregroundStyle(Desk.dim)
                         Spacer(minLength: 8)
-                        Button(t("Restart session", "Sitzung neu starten")) { manager.restart(agents.agent(agent.id) ?? agent) }.buttonStyle(.pill)
+                        Button(t("Restart agent", "Agent neu starten")) { manager.restart(agents.agent(agent.id) ?? agent) }.buttonStyle(.pill)
                     }
                     .padding(.horizontal, 14).padding(.vertical, 8).frame(maxWidth: 960)
                     .background(Desk.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -286,7 +286,7 @@ private struct SessionControls: View {
     let close: () -> Void
     var body: some View {
         // No close button here: it only hid the chat until the next visit and confused people.
-        if offerConsole { PillPicker(selection: $console, options: [(false, "Chat"), (true, t("Console", "Konsole"))]) }
+        if offerConsole { PillPicker(selection: $console, options: [(false, "Chat"), (true, t("Program output", "Programmausgabe"))]) }
     }
 }
 
@@ -550,7 +550,7 @@ struct PromptCard: View {
                         }.buttonStyle(.press)
                     }
                     if let openConsole {
-                        Button(action: openConsole) { Label(t("Console", "Konsole"), systemImage: "terminal") }.buttonStyle(.press)
+                        Button(action: openConsole) { Label(t("Program output", "Programmausgabe"), systemImage: "terminal") }.buttonStyle(.press)
                     }
                 }
                 .font(.system(size: 12)).foregroundStyle(Desk.faint)

@@ -15,6 +15,7 @@
 - **Chatmenü und Routinen.** „Weiterleiten an“ erscheint schon beim ersten Start. Eine weitergeleitete Nachricht oder ein als Routine gespeicherter Auftrag, der zu lang ist, sagt, wie viel fehlt, statt still gekürzt zu werden. Ein Auftrag im Squad-Chat an mehrere Agenten oder eine Gruppe sagt, für wen die Routine ist. „Als Routine speichern“ öffnet ein Formular, nicht zwei auf breiten Fenstern. Die Routine-Beispiele kommen als Auftrag zum Bearbeiten und nennen, was sie brauchen (Webzugriff, einen Ordner, das Recht, ihn zu ändern), und die Stichwort-Hilfe nennt auch die iPhone-App.
 - **Klarer und ruhiger.** Lange Namen verbundener Dienste stehen zweizeilig da, der ganze Name beim Darüberfahren. Lange Arbeitsschritte zeigen mehr Text, die Schrittzahl wird nicht mehr abgeschnitten, und „Bewegung reduzieren“ beruhigt auch die Schrittliste. Die Computerseite zeigt den echten Ordnerpfad und statt des internen Begrüßungsauftrags eine kurze Zeile in deiner Sprache, den auch die Chatliste nicht mehr zeigt. Eigene Nachrichten haben ein etwas dunkleres Blau für besseren Kontrast, die Erklärung in Memory wird nicht mehr abgeschnitten, und große Markdown-Tabellen zeigen einen begrenzten Ausschnitt.
 - **Private Dateien.** App-Daten, Routine- und Puls-Protokolle sind nur für dich lesbar, auch Dateien, die eine ältere Version mit weiteren Rechten angelegt hat; Routine-Protokolle behalten höchstens 20.000 Zeichen pro Lauf.
+- **Einfachere Wörter.** „Laufende Aufgaben“ statt „Prozesse“, „Verbundene Dienste“ statt „Konnektoren“, „Agent neu starten“, „Programmausgabe“ statt „Konsole“, „Auslastung“ mit „Platz für diesen Chat“ statt „Kontext“ und „Kontextfenster“, „Textbausteine“ statt „Token“, „Zugangsschlüssel“ beim Telegram-Bot, „Obsidian-Notizordner“ statt „Vault“, „automatische Prüfung“ statt „Puls“, „Startanleitung“ statt „Briefing“ und „geschützter Arbeitsbereich“ statt „Sandbox“.
 - **Tabellen in Antworten.** Markdown-Tabellen erscheinen als echte Tabellen und lassen sich seitlich scrollen, wenn sie breit sind.
 - **iPhone.** Eine Antwort mit Dateien zeigt auf dem iPhone „Datei auf dem Mac: reel.mp4“; die Dateien selbst bleiben vorerst auf dem Mac.
 
@@ -59,7 +60,7 @@
 - **Mochi Memory.** Deine Agenten merken sich Bleibendes über dich und deine Projekte und wissen es ab ihrem nächsten Start. Schlichte Notizen, die du in der App korrigierst oder in Obsidian öffnest.
 - **Abo-Verbrauch auf einen Blick.** Ein Anzeiger in der linken Leiste zeigt, wie viel von deinen Claude- und ChatGPT-Abos verbraucht ist; bei 80 % und 95 % kommt eine Warnung, auch aufs Handy.
 - **Routinen, die sich nur melden, wenn es zählt.** Alle paar Stunden oder wenn sich ein Ordner ändert, Ergebnis als Mitteilung und per Telegram oder WhatsApp, still, wenn es nichts Neues gibt.
-- **Der Mac bleibt wach**, solange Agenten arbeiten; eine Einstellung hält ihn dauerhaft wach, für einen Mac, der dein Team laufen lässt.
+- **Der Mac bleibt wach**, solange Agenten arbeiten; eine Einstellung hält ihn dauerhaft wach, für einen Mac, der deinen Squad laufen lässt.
 - **Kontext und Mac auf einen Blick.** Ein Ringdiagramm zeigt, was den Kontext eines Agenten füllt; der Computer-Tab zeigt Prozessor, Speicher und Temperatur live.
 - **Skills verknüpfen sich selbst.** Jeder Skill, den du in Claude Code oder Codex hast, ist ab dem ersten Start da und bleibt aktuell; neue oder geänderte Skills erscheinen von allein.
 - **Skills-Fenster aufgeräumt.** Suche, Filter nach Herkunft, eine Zeile pro Skill und ein Menü, um ihn im Finder zu zeigen oder wegzulassen.
@@ -93,7 +94,7 @@
 - Mehrere ChatGPT-Abos, je Agent wählbar
 - Bilder und Dateien anhängen, mit Vorschau im Chat
 - Nachrichten einsprechen, mit Pegelanzeige
-- Team-Chat: Ohne Anrede antwortet der Koordinator, @alle spricht alle an
+- Squad-Chat (damals Team-Chat): Ohne Anrede antwortet der Koordinator, @alle spricht alle an
 - Modell und Zugriff direkt im Infobereich umstellen, Sitzung per Klick neu starten
 - Beim Schließen können Agenten im Hintergrund weiterlaufen
 - Routinen mit Testlauf und Ablaufprotokoll

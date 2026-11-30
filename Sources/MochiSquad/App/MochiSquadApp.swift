@@ -260,7 +260,7 @@ enum Dock {
 struct ConsoleMenuItem: View {
     @ObservedObject var settings: SettingsStore
     var body: some View {
-        Toggle(t("Show console", "Konsole zeigen"), isOn: Binding(get: { settings.value.showConsole == true },
+        Toggle(t("Show program output", "Programmausgabe zeigen"), isOn: Binding(get: { settings.value.showConsole == true },
                                                                    set: { settings.value.showConsole = $0 ? true : nil }))
     }
 }

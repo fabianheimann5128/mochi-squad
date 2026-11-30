@@ -92,7 +92,7 @@ private struct ComputerView: View {
                 }
                 HStack(spacing: 8) {
                     Button { NSWorkspace.shared.open(session.project) } label: { Label(t("In Finder", "Im Finder"), systemImage: "folder") }.buttonStyle(.pill)
-                    Button(action: openProcesses) { Label(t("Processes", "Prozesse"), systemImage: "list.bullet.rectangle") }.buttonStyle(.pill)
+                    Button(action: openProcesses) { Label(t("Running tasks", "Laufende Aufgaben"), systemImage: "list.bullet.rectangle") }.buttonStyle(.pill)
                 }
                 TimelineView(.periodic(from: session.started, by: 1)) { moment in
                     Facts(agent: agent, extra: session.isRunning ? (t("Running for", "Läuft seit"), clock(moment.date.timeIntervalSince(session.started))) : ("Status", session.status))
@@ -224,7 +224,7 @@ private struct ComputerView: View {
                              + (agent.running.provider == .codex ? t(" Codex starts a new chat on restart.", " Codex beginnt beim Neustart einen neuen Chat.") : ""))
                             .font(.system(size: 11.5)).foregroundStyle(Desk.dim)
                             .fixedSize(horizontal: false, vertical: true)
-                        Button(t("Restart session", "Sitzung neu starten")) { manager.restart(agent) }.buttonStyle(.pill)
+                        Button(t("Restart agent", "Agent neu starten")) { manager.restart(agent) }.buttonStyle(.pill)
                     }
                 }
                 if let extra { line(extra.0, extra.1) }
@@ -276,8 +276,8 @@ private struct TidyUp: View {
                 }
             }
             .buttonStyle(.pill).disabled(busy || manager.latestConversation(of: agent) == nil)
-            Text(full ? t("The context is getting full. Tidying up makes \(agent.name) faster and saves usage; the old chat stays under “More chats”.",
-                          "Der Kontext wird voll. Aufräumen macht \(agent.name) schneller und spart Verbrauch; der alte Chat bleibt unter „Weitere Chats“.")
+            Text(full ? t("The chat is getting full for \(agent.name). Tidying up makes \(agent.name) faster and saves usage; the old chat stays under “More chats”.",
+                          "Der Chat wird für \(agent.name) voll. Aufräumen macht \(agent.name) schneller und spart Verbrauch; der alte Chat bleibt unter „Weitere Chats“.")
                       : t("Sums up the chat in a few lines and starts a new one with it. The old chat stays under “More chats”.",
                           "Fasst den Chat kurz zusammen und startet damit neu. Der alte Chat bleibt unter „Weitere Chats“."))
                 .font(.system(size: 12)).foregroundStyle(full ? Desk.warning : Desk.dim).fixedSize(horizontal: false, vertical: true)
@@ -309,7 +309,7 @@ private struct ContextView: View {
                     Image(systemName: "puzzlepiece.extension").font(.system(size: 14)).foregroundStyle(Desk.accent)
                         .frame(width: 34, height: 34).background(Desk.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(t("Connectors", "Konnektoren")).font(.system(size: 13.5, weight: .medium)).foregroundStyle(Desk.text)
+                        Text(t("Connected services", "Verbundene Dienste")).font(.system(size: 13.5, weight: .medium)).foregroundStyle(Desk.text)
                         Text(t("Services like Google Drive that \(agent.name) may use", "Dienste wie Google Drive, die \(agent.name) nutzen darf"))
                             .font(.system(size: 12)).foregroundStyle(Desk.dim).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                     }
@@ -359,7 +359,7 @@ private struct UsageNumbers: View {
                                 Text(t("full", "belegt")).font(.system(size: 11)).foregroundStyle(Desk.dim)
                             } else {
                                 Text(Self.tokens(total)).font(.system(size: 20, weight: .semibold).monospacedDigit())
-                                Text(t("tokens", "Token")).font(.system(size: 11)).foregroundStyle(Desk.dim)
+                                Text(t("text pieces", "Textbausteine")).font(.system(size: 11)).foregroundStyle(Desk.dim)
                             }
                         }
                     }.frame(width: 118, height: 118)
@@ -387,7 +387,7 @@ private struct UsageNumbers: View {
             if usage.limit != nil || usage.cached != nil || usage.skills != nil || usage.tools != nil {
                 DisclosureGroup(isExpanded: $details) {
                     VStack(spacing: 8) {
-                        if let limit = usage.limit { line(t("Context window", "Kontextfenster"), Self.tokens(limit)) }
+                        if let limit = usage.limit { line(t("Room for this chat", "Platz für diesen Chat"), Self.tokens(limit)) }
                         if let used = usage.used, let cached = usage.cached, used > 0 {
                             line(t("From the cache", "Aus dem Zwischenspeicher"), "\(Int((100 * Double(min(cached, used)) / Double(used)).rounded())) %")
                         }

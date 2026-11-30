@@ -168,14 +168,14 @@ struct TelegramSetup: View {
             step(1, t("Open @BotFather in Telegram and send /newbot. Pick any name for your bot.", "Öffne @BotFather in Telegram und sende /newbot. Gib deinem Bot einen beliebigen Namen."))
             Button { NSWorkspace.shared.open(URL(string: "https://t.me/BotFather")!) } label: { Label(t("Open BotFather", "BotFather öffnen"), systemImage: "arrow.up.right") }
                 .buttonStyle(.pill).padding(.leading, 30)
-            step(2, t("BotFather answers with a token. Paste it here; the whole reply works too.", "BotFather antwortet mit einem Token. Füge es hier ein; die ganze Antwort geht auch."))
+            step(2, t("BotFather answers with a token. Paste it here; the whole reply works too.", "BotFather antwortet mit einem Zugangsschlüssel (Token). Füge ihn hier ein; die ganze Antwort geht auch."))
             HStack(spacing: 8) {
-                SecureField(t("Bot token", "Bot-Token"), text: $pasted).textFieldStyle(.plain).padding(.horizontal, 12).frame(height: 34).field(8).onSubmit(connect)
+                SecureField(t("Bot token", "Zugangsschlüssel des Bots"), text: $pasted).textFieldStyle(.plain).padding(.horizontal, 12).frame(height: 34).field(8).onSubmit(connect)
                 Button(link.state == .connecting ? t("Checking …", "Prüfe …") : t("Connect", "Verbinden"), action: connect).buttonStyle(.primaryPill)
                     .disabled(TelegramLink.token(in: pasted) == nil || link.state == .connecting)
             }.padding(.leading, 30)
             Text(t("The token stays in your Mac's keychain. Mochi Squad asks Telegram for new messages itself; no server is involved.",
-                   "Das Token bleibt im Schlüsselbund deines Macs. Mochi Squad fragt Telegram selbst nach neuen Nachrichten; ein Server ist nicht beteiligt."))
+                   "Der Zugangsschlüssel bleibt im Schlüsselbund deines Macs. Mochi Squad fragt Telegram selbst nach neuen Nachrichten; ein Server ist nicht beteiligt."))
                 .explanation(12)
         }
     }
@@ -243,7 +243,7 @@ struct TelegramSetup: View {
                 Button(t("Remove", "Entfernen"), role: .destructive) { link.disconnect() }
                 Button(t("Cancel", "Abbrechen"), role: .cancel) {}
             } message: { Text(t("The token is deleted from the keychain. Your bot itself stays at Telegram; you can delete it in BotFather.",
-                                "Das Token wird aus dem Schlüsselbund gelöscht. Dein Bot selbst bleibt bei Telegram; du kannst ihn in BotFather löschen.")) }
+                                "Der Zugangsschlüssel wird aus dem Schlüsselbund gelöscht. Dein Bot selbst bleibt bei Telegram; du kannst ihn in BotFather löschen.")) }
     }
 
     private func connect() {

@@ -15,6 +15,7 @@
 - **Chat menu and routines.** "Forward to" appears from the first launch on. A forwarded message or a task saved as a routine that is too long says how much was left out instead of cutting it silently. A squad-chat task for several agents or a group says who the routine is for. "Save as routine" opens one form, not two on wide windows. The routine examples come as tasks to edit and say what they need (web access, a folder, the right to change it), and the keyword help names the iPhone app too.
 - **Clearer and calmer.** Long names of connected services show in two lines with the whole name on hover. Long work steps show more of their text, the step count no longer gets cut, and "Reduce motion" also calms the step list. The computer panel shows the real folder path and a short line in your language instead of the internal greeting task, which the chat list no longer shows either. Your own messages have a slightly darker blue for better contrast, Memory's explanation is no longer cut off, and large Markdown tables show a bounded part.
 - **Private files.** App data, routine and pulse logs are readable by you only, also files an older version created with wider rights; routine logs keep at most 20,000 characters per run.
+- **Plainer words.** "Running tasks" instead of "Processes", "Connected services" instead of "Connectors", "Restart agent", "Program output" instead of "Console", "Chat load" with "Room for this chat" instead of "Context" and "Context window", and "protected work area" instead of "sandbox".
 - **Tables in answers.** Markdown tables appear as real tables and scroll sideways when they are wide.
 - **iPhone.** An answer that shows files says "File on the Mac: reel.mp4" on the phone; the files themselves stay on the Mac for now.
 
@@ -59,7 +60,7 @@
 - **Mochi Memory.** Your agents remember lasting facts about you and your projects and know them from their next start. Plain notes you can correct in the app or open in Obsidian.
 - **Plan usage at a glance.** A gauge in the left bar shows how much of your Claude and ChatGPT plans is used; at 80 % and 95 % you get a warning, also on your phone.
 - **Routines that only speak up when it matters.** Run every few hours or when a folder changes, report as a notification and on Telegram or WhatsApp, and stay silent when nothing is new.
-- **The Mac stays awake** while agents work; a setting keeps it awake all the time for a Mac that runs your team.
+- **The Mac stays awake** while agents work; a setting keeps it awake all the time for a Mac that runs your squad.
 - **Context and Mac at a glance.** A ring chart shows what fills an agent's context; the computer tab shows processor, memory and temperature live.
 - **Skills link themselves.** Every skill you have in Claude Code or Codex is there from the first launch and stays current; a new or changed skill shows up on its own.
 - **Skills window, tidied.** Search, filter by where a skill comes from, one line per skill, and a menu to show it in Finder or leave it out.
@@ -93,7 +94,7 @@
 - Several ChatGPT plans, selectable per agent
 - Attach images and files, with a preview in the chat
 - Dictate messages, with a level display
-- Team chat: without a mention the coordinator answers, @all addresses everyone
+- Squad chat (then team chat): without a mention the coordinator answers, @all addresses everyone
 - Change model and access right in the info column, restart the session with one click
 - When closing, agents can keep running in the background
 - Routines with test run and run log

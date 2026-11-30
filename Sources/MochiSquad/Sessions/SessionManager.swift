@@ -60,7 +60,7 @@ import Foundation
             switch self {
             case .confirm(let title, _): return title
             case .retry: return t("Try again", "Nochmal versuchen")
-            case .processes: return t("Show processes", "Prozesse anzeigen")
+            case .processes: return t("Show running tasks", "Laufende Aufgaben anzeigen")
             case .settings: return t("Open settings", "Einstellungen öffnen")
             }
         }
@@ -1476,7 +1476,7 @@ import Foundation
     /// squad's folder, so two squads of the same name are told apart.
     static func describe(_ r: AccessRequest) -> String {
         t("\(r.lead) wants to give \(r.agent) (\(r.job), \(r.model) with \(r.plan)) in the squad “\(r.squadName)” (\(r.squadPath)) full access: no sandbox and no questions, every file and app on this Mac. \(r.agent) still asks before spending money.",
-          "\(r.lead) möchte \(r.agent) (\(r.job), \(r.model) mit \(r.plan)) im Squad „\(r.squadName)“ (\(r.squadPath)) Vollzugriff geben: keine Sandbox und keine Rückfragen, alle Dateien und Apps auf diesem Mac. Bevor \(r.agent) Geld ausgibt, fragt es trotzdem.")
+          "\(r.lead) möchte \(r.agent) (\(r.job), \(r.model) mit \(r.plan)) im Squad „\(r.squadName)“ (\(r.squadPath)) Vollzugriff geben: kein geschützter Arbeitsbereich und keine Rückfragen, alle Dateien und Apps auf diesem Mac. \(r.agent) soll vor dem Geldausgeben fragen; das ist eine Anweisung an das Modell, keine Sperre.")
     }
 
     /// The user's answer to one request: it leaves the list either way. Giving is checked again (grantFullAccess).
