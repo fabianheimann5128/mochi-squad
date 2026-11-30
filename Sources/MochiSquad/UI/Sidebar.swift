@@ -86,14 +86,15 @@ struct IconRail: View {
             Spacer(minLength: 0)
             if let folded, let coordinator = agents.agents(in: project).first(where: \.isCoordinator) {
                 Button(action: folded) {
-                    MochiAvatar(key: coordinator.avatar, size: 46, working: mochiHovered, round: true)
+                    // Never swapped for the breathing drawing on hover: that swap made it flicker. Only size and glow change.
+                    MochiAvatar(key: coordinator.avatar, size: 46, round: true)
                         .coordinatorHero(true, in: hero)
                         .avatarRing(selection == .agent(coordinator.id) && !showProcesses)
                         .scaleEffect(mochiHovered ? 1.07 : 1)
                         .shadow(color: Desk.accent.opacity(mochiHovered ? 0.4 : 0), radius: 12)
                 }
                 .buttonStyle(.press)
-                .onHover { inside in withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { mochiHovered = inside } }
+                .onHover { inside in withAnimation(.spring(response: 0.32, dampingFraction: 0.72)) { mochiHovered = inside } }
                 .help(t("\(coordinator.name): open the chat", "\(coordinator.name): Chat öffnen"))
                 .accessibilityLabel(coordinator.name)
                 .transition(.scale(scale: 0.6).combined(with: .opacity))
