@@ -4,6 +4,30 @@ import Network
 /// The service type both apps use in the local network (listed under NSBonjourServices in the iPhone app).
 public let localServiceType = "_mochisquad._tcp"
 
+/// TCP for the direct way: small frames go out at once (no Nagle delay), and a peer that vanished without a word (the
+/// phone left the Wi-Fi, the Mac went to sleep) is noticed within seconds instead of minutes, so the next message takes
+/// iCloud instead of disappearing into a dead connection.
+enum LocalTCP {
+    static let keepaliveIdle = 4, keepaliveInterval = 2, keepaliveCount = 3
+    /// Unacknowledged data is given up on after this long: the connection counts as gone.
+    static let dropAfter = 10
+    static let connectWithin = 6
+
+    static func parameters() -> NWParameters {
+        let tcp = NWProtocolTCP.Options()
+        tcp.noDelay = true
+        tcp.enableKeepalive = true
+        tcp.keepaliveIdle = keepaliveIdle
+        tcp.keepaliveInterval = keepaliveInterval
+        tcp.keepaliveCount = keepaliveCount
+        tcp.connectionDropTime = dropAfter
+        tcp.connectionTimeout = connectWithin
+        let parameters = NWParameters(tls: nil, tcp: tcp)
+        parameters.includePeerToPeer = true
+        return parameters
+    }
+}
+
 /// Frames on a TCP stream: a 4-byte length (big endian), then the sealed frame. What is inside is already
 /// encrypted and authenticated by `Sealer`; the stream itself needs no further protection.
 enum Framing {
@@ -47,9 +71,7 @@ public final class LocalServer: @unchecked Sendable {
 
     /// Starts listening. `announce: false` skips Bonjour (for tests).
     public func start(announce: Bool = true) throws {
-        let parameters = NWParameters.tcp
-        parameters.includePeerToPeer = true
-        let listener = try NWListener(using: parameters)
+        let listener = try NWListener(using: LocalTCP.parameters())
         if announce { listener.service = NWListener.Service(name: tag, type: localServiceType) }
         listener.newConnectionHandler = { [weak self] connection in self?.accept(connection) }
         listener.stateUpdateHandler = { [weak self, weak listener] state in
@@ -96,6 +118,8 @@ public final class LocalServer: @unchecked Sendable {
             default: break
             }
         }
+        // The phone's network went away under the connection: it is gone, the next frame takes iCloud.
+        connection.viabilityUpdateHandler = { [weak self] viable in if !viable { self?.drop(key) } }
         connection.start(queue: queue)
         Framing.receive(on: connection, { [weak self] data in
             guard let self else { return }
@@ -130,6 +154,9 @@ public final class LocalClient: @unchecked Sendable {
     /// Called when a connection opened and waits for the Mac to prove itself: the moment to say hello.
     public var onOpen: (() -> Void)?
     private var running = false
+    /// Watches the phone's network: after a switch (Wi-Fi to mobile data and back) the connection is made anew at once.
+    private var monitor: NWPathMonitor?
+    private var interfaces: [String]?
     /// Whatever answers at the address counts as the Mac only after its first genuine frame.
     private var confirmed = false
     /// Without that frame within this time the connection is dropped and tried again.
@@ -142,6 +169,7 @@ public final class LocalClient: @unchecked Sendable {
         queue.async { [self] in
             guard !running else { return }
             running = true
+            watchNetwork()
             if let endpoint { target = endpoint; connect(endpoint); return }
             let parameters = NWParameters()
             parameters.includePeerToPeer = true
@@ -165,8 +193,28 @@ public final class LocalClient: @unchecked Sendable {
             running = false
             browser?.cancel(); browser = nil
             connection?.cancel(); connection = nil
+            monitor?.cancel(); monitor = nil; interfaces = nil
             confirmed = false
         }
+    }
+
+    private func watchNetwork() {
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak self] path in
+            guard let self, self.running else { return }
+            let now = path.availableInterfaces.map(\.name)
+            defer { self.interfaces = now }
+            // The first report is the network as it is; a later different one is a switch.
+            guard let before = self.interfaces, before != now else { return }
+            self.networkChanged()
+        }
+        monitor.start(queue: queue)
+        self.monitor = monitor
+    }
+
+    /// The network changed: a connection over the old one is dropped and the Mac looked for again right away.
+    private func networkChanged() {
+        if let connection { lost(connection, retryAfter: 0.3) }
     }
 
     /// True while the paired Mac is connected and has proved it with a genuine frame.
@@ -189,10 +237,12 @@ public final class LocalClient: @unchecked Sendable {
     }
 
     private func connect(_ endpoint: NWEndpoint) {
-        let parameters = NWParameters.tcp
-        parameters.includePeerToPeer = true
-        let connection = NWConnection(to: endpoint, using: parameters)
+        let connection = NWConnection(to: endpoint, using: LocalTCP.parameters())
         self.connection = connection
+        connection.viabilityUpdateHandler = { [weak self, weak connection] viable in
+            guard let self, let connection, !viable else { return }
+            self.lost(connection)
+        }
         connection.stateUpdateHandler = { [weak self, weak connection] state in
             guard let self, let connection else { return }
             switch state {
@@ -224,7 +274,7 @@ public final class LocalClient: @unchecked Sendable {
     }
 
     /// A lost connection is tried again a moment later while the app is in use.
-    private func lost(_ old: NWConnection) {
+    private func lost(_ old: NWConnection, retryAfter pause: TimeInterval = 3) {
         guard connection === old else { return }
         old.cancel()
         connection = nil
@@ -232,7 +282,7 @@ public final class LocalClient: @unchecked Sendable {
         confirmed = false
         if was { onChange?(false) }
         guard running, let target else { return }
-        queue.asyncAfter(deadline: .now() + 3) { [weak self] in
+        queue.asyncAfter(deadline: .now() + pause) { [weak self] in
             guard let self, self.running, self.connection == nil else { return }
             self.connect(target)
         }
