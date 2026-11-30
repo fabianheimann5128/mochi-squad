@@ -91,6 +91,16 @@ elif [[ -f Resources/MochiSquad.provisionprofile ]]; then
 fi
 "${sign[@]}" --entitlements "$entitlements" "$new" >/dev/null 2>&1
 codesign --verify --deep --strict "$new"
+# What the signed app really carries decides what may be promised: with the iCloud profile, CloudKit must be in the
+# final entitlements; without it the build is a local-network build, and says so.
+if codesign -d --entitlements - --xml "$new" 2>/dev/null | grep -q "CloudKit"; then
+    echo "iCloud: CloudKit entitlement present."
+elif [[ -n "${profile:-}" ]]; then
+    echo "The iCloud profile was embedded, but the signed app has no CloudKit entitlement." >&2
+    exit 1
+else
+    echo "iCloud: none (this build reaches the iPhone in the local network only)."
+fi
 
 # Swap: the old app steps aside, the new one takes its place, then the old one goes.
 if [[ -e "$app" ]]; then
