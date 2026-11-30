@@ -25,7 +25,8 @@ final class MochiPhoneUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Otto braucht deine Erlaubnis"].waitForExistence(timeout: 3))
         shot("ui-01-approval")
         allow.tap()
-        XCTAssertTrue(app.staticTexts["📱 Otto: „Erlauben“ vom iPhone"].waitForExistence(timeout: 5))
+        // A cold simulator can take a while to draw the notice after the first tap.
+        XCTAssertTrue(app.staticTexts["📱 Otto: „Erlauben“ vom iPhone"].waitForExistence(timeout: 15))
         XCTAssertFalse(app.buttons["approval-allow"].exists)
         shot("ui-02-approved")
     }

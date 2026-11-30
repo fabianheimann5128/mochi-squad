@@ -19,7 +19,8 @@ import Speech
     /// The problem is fixed in the iPhone's Settings: the message then offers to open them.
     @Published private(set) var problemInSettings = false
 
-    private let engine = AVAudioEngine()
+    /// Made on first use: creating it touches the audio hardware, which would hold up the app's start for nothing.
+    private lazy var engine = AVAudioEngine()
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     private var silence: Task<Void, Never>?
@@ -38,7 +39,7 @@ import Speech
     /// Words the recogniser should expect: the squad's names (from the Mac's snapshot) and the app's terms.
     private var hints = [String]()
 
-    static let fixedTerms = ["Mochi", "Mochi Squad", "Squad", "Claude", "Claude Code", "Codex", "ChatGPT", "Obsidian", "Telegram", "WhatsApp"]
+    nonisolated static let fixedTerms = ["Mochi", "Mochi Squad", "Squad", "Claude", "Claude Code", "Codex", "ChatGPT", "Obsidian", "Telegram", "WhatsApp"]
 
     /// The squad's members and coordinator first, then its name and the fixed terms; each once.
     nonisolated static func vocabulary(_ team: TeamSnapshot?) -> [String] {
