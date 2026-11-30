@@ -553,12 +553,26 @@ struct PromptCard: View {
                     Image(systemName: guide.symbol).font(.system(size: 15, weight: .semibold)).foregroundStyle(tint)
                         .frame(width: 36, height: 36).background(tint.opacity(0.14), in: Circle())
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(guide.title).font(.system(size: 15, weight: .semibold)).foregroundStyle(Desk.text)
-                        Text(guide.text).font(.system(size: 13)).foregroundStyle(Desk.dim).lineSpacing(2)
+                        Text(guide.summary?.headline ?? guide.title).font(.system(size: 15, weight: .semibold)).foregroundStyle(Desk.text)
+                        Text(guide.summary?.meaning ?? guide.text).font(.system(size: 13)).foregroundStyle(Desk.dim).lineSpacing(2)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                if let original = guide.original, guide.showOriginal || showOriginal {
+                if let summary = guide.summary, summary.target != nil || summary.reason != nil {
+                    VStack(alignment: .leading, spacing: 6) {
+                        if let target = summary.target, !target.isEmpty {
+                            Text(target).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Desk.text).lineLimit(2).truncationMode(.middle)
+                                .textSelection(.enabled)
+                        }
+                        if let reason = summary.reason, !reason.isEmpty {
+                            Text(t("\(name)'s reason: “\(reason)”", "Begründung von \(name): „\(reason)“"))
+                                .font(.system(size: 12.5)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.vertical, 10)
+                    .background(Desk.canvas.opacity(0.55), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                if let original = guide.original, (guide.showOriginal && guide.summary == nil) || showOriginal {
                     Text(original).font(.system(size: 12, design: .monospaced)).foregroundStyle(Desk.text.opacity(0.8))
                         .lineSpacing(3).lineLimit(10).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 12).padding(.vertical, 10)
@@ -566,9 +580,9 @@ struct PromptCard: View {
                 }
                 choices(guide, shown: ask, serial: session.promptSerial)
                 HStack(spacing: 14) {
-                    if guide.original != nil, !guide.showOriginal {
+                    if guide.original != nil, !guide.showOriginal || guide.summary != nil {
                         Button { withAnimation(.easeOut(duration: 0.15)) { showOriginal.toggle() } } label: {
-                            Label(showOriginal ? t("Hide original", "Original ausblenden") : t("Show original", "Original anzeigen"),
+                            Label(showOriginal ? t("Hide details", "Details ausblenden") : t("Show details", "Details anzeigen"),
                                   systemImage: showOriginal ? "chevron.up" : "text.alignleft")
                         }.buttonStyle(.press)
                     }
@@ -606,7 +620,7 @@ struct PromptCard: View {
         } label: {
             VStack(alignment: .leading, spacing: 1) {
                 Text(choice.title).font(.system(size: 13.5, weight: .semibold))
-                if let detail = choice.detail { Text(detail).font(.system(size: 11.5)).opacity(0.7).lineLimit(2) }
+                if let detail = note(choice, shown: shown) { Text(detail).font(.system(size: 11.5)).opacity(0.7).lineLimit(2) }
             }
             .multilineTextAlignment(.leading).foregroundStyle(choice.primary ? Color.white : Desk.text)
             .frame(maxWidth: wide ? .infinity : nil, alignment: .leading)
@@ -615,6 +629,12 @@ struct PromptCard: View {
                         in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .contentShape(Rectangle())
         }.buttonStyle(.press)
+    }
+
+    /// The small line under an answer: the program's long wording in plain words where it is known.
+    private func note(_ choice: PromptGuide.Choice, shown: ClientPrompt) -> String? {
+        guard let label = shown.options.first(where: { $0.key == choice.key })?.label else { return choice.detail }
+        return ApprovalSummary.answerNote(label, agent: name) ?? choice.detail
     }
 
     /// An approval is recognised by yes and no answers.

@@ -48,6 +48,7 @@ struct Workspace: View {
     @State private var showConnectors = false
     @State private var showSkills = false
     @State private var showMemory = false
+    @State private var showMarketplace = false
     /// Mochi's first greeting failed; it waits for the user's "Try again" (or the next launch).
     @State private var greetPaused = false
     /// The window's width, so that "Save as routine" opens exactly one of the two panel forms.
@@ -77,7 +78,8 @@ struct Workspace: View {
             HStack(spacing: 0) {
                 IconRail(project: current, selection: $nav.selection, showProcesses: $showProcesses,
                          newAgent: newAgent, openSettings: { nav.showSettings = true }, openConnectors: { showConnectors = true },
-                         openSkills: { showSkills = true }, openMemory: { showMemory = true })
+                         openSkills: { showSkills = true }, openMemory: { showMemory = true },
+                         openMarketplace: { showMarketplace = true })
                 if !list {
                     // The chat list is folded away: the Mochis move into a strip of their own beside the rail.
                     Rectangle().fill(Desk.rule).frame(width: 1)
@@ -175,6 +177,7 @@ struct Workspace: View {
         .sheet(isPresented: $showConnectors) { ConnectorsView(project: current).dialogStyle() }
         .sheet(isPresented: $showSkills) { SkillsView().dialogStyle() }
         .sheet(isPresented: $showMemory) { MemoryView().dialogStyle() }
+        .sheet(isPresented: $showMarketplace) { MarketplaceView().dialogStyle() }
         .alert(AppPaths.appName, isPresented: Binding(get: { manager.notice != nil }, set: { if !$0 { manager.notice = nil } })) {
             // One button: the one that fixes it, or OK when there is nothing to fix.
             if let fix = manager.noticeFix {

@@ -15,6 +15,7 @@ struct IconRail: View {
     let openConnectors: () -> Void
     let openSkills: () -> Void
     let openMemory: () -> Void
+    let openMarketplace: () -> Void
 
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var agents: AgentStore
@@ -26,6 +27,9 @@ struct IconRail: View {
         VStack(spacing: 10) {
             RailButton(label: t("New agent: add someone to your squad", "Neuer Agent: jemanden zum Squad hinzufügen"), action: newAgent) { Image(systemName: "plus") }
                 .keyboardShortcut("n").tourAnchor(.newAgent)
+            RailButton(label: t("Marketplace: ready-made squads, checked by us", "Marketplace: fertige Squads, von uns geprüft"), action: openMarketplace) {
+                Image(systemName: "storefront")
+            }
             RailButton(label: t("Running tasks: what is happening right now", "Laufende Aufgaben: was gerade passiert"), active: showProcesses, action: { showProcesses = true }) {
                 Image(systemName: "waveform.path.ecg")
             }
