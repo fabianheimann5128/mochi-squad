@@ -136,6 +136,7 @@ enum Activity {
             switch String(name.dropFirst("mcp__mochi__".count)) {
             case "start_named_agent": return t("Hands out a task", "Verteilt einen Auftrag")
             case "create_agent": return t("Hires a new agent", "Stellt einen neuen Agenten an")
+            case "propose_watcher": return t("Proposes a watcher", "Schlägt einen Beobachter vor")
             default: return t("Looks at the squads", "Schaut sich die Squads an")
             }
         }
