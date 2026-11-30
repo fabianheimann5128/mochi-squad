@@ -264,14 +264,12 @@ private struct Rise: ViewModifier {
     }
 }
 
-/// Lifts a card a little while the pointer rests on it.
+/// Lifts a card a little while the pointer rests on it: a shadow only, so the hover area never moves under the pointer.
 private struct HoverLift: ViewModifier {
     @State private var hovered = false
-    @Environment(\.accessibilityReduceMotion) private var still
 
     func body(content: Content) -> some View {
         content
-            .offset(y: hovered && !still ? -2 : 0)
             .shadow(color: .black.opacity(hovered ? 0.3 : 0), radius: hovered ? 14 : 0, y: hovered ? 8 : 0)
             .animation(.easeOut(duration: 0.18), value: hovered)
             .onHover { hovered = $0 }

@@ -126,11 +126,13 @@ struct MarketplaceView: View {
                     } else {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 270, maximum: 420), spacing: 18)], alignment: .leading, spacing: 18) {
                             ForEach(Array(filtered.enumerated()), id: \.element.id) { index, squad in
-                                SquadTile(squad: squad) { open(squad) }.rise(0.14 + Double(index) * 0.06, distance: 16)
+                                SquadTile(squad: squad) { open(squad) }
                                     .transition(.opacity.combined(with: .scale(scale: 0.97)))
                             }
                         }
                         .animation(.spring(response: 0.4, dampingFraction: 0.85), value: filtered.map(\.id))
+                        // Once for the whole grid: a lazy grid rebuilds its tiles while scrolling, which would replay it.
+                        .rise(0.14, distance: 16)
                     }
                 }
                 trustNote.rise(0.3)
@@ -241,28 +243,35 @@ private struct MochiTroupe: View {
     var lively = false
     @Environment(\.accessibilityReduceMotion) private var still
 
+    @State private var clock = MotionClock()
+
     var body: some View {
         let looks = squad.members.map { MochiLook(key: squad.avatar(of: $0)) }
-        Group {
-            if lively && !still {
-                TimelineView(.animation(minimumInterval: 1 / 30)) { moment in
-                    row(looks, time: moment.date.timeIntervalSinceReferenceDate)
-                }
-            } else {
-                row(looks, time: nil)
-            }
-        }.accessibilityHidden(true)
+        // One view the whole time: the timeline only pauses, so starting and stopping never swaps the drawing.
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: !clock.running || still)) { moment in
+            row(looks, local: clock.local(moment.date), amp: still ? 0 : clock.amp(moment.date))
+        }
+        .accessibilityHidden(true)
+        .onAppear { clock.set(lively) }
+        .onChange(of: lively) { _, now in clock.set(now) }
+        .task(id: lively) {
+            // After the motion has faded out, the timeline stops for good.
+            guard !lively else { return }
+            try? await Task.sleep(for: .seconds(MotionClock.fade + 0.05))
+            if !lively { clock.running = false }
+        }
     }
 
-    private func row(_ looks: [MochiLook], time: Double?) -> some View {
+    private func row(_ looks: [MochiLook], local: Double, amp: Double) -> some View {
         HStack(alignment: .bottom, spacing: -size * 0.12) {
             ForEach(Array(looks.enumerated()), id: \.offset) { index, look in
-                let phase = time.map { $0 + Double(index) * 0.7 } ?? 0
-                let hop = time == nil ? 0 : max(0, sin(phase * 2.1)) * size * 0.05
-                let blinkPhase = (phase * 0.9).truncatingRemainder(dividingBy: 4.2)
+                // Each mochi starts from rest (all curves are 0 at local = 0) and gets its own rhythm.
+                let phase = local * (1 + Double(index) * 0.07)
+                let hop = amp * sin(phase * 2.1 - Double(index) * 0.5).clamped(0) * size * 0.05
+                let blinkPhase = (phase + 1.5 + Double(index) * 0.8).truncatingRemainder(dividingBy: 4.2)
                 VStack(spacing: -size * 0.06) {
-                    MochiCanvas(look: look, breathe: time == nil ? 0 : (1 - cos(phase * 2.6)) / 2,
-                                blink: time != nil && blinkPhase < 0.16 ? sin(blinkPhase / 0.16 * .pi) : 0, showsPlate: false)
+                    MochiCanvas(look: look, breathe: amp * (1 - cos(phase * 2.6)) / 2,
+                                blink: amp > 0.5 && blinkPhase < 0.16 ? sin(blinkPhase / 0.16 * .pi) : 0, showsPlate: false)
                         .frame(width: size, height: size).offset(y: -hop)
                     Ellipse().fill(.black.opacity(0.45 - hop / size * 2)).frame(width: size * 0.7, height: size * 0.09).blur(radius: size * 0.04)
                 }
@@ -279,17 +288,56 @@ private struct LivelyMochi: View {
     let lively: Bool
     @Environment(\.accessibilityReduceMotion) private var still
 
+    @State private var clock = MotionClock()
+
     var body: some View {
-        if lively && !still {
-            TimelineView(.animation(minimumInterval: 1 / 30)) { moment in
-                let t = moment.date.timeIntervalSinceReferenceDate
-                let phase = t.truncatingRemainder(dividingBy: 3.2)
-                MochiCanvas(look: look, breathe: (1 - cos(t * 2 * .pi / 1.6)) / 2, blink: phase < 0.16 ? sin(phase / 0.16 * .pi) : 0, showsPlate: false)
-            }
-        } else {
-            MochiCanvas(look: look, showsPlate: false)
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: !clock.running || still)) { moment in
+            let local = clock.local(moment.date), amp = still ? 0 : clock.amp(moment.date)
+            let blinkPhase = (local + 1.2).truncatingRemainder(dividingBy: 3.2)
+            MochiCanvas(look: look, breathe: amp * (1 - cos(local * 2 * .pi / 1.6)) / 2,
+                        blink: amp > 0.5 && blinkPhase < 0.16 ? sin(blinkPhase / 0.16 * .pi) : 0, showsPlate: false)
+        }
+        .onAppear { clock.set(lively) }
+        .onChange(of: lively) { _, now in clock.set(now) }
+        .task(id: lively) {
+            guard !lively else { return }
+            try? await Task.sleep(for: .seconds(MotionClock.fade + 0.05))
+            if !lively { clock.running = false }
         }
     }
+}
+
+/// Eases a mochi's idle motion in when it starts and out when it stops, so it never jumps between poses.
+private struct MotionClock {
+    static let fade = 0.45
+    var start: Date?
+    var end: Date?
+    var running = false
+
+    mutating func set(_ lively: Bool) {
+        if lively {
+            // Still fading out: carry on from where it is instead of starting over.
+            if !running || start == nil { start = .now }
+            end = nil
+            running = true
+        } else if running, end == nil {
+            end = .now
+        }
+    }
+
+    func local(_ date: Date) -> Double { start.map { max(0, date.timeIntervalSince($0)) } ?? 0 }
+
+    func amp(_ date: Date) -> Double {
+        guard running, let start else { return 0 }
+        func ease(_ x: Double) -> Double { let c = min(1, max(0, x)); return c * c * (3 - 2 * c) }
+        let up = ease(date.timeIntervalSince(start) / Self.fade)
+        guard let end else { return up }
+        return up * ease(1 - date.timeIntervalSince(end) / Self.fade)
+    }
+}
+
+private extension Double {
+    func clamped(_ low: Double) -> Double { Swift.max(low, self) }
 }
 
 private struct CheckedSeal: View {
@@ -357,9 +405,15 @@ private struct SquadTile: View {
             VStack(alignment: .leading, spacing: 0) {
                 ZStack(alignment: .bottom) {
                     SquadArt(squad: squad)
-                    MochiTroupe(squad: squad, size: squad.members.count > 4 ? 54 : 62, lively: hovered).padding(.bottom, 10)
+                    // As big as the tile allows: the troupe fills most of the width, the mochis overlap a little.
+                    GeometryReader { geometry in
+                        let count = CGFloat(max(1, squad.members.count))
+                        let size = min(112, (geometry.size.width - 36) / (count * 0.88 + 0.12))
+                        MochiTroupe(squad: squad, size: size, lively: hovered)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).padding(.bottom, 8)
+                    }
                 }
-                .frame(height: 150).clipped()
+                .frame(height: 170).clipped()
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 8) {
                         Text(squad.name.text).font(.system(size: 15.5, weight: .semibold)).foregroundStyle(Desk.text).lineLimit(1)
@@ -385,7 +439,6 @@ private struct SquadTile: View {
             .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             .overlay { RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.white.opacity(hovered ? 0.2 : 0.08)) }
             .shadow(color: .black.opacity(hovered ? 0.4 : 0.2), radius: hovered ? 18 : 8, y: hovered ? 10 : 4)
-            .offset(y: hovered ? -3 : 0)
             .animation(.easeOut(duration: 0.18), value: hovered)
         }
         .buttonStyle(.press)
@@ -466,9 +519,17 @@ private struct SquadPage: View {
             section(t("Your team", "Dein Team")) {
                 // The whole team in one row where it fits; otherwise rows of equal cards.
                 let perRow = width >= 1100 ? squad.members.count : width >= 700 ? min(3, squad.members.count) : 2
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: max(1, perRow)), alignment: .leading, spacing: 14) {
-                    ForEach(Array(squad.members.enumerated()), id: \.element.name) { index, member in
-                        MemberCard(squad: squad, member: member).rise(0.3 + Double(index) * 0.06, distance: 14)
+                let rows = stride(from: 0, to: squad.members.count, by: max(1, perRow)).map { Array(squad.members[$0..<min($0 + max(1, perRow), squad.members.count)]) }
+                VStack(alignment: .leading, spacing: 14) {
+                    ForEach(Array(rows.enumerated()), id: \.offset) { rowIndex, members in
+                        HStack(alignment: .top, spacing: 14) {
+                            ForEach(Array(members.enumerated()), id: \.element.name) { index, member in
+                                MemberCard(squad: squad, member: member).frame(maxWidth: .infinity, maxHeight: .infinity)
+                                    .rise(0.3 + Double(rowIndex * perRow + index) * 0.06, distance: 14)
+                            }
+                            ForEach(members.count..<max(1, perRow), id: \.self) { _ in Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
@@ -604,7 +665,6 @@ private struct MemberCard: View {
         .background(Desk.card)
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.white.opacity(hovered ? 0.18 : 0.08)) }
-        .offset(y: hovered ? -2 : 0)
         .shadow(color: .black.opacity(hovered ? 0.3 : 0), radius: hovered ? 14 : 0, y: hovered ? 8 : 0)
         .animation(.easeOut(duration: 0.18), value: hovered)
         .onHover { hovered = $0 }
