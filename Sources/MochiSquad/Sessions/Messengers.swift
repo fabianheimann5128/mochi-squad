@@ -446,7 +446,8 @@ enum Keychain {
         telegram.onMessage = { [weak self] text in self?.receive(text, from: "Telegram") }
         whatsapp.onMessage = { [weak self] text in self?.receive(text, from: "WhatsApp") }
         // The phone link has noted the message and sent "delivered"; "read" follows once the coordinator takes it up.
-        phone.onMessage = { [weak self] line in self?.receive(line.text, from: "iPhone", id: line.id, squad: line.squad) }
+        phone.onMessage = { [weak self] line in self?.receiveFromPhone(line) }
+        phone.findFile = { [weak self] line, name in self?.fileForPhone(line: line, name: name) }
         // Only messages the phone sent get a receipt (PhoneLink.mark ignores every other squad chat line).
         manager.onTaken = { [weak self] id in self?.phone.mark(id, .handed) }
         manager.onLost = { [weak self] id in self?.phone.mark(id, .failed) }
@@ -490,6 +491,31 @@ enum Keychain {
     func stop() { telegram.stop(); whatsapp.stop(); phone.stop(); snapshotTimer?.invalidate() }
 
     // MARK: iPhone
+
+    /// A message from the phone; photos or files that came with it are copied into the squad's attachments first.
+    private func receiveFromPhone(_ line: PhoneLine) {
+        let files = phone.takeUploads(for: line.id)
+        var text = line.text
+        if !files.isEmpty, let project = settings.messengerProject {
+            do {
+                let staged = try Attachments.stage(files, in: project)
+                text = Attachments.message(text, files: staged)
+            } catch {
+                phone.send(notice: .notSaved)
+            }
+        }
+        files.forEach { try? FileManager.default.removeItem(at: $0) }
+        receive(text, from: "iPhone", id: line.id, squad: line.squad)
+    }
+
+    /// A file a coordinator answer in this squad named, found the way the app finds it (only in the squad's folder,
+    /// never in locked places), so the phone may fetch it. Nil for anything else.
+    private func fileForPhone(line id: UUID, name: String) -> URL? {
+        guard let project = settings.messengerProject,
+              let line = team.recent(project: project.path).first(where: { $0.id == id }),
+              line.kind == .agent, manager.isCoordinator(line.agent) else { return nil }
+        return FileMentions.files(in: line.text, bases: [project]).first { $0.lastPathComponent == name }
+    }
 
     /// The conversation as the phone shows it: the user's lines, the coordinator's answers and notices. The file
     /// names of the answers are looked up off the main thread (FileMentions checks the disk for every name).

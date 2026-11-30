@@ -52,6 +52,10 @@ import UIKit
     @Published private(set) var storageFailing = false
     /// Routines started or saved from this phone and what the Mac said about each (by the request's id).
     @Published private(set) var operations = [UUID: Operation]()
+    /// Photos, scans and files: what waits in the composer, and files fetched from the Mac.
+    let files = PhoneFiles()
+    /// Files asked for from the Mac, by the request's id, so a "not sent" answer can stop the progress.
+    private var fetches = [UUID: (line: UUID, name: String)]()
     /// The latest start request for each routine, so its button can show what became of it.
     @Published private(set) var routineRuns = [String: UUID]()
     /// When the Mac settled a request (started it or turned it down): a later team report without the run ends it.
@@ -172,6 +176,18 @@ import UIKit
     var coordinator: String { team?.coordinator ?? "Mochi" }
     var coordinatorAvatar: String { team?.members.first(where: \.coordinator)?.avatar ?? MochiLook.coordinator.key }
     var coordinatorWorking: Bool { team?.members.first(where: \.coordinator)?.working == true }
+
+    /// Where the latest own message stands while no answer has come yet: nil once the coordinator answered (or nothing was sent).
+    var progress: TaskProgress.Step? {
+        guard let last = lines.last(where: { $0.kind != .notice }), last.kind == .user else { return nil }
+        if !approvals.isEmpty { return .needsYou }
+        switch receipt(for: last) {
+        case .sending: return .sent
+        case .delivered: return coordinatorWorking ? .working : .arrived
+        case .read: return .working
+        case .failed, .refused, .lost: return nil
+        }
+    }
     /// "… is thinking": after the user's own message only once the Mac confirmed it; otherwise while the Mac's
     /// latest word, not older than a few minutes, says the coordinator is working.
     var thinking: Bool {
@@ -425,10 +441,15 @@ import UIKit
     @discardableResult
     func send(_ text: String) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !awaitingSquad, trimmed.count <= ChatLine.maxText else { return false }
+        // A photo or scan alone is a message too.
+        let attached = !demo && !files.draft.isEmpty
+        guard !trimmed.isEmpty || attached, !awaitingSquad, trimmed.count <= ChatLine.maxText else { return false }
         guard !needsConsent else { askConsent = true; return false }
         // Bound to the squad it was written to: a Mac that has switched squads since does not pass it to another team.
-        let line = ChatLine(kind: .user, from: owner, text: trimmed, squad: team?.squad)
+        // Photos and files go first, in pieces; the line names them so the Mac waits for them.
+        let id = UUID()
+        let names = attached ? files.take(for: id, squad: team?.squad) : []
+        let line = ChatLine(id: id, kind: .user, from: owner, text: trimmed, squad: team?.squad, files: names)
         lines.append(line)
         if !demo { outbox.pending.insert(line.id) }
         persist()
@@ -446,6 +467,10 @@ import UIKit
         // A Mac that does not read iCloud and is not reached directly: nothing goes into iCloud, the message waits here
         // ("not sent") until the phone is in the same Wi-Fi.
         guard let link, reachable else { outbox.sent(line.id, ok: false); persist(); return }
+        // Its photos and files go ahead of it; the Mac puts them together and waits for them before it passes the message on.
+        for part in files.pieces(for: line.id) {
+            guard (try? await link.send(.file(part), viaCloud: cloudAllowed)) == true else { outbox.sent(line.id, ok: false); persist(); return }
+        }
         let ok = (try? await link.send(.chat(line), viaCloud: cloudAllowed)) ?? false
         guard self.link === link, outbox.pending.contains(line.id) else { return }
         // A receipt that came in meanwhile stays: a failed later attempt does not take it back. A Mac that does not
@@ -513,7 +538,14 @@ import UIKit
         if contact != heard { heard = contact }
         Glance.shared.contact(at: contact)
         switch frame.message {
+        case .file(let part):
+            files.receive(part)
         case .receipt(let id, let read, let refused, let failed):
+            // A file asked for: not sent means the progress stops (the Mac says why in the chat).
+            if let fetch = fetches[id] {
+                if refused == true || failed == true { files.failed(fetch.line, fetch.name); fetches[id] = nil }
+                break
+            }
             // A routine started or saved from here: what the Mac did with it.
             if operations[id] != nil {
                 operations[id] = refused == true || failed == true ? .failed : read ? .done : (operations[id] == .done ? .done : .accepted)
@@ -523,6 +555,7 @@ import UIKit
             // The Mac's word, with the time it wrote it; only for this phone's own messages.
             guard lines.contains(where: { $0.id == id && $0.kind == .user }) else { break }
             outbox.receipt(id, read: read, refused: refused == true, failed: failed == true, at: frame.sent)
+            if refused != true, failed != true { files.delivered(id) }
             persist()
         case .welcome(let mac, let owner, let inbox, let cloud):
             // An older welcome that came the slow way (iCloud, after a newer one directly) does not turn back what the
@@ -624,6 +657,20 @@ import UIKit
         guard await transmit(.saveRoutine(task: task, hour: hour, minute: minute, days: days, squad: squad.name, squadID: squad.id, op: op)) else { return false }
         operations[op] = operations[op] ?? .sent
         return true
+    }
+
+    /// Asks the Mac for a file an answer named. The file comes back in pieces; `files` shows the progress.
+    func fetch(_ name: String, of line: ChatLine) {
+        guard !demo, files.received[PhoneFiles.key(line.id, name)] == nil, files.fetching[PhoneFiles.key(line.id, name)] == nil else { return }
+        let op = UUID()
+        fetches[op] = (line.id, name)
+        files.started(line.id, name)
+        Task {
+            if await !transmit(.fetchFile(line: line.id, name: name, op: op)) {
+                files.failed(line.id, name)
+                files.problem = t("Your Mac cannot be reached right now. Try again in a moment.", "Dein Mac ist gerade nicht erreichbar. Versuch es gleich noch einmal.")
+            }
+        }
     }
 
     /// Sends one message to the Mac; false if it found no way. Nothing goes into iCloud for a Mac that said it does
@@ -746,6 +793,10 @@ import UIKit
                                                                "Otto hat das Layout vor einer Stunde fertig gemacht. Mira prüft gerade die Texte gegen die Konkurrenz; ich sag dir Bescheid, wenn sie fertig ist."),
                      time: now.addingTimeInterval(-590)),
         ]
+        #if DEBUG
+        // Screenshots of the first moment: an empty chat with the start ideas (`-MochiEmpty`, debug builds only).
+        if ProcessInfo.processInfo.arguments.contains("-MochiEmpty") { lines = []; approvals = [] }
+        #endif
         Glance.shared.update(team: team, approvals: approvals)
     }
 

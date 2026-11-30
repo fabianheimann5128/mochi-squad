@@ -31,13 +31,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mochi liest den QR-Code auf deinem Mac, um die Verbindung herzustellen."
+            "value" : "Mochi nutzt die Kamera für den QR-Code deines Macs und für Fotos und Scans, die du deinem Koordinator schickst."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mochi reads the QR code on your Mac to connect to it."
+            "value" : "Mochi uses the camera for your Mac's QR code and for photos and scans you send to your coordinator."
           }
         }
       }

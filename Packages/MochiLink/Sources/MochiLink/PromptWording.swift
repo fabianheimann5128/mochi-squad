@@ -54,8 +54,8 @@ public enum PromptWording {
             return t("\(name) wants to read and change files in “\(folder)”. Say yes if this is your squad's folder and you know what is in it.",
                      "\(name) möchte Dateien in „\(folder)“ lesen und ändern. Sag Ja, wenn das der Ordner deines Squads ist und du weißt, was darin liegt.")
         case .fullAccess:
-            return t("You chose full access for \(name) in its settings. It will then change files and run commands without asking you first. If you are unsure, say no and choose “Edit in the folder” instead.",
-                     "Du hast für \(name) in den Einstellungen Vollzugriff gewählt. Dann ändert \(name) Dateien und führt Befehle aus, ohne vorher zu fragen. Wenn du unsicher bist, sag Nein und wähle stattdessen „Im Ordner ändern“.")
+            return t("You chose full access for \(name) in its settings. It will then change files and run commands without asking you first. If you are unsure, say no and choose “Work in its folder” instead.",
+                     "Du hast für \(name) in den Einstellungen Vollzugriff gewählt. Dann ändert \(name) Dateien und führt Befehle aus, ohne vorher zu fragen. Wenn du unsicher bist, sag Nein und wähle stattdessen „Im Squad-Ordner arbeiten“.")
         case .securityNotes:
             return t("AI agents can make mistakes, so have a look at what they did, especially before you use it. And only let them work with files you trust.",
                      "KI-Agenten können Fehler machen. Schau dir darum an, was sie gemacht haben, vor allem bevor du es benutzt. Und lass sie nur mit Dateien arbeiten, denen du vertraust.")

@@ -280,6 +280,7 @@ struct ChatScreen: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @EnvironmentObject private var store: PhoneStore
     @ObservedObject private var voice = Voice.shared
+    @ObservedObject private var files = PhoneStore.shared.files
     @State private var draft = ""
     /// The form "Save as routine" opened with: the task and the squad as they were at that moment (finding I03).
     @State private var routineDraft: RoutineDraft?
@@ -323,6 +324,8 @@ struct ChatScreen: View {
                                     .id(line.id)
                                     .contextMenu { menu(for: line) }
                             }
+                            // Where the latest task stands: arrived → working → done, or "needs you".
+                            if let step = store.progress { TaskProgress(step: step).id("progress") }
                             if store.thinking {
                                 Thinking(avatar: store.coordinatorAvatar, name: store.coordinator).id("thinking")
                             }
@@ -442,14 +445,26 @@ struct ChatScreen: View {
             Text(t("Ask \(store.coordinator) anything", "Frag \(store.coordinator) irgendwas")).font(.headline.weight(.semibold))
             Text(t("It knows what every agent is working on and hands out work for you.", "Er weiß, woran jeder Agent arbeitet, und verteilt Aufgaben für dich."))
                 .font(.subheadline).foregroundStyle(Desk.dim).multilineTextAlignment(.center)
-            ForEach([t("What is the status of my squads?", "Wie ist der Stand meiner Squads?"),
-                     t("What should I do next?", "Was sollte ich als Nächstes tun?")], id: \.self) { idea in
-                Button { store.send(idea) } label: {
-                    // The whole capsule gives on a press, not only its text.
-                    Text(idea).font(.subheadline).foregroundStyle(Desk.accent).padding(.horizontal, 14).padding(.vertical, 10)
-                        .background(Desk.card, in: Capsule())
-                }.buttonStyle(.press)
+            // Six things that work from anywhere; a tap puts the start into the field to finish it.
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                ForEach(StartIdeas.all, id: \.text) { idea in
+                    Button {
+                        draft = idea.text
+                        typing = true
+                    } label: {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Image(systemName: idea.symbol).font(.subheadline.weight(.semibold)).foregroundStyle(Desk.accent)
+                            Text(idea.title).font(.subheadline.weight(.medium)).foregroundStyle(Desk.text).multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 74, alignment: .topLeading).padding(12)
+                        .background(Desk.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    }
+                    .buttonStyle(.press)
+                    .accessibilityIdentifier("start-idea")
+                }
             }
+            .padding(.top, 8)
         }.padding(.top, 80).padding(.horizontal, 20)
     }
 
@@ -461,7 +476,8 @@ struct ChatScreen: View {
     static let silentAfter: TimeInterval = 20
 
     private var composer: some View {
-        let empty = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        // A photo or scan alone can be sent too.
+        let empty = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && files.draft.isEmpty
         let length = draft.trimmingCharacters(in: .whitespacesAndNewlines).count
         return VStack(spacing: 4) {
             if store.storageFailing {
@@ -496,12 +512,15 @@ struct ChatScreen: View {
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16)
                 }
             }
+            DraftStrip(files: files)
             composerRow(empty: empty)
         }
+        .animation(still ? nil : .spring(response: 0.35, dampingFraction: 0.85), value: files.draft)
     }
 
     private func composerRow(empty: Bool) -> some View {
         HStack(alignment: .bottom, spacing: 10) {
+            if !(voice.listening || holding) { AttachMenu(files: files) }
             Group {
                 if voice.listening || holding {
                     RecordingBar(voice: voice, locked: locked, discarding: drag.width < -Self.cancelDistance / 2)
@@ -719,16 +738,12 @@ struct Bubble: View {
             HStack(alignment: .bottom, spacing: 8) {
                 MochiAvatar(key: avatar, size: 28, round: true).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(RenderedText.markdown(line)).font(.callout).textSelection(.enabled)
-                        .padding(.horizontal, 14).padding(.vertical, 10)
-                        .background(Desk.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    // Like on the Mac: the coordinator's words stand on the background, without a bubble.
+                    Text(RenderedText.markdown(line)).font(.callout).lineSpacing(2).textSelection(.enabled)
+                        .padding(.vertical, 4)
                     // Files the answer shows on the Mac: only their names come along, the files stay on the Mac.
                     ForEach(Array((line.files ?? []).prefix(ChatLine.maxFiles).enumerated()), id: \.offset) { _, name in
-                        Label(t("File on the Mac: \(name)", "Datei auf dem Mac: \(name)"), systemImage: "doc")
-                            .font(.footnote).foregroundStyle(Desk.text).lineLimit(1).truncationMode(.middle)
-                            .padding(.horizontal, 12).padding(.vertical, 8)
-                            .background(Desk.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            .accessibilityIdentifier("mac-file")
+                        MacFileCard(line: line, name: name)
                     }
                 }
             }

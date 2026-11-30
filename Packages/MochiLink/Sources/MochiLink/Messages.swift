@@ -234,6 +234,12 @@ public enum LinkMessage: Codable, Equatable, Sendable {
     /// nil from older Macs, which sent a plain "received" for it.
     /// The time is the frame's.
     case receipt(chat: UUID, read: Bool, refused: Bool? = nil, failed: Bool? = nil)
+    /// A piece of a file: a photo or scan from the phone (it goes with the chat line `part.chat`), or a file the Mac
+    /// sends back because the phone asked for it. Older apps do not know it and drop the frame.
+    case file(FilePart)
+    /// The phone asks for a file an answer named: `line` is the answer, `name` one of its `files`. The Mac sends it as
+    /// `file` pieces, only from the squad's folders, or answers with a receipt for `op` (failed: not sent).
+    case fetchFile(line: UUID, name: String, op: UUID)
 }
 
 extension LinkMessage {
@@ -245,6 +251,7 @@ extension LinkMessage {
         switch self {
         case .startRoutine(_, let op): return op
         case .saveRoutine(_, _, _, _, _, _, let op): return op
+        case .fetchFile(_, _, let op): return op
         default: return nil
         }
     }

@@ -34,6 +34,10 @@ public enum NoticeKey: String, Sendable, CaseIterable {
     /// The user's answer to a suggestion: "yes" with its text, "later", "no" with the coordinator's name; the
     /// second value is "phone" when it came from the phone.
     case ideaAccepted, ideaLater, ideaDeclined
+    /// A file the phone asked for could not be sent: its name. Second value "large" when it is over the limit.
+    case fileNotSent
+    /// Photos or files from the phone did not all arrive in time: how many arrived, how many were announced.
+    case filesMissing
 }
 
 public enum NoticeWording {
@@ -91,6 +95,18 @@ public enum NoticeWording {
         case .ideaLater:
             return t("💡 Later\(fromPhone(value(1), t)): the suggestion comes back in three hours.",
                      "💡 Später\(fromPhone(value(1), t)): Der Vorschlag kommt in drei Stunden wieder.")
+        case .fileNotSent:
+            guard let name = value(0) else { return nil }
+            if value(1) == "large" {
+                return t("“\(name)” is larger than 25 MB, too large for the iPhone. It stays on your Mac.",
+                         "„\(name)“ ist größer als 25 MB und damit zu groß fürs iPhone. Sie bleibt auf deinem Mac.")
+            }
+            return t("“\(name)” could not be sent: it is no longer there or not in this squad's folder.",
+                     "„\(name)“ ließ sich nicht schicken: Sie ist nicht mehr da oder liegt nicht im Ordner dieses Squads.")
+        case .filesMissing:
+            guard let got = value(0), let all = value(1) else { return nil }
+            return t("Only \(got) of \(all) photos or files arrived; your message went on with those. Send the rest again if you need them.",
+                     "Nur \(got) von \(all) Fotos oder Dateien sind angekommen; deine Nachricht ging mit diesen weiter. Schick den Rest noch einmal, wenn du ihn brauchst.")
         case .ideaDeclined:
             guard let coordinator = value(0) else { return nil }
             return t("💡 No\(fromPhone(value(1), t)): \(coordinator) suggests nothing like this again.",

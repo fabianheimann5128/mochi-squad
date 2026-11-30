@@ -348,7 +348,7 @@
 				INFOPLIST_FILE = MochiPhone/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Mochi;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Mochi reads the QR code on your Mac to connect to it.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Mochi uses the camera for your Mac's QR code and for photos and scans you send to your coordinator.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Mochi talks to Mochi Squad on your Mac directly when both are in the same Wi-Fi.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Mochi listens while you hold the microphone, so you can talk to your coordinator.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Mochi turns what you say into text for your coordinator, on this iPhone.";
@@ -378,7 +378,7 @@
 				INFOPLIST_FILE = MochiPhone/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Mochi;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Mochi reads the QR code on your Mac to connect to it.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Mochi uses the camera for your Mac's QR code and for photos and scans you send to your coordinator.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Mochi talks to Mochi Squad on your Mac directly when both are in the same Wi-Fi.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Mochi listens while you hold the microphone, so you can talk to your coordinator.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Mochi turns what you say into text for your coordinator, on this iPhone.";

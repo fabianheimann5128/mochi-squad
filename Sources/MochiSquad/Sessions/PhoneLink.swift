@@ -38,6 +38,19 @@ typealias PhoneLine = MochiLink.ChatLine
     /// The squad the phone talks with now (its `SquadID`), filled in by the hub. What was put together for one squad
     /// is not sent once the Mac has switched to another.
     var squad: () -> String? = { nil }
+    /// The phone asks for a file an answer named: the hub finds it (only in the squad's folders) or answers nil.
+    var findFile: ((_ line: UUID, _ name: String) -> URL?)?
+
+    /// Photos and files from the phone, put together from their pieces, in a folder of the app's own (agents cannot
+    /// read there; the hub copies them into the squad's attachments when the message goes on).
+    private lazy var assembler = FileAssembler(folder: filesFolder)
+    /// Beside the inbox file: in the app's data, or in a test's own folder.
+    private let filesFolder: URL
+    /// Finished files by the chat line they go with.
+    private var uploads = [UUID: [URL]]()
+    /// Messages that announced files still on their way: they go on once all are there, or after `fileWait` with what came.
+    private var waiting = [UUID: PhoneLine]()
+    var fileWait: TimeInterval = 120
 
     /// Counts the links opened: work that waited (a history while file names were looked up) belongs to the link it
     /// was made for, and is dropped if another pairing or a new code has taken its place meanwhile.
@@ -85,6 +98,7 @@ typealias PhoneLine = MochiLink.ChatLine
          inbox: URL = AppPaths.file("phone-inbox.json")) {
         self.settings = settings
         self.inbox = PhoneInbox(file: inbox)
+        filesFolder = inbox.deletingLastPathComponent().appendingPathComponent("Phone files", isDirectory: true)
         self.secrets = secrets ?? Secrets.testStore(bundleID: Bundle.main.bundleIdentifier,
                                                    directory: ProcessInfo.processInfo.environment["MOCHI_TEST_SECRETS_DIR"]) ?? Secrets()
         self.useCloud = useCloud
@@ -169,7 +183,8 @@ typealias PhoneLine = MochiLink.ChatLine
             // The phone sends a message again while no receipt reached it: it gets the state it has, not a second run.
             if let known = inbox.state(of: line.id, pairing: pairingID) { acknowledge(line.id, known); return true }
             let text = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !text.isEmpty else { return true }
+            // A photo alone is a message too.
+            guard !text.isEmpty || !(line.files ?? []).isEmpty else { return true }
             // Noted on disk before anything happens: after a restart the Mac still knows it, and what it did with it.
             // If that fails, nothing happens and nothing is confirmed: the phone sends it again later (finding I02).
             guard inbox.receive(line, pairing: pairingID) else {
@@ -185,7 +200,7 @@ typealias PhoneLine = MochiLink.ChatLine
                 return true
             }
             sendReceipt(line.id, read: false)
-            onMessage?(line)
+            pass(line)
         case .refresh:
             sendState()
         case .startRoutine(let id, let op):
@@ -203,12 +218,66 @@ typealias PhoneLine = MochiLink.ChatLine
             }
             // The whole task or none: the hub refuses one that is too long instead of saving a part of it.
             onSaveRoutine?(text, hour, minute, days.filter { (1...7).contains($0) }, .init(name: squad, id: squadID), op)
+        case .file(let part):
+            take(part)
+        case .fetchFile(let line, let name, let op):
+            guard let noted = note(op) else { return false }
+            if noted { sendFile(named: name, of: line, op: op) }
         case .unpair:
             forget(tellPhone: false)
         default:
             break
         }
         return true
+    }
+
+    // MARK: Files
+
+    /// A message goes on once the files it announced are there; otherwise it waits for them a while.
+    private func pass(_ line: PhoneLine) {
+        guard let announced = line.files, !announced.isEmpty, (uploads[line.id]?.count ?? 0) < announced.count else {
+            onMessage?(line)
+            return
+        }
+        waiting[line.id] = line
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(self?.fileWait ?? 120))
+            guard let self, let line = self.waiting.removeValue(forKey: line.id) else { return }
+            self.send(Self.notice(.filesMissing, ["\(self.uploads[line.id]?.count ?? 0)", "\(announced.count)"]))
+            self.onMessage?(line)
+        }
+    }
+
+    /// A piece of a photo or file from the phone. Only pieces for the squad the Mac is in now, never "results".
+    private func take(_ part: FilePart) {
+        guard part.kind != .result, let chat = part.chat else { return }
+        if phoneBinds, part.squad != squad() { return }
+        guard case .finished(let done) = assembler.add(part) else { return }
+        uploads[chat, default: []].append(done.file)
+        if let line = waiting[chat], (uploads[chat]?.count ?? 0) >= (line.files?.count ?? 0) {
+            waiting[chat] = nil
+            onMessage?(line)
+        }
+    }
+
+    /// The photos and files that came with a message, handed over once (the hub copies them into the squad).
+    func takeUploads(for id: UUID) -> [URL] { uploads.removeValue(forKey: id) ?? [] }
+
+    /// Sends a file an answer named, in pieces, if the hub finds it in the squad's folders and it is small enough.
+    private func sendFile(named name: String, of line: UUID, op: UUID) {
+        guard let file = findFile?(line, name) else {
+            send(Self.notice(.fileNotSent, [name]))
+            mark(op, .failed)
+            return
+        }
+        guard let parts = FilePart.pieces(of: file, kind: .result, chat: line, squad: squad()) else {
+            let size = (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+            send(Self.notice(.fileNotSent, [name] + (size > FilePart.maxSize ? ["large"] : [])))
+            mark(op, .failed)
+            return
+        }
+        parts.forEach { send(.file($0)) }
+        mark(op, .handed)
     }
 
     /// A request that must run once (a routine started or saved from the phone), by its own id. True: new, noted on
