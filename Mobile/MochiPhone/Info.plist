@@ -2,6 +2,16 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<!-- The only encryption is end-to-end sealing with Apple's CryptoKit (ChaChaPoly, HKDF, HMAC), standard
+	     algorithms of the operating system: exempt, no export documentation needed (see STORE-CHECKLIST.md). -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<!-- Dark from the first frame, like the app (no white flash at launch). -->
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>LaunchBackground</string>
+	</dict>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_mochisquad._tcp</string>
