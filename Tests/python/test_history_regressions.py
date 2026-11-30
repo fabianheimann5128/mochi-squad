@@ -128,3 +128,21 @@ class PrivateFileTests(unittest.TestCase):
             os.chmod(target, 0o644)
             common.write_private(target, "{}")
             self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+
+
+class JournalRootTests(unittest.TestCase):
+    def test_only_histories_in_client_folders_are_read_from_the_app(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / ".claude" / "projects"
+            (root / "p").mkdir(parents=True)
+            inside = root / "p" / "a.jsonl"
+            inside.write_text("")
+            outside = Path(folder) / "elsewhere.jsonl"
+            outside.write_text("")
+            link = root / "p" / "b.jsonl"
+            link.symlink_to(outside)
+            roots = [str(root.resolve())]
+            self.assertTrue(history.allowed_journal(str(inside), roots))
+            self.assertFalse(history.allowed_journal(str(outside), roots))
+            self.assertFalse(history.allowed_journal(str(link), roots))
+            self.assertFalse(history.allowed_journal(str(root / "p" / "notes.txt"), roots))

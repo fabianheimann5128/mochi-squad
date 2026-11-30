@@ -680,12 +680,32 @@ def thread(paths, count):
     return dict(messages=merged, position=0, older=older, usage={})
 
 
+def journal_roots():
+    """Where the clients keep histories: Claude's project folders and the Codex folders, of the standard client
+    folders and of every extra plan (like AgentSession.isJournal in the app)."""
+    roots = [home / "projects" for home in common.claude_homes()] + list(common.codex_homes())
+    return [os.path.realpath(root) for root in roots]
+
+
+def allowed_journal(path, roots=None):
+    """A history the app may ask this helper to read: a .jsonl file inside a client's history folder, links
+    resolved. Anything else (a path from a damaged import, a file swapped for another) is not read."""
+    real = os.path.realpath(path)
+    return real.endswith(".jsonl") and any(real.startswith(root.rstrip("/") + "/") for root in (roots or journal_roots()))
+
+
+def checked(path):
+    if not allowed_journal(path):
+        raise SystemExit(f"not a client history: {path}")
+    return path
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "activity":
-        print(json.dumps(activity(sys.argv[2],sys.argv[3])))
+        print(json.dumps(activity(checked(sys.argv[2]), sys.argv[3])))
     elif sys.argv[1] == "thread":
-        print(json.dumps(thread(sys.argv[3:], int(sys.argv[2]))))
+        print(json.dumps(thread([p for p in sys.argv[3:] if allowed_journal(p)], int(sys.argv[2]))))
     elif sys.argv[1] == "list":
         print(json.dumps(list_chats(os.path.realpath(sys.argv[2]))))
     else:
-        print(json.dumps(read(sys.argv[2], sys.argv[3], int(sys.argv[4]), int(sys.argv[5]))))
+        print(json.dumps(read(checked(sys.argv[2]), sys.argv[3], int(sys.argv[4]), int(sys.argv[5]))))

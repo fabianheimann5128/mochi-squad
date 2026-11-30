@@ -1,15 +1,24 @@
 name: CI
 on:
   push:
-    branches: [main, iphone-app]
+    branches: [main, iphone-app, media-in-chat]
   pull_request:
+  # A run can also be started by hand from the Actions tab.
+  workflow_dispatch:
 
 jobs:
   # The Mac app, the Python helpers and the MochiLink package.
   mac:
-    runs-on: macos-15
+    # The app uses the macOS 26 SDK (SpeechAnalyzer); the newest Xcode of the runner builds it.
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
+      - name: Newest Xcode on the runner
+        run: |
+          xcode=$(ls -d /Applications/Xcode_*.app | grep -iv -e beta -e rc | sort -V | tail -1)
+          sudo xcode-select -s "$xcode"
+          xcodebuild -version
+          swift --version
       - name: Build
         run: swift build
       - name: Tests (Mac, Python, MochiLink)
