@@ -312,7 +312,9 @@ struct ChatScreen: View {
                     .onChange(of: store.thinking) { _, on in if on { withAnimation { scroller.scrollTo("thinking", anchor: .bottom) } } }
                     .onChange(of: store.approvals.last?.id) { _, id in if let id { withAnimation { scroller.scrollTo(id, anchor: .bottom) } } }
                     .onAppear {
-                        scroller.scrollTo(store.lines.last?.id, anchor: .bottom)
+                        // Opened at the very end: a question that waits (below the last line) is in view at once.
+                        if let waiting = store.approvals.last?.id { scroller.scrollTo(waiting, anchor: .bottom) }
+                        else { scroller.scrollTo(store.lines.last?.id, anchor: .bottom) }
                         #if DEBUG
                         store.benchRendered(drawn: min(shown, store.lines.count))
                         #endif
