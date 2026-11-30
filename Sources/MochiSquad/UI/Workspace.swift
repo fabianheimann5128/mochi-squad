@@ -92,7 +92,13 @@ struct Workspace: View {
                              if !showMarketplace { showProcesses = false }
                              withAnimation(.easeOut(duration: 0.2)) { showMarketplace.toggle() }
                          },
-                         marketplaceOpen: showMarketplace)
+                         marketplaceOpen: showMarketplace,
+                         // Folded list (or the board beside the chat): the coordinator sits in the rail itself.
+                         folded: !showMarketplace && !list && width >= Self.listFrom ? {
+                             if let lead = agents.coordinator(in: current) { nav.selection = .agent(lead.id) }
+                             showProcesses = false
+                             if nav.board == nil { withAnimation(Self.railSpring) { showRail = true } }
+                         } : nil)
                 if showMarketplace {
                     // The marketplace is a page of its own: it takes the room of the chat list, the chat and the panel.
                     Rectangle().fill(Desk.rule).frame(width: 1)
@@ -100,12 +106,10 @@ struct Workspace: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .transition(.opacity)
                 }
-                if !showMarketplace, !list {
-                    // The chat list is folded away: the Mochis move into a strip of their own beside the rail.
+                if !showMarketplace, !list, width < Self.listFrom {
+                    // A window too narrow for the list: the Mochis get a strip of their own beside the rail.
                     Rectangle().fill(Desk.rule).frame(width: 1)
-                    // Folded by the user: only the coordinator, centred; on a narrow window or beside the board: everyone.
-                    AgentStrip(project: current, selection: $nav.selection, showProcesses: $showProcesses,
-                               expand: !showRail && width >= Self.listFrom && nav.board == nil ? { withAnimation(Self.railSpring) { showRail = true } } : nil)
+                    AgentStrip(project: current, selection: $nav.selection, showProcesses: $showProcesses)
                         .transition(.opacity)
                 }
                 if !showMarketplace, list {

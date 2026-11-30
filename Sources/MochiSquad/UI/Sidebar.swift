@@ -17,6 +17,10 @@ struct IconRail: View {
     let openMemory: () -> Void
     let openMarketplace: () -> Void
     var marketplaceOpen = false
+    /// The chat list is folded: the coordinator's Mochi sits in the middle of the rail; a click opens its chat.
+    var folded: (() -> Void)? = nil
+    @Environment(\.mochiHero) private var hero
+    @State private var mochiHovered = false
 
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var agents: AgentStore
@@ -80,6 +84,21 @@ struct IconRail: View {
                 ])
             }
             Spacer(minLength: 0)
+            if let folded, let coordinator = agents.agents(in: project).first(where: \.isCoordinator) {
+                Button(action: folded) {
+                    MochiAvatar(key: coordinator.avatar, size: 46, working: mochiHovered, round: true)
+                        .coordinatorHero(true, in: hero)
+                        .avatarRing(selection == .agent(coordinator.id) && !showProcesses)
+                        .scaleEffect(mochiHovered ? 1.07 : 1)
+                        .shadow(color: Desk.accent.opacity(mochiHovered ? 0.4 : 0), radius: 12)
+                }
+                .buttonStyle(.press)
+                .onHover { inside in withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { mochiHovered = inside } }
+                .help(t("\(coordinator.name): open the chat", "\(coordinator.name): Chat öffnen"))
+                .accessibilityLabel(coordinator.name)
+                .transition(.scale(scale: 0.6).combined(with: .opacity))
+                Spacer(minLength: 0)
+            }
             UsageGauge().tourAnchor(.usage)
             RailButton(label: t("Help and feedback", "Hilfe und Feedback"), active: showHelp, action: { showHelp = true }) {
                 Image(systemName: "questionmark.bubble")
@@ -136,39 +155,12 @@ struct AgentStrip: View {
     let project: URL
     @Binding var selection: Selection?
     @Binding var showProcesses: Bool
-    /// Folded by the user: only the coordinator stays, in the middle; a click opens its chat and unfolds the list.
-    var expand: (() -> Void)? = nil
     @EnvironmentObject private var agents: AgentStore
     @Environment(\.mochiHero) private var hero
-    @State private var hovered = false
 
     private var members: [Agent] { agents.agents(in: project) }
 
-    var body: some View {
-        if let expand, let coordinator = members.first(where: \.isCoordinator) {
-            VStack {
-                Spacer(minLength: 0)
-                Button {
-                    selection = .agent(coordinator.id); showProcesses = false
-                    expand()
-                } label: {
-                    MochiAvatar(key: coordinator.avatar, size: 46, working: hovered, round: true)
-                        .coordinatorHero(true, in: hero)
-                        .avatarRing(selection == .agent(coordinator.id) && !showProcesses)
-                        .scaleEffect(hovered ? 1.06 : 1)
-                        .shadow(color: Desk.accent.opacity(hovered ? 0.35 : 0), radius: 12)
-                }
-                .buttonStyle(.press)
-                .onHover { inside in withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { hovered = inside } }
-                .help(t("\(coordinator.name): open the chat and the list", "\(coordinator.name): Chat und Liste öffnen"))
-                .accessibilityLabel(coordinator.name)
-                Spacer(minLength: 0)
-            }
-            .frame(width: Self.width).frame(maxHeight: .infinity).background(Desk.canvas)
-        } else {
-            all
-        }
-    }
+    var body: some View { all }
 
     /// Every Mochi of the squad, centred between top and bottom (on windows too narrow for the list).
     private var all: some View {
