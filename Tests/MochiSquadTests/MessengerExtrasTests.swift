@@ -10,7 +10,7 @@ import Testing
         let home = FileManager.default.temporaryDirectory.appendingPathComponent("mochi-msgx-" + UUID().uuidString)
         let shop = home.appendingPathComponent("Shop", isDirectory: true)
         try FileManager.default.createDirectory(at: shop, withIntermediateDirectories: true)
-        let settings = SettingsStore(file: home.appendingPathComponent("settings.json"), system: .de)
+        let settings = SettingsStore(file: home.appendingPathComponent("settings.json"), system: .en)
         settings.value.onboarded = true
         _ = settings.addProject(shop)
         settings.messengers.project = shop.path

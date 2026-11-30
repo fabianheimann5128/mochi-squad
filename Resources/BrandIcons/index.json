@@ -1,5 +1,5 @@
 {
- "source": "Simple Icons 16.39.0 (CC0-1.0; individual icons as noted)",
+ "source": "Simple Icons 16.39.0 (CC0-1.0)",
  "icons": [
   {
    "slug": "anthropic",
@@ -445,13 +445,6 @@
    "license": "CC0-1.0"
   },
   {
-   "slug": "javascript",
-   "title": "JavaScript",
-   "hex": "F7DF1E",
-   "aka": [],
-   "license": "MIT"
-  },
-  {
    "slug": "react",
    "title": "React",
    "hex": "61DAFB",
@@ -865,25 +858,11 @@
    "license": "CC0-1.0"
   },
   {
-   "slug": "deno",
-   "title": "Deno",
-   "hex": "000000",
-   "aka": [],
-   "license": "MIT"
-  },
-  {
    "slug": "cursor",
    "title": "Cursor",
    "hex": "000000",
    "aka": [],
    "license": "CC0-1.0"
-  },
-  {
-   "slug": "githubcopilot",
-   "title": "GitHub Copilot",
-   "hex": "000000",
-   "aka": [],
-   "license": "MIT"
   },
   {
    "slug": "obsstudio",
