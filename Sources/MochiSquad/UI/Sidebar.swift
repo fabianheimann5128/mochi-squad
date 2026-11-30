@@ -210,7 +210,7 @@ struct AgentStrip: View {
 
 /// Round button of the icon rail.
 /// A small menu beside the rail: each entry with its icon, a title and one line saying what it is for.
-private struct RailMenu: View {
+struct RailMenu: View {
     struct Item: Identifiable {
         let symbol: String
         let title: String
@@ -230,7 +230,7 @@ private struct RailMenu: View {
                             .frame(width: 32, height: 32).background(Desk.accent.opacity(0.13), in: Circle())
                         VStack(alignment: .leading, spacing: 1) {
                             Text(item.title).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Desk.text)
-                            Text(item.text).font(.system(size: 12)).foregroundStyle(Desk.faint)
+                            Text(item.text).font(.system(size: 12)).foregroundStyle(Desk.faint).fixedSize(horizontal: false, vertical: true)
                         }
                         Spacer(minLength: 0)
                     }

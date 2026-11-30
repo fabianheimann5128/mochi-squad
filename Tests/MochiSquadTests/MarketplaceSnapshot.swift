@@ -78,6 +78,23 @@ import Testing
         if let change = wmanager.settingProposals.first {
             save(SettingCard(proposal: change).environmentObject(wmanager).padding(24).background(Desk.canvas), "14-setting-card", CGSize(width: 620, height: 240))
         }
+        let tools = RailMenu(items: [
+            .init(symbol: "puzzlepiece.extension", title: "Verbundene Dienste", text: "Kalender, E-Mail und mehr, was deine Agenten nutzen dürfen") {},
+            .init(symbol: "graduationcap", title: "Skills", text: "Was deine Agenten können") {},
+            .init(symbol: "brain", title: "Mochi Memory", text: "Was deine Agenten sich über dich merken") {},
+            .init(symbol: "eye", title: "Beobachter", text: "Worauf Mochi für dich aufpasst") {}])
+        let help = RailMenu(items: [
+            .init(symbol: "sparkles", title: "Was ist neu?", text: "Die neuesten Änderungen in Mochi Squad") {},
+            .init(symbol: "book.closed", title: "Begriffe kurz erklärt", text: "Squad, Koordinator, Freigabe … je in einem Satz") {},
+            .init(symbol: "figure.walk", title: "Tour noch einmal zeigen", text: "Ein kurzer Rundgang durchs Fenster") {},
+            .init(symbol: "lightbulb", title: "Funktion vorschlagen", text: "Jede Idee wird gelesen") {},
+            .init(symbol: "ladybug", title: "Fehler melden", text: "Öffnet ein kurzes Formular auf GitHub") {}])
+        save(HStack(alignment: .top, spacing: 20) { tools.background(Desk.dialog, in: RoundedRectangle(cornerRadius: 12)); help.background(Desk.dialog, in: RoundedRectangle(cornerRadius: 12)) }
+                .padding(20).background(Desk.canvas), "15-menus", CGSize(width: 720, height: 330))
+        save(IconRail(project: home, selection: .constant(.agent(lead.id)), showProcesses: .constant(false), newAgent: {}, openSettings: {},
+                      openConnectors: {}, openSkills: {}, openMemory: {}, openMarketplace: {}, folded: {})
+                .environmentObject(settings).environmentObject(wagents).environmentObject(wmanager).environmentObject(nav)
+                .environmentObject(LimitStore()), "16-rail-folded", CGSize(width: 76, height: 760))
         var mail = Routine(agent: lead)
         mail.active = false
         mail.watch = Routine.Watch(condition: "Ein Kunde schreibt eine Mail an info@", minutes: 30)
