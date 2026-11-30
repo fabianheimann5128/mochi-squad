@@ -52,7 +52,8 @@ import Testing
         #expect(!phone.direct)
         _ = try await phone.send(.hello(device: "Test iPhone", app: "1.0"))
         try await wait { mac.state == .paired(device: "Test iPhone", direct: true) }
-        try await wait { frames.contains(.welcome(mac: PhoneLink.macName, owner: settings.value.owner, inbox: true)) }
+        // The welcome says whether this Mac reads iCloud: a phone away from home learns it cannot be reached there.
+        try await wait { frames.contains(.welcome(mac: PhoneLink.macName, owner: settings.value.owner, inbox: true, cloud: false)) }
         try await wait { phone.direct }
         try await wait { frames.contains { if case .history(let lines) = $0 { return lines.first?.text == "Hallo, ich bin Mochi." }; return false } }
 

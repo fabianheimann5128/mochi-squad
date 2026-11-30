@@ -145,7 +145,7 @@ typealias PhoneLine = MochiLink.ChatLine
             refreshState(direct: link?.direct ?? false)
             // A phone that binds its messages to a squad says so; from then on one without a squad is not passed on.
             if binds == true { phoneBinds = true }
-            send(.welcome(mac: Self.macName, owner: settings.value.owner, inbox: true))
+            send(.welcome(mac: Self.macName, owner: settings.value.owner, inbox: true, cloud: useCloud))
             sendState()
             // Receipts that may have got lost on the way (finding I09): the latest state of the phone's recent messages.
             for entry in inbox.recent(pairing: pairingID) { acknowledge(entry.id, entry.state) }
