@@ -508,6 +508,10 @@ struct MicControl: View {
     @Binding var draft: String
     /// The squad whose names the recogniser should expect.
     var project: String? = nil
+    /// Conversation (while the whiteboard is open): the microphone stays on and every sentence goes out by itself
+    /// after a pause in speech.
+    var conversation = false
+    var send: (() -> Void)? = nil
     @StateObject private var speech = SpeechInput()
     @EnvironmentObject private var agents: AgentStore
     @EnvironmentObject private var settings: SettingsStore
@@ -516,6 +520,10 @@ struct MicControl: View {
         HStack(spacing: 8) {
             if let note = speech.note {
                 Text(note).font(.system(size: 12)).foregroundStyle(Desk.dim).lineLimit(1).transition(.opacity)
+            } else if conversation, speech.listening {
+                Label(t("Conversation: sends after each pause", "Gespräch: sendet nach jeder Pause"), systemImage: "bubble.left.and.bubble.right")
+                    .font(.system(size: 11.5, weight: .medium)).foregroundStyle(Desk.accent).lineLimit(1)
+                    .transition(.opacity.combined(with: .move(edge: .trailing)))
             }
             if speech.listening {
                 Waveform(levels: speech.levels).frame(width: CGFloat(SpeechInput.bars) * 4 - 2, height: 24)
@@ -532,18 +540,45 @@ struct MicControl: View {
                     .frame(width: 32, height: 32).background(speech.listening ? Desk.accent : Desk.card, in: Circle())
                     .overlay { Circle().strokeBorder(speech.listening ? Color.clear : Desk.edge) }.contentShape(Circle())
             }
-            .buttonStyle(.press).help(speech.listening ? t("Stop recording", "Aufnahme beenden") : t("Dictate a message", "Nachricht einsprechen"))
+            .buttonStyle(.press).help(speech.listening ? t("Stop recording", "Aufnahme beenden")
+                                      : conversation ? t("Talk: each sentence goes out after a pause, the microphone stays on", "Sprechen: jeder Satz geht nach einer Pause raus, das Mikrofon bleibt an")
+                                      : t("Dictate a message", "Nachricht einsprechen"))
             .accessibilityLabel(speech.listening ? t("Stop recording", "Aufnahme beenden") : t("Dictate a message", "Nachricht einsprechen"))
         }
         .animation(.spring(response: 0.3, dampingFraction: 0.8), value: speech.listening)
         .popover(isPresented: Binding(get: { speech.issue != nil }, set: { if !$0 { speech.issue = nil } }), arrowEdge: .top) {
             Text(speech.issue ?? "").font(.system(size: 13)).frame(width: 280).padding(14)
         }
-        // When the field is emptied (sent), the recording ends; otherwise the text would come right back.
-        .onChange(of: draft) { _, text in if text.isEmpty { speech.stop() } }
+        // When the field is emptied (sent), the recording ends; otherwise the text would come right back. In a
+        // conversation it goes on: the recogniser starts afresh from the empty field.
+        .onChange(of: draft) { _, text in if text.isEmpty && !conversation { speech.stop() } }
+        // Conversation: once the words have stood still for a moment and it is quiet, the sentence goes out.
+        .task(id: draft) {
+            guard conversation, send != nil else { return }
+            try? await Task.sleep(for: .seconds(ConversationPause.settle))
+            while !Task.isCancelled {
+                guard speech.listening, conversation else { return }
+                if ConversationPause.ready(draft, levels: speech.levels) { send?(); return }
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+        }
         .onDisappear { speech.stop() }
         // The microphone never stays open when the app is hidden or goes to the background.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in speech.stop() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didHideNotification)) { _ in speech.stop() }
+    }
+}
+
+/// When a spoken sentence is finished in a conversation: words in the field, and the last moments were quiet.
+enum ConversationPause {
+    /// How long the words must stand still.
+    static let settle: Double = 1.5
+    /// The newest bars (about half a second) under this level count as quiet.
+    static let quiet: CGFloat = 0.12
+
+    static func ready(_ draft: String, levels: [CGFloat]) -> Bool {
+        let words = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard words.count >= 2 else { return false }
+        return levels.suffix(8).allSatisfy { $0 < quiet }
     }
 }

@@ -1105,7 +1105,8 @@ private struct Composer: View {
                     TextField(t("Message \(agent.name)", "Nachricht an \(agent.name)"), text: $draft, axis: .vertical)
                         .textFieldStyle(.plain).lineLimit(1...6).font(.system(size: 15)).focused($focused).onSubmit(send)
                         .padding(.vertical, 8).frame(minHeight: 34)
-                    MicControl(draft: $draft, project: agent.project)
+                    MicControl(draft: $draft, project: agent.project,
+                               conversation: WhiteboardMode.board(nav, in: URL(fileURLWithPath: agent.project)) != nil, send: send)
                     Button(action: send) { SendGlyph() }.buttonStyle(.press)
                         .keyboardShortcut(.return, modifiers: .command).disabled(empty).accessibilityLabel(t("Send", "Senden"))
                 }

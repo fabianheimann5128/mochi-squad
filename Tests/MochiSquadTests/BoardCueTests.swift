@@ -43,4 +43,14 @@ struct BoardCueTests {
         for arrangement in BoardDoc.Arrangement.allCases { #expect(text.contains("`\(arrangement.rawValue)`"), "\(arrangement)") }
         for shape in BoardDoc.Shape.allCases { #expect(text.contains("`\(shape.rawValue)`"), "\(shape)") }
     }
+
+    @Test func aSentenceGoesOutOnlyAfterAQuietMoment() {
+        let quiet = [CGFloat](repeating: 0.02, count: 24)
+        var talking = quiet
+        talking[23] = 0.6
+        #expect(ConversationPause.ready("Wer ist unsere Zielgruppe?", levels: quiet))
+        #expect(!ConversationPause.ready("Wer ist unsere Zielgruppe?", levels: talking))
+        #expect(!ConversationPause.ready("  ", levels: quiet))
+        #expect(!ConversationPause.ready("", levels: quiet))
+    }
 }
