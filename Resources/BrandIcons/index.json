@@ -1,0 +1,1057 @@
+{
+ "source": "Simple Icons 16.39.0 (CC0-1.0; individual icons as noted)",
+ "icons": [
+  {
+   "slug": "anthropic",
+   "title": "Anthropic",
+   "hex": "191919",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "claude",
+   "title": "Claude",
+   "hex": "D97757",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "cloudflare",
+   "title": "Cloudflare",
+   "hex": "F38020",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "hostinger",
+   "title": "Hostinger",
+   "hex": "673DE6",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "github",
+   "title": "GitHub",
+   "hex": "181717",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "gitlab",
+   "title": "GitLab",
+   "hex": "FC6D26",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "googlecalendar",
+   "title": "Google Calendar",
+   "hex": "4285F4",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "googledrive",
+   "title": "Google Drive",
+   "hex": "4285F4",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "googledocs",
+   "title": "Google Docs",
+   "hex": "4285F4",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "googlesheets",
+   "title": "Google Sheets",
+   "hex": "34A853",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "googleslides",
+   "title": "Google Slides",
+   "hex": "FBBC04",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "gmail",
+   "title": "Gmail",
+   "hex": "EA4335",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "googleanalytics",
+   "title": "Google Analytics",
+   "hex": "E37400",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "googleads",
+   "title": "Google Ads",
+   "hex": "4285F4",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "googlesearchconsole",
+   "title": "Google Search Console",
+   "hex": "458CF5",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "googlemaps",
+   "title": "Google Maps",
+   "hex": "4285F4",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "googlechrome",
+   "title": "Google Chrome",
+   "hex": "4285F4",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "googlegemini",
+   "title": "Google Gemini",
+   "hex": "8E75B2",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "googleplay",
+   "title": "Google Play",
+   "hex": "414141",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "google",
+   "title": "Google",
+   "hex": "4285F4",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "notion",
+   "title": "Notion",
+   "hex": "000000",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "figma",
+   "title": "Figma",
+   "hex": "F24E1E",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "stripe",
+   "title": "Stripe",
+   "hex": "635BFF",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "supabase",
+   "title": "Supabase",
+   "hex": "3FCF8E",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "vercel",
+   "title": "Vercel",
+   "hex": "000000",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "netlify",
+   "title": "Netlify",
+   "hex": "000000",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "firebase",
+   "title": "Firebase",
+   "hex": "DD2C00",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "shopify",
+   "title": "Shopify",
+   "hex": "7AB55C",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "woocommerce",
+   "title": "WooCommerce",
+   "hex": "96588A",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "wordpress",
+   "title": "WordPress",
+   "hex": "21759B",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "youtube",
+   "title": "YouTube",
+   "hex": "FF0000",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "instagram",
+   "title": "Instagram",
+   "hex": "FF0069",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "tiktok",
+   "title": "TikTok",
+   "hex": "000000",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "x",
+   "title": "X",
+   "hex": "000000",
+   "aka": [
+    "Twitter"
+   ],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "facebook",
+   "title": "Facebook",
+   "hex": "0866FF",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "telegram",
+   "title": "Telegram",
+   "hex": "26A5E4",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "whatsapp",
+   "title": "WhatsApp",
+   "hex": "25D366",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "discord",
+   "title": "Discord",
+   "hex": "5865F2",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "spotify",
+   "title": "Spotify",
+   "hex": "1ED760",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "zoom",
+   "title": "Zoom",
+   "hex": "0B5CFF",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "dropbox",
+   "title": "Dropbox",
+   "hex": "0061FF",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "trello",
+   "title": "Trello",
+   "hex": "0052CC",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "asana",
+   "title": "Asana",
+   "hex": "F06A6A",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "linear",
+   "title": "Linear",
+   "hex": "5E6AD2",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "jira",
+   "title": "Jira",
+   "hex": "0052CC",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "atlassian",
+   "title": "Atlassian",
+   "hex": "0052CC",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "airtable",
+   "title": "Airtable",
+   "hex": "18BFFF",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "hubspot",
+   "title": "HubSpot",
+   "hex": "FF7A59",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "obsidian",
+   "title": "Obsidian",
+   "hex": "7C3AED",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "apple",
+   "title": "Apple",
+   "hex": "000000",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "icloud",
+   "title": "iCloud",
+   "hex": "3693F3",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "applemusic",
+   "title": "Apple Music",
+   "hex": "FA243C",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "xcode",
+   "title": "Xcode",
+   "hex": "147EFB",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "appstore",
+   "title": "App Store",
+   "hex": "0D96F6",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "docker",
+   "title": "Docker",
+   "hex": "6172FF",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "postgresql",
+   "title": "PostgreSQL",
+   "hex": "4169E1",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "mongodb",
+   "title": "MongoDB",
+   "hex": "47A248",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "mysql",
+   "title": "MySQL",
+   "hex": "4479A1",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "redis",
+   "title": "Redis",
+   "hex": "FF4438",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "sqlite",
+   "title": "SQLite",
+   "hex": "003B57",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "python",
+   "title": "Python",
+   "hex": "3776AB",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "nodedotjs",
+   "title": "Node.js",
+   "hex": "5FA04E",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "typescript",
+   "title": "TypeScript",
+   "hex": "3178C6",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "javascript",
+   "title": "JavaScript",
+   "hex": "F7DF1E",
+   "aka": [],
+   "license": "MIT"
+  },
+  {
+   "slug": "react",
+   "title": "React",
+   "hex": "61DAFB",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "nextdotjs",
+   "title": "Next.js",
+   "hex": "000000",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "astro",
+   "title": "Astro",
+   "hex": "BC52EE",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "svelte",
+   "title": "Svelte",
+   "hex": "FF3E00",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "tailwindcss",
+   "title": "Tailwind CSS",
+   "hex": "06B6D4",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "threedotjs",
+   "title": "Three.js",
+   "hex": "000000",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "swift",
+   "title": "Swift",
+   "hex": "F05138",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "ffmpeg",
+   "title": "FFmpeg",
+   "hex": "007808",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "blender",
+   "title": "Blender",
+   "hex": "E87D0D",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "todoist",
+   "title": "Todoist",
+   "hex": "E44332",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "zapier",
+   "title": "Zapier",
+   "hex": "FF4F00",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "n8n",
+   "title": "n8n",
+   "hex": "FF91AC",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "make",
+   "title": "Make",
+   "hex": "6D00CC",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "miro",
+   "title": "Miro",
+   "hex": "050038",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "calendly",
+   "title": "Calendly",
+   "hex": "006BFF",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "mailchimp",
+   "title": "MailChimp",
+   "hex": "FFE01B",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "paypal",
+   "title": "PayPal",
+   "hex": "002991",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "webflow",
+   "title": "Webflow",
+   "hex": "146EF5",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "framer",
+   "title": "Framer",
+   "hex": "0055FF",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "sentry",
+   "title": "Sentry",
+   "hex": "362D59",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "posthog",
+   "title": "PostHog",
+   "hex": "000000",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "safari",
+   "title": "Safari",
+   "hex": "006CFF",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "elevenlabs",
+   "title": "ElevenLabs",
+   "hex": "000000",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "perplexity",
+   "title": "Perplexity",
+   "hex": "1FB8CD",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "huggingface",
+   "title": "Hugging Face",
+   "hex": "FFD21E",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "replit",
+   "title": "Replit",
+   "hex": "F26207",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "raycast",
+   "title": "Raycast",
+   "hex": "FF6363",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "evernote",
+   "title": "Evernote",
+   "hex": "00A82D",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "brave",
+   "title": "Brave",
+   "hex": "FB542B",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "pinterest",
+   "title": "Pinterest",
+   "hex": "BD081C",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "reddit",
+   "title": "Reddit",
+   "hex": "FF4500",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "twitch",
+   "title": "Twitch",
+   "hex": "9146FF",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "vimeo",
+   "title": "Vimeo",
+   "hex": "1AB7EA",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "unsplash",
+   "title": "Unsplash",
+   "hex": "000000",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "pexels",
+   "title": "Pexels",
+   "hex": "05A081",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "envato",
+   "title": "Envato",
+   "hex": "87E64B",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "kubernetes",
+   "title": "Kubernetes",
+   "hex": "326CE5",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "ebay",
+   "title": "eBay",
+   "hex": "E53238",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "etsy",
+   "title": "Etsy",
+   "hex": "F16521",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "wix",
+   "title": "Wix",
+   "hex": "0C6EFC",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "squarespace",
+   "title": "Squarespace",
+   "hex": "000000",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "ghost",
+   "title": "Ghost",
+   "hex": "15171A",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "medium",
+   "title": "Medium",
+   "hex": "000000",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "substack",
+   "title": "Substack",
+   "hex": "FF6719",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "buymeacoffee",
+   "title": "Buy Me A Coffee",
+   "hex": "FFDD00",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "patreon",
+   "title": "Patreon",
+   "hex": "000000",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "gumroad",
+   "title": "Gumroad",
+   "hex": "FF90E8",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "lemonsqueezy",
+   "title": "Lemon Squeezy",
+   "hex": "FFC233",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "resend",
+   "title": "Resend",
+   "hex": "000000",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "intercom",
+   "title": "Intercom",
+   "hex": "6AFDEF",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "zendesk",
+   "title": "Zendesk",
+   "hex": "03363D",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "clickup",
+   "title": "ClickUp",
+   "hex": "7B68EE",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "basecamp",
+   "title": "Basecamp",
+   "hex": "1D2D35",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "dribbble",
+   "title": "Dribbble",
+   "hex": "EA4C89",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "behance",
+   "title": "Behance",
+   "hex": "1769FF",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "stackoverflow",
+   "title": "Stack Overflow",
+   "hex": "F58025",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "npm",
+   "title": "npm",
+   "hex": "CB3837",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "homebrew",
+   "title": "Homebrew",
+   "hex": "FBB040",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "bun",
+   "title": "Bun",
+   "hex": "000000",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "deno",
+   "title": "Deno",
+   "hex": "000000",
+   "aka": [],
+   "license": "MIT"
+  },
+  {
+   "slug": "cursor",
+   "title": "Cursor",
+   "hex": "000000",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "githubcopilot",
+   "title": "GitHub Copilot",
+   "hex": "000000",
+   "aka": [],
+   "license": "MIT"
+  },
+  {
+   "slug": "obsstudio",
+   "title": "OBS Studio",
+   "hex": "302E31",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "davinciresolve",
+   "title": "DaVinci Resolve",
+   "hex": "233A51",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "loom",
+   "title": "Loom",
+   "hex": "625DF5",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "proton",
+   "title": "Proton",
+   "hex": "6D4AFF",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "protonmail",
+   "title": "Proton Mail",
+   "hex": "6D4AFF",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "1password",
+   "title": "1Password",
+   "hex": "145FE4",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "bitwarden",
+   "title": "Bitwarden",
+   "hex": "175DDC",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "tailscale",
+   "title": "Tailscale",
+   "hex": "242424",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "ollama",
+   "title": "Ollama",
+   "hex": "000000",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "langchain",
+   "title": "LangChain",
+   "hex": "7FC8FF",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "mistralai",
+   "title": "Mistral AI",
+   "hex": "FA520F",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "deepl",
+   "title": "DeepL",
+   "hex": "0F2B46",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "grammarly",
+   "title": "Grammarly",
+   "hex": "027E6F",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "markdown",
+   "title": "Markdown",
+   "hex": "000000",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "latex",
+   "title": "LaTeX",
+   "hex": "008080",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "jupyter",
+   "title": "Jupyter",
+   "hex": "F37626",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "pandas",
+   "title": "pandas",
+   "hex": "150458",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "html5",
+   "title": "HTML5",
+   "hex": "E34F26",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "css",
+   "title": "CSS",
+   "hex": "663399",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "puppeteer",
+   "title": "Puppeteer",
+   "hex": "40B5A4",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "airbnb",
+   "title": "Airbnb",
+   "hex": "FF5A5F",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "uber",
+   "title": "Uber",
+   "hex": "000000",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "strava",
+   "title": "Strava",
+   "hex": "FC4C02",
+   "aka": [],
+   "license": "CC0-1.0"
+  },
+  {
+   "slug": "duolingo",
+   "title": "Duolingo",
+   "hex": "58CC02",
+   "aka": [],
+   "license": "CC0-1.0"
+  }
+ ]
+}

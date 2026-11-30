@@ -206,8 +206,12 @@ struct ConnectorsView: View {
                     ForEach(rows, id: \.name) { row in
                         let shown = Self.display(row.name)
                         HStack(spacing: 12) {
-                            Text(String(shown.name.prefix(1)).uppercased()).font(.system(size: 14, weight: .semibold)).foregroundStyle(Desk.text)
-                                .frame(width: 32, height: 32).background(Desk.selected, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                            if let brand = BrandIcons.match(shown.name) {
+                                BrandBadge(icon: brand)
+                            } else {
+                                Text(String(shown.name.prefix(1)).uppercased()).font(.system(size: 14, weight: .semibold)).foregroundStyle(Desk.text)
+                                    .frame(width: 32, height: 32).background(Desk.selected, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                            }
                             VStack(alignment: .leading, spacing: 2) {
                                 // Two lines and the whole name on hover: long names with different ends stay apart.
                                 Text(shown.name).font(.system(size: 13.5, weight: .medium)).lineLimit(2).truncationMode(.middle)

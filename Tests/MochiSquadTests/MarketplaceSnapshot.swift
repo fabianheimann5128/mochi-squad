@@ -76,6 +76,21 @@ import Testing
         mail.watch = Routine.Watch(condition: "Ein Kunde schreibt eine Mail an info@", minutes: 30)
         wroutines.save(mail, agent: lead)
         save(WatchersView().environmentObject(wroutines).environmentObject(wagents).dialogStyle(), "12-watchers", CGSize(width: 600, height: 520))
+        BrandIcons.folder = catalog.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Resources/BrandIcons", isDirectory: true)
+        let names = [("cloudflare-email-service", ""), ("cf-cli", "Cloudflare's official cf CLI"), ("hostinger-api", ""), ("github", ""),
+                     ("gmail", ""), ("Google Calendar", ""), ("notion", ""), ("supabase", ""), ("stripe", ""), ("youtube", ""),
+                     ("hyperframes", "Make videos with HTML"), ("apple-design", "")]
+        save(VStack(alignment: .leading, spacing: 8) {
+            ForEach(names, id: \.0) { name, text in
+                HStack(spacing: 12) {
+                    if let brand = BrandIcons.match(name, description: text) { BrandBadge(icon: brand) }
+                    else { Image(systemName: "graduationcap.fill").font(.system(size: 13)).foregroundStyle(Desk.success).frame(width: 32, height: 32).background(Desk.success.opacity(0.15), in: RoundedRectangle(cornerRadius: 9)) }
+                    Text(name).font(.system(size: 14, weight: .semibold)).foregroundStyle(Desk.text)
+                    Spacer()
+                }.padding(.horizontal, 12).frame(height: 48).background(Desk.card.opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
+            }
+        }.padding(20).background(Desk.dialog), "13-logos", CGSize(width: 420, height: 700))
         let memory = MemoryStore(folder: memoryFolder)
         save(MemoryView(previewVault: URL(fileURLWithPath: "/tmp/Notizen")).environmentObject(memory).background(Desk.dialog),
              "7-memory", CGSize(width: 820, height: 760))

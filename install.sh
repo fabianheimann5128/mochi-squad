@@ -40,6 +40,7 @@ install -m 755 "$binary" "$new/Contents/MacOS/MochiSquad"
 cp Resources/Info.plist "$new/Contents/Info.plist"
 cp Resources/AppIcon.icns "$resources/"
 cp marketplace/catalog.json "$resources/catalog.json"
+cp -R Resources/BrandIcons "$resources/"
 # Language folders: macOS shows its standard menus and permission dialogs in English or German.
 cp -R Resources/en.lproj Resources/de.lproj "$resources/"
 cp scripts/*.py scripts/wake.sh "$resources/"
