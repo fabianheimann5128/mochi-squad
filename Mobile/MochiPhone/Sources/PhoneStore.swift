@@ -29,6 +29,13 @@ import UIKit
     /// True while the phone talks to the Mac directly in the same Wi-Fi.
     @Published private(set) var direct = false
     @Published private(set) var cloudAvailable = false
+    /// What is wrong with iCloud on this iPhone right now (signed out, storage full), nil if nothing is known to be.
+    @Published private(set) var cloudProblem: CloudProblem?
+    /// The Mac said in its welcome whether it reads iCloud: false for a Mac app without iCloud (built from source, or a
+    /// download up to 0.3.2), which the phone then reaches only in the same Wi-Fi. Nil: not known yet.
+    @Published private(set) var macCloud: Bool?
+    /// When this pairing was opened: a Mac that has not answered a while later may show another code by now.
+    @Published private(set) var openedAt: Date?
     /// When the Mac was heard from last: the time it wrote its latest frame.
     @Published private(set) var heard: Date?
     /// Answers sent to the Mac whose question it has not closed yet, and when they were sent.
@@ -38,6 +45,16 @@ import UIKit
     /// A look around without a Mac (for people who just installed the app, and for App Review).
     @Published private(set) var demo = false
     #if DEBUG
+    /// Measurements for the speed test (`-MochiBench`), shown to the UI test in "bench-state".
+    struct Bench { var restore: TimeInterval = 0; var ready: TimeInterval = 0; var root: TimeInterval?; var render: TimeInterval?; var burst: TimeInterval?; var saved: Int?; var drawn: Int?; var on = false }
+    @Published private(set) var bench = Bench()
+    /// When the app's process started its Swift code (close to the cold start).
+    static let started = Date()
+    /// Points on the way to the first chat, for the speed test.
+    nonisolated(unsafe) static var marks = [String]()
+    nonisolated static func mark(_ name: String) {
+        marks.append(name + "=" + String(format: "%.0f", Date().timeIntervalSince(MainActor.assumeIsolated { started }) * 1000))
+    }
     /// UI tests only (`-MochiFixture`): a made-up Mac in memory; what would go to it is noted here instead.
     @Published private(set) var fixtureSent = [String]()
     private(set) var fixture = false
@@ -57,22 +74,70 @@ import UIKit
     private var announced = Set(UserDefaults.standard.stringArray(forKey: "announcedApprovals") ?? [])
     private var delivering = Set<UUID>()
     private var link: LinkChannel?
+    /// In front and in use. A launch in the background (a silent push from iCloud) starts inactive, so its news shows
+    /// as notifications.
     private var active = true
+    /// Looks in iCloud every few seconds while the app is in front and no direct connection is up.
+    private var poller: Task<Void, Never>?
+    static let pollEvery: TimeInterval = 4
+    /// The last hello that went through iCloud: the Mac answers it with its whole state, so not on every return to the app.
+    private var cloudHello: Date?
+    static let cloudHelloEvery: TimeInterval = 5 * 60
+    /// The conversation is written in the background, the latest state wins.
+    private let writer = ConversationWriter()
     private static let secretKey = "pairing"
     private static let tokenKey = "cloudChangeToken"
 
     init() {
+        #if DEBUG
+        Self.mark("init")
+        let restoring = Date()
+        if ProcessInfo.processInfo.arguments.contains("-MochiBench") { Self.writeBenchConversation(to: Self.file) }
+        #endif
         restore()
+        #if DEBUG
+        bench.restore = Date().timeIntervalSince(restoring)
+        Self.mark("restored")
+        #endif
         // The widget keeps what it showed (the questions waiting, the last contact) until the Mac reports anew.
         Glance.shared.restore()
+        #if DEBUG
+        Self.mark("glanceRestored")
+        #endif
         Glance.shared.update(team: team, approvals: nil)
+        #if DEBUG
+        Self.mark("glanceUpdated")
+        #endif
         // The widget learns the last real contact, not the app's start.
         if let heard { Glance.shared.contact(at: heard) }
+        #if DEBUG
+        Self.mark("contact")
+        #endif
+        #if os(iOS)
+        active = UIApplication.shared.applicationState != .background
+        let center = NotificationCenter.default
+        center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { PhoneStore.shared.wake() }
+        }
+        center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { PhoneStore.shared.sleep() }
+        }
+        #endif
         // For the App Store screenshots and the UI tests: `-MochiDemo` opens the demo, even on a paired phone,
         // so a test can never tap a real approval.
         if ProcessInfo.processInfo.arguments.contains("-MochiDemo") { startDemo() }
         else if startFixtureIfAsked() {}
-        else if let pairing = Self.loadPairing() { open(pairing) }
+        else if benchIfAsked() {}
+        else if let pairing = Self.loadPairing() {
+            open(pairing)
+            // Already in front (the store was made late): start now; otherwise becoming active does it.
+            #if os(iOS)
+            if UIApplication.shared.applicationState == .active { wake() }
+            #endif
+        }
+        #if DEBUG
+        bench.ready = Date().timeIntervalSince(Self.started)
+        #endif
     }
 
     var paired: Bool { pairing != nil }
@@ -110,19 +175,35 @@ import UIKit
         if pairing.mac != self.pairing?.mac { resetForNewMac(); persist() }
         macName = pairing.name
         open(pairing)
+        // A new pairing says hello at once, whichever way works.
+        cloudHello = nil
+        wake()
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
         return true
     }
 
+    /// Makes the link for a pairing. It starts looking for the Mac when the app is in front (`wake`); launched in the
+    /// background by a push, it only reads iCloud.
     private func open(_ pairing: Pairing) {
         self.pairing = pairing
+        openedAt = Date()
         if macName.isEmpty { macName = pairing.name }
         let link = LinkChannel(pairing: pairing, side: .phone, useCloud: CloudLink.available,
                         changeToken: UserDefaults.standard.data(forKey: Self.tokenKey))
         cloudAvailable = false
+        cloudProblem = nil
         link.onCloudAvailability = { [weak self, weak link] available in
             guard let self, let link, self.link === link else { return }
             self.cloudAvailable = available
+        }
+        link.onCloudProblem = { [weak self, weak link] problem in
+            guard let self, let link, self.link === link else { return }
+            // Only what the user can do something about is shown; a passing network problem is not.
+            switch problem {
+            case .noAccount?, .full?: self.cloudProblem = problem
+            case nil: self.cloudProblem = nil
+            default: break
+            }
         }
         link.onTokenChange = { [weak self, weak link] token in
             Task { @MainActor in
@@ -137,23 +218,42 @@ import UIKit
         link.onDirect = { [weak self, weak link] up in
             guard let self, let link, self.link === link else { return }
             // Only once the Mac proved the pairing on it: an open port alone is no "same Wi-Fi".
+            let was = self.direct
             self.direct = up
             // Proved: what waited goes out the direct way now.
             if up { Task { await self.resendUnsent() } }
+            else if was, self.active { self.directLost(link) }
         }
         link.onOpen = { [weak self, weak link] in
             guard let self, let link, self.link === link else { return }
             // Every new connection begins with hello: the Mac answers with the conversation and the team, which proves it.
-            Task { await self.introduce() }
+            Task { await self.introduce(force: true) }
         }
         self.link = link
-        link.start()
-        Task { await introduce() }
     }
 
-    /// Says hello and asks for the latest state, the direct way or through iCloud.
-    private func introduce() async {
+    /// The direct connection broke while the app is in use (the phone left the Wi-Fi, the Mac went to sleep). What
+    /// the Mac wrote into it at the end may be lost: once the Mac has noticed too (a few seconds), a hello through
+    /// iCloud brings the conversation and the team again.
+    private func directLost(_ lost: LinkChannel) {
+        Task {
+            try? await Task.sleep(for: .seconds(12))
+            guard self.link === lost, self.active, !self.direct else { return }
+            await self.introduce(force: true)
+        }
+    }
+
+    /// Says hello and asks for the latest state, the direct way or through iCloud. Through iCloud only now and then
+    /// (`force` aside): the Mac answers every hello with its whole state, and what it sent meanwhile is in iCloud anyway.
+    private func introduce(force: Bool = false, now: Date = Date()) async {
         guard let link else { return }
+        let throughCloud = !link.linked
+        if throughCloud, !force, let last = cloudHello, now.timeIntervalSince(last) < Self.cloudHelloEvery,
+           heard.map({ now.timeIntervalSince($0) < Self.cloudHelloEvery }) == true {
+            await resendUnsent()
+            return
+        }
+        if throughCloud { cloudHello = now }
         let device = UIDeviceName.current
         // This phone binds every message to the squad it shows (and sends none before it knows one).
         _ = try? await link.send(.hello(device: device, app: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0",
@@ -178,6 +278,8 @@ import UIKit
     private func forget() {
         link?.stop()
         link = nil
+        poller?.cancel(); poller = nil
+        openedAt = nil
         Self.deletePairing()
         UserDefaults.standard.removeObject(forKey: Self.tokenKey)
         pairing = nil
@@ -189,7 +291,7 @@ import UIKit
     /// their way, the contact time, the notifications shown and the widget's state (finding I12).
     private func resetForNewMac() {
         lines = []; team = nil; approvals = []; outbox = Outbox(); answering = [:]; direct = false; heard = nil; savedHeard = nil
-        macName = ""; owner = ""; macInbox = false; freshness = Freshness(); approvalsKnown = false; delivering = []
+        macName = ""; owner = ""; macInbox = false; macCloud = nil; cloudHello = nil; freshness = Freshness(); approvalsKnown = false; delivering = []
         let center = UNUserNotificationCenter.current()
         center.removeDeliveredNotifications(withIdentifiers: announced.map { "approval-" + $0 })
         center.removePendingNotificationRequests(withIdentifiers: announced.map { "approval-" + $0 })
@@ -208,15 +310,38 @@ import UIKit
         link.start()
         Task {
             await link.fetch()
+            // A direct connection that opens says hello on its own (onOpen); give it a moment before iCloud is used.
+            try? await Task.sleep(for: .seconds(1.5))
+            guard self.link === link, self.active, !link.linked else { return }
             await introduce()
+        }
+        startPolling()
+    }
+
+    /// While the app is in front without a direct connection, iCloud is read every few seconds: a silent push is
+    /// not guaranteed (iOS may hold it back), and the chat should not wait for one.
+    private func startPolling() {
+        poller?.cancel()
+        poller = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(Self.pollEvery))
+                guard !Task.isCancelled, let self, self.active, let link = self.link else { continue }
+                guard !self.direct else { continue }
+                await link.fetch()
+                // What found no way before (iCloud was off or busy) goes again on its own.
+                if !self.outbox.unsent.isEmpty { await self.resendUnsent() }
+            }
         }
     }
 
     /// The app went to the background: the direct connection is closed, iCloud keeps the messages.
     func sleep() {
         active = false
+        poller?.cancel(); poller = nil
         link?.stop()
         direct = false
+        // Written before the app is suspended.
+        writer.flush()
     }
 
     /// Called on a push from iCloud.
@@ -248,13 +373,14 @@ import UIKit
         guard outbox.pending.contains(line.id), !outbox.confirmed(line.id), delivering.insert(line.id).inserted else { return }
         defer { delivering.remove(line.id) }
         #if DEBUG
-        if fixture { _ = await transmit(.chat(line)); outbox.sent(line.id, ok: true); return }
+        if fixture { let ok = await transmit(.chat(line)); outbox.sent(line.id, ok: ok); return }
         #endif
         guard let link else { outbox.sent(line.id, ok: false); persist(); return }
         let ok = (try? await link.send(.chat(line))) ?? false
         guard self.link === link, outbox.pending.contains(line.id) else { return }
-        // A receipt that came in meanwhile stays: a failed later attempt does not take it back.
-        outbox.sent(line.id, ok: ok)
+        // A receipt that came in meanwhile stays: a failed later attempt does not take it back. A Mac that does not
+        // read iCloud cannot get it away from home: "not sent" at once, and it goes again in the same Wi-Fi.
+        outbox.sent(line.id, ok: ok && reachable)
         persist()
     }
 
@@ -320,9 +446,10 @@ import UIKit
             guard lines.contains(where: { $0.id == id && $0.kind == .user }) else { break }
             outbox.receipt(id, read: read, refused: refused == true, failed: failed == true, at: frame.sent)
             persist()
-        case .welcome(let mac, let owner, let inbox):
+        case .welcome(let mac, let owner, let inbox, let cloud):
             macName = mac; self.owner = owner
             macInbox = inbox == true
+            macCloud = cloud
             persist()
         case .history(let history):
             guard freshness.accept("history", sent: frame.sent, seq: frame.seq) else { break }
@@ -415,11 +542,15 @@ import UIKit
     /// Sends one message to the Mac; false if it found no way.
     private func transmit(_ message: LinkMessage) async -> Bool {
         #if DEBUG
-        if fixture { fixtureSent.append(Self.describe(message)); return true }
+        if fixture { fixtureSent.append(Self.describe(message)); return reachable }
         #endif
         guard let link else { return false }
-        return (try? await link.send(message)) == true
+        let sent = (try? await link.send(message)) == true
+        return sent && reachable
     }
+
+    /// The Mac can be reached now: directly, or through iCloud unless it said it does not read it.
+    var reachable: Bool { direct || macCloud != false }
 
     private func notify(_ approval: Approval) {
         let content = UNMutableNotificationContent()
@@ -450,9 +581,9 @@ import UIKit
         text.count <= Approval.notificationLimit && text.split(separator: "\n", omittingEmptySubsequences: false).count <= 4
     }
 
-    static let approvalCategory = "mochi.approval"
+    nonisolated static let approvalCategory = "mochi.approval"
     /// Suggestions had quick actions of their own up to version 1.0; the category is removed on update (App.swift).
-    static let oldIdeaCategory = "mochi.idea"
+    nonisolated static let oldIdeaCategory = "mochi.idea"
 
     /// The Mac's history is the truth; lines written here that it does not have yet stay.
     private func merge(_ history: [ChatLine]) {
@@ -517,15 +648,17 @@ import UIKit
 
     // MARK: Storage
 
-    private struct Saved: Codable {
+    fileprivate struct Saved: Codable, Sendable {
         var lines: [ChatLine]; var team: TeamSnapshot?; var macName: String; var owner: String; var pending: Set<UUID>?; var unsent: Set<UUID>?
         /// Receipts and the last contact with the Mac (optional, so older saved states still read).
         var deliveredAt: [UUID: Date]?; var readAt: [UUID: Date]?; var heard: Date?
         var refused: Set<UUID>?; var macInbox: Bool?; var freshness: Freshness?
         var lost: Set<UUID>?; var attempted: [UUID: Date]?
+        /// Whether the Mac reads iCloud (its welcome); optional like the rest.
+        var macCloud: Bool?
     }
 
-    private static var file: URL {
+    fileprivate static var file: URL {
         let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return folder.appendingPathComponent("conversation.json")
@@ -545,11 +678,11 @@ import UIKit
         if box != outbox { outbox = box }
         let saved = Saved(lines: kept, team: team, macName: macName, owner: owner, pending: box.pending, unsent: box.unsent,
                           deliveredAt: box.deliveredAt, readAt: box.readAt, heard: heard,
-                          refused: box.refused, macInbox: macInbox, freshness: freshness, lost: box.lost, attempted: box.attempted)
-        if let data = try? JSONEncoder().encode(saved) {
-            try? data.write(to: Self.file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-            savedHeard = heard
-        }
+                          refused: box.refused, macInbox: macInbox, freshness: freshness, lost: box.lost, attempted: box.attempted,
+                          macCloud: macCloud)
+        // Encoded and written off the main thread; several changes in a row are written once.
+        writer.write(saved, to: Self.file)
+        savedHeard = heard
     }
 
     private func restore() {
@@ -559,7 +692,7 @@ import UIKit
                         lost: saved.lost ?? [], attempted: saved.attempted ?? [:])
         lines = saved.lines; team = saved.team; macName = saved.macName; owner = saved.owner
         heard = saved.heard; savedHeard = saved.heard
-        macInbox = saved.macInbox ?? false; freshness = saved.freshness ?? Freshness()
+        macInbox = saved.macInbox ?? false; freshness = saved.freshness ?? Freshness(); macCloud = saved.macCloud
     }
 
     // The pairing's secret lives in the keychain, on this device only.
@@ -592,6 +725,15 @@ import UIKit
 extension PhoneStore {
     /// `-MochiFixture` (debug builds only): a made-up Mac, squads and question in memory. Nothing leaves the phone, no
     /// pairing is stored in the keychain and no conversation on disk. Further steps come from the launch arguments.
+    /// `-MochiBench` (debug builds only, see the speed test below); always false in a release build.
+    fileprivate func benchIfAsked() -> Bool {
+        #if DEBUG
+        return startBenchIfAsked()
+        #else
+        return false
+        #endif
+    }
+
     fileprivate func startFixtureIfAsked() -> Bool {
         #if DEBUG
         guard ProcessInfo.processInfo.arguments.contains("-MochiFixture") else { return false }
@@ -635,6 +777,7 @@ extension PhoneStore {
     private func fixturePair(_ name: String) {
         pairing = Pairing(name: name)
         macName = name
+        openedAt = Date()
     }
 
     private func fixtureStep(_ step: String) {
@@ -651,6 +794,8 @@ extension PhoneStore {
         // Paired with another Mac that has not reported yet.
         case "newmac": resetForNewMac(); fixturePair("Other Mac")
         // That Mac answers: first its welcome (a contact before any team), then its team.
+        // The Mac's app cannot read iCloud: away from home nothing reaches it, and the phone says so at once.
+        case "nocloud": handle(Frame(from: .mac, message: .welcome(mac: "Fixture Mac", owner: "Alex", inbox: true, cloud: false)))
         case "welcome":
             handle(Frame(from: .mac, message: .welcome(mac: "Other Mac", owner: "Alex", inbox: true)))
             handle(Frame(from: .mac, message: .snapshot(team("Third", "third-squad"))))
@@ -675,6 +820,98 @@ extension PhoneStore {
     }
     #endif
 }
+
+/// Writes the conversation in the background: the main thread only hands over the state, and when several changes
+/// come in a row (a history, a burst of answers) only the latest is written.
+final class ConversationWriter: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "mochi.phone.conversation", qos: .utility)
+    private let lock = NSLock()
+    private var waiting: (any Encodable & Sendable, URL)?
+
+    func write(_ value: some Encodable & Sendable, to file: URL) {
+        let first = lock.withLock { () -> Bool in
+            defer { waiting = (value, file) }
+            return waiting == nil
+        }
+        guard first else { return }
+        queue.async { [self] in drain() }
+    }
+
+    /// Waits until everything handed over is on disk (before the app is suspended, and in tests).
+    func flush() { queue.sync { drain() } }
+
+    private func drain() {
+        guard let (value, file) = lock.withLock({ () -> (any Encodable & Sendable, URL)? in
+            defer { waiting = nil }
+            return waiting
+        }) else { return }
+        guard let data = try? JSONEncoder().encode(value) else { return }
+        try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+}
+
+#if DEBUG
+// MARK: Speed test
+
+extension PhoneStore {
+    /// `-MochiBench` (debug builds only): a paired-looking phone with a long conversation read from disk the normal
+    /// way, then a burst of 100 answers handled like frames from the Mac. Nothing leaves the phone.
+    fileprivate func startBenchIfAsked() -> Bool {
+        guard ProcessInfo.processInfo.arguments.contains("-MochiBench") else { return false }
+        bench.on = true
+        pairing = Pairing(name: "Bench Mac")
+        macName = "Bench Mac"
+        team = TeamSnapshot(project: "Shop", coordinator: "Mochi", members: [
+            .init(id: UUID(), name: "Mochi", job: "Coordinator", avatar: MochiLook.coordinator.key, working: false, coordinator: true)],
+            routines: [], squad: "bench")
+        return true
+    }
+
+    func benchRoot() { if bench.on, bench.root == nil { bench.root = Date().timeIntervalSince(Self.started) } }
+
+    /// The chat was drawn for the first time: how long since the start, then the burst.
+    func benchRendered(drawn: Int) {
+        guard bench.on, bench.render == nil else { return }
+        bench.render = Date().timeIntervalSince(Self.started)
+        bench.drawn = drawn
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(500))
+            let start = Date()
+            for index in 0..<100 {
+                handle(Frame(from: .mac, message: .chat(ChatLine(kind: .coordinator, from: "Mochi", text: Self.benchText(index)))))
+            }
+            bench.burst = Date().timeIntervalSince(start)
+            // What a restart would find: the conversation written in the background.
+            writer.flush()
+            bench.saved = (try? JSONDecoder().decode(Saved.self, from: Data(contentsOf: Self.file)))?.lines.count
+            print("MEASURE " + benchState)
+        }
+    }
+
+    var benchState: String {
+        func ms(_ value: TimeInterval?) -> String { value.map { String(format: "%.1f", $0 * 1000) } ?? "-" }
+        return Self.marks.joined(separator: " ") + " restore=\(ms(bench.restore)) ready=\(ms(bench.ready)) root=\(ms(bench.root)) render=\(ms(bench.render)) burst=\(ms(bench.burst)) lines=\(lines.count) saved=\(bench.saved.map(String.init) ?? "-") drawn=\(bench.drawn.map(String.init) ?? "-")"
+    }
+
+    static func benchText(_ index: Int) -> String {
+        "**Answer \(index)**: " + String(repeating: "Mira checked the prices against three competitors and found the shop _cheaper_ on most items. ", count: 15)
+    }
+
+    /// 300 lines of a long conversation, as an older run would have written them.
+    static func writeBenchConversation(to file: URL) {
+        var lines = [ChatLine]()
+        let start = Date().addingTimeInterval(-86_400)
+        for index in 0..<300 {
+            let time = start.addingTimeInterval(Double(index) * 60)
+            lines.append(index % 2 == 0 ? ChatLine(kind: .user, from: "Alex", text: "Question \(index): how far is it?", time: time)
+                                        : ChatLine(kind: .coordinator, from: "Mochi", text: benchText(index), time: time))
+        }
+        let saved = Saved(lines: lines, team: nil, macName: "Bench Mac", owner: "Alex", pending: [], unsent: [], deliveredAt: [:], readAt: [:],
+                          heard: Date(), refused: [], macInbox: true, freshness: nil, lost: [], attempted: [:], macCloud: true)
+        try? JSONEncoder().encode(saved).write(to: file, options: .atomic)
+    }
+}
+#endif
 
 /// The phone's name as the user sees it on the Mac ("Alex's iPhone" needs an entitlement; the model name does not).
 enum UIDeviceName {

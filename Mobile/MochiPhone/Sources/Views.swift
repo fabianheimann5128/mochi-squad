@@ -14,6 +14,10 @@ struct RootView: View {
         #if DEBUG
         // UI tests read the fixture's state here (debug builds with -MochiFixture only).
         .overlay(alignment: .topLeading) {
+            if store.bench.on {
+                Color.clear.frame(width: 1, height: 1).accessibilityElement()
+                    .accessibilityIdentifier("bench-state").accessibilityLabel(store.benchState)
+            }
             if store.fixture {
                 VStack(spacing: 0) {
                     Color.clear.frame(width: 1, height: 1).accessibilityElement()
@@ -26,6 +30,9 @@ struct RootView: View {
         #endif
         .background(Desk.canvas.ignoresSafeArea())
         .animation(.easeInOut(duration: 0.3), value: store.paired)
+        #if DEBUG
+        .onAppear { store.benchRoot() }
+        #endif
     }
 }
 
@@ -204,12 +211,42 @@ struct ConnectionLine: View {
             Text(text).font(.caption).foregroundStyle(Desk.dim)
         }
     }
-    private var color: Color { store.demo ? Desk.warning : store.direct ? Desk.success : (store.heard.map { Date().timeIntervalSince($0) < 600 } ?? false) ? Desk.accent : Desk.faint }
-    private var text: String {
+    private var color: Color {
+        if store.demo { return Desk.warning }
+        if store.direct { return Desk.success }
+        if store.macCloud == false || store.cloudProblem != nil { return Desk.warning }
+        return (store.heard.map { Date().timeIntervalSince($0) < 600 } ?? false) ? Desk.accent : Desk.faint
+    }
+    private var text: String { ConnectionLine.text(store) }
+
+    /// Where the connection stands, in a few words (also read by the settings).
+    static func text(_ store: PhoneStore) -> String {
         if store.demo { return t("Demo", "Demo") }
         if store.direct { return t("\(store.macName) · same Wi-Fi", "\(store.macName) · gleiches WLAN") }
+        // Away from home only with a Mac app that reads iCloud, and only while iCloud works on this iPhone.
+        if store.macCloud == false { return t("\(store.macName) · only in the same Wi-Fi", "\(store.macName) · nur im selben WLAN") }
+        if store.cloudProblem == .noAccount { return t("\(store.macName) · iCloud is off", "\(store.macName) · iCloud ist aus") }
+        if store.cloudProblem == .full { return t("\(store.macName) · iCloud is full", "\(store.macName) · iCloud ist voll") }
         guard store.cloudAvailable else { return t("\(store.macName) · offline", "\(store.macName) · offline") }
         return t("\(store.macName) · via iCloud", "\(store.macName) · über iCloud")
+    }
+
+    /// What to do about it, when there is something to do (shown in the settings).
+    static func advice(_ store: PhoneStore) -> String? {
+        if store.demo || store.direct { return nil }
+        if store.macCloud == false {
+            return t("Your Mac's Mochi Squad cannot use iCloud, so away from home your messages wait until you are back in the same Wi-Fi. Mochi Squad 0.3.3 or later from mochi-squad.com can.",
+                     "Mochi Squad auf deinem Mac kann iCloud nicht nutzen. Unterwegs warten deine Nachrichten darum, bis du wieder im selben WLAN bist. Mochi Squad ab 0.3.3 von mochi-squad.com kann es.")
+        }
+        if store.cloudProblem == .noAccount {
+            return t("Away from home, Mochi needs iCloud: sign in under Settings › your name, and turn on iCloud Drive.",
+                     "Unterwegs braucht Mochi iCloud: Melde dich unter Einstellungen › dein Name an und schalte iCloud Drive ein.")
+        }
+        if store.cloudProblem == .full {
+            return t("Your iCloud storage is full, so messages cannot go through it. Free some space under Settings › your name › iCloud.",
+                     "Dein iCloud-Speicher ist voll, darum können keine Nachrichten darüber gehen. Mach unter Einstellungen › dein Name › iCloud etwas Platz frei.")
+        }
+        return nil
     }
 }
 
@@ -224,6 +261,9 @@ struct ChatScreen: View {
     @State private var routineDraft: RoutineDraft?
     /// Changes when a message's state turns by itself ("Sending …" to "Not sent"), so the bubbles are drawn anew.
     @State private var clock = Date()
+    /// How many of the latest lines are drawn: a long conversation opens at once, older lines come on request.
+    @State private var shown = ChatScreen.firstShown
+    static let firstShown = 60
     @FocusState private var typing: Bool
     /// Hold to talk, like a voice message: the finger is down, the recording is locked (slid up), the finger has
     /// slid left far enough to throw it away.
@@ -243,7 +283,12 @@ struct ChatScreen: View {
                     ScrollView {
                         LazyVStack(spacing: 10) {
                             if store.lines.isEmpty { empty }
-                            ForEach(store.lines) { line in
+                            if store.lines.count > shown {
+                                Button(t("Show earlier messages", "Frühere Nachrichten zeigen")) { shown += 100 }
+                                    .font(.footnote.weight(.medium)).foregroundStyle(Desk.accent).padding(.vertical, 6)
+                                    .accessibilityIdentifier("show-earlier")
+                            }
+                            ForEach(store.lines.suffix(shown)) { line in
                                 Bubble(line: line, avatar: store.coordinatorAvatar, receipt: line.kind == .user ? store.receipt(for: line) : nil,
                                        retry: { store.retry(line) }, discard: { store.discard(line) })
                                     .id(line.id)
@@ -266,7 +311,12 @@ struct ChatScreen: View {
                     .onChange(of: store.lines.last?.id) { _, id in withAnimation { scroller.scrollTo(id, anchor: .bottom) } }
                     .onChange(of: store.thinking) { _, on in if on { withAnimation { scroller.scrollTo("thinking", anchor: .bottom) } } }
                     .onChange(of: store.approvals.last?.id) { _, id in if let id { withAnimation { scroller.scrollTo(id, anchor: .bottom) } } }
-                    .onAppear { scroller.scrollTo(store.lines.last?.id, anchor: .bottom) }
+                    .onAppear {
+                        scroller.scrollTo(store.lines.last?.id, anchor: .bottom)
+                        #if DEBUG
+                        store.benchRendered(drawn: min(shown, store.lines.count))
+                        #endif
+                    }
                 }
                 composer
             }
@@ -298,6 +348,12 @@ struct ChatScreen: View {
             .task(id: store.outbox.nextChange(store.lines, now: clock)) {
                 guard let next = store.outbox.nextChange(store.lines, now: clock) else { return }
                 try? await Task.sleep(for: .seconds(max(1, next.timeIntervalSinceNow)))
+                if !Task.isCancelled { clock = Date() }
+            }
+            // A Mac that does not answer a new pairing: the hint appears without any other event.
+            .task(id: store.openedAt) {
+                guard let opened = store.openedAt, store.heard == nil else { return }
+                try? await Task.sleep(for: .seconds(max(0.5, ChatScreen.silentAfter - Date().timeIntervalSince(opened) + 0.2)))
                 if !Task.isCancelled { clock = Date() }
             }
             // Leaving the chat (another tab) stops a recording, also a locked one; its text stays as a draft.
@@ -341,6 +397,13 @@ struct ChatScreen: View {
         }.padding(.top, 80).padding(.horizontal, 20)
     }
 
+    /// Paired a while ago and not a single word from the Mac since.
+    private var silentMac: Bool {
+        guard store.heard == nil, let opened = store.openedAt else { return false }
+        return clock.timeIntervalSince(opened) >= ChatScreen.silentAfter
+    }
+    static let silentAfter: TimeInterval = 20
+
     private var composer: some View {
         let empty = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         return VStack(spacing: 4) {
@@ -349,6 +412,17 @@ struct ChatScreen: View {
                 Text(t("Waiting for your Mac to say which squad it is in …", "Warte, bis dein Mac sagt, in welchem Squad er ist …"))
                     .font(.footnote).foregroundStyle(Desk.dim).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16)
                     .accessibilityIdentifier("awaiting-squad")
+                if silentMac {
+                    // The Mac never answered this pairing: it may be off, or show a newer code than the one scanned.
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(t("No answer from your Mac yet. Is Mochi Squad open there? If it shows a new code by now, connect again with that one.",
+                               "Noch keine Antwort von deinem Mac. Ist Mochi Squad dort offen? Zeigt er inzwischen einen neuen Code, verbinde dich mit diesem neu."))
+                            .font(.footnote).foregroundStyle(Desk.warning)
+                        Button(t("Scan a new code", "Neuen Code scannen")) { store.unpair() }
+                            .font(.footnote.weight(.semibold)).accessibilityIdentifier("rescan")
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16)
+                }
             }
             composerRow(empty: empty)
         }
@@ -571,7 +645,7 @@ struct Bubble: View {
             HStack(alignment: .bottom, spacing: 8) {
                 MochiAvatar(key: avatar, size: 28, round: true).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(.init(line.text)).font(.callout).textSelection(.enabled)
+                    Text(RenderedText.markdown(line)).font(.callout).textSelection(.enabled)
                         .padding(.horizontal, 14).padding(.vertical, 10)
                         .background(Desk.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                     // Files the answer shows on the Mac: only their names come along, the files stay on the Mac.
@@ -590,7 +664,27 @@ struct Bubble: View {
 }
 
 extension Bubble {
-    /// The time it was written and where it is now, like in a messenger: one tick delivered, two blue ticks read.
+    /// The coordinator's answers with their Markdown (bold, links, code) read once per line, not on every redraw.
+enum RenderedText {
+    private final class Box { let text: AttributedString; init(_ text: AttributedString) { self.text = text } }
+    private static let cache: NSCache<NSUUID, Box> = { let cache = NSCache<NSUUID, Box>(); cache.countLimit = 400; return cache }()
+
+    static func markdown(_ line: ChatLine) -> AttributedString {
+        if let box = cache.object(forKey: line.id as NSUUID) { return box.text }
+        let text = parse(line.text)
+        cache.setObject(Box(text), forKey: line.id as NSUUID)
+        return text
+    }
+
+    /// Inline Markdown with line breaks kept, as the answer reads on the Mac; plain text if it is no valid Markdown.
+    static func parse(_ text: String) -> AttributedString {
+        (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace,
+                                                              failurePolicy: .returnPartiallyParsedIfPossible)))
+            ?? AttributedString(text)
+    }
+}
+
+/// The time it was written and where it is now, like in a messenger: one tick delivered, two blue ticks read.
     @ViewBuilder func status(_ receipt: Outbox.State) -> some View {
         let time = { (date: Date?) in date.map { " " + $0.formatted(date: .omitted, time: .shortened) } ?? "" }
         HStack(spacing: 4) {
@@ -1013,6 +1107,10 @@ struct SettingsScreen: View {
                     }.padding(.vertical, 4)
                     if let heard = store.heard {
                         LabeledContent(t("Last contact", "Zuletzt erreicht"), value: heard.formatted(.relative(presentation: .named)))
+                    }
+                    if let advice = ConnectionLine.advice(store) {
+                        Label(advice, systemImage: "exclamationmark.triangle").font(.subheadline).foregroundStyle(Desk.warning)
+                            .accessibilityIdentifier("connection-advice")
                     }
                 }
                 Section(t("On this iPhone", "Auf diesem iPhone")) {

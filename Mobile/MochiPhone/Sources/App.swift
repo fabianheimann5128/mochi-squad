@@ -7,6 +7,10 @@ import UIKit
 /// Wakes the app when iCloud has a new message from the Mac, and answers questions from a notification.
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        #if DEBUG
+        PhoneStore.mark("delegate")
+        defer { PhoneStore.mark("delegateDone") }
+        #endif
         application.registerForRemoteNotifications()
         let center = UNUserNotificationCenter.current()
         center.delegate = self
@@ -73,6 +77,13 @@ struct MochiPhoneApp: App {
     @StateObject private var store = PhoneStore.shared
     @Environment(\.scenePhase) private var phase
 
+    init() {
+        #if DEBUG
+        // The speed test measures from here.
+        _ = PhoneStore.started
+        #endif
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
@@ -82,11 +93,11 @@ struct MochiPhoneApp: App {
                 // A pairing link opened from elsewhere (the camera app reads the QR code too).
                 .onOpenURL { store.pair(url: $0) }
         }
+        // The store follows the app's state itself (also on the first launch, which brings no change of the phase).
         .onChange(of: phase) { _, now in
-            if now == .active { store.wake(); Glance.shared.appeared() } else if now == .background {
+            if now == .active { Glance.shared.appeared() } else if now == .background {
                 // A recording does not run on unseen: it stops, and its text waits in the input field.
                 Voice.shared.suspend()
-                store.sleep()
             }
         }
     }
