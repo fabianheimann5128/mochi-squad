@@ -67,7 +67,7 @@ import Testing
     @Test func anUpdateRunsOnlyWhenAskedAndReportsTheNewVersion() async {
         let updater = ClientUpdater()
         var calls = 0
-        updater.runner = { _ in
+        updater.runner = { _, _ in
             calls += 1
             return .init(ok: true, before: "2.1.131", version: "2.1.290", output: "Updated", how: "self", instruction: "claude update")
         }
@@ -78,14 +78,31 @@ import Testing
         #expect(updater.phase(.claude) == .updated("2.1.290"))
         #expect(updater.outdated(.claude, model: ClaudeModels.standard, errorText: error) == nil)
 
-        updater.runner = { _ in .init(ok: false, before: "2.1.131", version: "2.1.131", output: "EACCES", how: "self", instruction: "claude update") }
+        updater.runner = { _, _ in .init(ok: false, before: "2.1.131", version: "2.1.131", output: "EACCES", how: "self", instruction: "claude update") }
         updater.reset(.claude)
         #expect(await updater.update(.claude) == false)
         if case .failed(let report) = updater.phase(.claude) { #expect(report.output == "EACCES") } else { Issue.record("not failed") }
 
         // A route the app may not run itself ends as "by hand", never as updated.
-        updater.runner = { _ in .init(ok: false, before: "0.98.0", version: "0.98.0", output: "", how: "app", instruction: "Update the ChatGPT app", manual: true) }
+        updater.runner = { _, _ in .init(ok: false, before: "0.98.0", version: "0.98.0", output: "", how: "app", instruction: "Update the ChatGPT app", manual: true) }
         #expect(await updater.update(.codex) == false)
+
+        // Updated, but still below what the model needs: no "updated", the card offers "Check again".
+        updater.runner = { _, _ in .init(ok: true, before: "2.1.131", version: "2.1.200", output: "", how: "self", instruction: "claude update") }
+        updater.reset(.claude)
+        #expect(await updater.update(.claude, required: ClientVersion("2.1.280")) == false)
+        #expect(updater.phase(.claude) == .stillOld("2.1.200"))
+    }
+
+    /// Only the client's own note raises the card; an answer that explains such an error does not.
+    @Test func anAnswerQuotingTheErrorRaisesNoCard() {
+        let quoted = Bubble.make(from: [ChatLine(id: 1, role: "assistant", text: error, timestamp: "")])
+        #expect(quoted.allSatisfy { !$0.synthetic })
+        let own = Bubble.make(from: [ChatLine(id: 2, role: "assistant", text: error, timestamp: "", synthetic: true)])
+        #expect(own.contains { $0.synthetic })
+        // An error that names the other program is not about this agent's program.
+        let codex = "Codex 0.98.0 does not support this model, version 0.120.0 or newer is required"
+        #expect(ClientCheck.decide(provider: .claude, model: ClaudeModels.standard, installed: ClientVersion("2.1.300"), errorText: codex) == nil)
     }
 
     // MARK: Move to Applications
@@ -96,7 +113,8 @@ import Testing
             LaunchPlace.classify(path, home: home, readOnlyVolume: readOnly, diskImage: image)
         }
         #expect(place("/Volumes/Mochi Squad/Mochi Squad.app", readOnly: true, image: true) == .diskImage)
-        #expect(place("/Volumes/Mochi Squad/Mochi Squad.app", readOnly: true) == .diskImage)
+        // A read-only volume that is not a confirmed disk image is never ejected.
+        #expect(place("/Volumes/Mochi Squad/Mochi Squad.app", readOnly: true) == .readOnly)
         #expect(place("/Volumes/Stick/Mochi Squad.app", image: true) == .diskImage)
         #expect(place("/private/var/folders/xy/T/AppTranslocation/1A2B-3C/d/Mochi Squad.app", readOnly: true) == .translocated)
         #expect(place("/Users/me/Downloads/Mochi Squad.app") == .downloads)
@@ -155,6 +173,37 @@ import Testing
                                  trash: { _ in throw CocoaError(.fileWriteNoPermission) })
         }
         #expect(try String(contentsOf: target.appendingPathComponent("Contents/Info.plist"), encoding: .utf8) == "new")
+        #expect(try fm.contentsOfDirectory(atPath: apps.path) == ["Mochi Squad.app"])
+    }
+
+    /// Only an older Mochi Squad of the same developer is replaced; a namesake or a newer copy stays.
+    @Test func theMoveReplacesOnlyAnOlderMochiOfTheSameTeam() throws {
+        let own = BundleIdentity(id: "dev.mochisquad.app", version: "0.3.3", team: "TEAMA")
+        #expect(ReplaceDecision.decide(existing: nil, own: own) == .nothingThere)
+        #expect(ReplaceDecision.decide(existing: BundleIdentity(id: "dev.mochisquad.app", version: "0.3.2", team: "TEAMA"), own: own) == .replace)
+        #expect(ReplaceDecision.decide(existing: BundleIdentity(id: "dev.mochisquad.app", version: "0.3.10", team: "TEAMA"), own: own) == .newer("0.3.10"))
+        #expect(ReplaceDecision.decide(existing: BundleIdentity(id: "dev.mochisquad.app", version: "0.3.2", team: "OTHER"), own: own) == .foreign)
+        #expect(ReplaceDecision.decide(existing: BundleIdentity(id: "com.example.mochi", version: "1.0", team: "TEAMA"), own: own) == .foreign)
+        #expect(ReplaceDecision.decide(existing: BundleIdentity(id: nil, version: nil, team: nil), own: own) == .foreign)
+
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("move-" + UUID().uuidString, isDirectory: true)
+        defer { try? fm.removeItem(at: root) }
+        let source = root.appendingPathComponent("dmg/Mochi Squad.app/Contents", isDirectory: true)
+        try fm.createDirectory(at: source, withIntermediateDirectories: true)
+        try Data("new".utf8).write(to: source.appendingPathComponent("Info.plist"))
+        let apps = root.appendingPathComponent("Applications", isDirectory: true)
+        // A folder of the same name that is no app at all.
+        let namesake = apps.appendingPathComponent("Mochi Squad.app/Contents", isDirectory: true)
+        try fm.createDirectory(at: namesake, withIntermediateDirectories: true)
+        try Data("mine".utf8).write(to: namesake.appendingPathComponent("notes.txt"))
+        var trashed = 0
+        #expect(throws: MoveRefusal.self) {
+            try AppMover.install(root.appendingPathComponent("dmg/Mochi Squad.app"), into: apps, name: AppMover.targetName,
+                                 check: AppMover.identityCheck(own: own), trash: { url in trashed += 1; return url })
+        }
+        #expect(trashed == 0)
+        #expect(try String(contentsOf: namesake.appendingPathComponent("notes.txt"), encoding: .utf8) == "mine")
         #expect(try fm.contentsOfDirectory(atPath: apps.path) == ["Mochi Squad.app"])
     }
 }

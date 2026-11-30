@@ -135,6 +135,26 @@ class UpdateTests(unittest.TestCase):
         self.assertTrue(report["manual"])
         self.assertEqual(report["version"], "0.98.0")
 
+    def test_an_update_that_installs_nothing_newer_is_not_a_success(self):
+        with tempfile.TemporaryDirectory() as folder:
+            binary = stub(folder, "claude", 'if [ "$1" = update ]; then echo "already up to date"; exit 0; fi\necho "2.1.131"\n')
+            with mock.patch.object(launcher.common, "find_client", return_value=binary):
+                report = launcher.update("claude", euid=lambda: 501)
+        self.assertFalse(report["ok"])
+        self.assertTrue(report["unchanged"])
+        self.assertEqual(report["version"], "2.1.131")
+
+    def test_the_update_goes_to_the_program_shown_only(self):
+        run = mock.Mock()
+        with tempfile.TemporaryDirectory() as folder:
+            shown = stub(folder, "claude", 'echo "2.1.131"\n')
+            other = stub(folder, "other-claude", 'echo "2.1.131"\n')
+            with mock.patch.object(launcher.common, "find_client", return_value=other):
+                report = launcher.update("claude", run=run, euid=lambda: 501, path=shown)
+        run.assert_not_called()
+        self.assertFalse(report["ok"])
+        self.assertTrue(report["changed"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -409,6 +409,7 @@ def messages(f, provider, stats, from_start, steps=None, modern=False):
 
 def message_of(pos, row, provider, stats, from_start, steps, modern):
     """The message one history line holds, or None; steps and usage numbers are collected on the way."""
+    synthetic = False
     kind = row.get("type")
     role, text = "", ""
     if steps is not None and not row.get("isSidechain"):
@@ -454,6 +455,8 @@ def message_of(pos, row, provider, stats, from_start, steps, modern):
                     stats["base"] = used
                 stats["output"] = usage.get("output_tokens")
             text = body or ""
+            # Claude Code's own error notes (an API error, for example) are written as answers of a "<synthetic>" model.
+            synthetic = msg.get("model") == "<synthetic>"
         else:
             text = user_text(body)
         role = kind
@@ -473,7 +476,10 @@ def message_of(pos, row, provider, stats, from_start, steps, modern):
     if isinstance(text, str) and text.strip():
         if steps is not None and role == "user":
             steps.append(dict(id=str(pos), kind="turn", tool="", detail=text.strip()[:160]))
-        return dict(id=pos, role=role, text=text.strip(), timestamp=row.get("timestamp") or "")
+        found = dict(id=pos, role=role, text=text.strip(), timestamp=row.get("timestamp") or "")
+        if provider == "claude" and role == "assistant" and synthetic:
+            found["synthetic"] = True
+        return found
     return None
 
 

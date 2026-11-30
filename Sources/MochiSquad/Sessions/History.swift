@@ -13,6 +13,9 @@ struct ChatLine: Decodable, Identifiable, Equatable {
     /// A message the client only queued while it worked (Claude Code's queued_command): its time is when it was
     /// queued, not when the agent read it.
     var queued: Bool? = nil
+    /// Written by the client itself, not by the model (Claude Code's error notes): only such a line may raise the
+    /// update card, never an ordinary answer that quotes an error.
+    var synthetic: Bool? = nil
 }
 
 struct ChatPage: Decodable {

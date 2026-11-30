@@ -96,7 +96,9 @@ enum ClientCheck {
     /// installed version is known. An error that the installed version has since outgrown (after an update) is old.
     static func decide(provider: Provider, model: String, installed: ClientVersion?, errorText: String?) -> OutdatedClient? {
         if let errorText, let found = reported(in: errorText, provider: provider) {
-            if let installed, found.provider == provider {
+            // An error that names the other program is not about this agent's program: no card for that one.
+            guard found.provider == provider else { return nil }
+            if let installed {
                 if let required = found.required { return installed < required ? OutdatedClient(provider: provider, installed: installed, required: required) : nil }
                 // No number to compare: an error from before a version change no longer counts.
                 if let before = found.installed, before < installed { return nil }

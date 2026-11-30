@@ -769,13 +769,17 @@ def parse_version(text):
 
 
 def client_version(binary, timeout=10, env=None):
-    """Version the installed client reports for itself, or "" when it does not answer in time."""
+    """Version the installed client reports for itself, or "" when it does not answer in time or fails. Only a
+    successful --version counts: a number in an error message (such as "minimum required version is 2.1.280")
+    says nothing about what is installed."""
     try:
         result = subprocess.run([binary, "--version"], capture_output=True, text=True, timeout=timeout, env=env,
                                 stdin=subprocess.DEVNULL)
     except (OSError, subprocess.TimeoutExpired):
         return ""
-    return parse_version(result.stdout) or parse_version(result.stderr)
+    if result.returncode != 0:
+        return ""
+    return parse_version(result.stdout) or (parse_version(result.stderr) if not (result.stdout or "").strip() else "")
 
 
 def _brew():
@@ -812,10 +816,14 @@ def update_plan(provider, binary, realpath=os.path.realpath, writable=lambda pat
     return {"how": "manual", "command": None, "instruction": CODEX_NPM}
 
 
-def update(provider, run=subprocess.run, euid=os.geteuid):
+def update(provider, run=subprocess.run, euid=os.geteuid, path=None):
     """Runs the client's own updater as the user: no sudo, no terminal to ask for a password, outside every agent
-    sandbox (the app calls this itself, only after the user clicked). Always a JSON report, also when it fails."""
-    report = {"ok": False, "before": "", "version": "", "output": "", "how": "", "instruction": ""}
+    sandbox (the app calls this itself, only after the user clicked). Always a JSON report, also when it fails.
+
+    `path` is the program the app showed the user (status "path"): the update goes to exactly that program, and is
+    refused if the program found now is another one. Success means the updater ended well and the program now reports
+    a newer version; the same version as before is "unchanged", not "updated"."""
+    report = {"ok": False, "before": "", "version": "", "output": "", "how": "", "instruction": "", "path": ""}
     if euid() == 0:
         report["output"] = t("Mochi Squad does not update programs as root.", "Mochi Squad aktualisiert Programme nicht als root.")
         return report
@@ -823,6 +831,12 @@ def update(provider, run=subprocess.run, euid=os.geteuid):
     if not binary:
         report["output"] = t("The program is not installed on this Mac.", "Das Programm ist auf diesem Mac nicht installiert.")
         return report
+    if path is not None and (not os.path.isabs(path) or os.path.realpath(path) != os.path.realpath(binary)):
+        report["output"] = t("The program is no longer the one shown. Check again before updating.",
+                             "Das Programm ist nicht mehr das angezeigte. Prüf erneut, bevor du aktualisierst.")
+        report["changed"] = True
+        return report
+    report["path"] = binary
     env = common.client_path_env(common.clean_child_env())
     for name in ("SUDO_ASKPASS", "SSH_ASKPASS"):
         env.pop(name, None)
@@ -843,8 +857,14 @@ def update(provider, run=subprocess.run, euid=os.geteuid):
     except OSError as error:
         output, code = str(error), 1
     report["output"] = output.strip()[-2000:]
-    report["version"] = client_version(common.find_client(provider) or binary, env=env) or report["before"]
-    report["ok"] = code == 0
+    # The same program as before is asked again, not whatever comes first on the PATH now.
+    after = client_version(binary, env=env)
+    report["version"] = after or report["before"]
+    report["ok"] = code == 0 and bool(after)
+    if report["ok"] and report["before"] and parse_version(after) == parse_version(report["before"]):
+        # The updater ended well but installed nothing newer (a channel without a new release, for example).
+        report["ok"] = False
+        report["unchanged"] = True
     return report
 
 
@@ -854,6 +874,8 @@ def status():
         binary = common.find_client(provider)
         logged_in, detail = login_state(provider, binary) if binary else (False, "")
         plan = update_plan(provider, binary) if binary else {"how": "", "command": None, "instruction": ""}
+        # The absolute path the app shows and binds an update to (update(path=...)).
+        binary = os.path.abspath(binary) if binary else binary
         report[provider] = {"installed": bool(binary), "path": binary or "", "loggedIn": logged_in, "detail": detail,
                             "version": client_version(binary) if binary else "",
                             "update": {"how": plan["how"], "automatic": bool(plan["command"]), "instruction": plan["instruction"]}}
@@ -974,8 +996,8 @@ def main(argv):
         print(json.dumps(status()))
     elif len(argv) in (2, 3) and argv[0] == "login" and argv[1] in common.PROVIDERS:
         login(*argv[1:])
-    elif len(argv) == 2 and argv[0] == "update" and argv[1] in common.PROVIDERS:
-        print(json.dumps(update(argv[1])))
+    elif len(argv) in (2, 3) and argv[0] == "update" and argv[1] in common.PROVIDERS:
+        print(json.dumps(update(argv[1], path=argv[2] if len(argv) == 3 else None)))
     elif len(argv) == 2 and argv[0] == "run":
         run(argv[1])
     else:

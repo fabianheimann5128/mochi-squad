@@ -23,6 +23,11 @@ struct ClientUpdateCard: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title).font(.system(size: 14.5, weight: .semibold))
                     Text(text).font(.system(size: 13)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+                    // The program an update goes to, so the user knows which one it is.
+                    if let path = updater.paths[outdated.provider] {
+                        Text(t("Program: \(path)", "Programm: \(path)")).font(.system(size: 11.5, design: .monospaced))
+                            .foregroundStyle(Desk.faint).lineLimit(1).truncationMode(.middle).textSelection(.enabled).help(path)
+                    }
                 }
             }
             controls
@@ -50,7 +55,9 @@ struct ClientUpdateCard: View {
         switch phase {
         case .running: return t("Updating \(program) …", "\(program) wird aktualisiert …")
         case .updated(let version): return t("\(program) updated to \(version)", "\(program) auf \(version) aktualisiert")
+        case .failed(let report) where report.unchanged == true: return t("No newer version was installed", "Es wurde keine neuere Version installiert")
         case .failed: return t("The update did not work", "Das Update hat nicht geklappt")
+        case .stillOld(let version): return t("\(program) \(version) is still too old", "\(program) \(version) ist noch zu alt")
         case .idle: return t("An update is needed", "Ein Update ist nötig")
         }
     }
@@ -59,6 +66,15 @@ struct ClientUpdateCard: View {
         switch phase {
         case .running: return t("This can take a minute. You can keep working meanwhile.", "Das kann eine Minute dauern. Du kannst solange weiterarbeiten.")
         case .updated: return t("The session starts again with the new version.", "Die Sitzung startet mit der neuen Version neu.")
+        case .failed(let report) where report.changed == true:
+            return t("The program on this Mac is no longer the one shown, so nothing was updated. Check again.",
+                     "Das Programm auf diesem Mac ist nicht mehr das angezeigte, darum wurde nichts aktualisiert. Prüf erneut.")
+        case .failed(let report) where report.unchanged == true:
+            return outdated.text + " " + t("The updater found no newer version. Pick another model for now, install \(program) afresh, or check again later.",
+                                           "Der Updater hat keine neuere Version gefunden. Wähl vorerst ein anderes Modell, installiere \(program) neu oder prüf später erneut.")
+        case .stillOld:
+            return outdated.text + " " + t("The update worked, but this model needs a newer version still. Pick another model for now or check again later.",
+                                           "Das Update hat geklappt, aber dieses Modell braucht eine noch neuere Version. Wähl vorerst ein anderes Modell oder prüf später erneut.")
         case .failed(let report) where report.manual == true:
             return outdated.text + " " + t("Mochi Squad cannot update it by itself here. Do this once:", "Mochi Squad kann es hier nicht selbst aktualisieren. Mach das einmal:")
         case .failed: return outdated.text + " " + t("You can pick another model for now or install \(program) afresh.",
@@ -78,7 +94,11 @@ struct ClientUpdateCard: View {
             if report.manual == true || !report.instruction.isEmpty && byHand { CopyLine(text: report.instruction) }
             HStack(spacing: 10) {
                 modelMenu
-                Button(t("Try again", "Nochmal versuchen"), action: run).buttonStyle(.pill)
+                if report.changed == true || report.unchanged == true {
+                    Button(t("Check again", "Erneut prüfen")) { Task { await updater.checkAgain(outdated.provider) } }.buttonStyle(.pill)
+                } else {
+                    Button(t("Try again", "Nochmal versuchen"), action: run).buttonStyle(.pill)
+                }
                 if !report.output.isEmpty {
                     Button(details ? t("Hide details", "Details ausblenden") : t("Details", "Details")) {
                         withAnimation(.easeOut(duration: 0.15)) { details.toggle() }
@@ -91,11 +111,17 @@ struct ClientUpdateCard: View {
                     .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.vertical, 10)
                     .background(Desk.canvas.opacity(0.6), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
+        case .stillOld:
+            HStack(spacing: 10) {
+                Button(t("Check again", "Erneut prüfen")) { Task { await updater.checkAgain(outdated.provider) } }.buttonStyle(.pill)
+                modelMenu
+            }
+            reinstall
         case .idle:
             if byHand, let route {
                 CopyLine(text: route.instruction)
                 HStack(spacing: 10) {
-                    Button(t("Check again", "Erneut prüfen")) { Task { await updater.refresh() } }.buttonStyle(.pill)
+                    Button(t("Check again", "Erneut prüfen")) { Task { await updater.checkAgain(outdated.provider) } }.buttonStyle(.pill)
                     modelMenu
                 }
             } else {
@@ -131,9 +157,8 @@ struct ClientUpdateCard: View {
     private func run() {
         let provider = outdated.provider, required = outdated.required
         Task {
-            guard await updater.update(provider) else { return }
-            // Updated, but still too old for this model: nothing to restart, the card stays with its other ways out.
-            if let required, let now = updater.versions[provider], now < required { return }
+            // Updated but still too old for this model ends in stillOld: nothing to restart, the card offers its other ways out.
+            guard await updater.update(provider, required: required) else { return }
             restart()
             // The card goes once the new session runs; a later outdated model starts from the beginning again.
             try? await Task.sleep(for: .seconds(4))

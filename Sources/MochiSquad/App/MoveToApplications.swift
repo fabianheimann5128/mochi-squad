@@ -1,5 +1,6 @@
 import AppKit
 import Darwin
+import Security
 
 /// Where the app was started from. Sparkle cannot update a copy on a disk image, on a read-only volume, in Downloads
 /// or in a translocated folder (macOS runs a downloaded app from a random read-only place until it is moved), so at
@@ -15,21 +16,97 @@ enum LaunchPlace: Equatable {
         let path = (path as NSString).standardizingPath
         let home = (home as NSString).standardizingPath
         if path.contains("/AppTranslocation/") { return .translocated }
+        // Only a confirmed disk image counts as one (it is ejected after the move); another read-only volume is left mounted.
         if diskImage { return .diskImage }
-        if readOnlyVolume { return path.hasPrefix("/Volumes/") ? .diskImage : .readOnly }
+        if readOnlyVolume { return .readOnly }
         if path.hasPrefix(home + "/Downloads/") { return .downloads }
         if path.hasPrefix("/Applications/") || path.hasPrefix(home + "/Applications/") { return .applications }
         return .elsewhere
     }
 }
 
+/// What a bundle is: its id, version and the team that signed it. Used to decide whether an existing copy in the
+/// Applications folder may be replaced.
+struct BundleIdentity: Equatable {
+    var id: String?
+    var version: String?
+    var team: String?
+
+    init(id: String?, version: String?, team: String?) { self.id = id; self.version = version; self.team = team }
+
+    init(_ bundle: URL) {
+        let info = NSDictionary(contentsOf: bundle.appendingPathComponent("Contents/Info.plist")) as? [String: Any]
+        id = info?["CFBundleIdentifier"] as? String
+        version = info?["CFBundleShortVersionString"] as? String
+        team = Self.team(of: bundle)
+    }
+
+    /// The team id in the code signature, nil when unsigned or ad hoc.
+    static func team(of bundle: URL) -> String? {
+        var code: SecStaticCode?
+        guard SecStaticCodeCreateWithPath(bundle as CFURL, [], &code) == errSecSuccess, let code else { return nil }
+        var info: CFDictionary?
+        guard SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
+              let values = info as? [String: Any] else { return nil }
+        return values[kSecCodeInfoTeamIdentifier as String] as? String
+    }
+
+    /// Valid signature of the whole bundle (all architectures, nested code, strict) by the given team.
+    static func validlySigned(_ bundle: URL, team: String) -> Bool {
+        var code: SecStaticCode?
+        guard SecStaticCodeCreateWithPath(bundle as CFURL, [], &code) == errSecSuccess, let code else { return false }
+        let flags = SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSCheckNestedCode | kSecCSStrictValidate)
+        guard SecStaticCodeCheckValidity(code, flags, nil) == errSecSuccess else { return false }
+        return Self.team(of: bundle) == team
+    }
+
+    var isMochi: Bool { id?.hasPrefix("dev.mochisquad.") == true }
+}
+
+/// Whether the copy at the target may be replaced by this one.
+enum ReplaceDecision: Equatable {
+    case nothingThere, replace, foreign, newer(String)
+
+    /// Pure: only a Mochi Squad bundle signed by the same team (both unsigned counts as the same for builds of
+    /// one's own) and not newer than this copy is replaced. Anything else stays where it is.
+    static func decide(existing: BundleIdentity?, own: BundleIdentity) -> ReplaceDecision {
+        guard let existing else { return .nothingThere }
+        guard existing.isMochi, existing.team == own.team else { return .foreign }
+        if let theirs = existing.version, let mine = own.version, Self.newer(theirs, than: mine) { return .newer(theirs) }
+        return .replace
+    }
+
+    /// "0.3.10" is newer than "0.3.9".
+    static func newer(_ a: String, than b: String) -> Bool {
+        let left = a.split(separator: ".").map { Int($0) ?? 0 }, right = b.split(separator: ".").map { Int($0) ?? 0 }
+        for index in 0..<max(left.count, right.count) {
+            let x = index < left.count ? left[index] : 0, y = index < right.count ? right[index] : 0
+            if x != y { return x > y }
+        }
+        return false
+    }
+}
+
+/// Why a move did not happen, in words for the user.
+struct MoveRefusal: LocalizedError {
+    let message: String
+    var errorDescription: String? { message }
+}
+
 enum AppMover {
+    /// The name the app always gets in the Applications folder, whatever the copy that runs is called.
+    static let targetName = AppPaths.appName + ".app"
     /// The place this copy runs from, with the facts read from the system.
     static func currentPlace(bundle: URL = Bundle.main.bundleURL) -> LaunchPlace {
         let values = try? bundle.resourceValues(forKeys: [.volumeIsReadOnlyKey, .volumeURLKey])
         let volume = values?.volume?.path ?? "/"
         return LaunchPlace.classify(bundle.path, home: NSHomeDirectory(), readOnlyVolume: values?.volumeIsReadOnly == true,
-                                    diskImage: volume.hasPrefix("/Volumes/") && mountedImages().contains(volume))
+                                    diskImage: isDiskImage(volume))
+    }
+
+    /// Is this mount point one of an attached disk image (hdiutil info)?
+    static func isDiskImage(_ volume: String) -> Bool {
+        volume.hasPrefix("/Volumes/") && mountedImages().contains(volume)
     }
 
     /// Mount points of attached disk images (hdiutil info).
@@ -72,10 +149,29 @@ enum AppMover {
         return URL(fileURLWithPath: home, isDirectory: true).appendingPathComponent("Applications", isDirectory: true)
     }
 
-    /// Copies the app into `folder` (as `name`). An older copy there goes to the Trash, and comes back if the new one
-    /// cannot be put in its place. Returns the new copy. Nothing outside the bundle is touched, the user data neither.
+    /// The check for an existing copy at the target: replaced only when ReplaceDecision says so.
+    static func identityCheck(own: BundleIdentity) -> (URL) throws -> Void {
+        { existing in
+            switch ReplaceDecision.decide(existing: BundleIdentity(existing), own: own) {
+            case .nothingThere, .replace: return
+            case .foreign:
+                throw MoveRefusal(message: t("\(existing.path) is not a Mochi Squad from the same developer, so it was left alone.",
+                                             "\(existing.path) ist kein Mochi Squad desselben Entwicklers und bleibt darum unverändert."))
+            case .newer(let version):
+                throw MoveRefusal(message: t("A newer Mochi Squad (\(version)) is already at \(existing.path). Open that one instead.",
+                                             "Unter \(existing.path) liegt schon ein neueres Mochi Squad (\(version)). Öffne stattdessen dieses."))
+            }
+        }
+    }
+
+    /// Copies the app into `folder` (as `name`). An existing copy there must pass `check` (see identityCheck); it then
+    /// goes to the Trash, and comes back if the new one cannot be put in its place. `verify` decides about the new copy
+    /// (its signature); only then is the quarantine mark removed. Returns the new copy. Nothing outside the bundle is
+    /// touched, the user data neither.
     @discardableResult
     static func install(_ source: URL, into folder: URL, name: String, fileManager fm: FileManager = .default,
+                        check: (URL) throws -> Void = { _ in },
+                        verify: (URL) -> Bool = { _ in false },
                         trash: (URL) throws -> URL? = { url in
                             var result: NSURL?
                             try FileManager.default.trashItem(at: url, resultingItemURL: &result)
@@ -83,6 +179,7 @@ enum AppMover {
                         }) throws -> URL {
         try fm.createDirectory(at: folder, withIntermediateDirectories: true)
         let target = folder.appendingPathComponent(name)
+        if fm.fileExists(atPath: target.path) { try check(target) }
         // Copy next to the target first: the old copy goes only once the new one is complete.
         let staging = folder.appendingPathComponent("." + name + ".moving-" + UUID().uuidString)
         try fm.copyItem(at: source, to: staging)
@@ -95,8 +192,9 @@ enum AppMover {
             if let trashed, !fm.fileExists(atPath: target.path) { try? fm.moveItem(at: trashed, to: target) }
             throw error
         }
-        // The copy was checked by Gatekeeper when it opened; without the mark it is not translocated again.
-        removeQuarantine(target)
+        // Without the mark the copy is not translocated again; it is removed only when the copy's own signature checks
+        // out. Otherwise the mark stays, and Gatekeeper checks the copy when it opens.
+        if verify(target) { removeQuarantine(target) }
         return target
     }
 
@@ -123,14 +221,22 @@ enum AppMover {
         asked.append(key)
         UserDefaults.standard.set(Array(asked.suffix(20)), forKey: askedKey)
 
+        let target = destination(name: targetName).appendingPathComponent(targetName)
         let alert = NSAlert()
         alert.messageText = t("Move Mochi Squad to the Applications folder?", "Mochi Squad in den Programme-Ordner verschieben?")
-        alert.informativeText = t("Then updates work automatically.", "Dann funktionieren Updates automatisch.")
+        alert.informativeText = t("Then updates work automatically. Mochi Squad will be at \(target.path).",
+                                  "Dann funktionieren Updates automatisch. Mochi Squad liegt danach unter \(target.path).")
+            + (FileManager.default.fileExists(atPath: target.path)
+               ? t(" The copy there is replaced only if it is an older Mochi Squad; it goes to the Trash.",
+                   " Die Kopie dort wird nur ersetzt, wenn sie ein älteres Mochi Squad ist; sie kommt in den Papierkorb.") : "")
         alert.addButton(withTitle: t("Move", "Verschieben"))
         alert.addButton(withTitle: t("Not now", "Nicht jetzt"))
         let answer: (NSApplication.ModalResponse) -> Void = { response in
             guard response == .alertFirstButtonReturn else { return }
-            move(bundle, original: originalPath(of: bundle), fromImage: place == .diskImage || key.hasPrefix("/Volumes/"))
+            // Ejected later only if this is a confirmed disk image, never another volume.
+            let original = originalPath(of: bundle)
+            let image = place == .diskImage || (place == .translocated && original.flatMap(volumeRoot).map(isDiskImage) == true)
+            move(bundle, original: original, fromImage: image)
         }
         if let window = NSApp.windows.first(where: { $0.canBecomeMain && $0.isVisible }) {
             alert.beginSheetModal(for: window, completionHandler: answer)
@@ -140,17 +246,27 @@ enum AppMover {
     }
 
     @MainActor private static func move(_ bundle: URL, original: String?, fromImage: Bool) {
-        let name = bundle.lastPathComponent
+        let name = targetName
+        let own = BundleIdentity(bundle)
         var target: URL?
         var failure: Error?
-        for folder in [destination(name: name), URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Applications", isDirectory: true)] {
-            do { target = try install(bundle, into: folder, name: name); break } catch { failure = error }
+        let folders = [destination(name: name), URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Applications", isDirectory: true)]
+        for folder in folders {
+            do {
+                target = try install(bundle, into: folder, name: name, check: identityCheck(own: own),
+                                     verify: { copy in own.team.map { BundleIdentity.validlySigned(copy, team: $0) } ?? false })
+                break
+            } catch let refusal as MoveRefusal {
+                // Another app or a newer copy at the target: nothing is replaced, and no second place is tried.
+                failure = refusal
+                break
+            } catch { failure = error }
         }
         guard let target else {
             let alert = NSAlert()
             alert.messageText = t("Mochi Squad could not be moved", "Mochi Squad ließ sich nicht verschieben")
             alert.informativeText = (failure?.localizedDescription ?? "") + "\n\n"
-                + t("Drag Mochi Squad into the Applications folder in the Finder instead.", "Zieh Mochi Squad stattdessen im Finder in den Programme-Ordner.")
+                + (failure is MoveRefusal ? "" : t("Drag Mochi Squad into the Applications folder in the Finder instead.", "Zieh Mochi Squad stattdessen im Finder in den Programme-Ordner."))
             alert.runModal()
             return
         }

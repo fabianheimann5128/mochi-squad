@@ -727,8 +727,11 @@ private struct OutdatedNotice: View {
         manager.restart(agents.agent(agent.id) ?? agent)
     }
 
+    /// Only the client's own error note counts; an answer of the model that explains or quotes such an error stays a
+    /// normal, readable message and raises no card.
     static func isClientError(_ bubble: Bubble) -> Bool {
-        bubble.kind == .agent && bubble.plain.contains("newer is required") && ClientCheck.reported(in: bubble.plain, provider: .claude) != nil
+        bubble.kind == .agent && bubble.synthetic && bubble.plain.contains("newer is required")
+            && ClientCheck.reported(in: bubble.plain, provider: .claude) != nil
     }
 }
 

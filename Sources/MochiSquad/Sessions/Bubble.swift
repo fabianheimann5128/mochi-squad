@@ -120,6 +120,8 @@ struct Bubble: Identifiable, Equatable {
     /// The whole message this bubble is part of (an answer is split into several bubbles): "Copy message" and
     /// "Forward to" take all of it, not just the paragraph clicked.
     var message = ""
+    /// The client's own note (ChatLine.synthetic), not the model's answer.
+    var synthetic = false
     /// First bubble of a new day: "Today 9:40".
     let day: String?
     /// Gap above in points.
@@ -161,7 +163,7 @@ struct Bubble: Identifiable, Equatable {
             for (k, part) in parts.enumerated() {
                 let rows = part.code ? [TextRow(id: 0, marker: nil, text: AttributedString(part.text))] : TextRow.rows(part.text)
                 result.append(Bubble(id: "\(line.id).\(k)", kind: part.code ? .code : .agent, rows: rows, plain: part.text,
-                                     relayedFrom: nil, relayedVia: nil, mentions: k == parts.count - 1 ? mentions : [], message: line.text,
+                                     relayedFrom: nil, relayedVia: nil, mentions: k == parts.count - 1 ? mentions : [], message: line.text, synthetic: line.synthetic == true,
                                      day: k == 0 ? day : nil,
                                      gap: first && k == 0 ? 0 : (k > 0 || follows ? 4 : 14)))
             }
