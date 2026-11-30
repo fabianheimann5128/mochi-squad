@@ -37,6 +37,15 @@ import Foundation
         if watcherProposals.count > 10 { watcherProposals.removeFirst(watcherProposals.count - 10) }
     }
     func dropProposal(_ id: String) { watcherProposals.removeAll { $0.id == id } }
+
+    /// Changes of settings a coordinator proposed; each waits for the user's "Apply" (SettingCard), at most ten.
+    @Published private(set) var settingProposals = [SettingProposal]()
+    func addSettingProposal(_ proposal: SettingProposal) {
+        settingProposals.removeAll { $0.key == proposal.key && $0.agent == proposal.agent }
+        settingProposals.append(proposal)
+        if settingProposals.count > 10 { settingProposals.removeFirst(settingProposals.count - 10) }
+    }
+    func dropSettingProposal(_ id: String) { settingProposals.removeAll { $0.id == id } }
     /// Agents whose plan reached its limit while the user is asked whether they go on with another one (StandIn.swift).
     @Published var limitOffers = [UUID: LimitOffer]()
     /// How full a plan is (highest window, 0–100, nil when nothing is known), when it starts over and when that was
@@ -1469,6 +1478,8 @@ import Foundation
             return createAgent(args, in: project, by: lead)
         case "propose_watcher":
             return proposeWatcher(args, in: project, by: lead)
+        case "propose_setting":
+            return proposeSetting(args, in: project)
         case "list_chats", "read_chat":
             guard let rows = try? await PythonTool.run("history", ["list", project.path], as: [ChatEntry].self) else {
                 return ["error": "The histories cannot be read."]

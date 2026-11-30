@@ -138,6 +138,7 @@ enum Activity {
             case "create_agent": return t("Hires a new agent", "Stellt einen neuen Agenten an")
             case "propose_watcher": return t("Proposes a watcher", "Schlägt einen Beobachter vor")
             case "show_in_app": return t("Shows you a place in the app", "Zeigt dir eine Stelle in der App")
+            case "propose_setting": return t("Suggests a change", "Schlägt eine Änderung vor")
             default: return t("Looks at the squads", "Schaut sich die Squads an")
             }
         }

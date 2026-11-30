@@ -2,6 +2,7 @@
 
 ## Nächste Version
 
+- **Der Koordinator schlägt Änderungen vor.** Bitte ihn, etwas umzustellen, oder er schlägt es vor, wenn es hilft: Eine Karte zeigt, was sich ändert (vorher → nachher), mit „Übernehmen“ und „Nein“, auch auf dem iPhone. Möglich sind Sprache der App, Diktat, Mac wach halten, Verhalten bei vollem Abo und für jeden Agenten Anbieter, Modell, Denktiefe, Rechte (ohne Vollzugriff), Job, Aufgaben und Charakter.
 - **Agenten kennen Mochi Squad.** Jeder Agent kann ein Handbuch zur App lesen und erklärt, wo eine Einstellung ist, wie etwas funktioniert und was man tun kann, wenn etwas nicht klappt; der Koordinator öffnet dir dabei die richtige Stelle. In Mochi Squad selbst klicken Agenten weiterhin nicht, damit keiner seine eigenen Freigaben beantworten kann.
 - **Logos für alles.** Skills und Dienste, deren Logo nicht eingebaut ist, bekommen es im Hintergrund von Simple Icons (nur CC0).
 - **Dein Mac arbeitet, während du weg bist.** Schreib, sprich oder schick Fotos aus der iPhone-App, Telegram oder WhatsApp. Sprachnachrichten aus Telegram und WhatsApp werden auf deinem Mac in Text verwandelt; Fotos und Dateien landen im Squad. Das iPhone zeigt, wo ein Auftrag steht (gesendet, angekommen, arbeitet, braucht dich), und hat sechs Startvorschläge; eine Datei, die eine Antwort nennt, kommt mit „Holen“ aufs Handy (öffnen, teilen), bei Telegram per Knopf, bei WhatsApp mit „Datei“. Alltägliche Freigaben gehen auch an Telegram (Knöpfe) und WhatsApp („1“/„2“). Agenten, die den Bildschirm bedienen, hinterlassen ein Bildschirmfoto als Beleg.

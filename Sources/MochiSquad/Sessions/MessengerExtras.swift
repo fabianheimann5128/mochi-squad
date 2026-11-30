@@ -173,8 +173,8 @@ extension MessengerHub {
     /// The answer from a messenger, for the question that is open right now only; the session checks the console again.
     func answerFromMessenger(_ id: String, option key: String, channel: String) {
         guard let project = settings.messengerProject?.path else { return }
-        if id.hasPrefix("watch-") {
-            if !answerWatcher(id, option: key) { send(t("That suggestion is no longer open.", "Dieser Vorschlag ist nicht mehr offen."), to: channel) }
+        if id.hasPrefix("watch-") || id.hasPrefix("setting-") {
+            if !(id.hasPrefix("watch-") ? answerWatcher(id, option: key) : answerSetting(id, option: key)) { send(t("That suggestion is no longer open.", "Dieser Vorschlag ist nicht mehr offen."), to: channel) }
             return
         }
         for agent in phoneAgents() {

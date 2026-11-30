@@ -660,12 +660,26 @@ enum Keychain {
     private func waitingApprovals() -> [Approval] {
         programApprovals() + openIdeas().map { Pulse.approval($0, coordinator: coordinatorName, avatar: coordinatorAvatar) }
             + watcherProposals().map { $0.approval(coordinator: coordinatorName, avatar: coordinatorAvatar) }
+            + settingProposals().map { $0.approval(coordinator: coordinatorName, avatar: coordinatorAvatar) }
     }
 
     /// Watchers the coordinator of the messenger squad proposed, waiting for "Start".
     func watcherProposals() -> [WatcherProposal] {
         guard let project = settings.messengerProject?.path else { return [] }
         return manager.watcherProposals.filter { $0.project == project }
+    }
+
+    func settingProposals() -> [SettingProposal] {
+        guard let project = settings.messengerProject?.path else { return [] }
+        return manager.settingProposals.filter { $0.project == project }
+    }
+
+    /// "Apply" or "No" to a suggested change, from the phone or a messenger. False if it is no longer open.
+    func answerSetting(_ id: String, option: String) -> Bool {
+        guard let proposal = settingProposals().first(where: { $0.approvalID == id }) else { return false }
+        if option == "apply" { return manager.applySetting(proposal.id) }
+        manager.declineSetting(proposal.id)
+        return true
     }
 
     /// "Start" or "No" to a proposed watcher, from the phone or a messenger. False if it is no longer open.
@@ -757,8 +771,8 @@ enum Keychain {
     /// once more before it types anything.
     private func answerFromPhone(_ id: String, option key: String) {
         guard let project = settings.messengerProject?.path else { return }
-        if id.hasPrefix("watch-") {
-            if !answerWatcher(id, option: key) {
+        if id.hasPrefix("watch-") || id.hasPrefix("setting-") {
+            if !(id.hasPrefix("watch-") ? answerWatcher(id, option: key) : answerSetting(id, option: key)) {
                 phone.send(notice: .suggestionNotOpen)
                 refusedAnswers.insert(id)
             }

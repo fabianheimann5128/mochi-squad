@@ -88,6 +88,7 @@ struct AgentChat: View {
                     // Watchers this coordinator proposed wait here for "Start".
                     if agent.isCoordinator {
                         ForEach(manager.watcherProposals.filter { $0.coordinator == agent.id }) { WatcherCard(proposal: $0) }
+                        ForEach(manager.settingProposals.filter { $0.project == agent.project }) { SettingCard(proposal: $0) }
                     }
                     OutdatedNotice(agent: agents.agent(agent.id) ?? agent, session: session)
                     if let session {

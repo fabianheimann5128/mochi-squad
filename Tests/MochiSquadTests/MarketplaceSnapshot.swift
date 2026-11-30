@@ -71,6 +71,13 @@ import Testing
             save(WatcherCard(proposal: proposal).environmentObject(wmanager).padding(24).background(Desk.canvas), "11-watcher-card", CGSize(width: 620, height: 300))
             _ = wmanager.startWatcher(proposal.id)
         }
+        var writer = Agent(name: "Nora", job: "Writer", project: home.path)
+        writer.access = .read
+        wagents.save(writer)
+        _ = wmanager.proposeSetting(["setting": "access", "value": "edit", "agent": "Nora", "reason": "Nora muss ihre Entwürfe im Squad-Ordner speichern können."], in: home)
+        if let change = wmanager.settingProposals.first {
+            save(SettingCard(proposal: change).environmentObject(wmanager).padding(24).background(Desk.canvas), "14-setting-card", CGSize(width: 620, height: 240))
+        }
         var mail = Routine(agent: lead)
         mail.active = false
         mail.watch = Routine.Watch(condition: "Ein Kunde schreibt eine Mail an info@", minutes: 30)

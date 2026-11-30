@@ -54,6 +54,14 @@ TOOLS = dict([
          "watchers, services, marketplace, running_tasks, glossary or tour. Use it when the user asks where something is or "
          "how to change it; it changes nothing by itself.",
          ("place", "One of: settings, skills, memory, watchers, services, marketplace, running_tasks, glossary, tour.")),
+    tool("propose_setting", "Suggest a change of a setting when the user asks for it or it would clearly help. The user sees what "
+         "changes (worded by the app) with Apply and No; nothing changes before Apply. App settings: language (en/de), dictation "
+         "(en/de), online_dictation (on/off), stay_awake (on/off), when_plan_used_up (ask/auto/off), program_output (on/off). "
+         "Agent settings (give the agent): provider (claude/codex), model (an id from list_models), effort (auto or a level), "
+         "access (read/edit), job, instructions, character. Full access and computer use are the user's own decision.",
+         PROJECT, ("setting", "The setting's name from the list."), ("value", "The new value."),
+         ("agent", "The agent's id from list_agents or its name; '-' for an app setting."),
+         ("reason", "Why, in one short sentence for the user.")),
     tool("propose_watcher", "When the user asks you to keep an eye on something ('tell me when the price falls below 200 €', "
          "'when a customer mails, draft a reply'), propose a watcher: a check at an interval that reports only when the "
          "condition is met. The user sees your sentence as a card and starts it or not; nothing runs before. Prefer 60 "

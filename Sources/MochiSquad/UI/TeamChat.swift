@@ -46,6 +46,7 @@ struct TeamChat: View {
                             PromptCard(session: session, name: agents.agent(session.agentID)?.name ?? "Agent").padding(.top, 12)
                         }
                         ForEach(manager.watcherProposals.filter { $0.project == project.path }) { WatcherCard(proposal: $0).padding(.top, 12) }
+                        ForEach(manager.settingProposals.filter { $0.project == project.path }) { SettingCard(proposal: $0).padding(.top, 12) }
                         ForEach(pulse.ideas.filter { $0.project == project.path }) { idea in
                             IdeaCard(idea: idea, coordinator: members.first(where: \.isCoordinator)?.name ?? "Mochi").padding(.top, 12).rise(0, distance: 10)
                         }

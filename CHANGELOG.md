@@ -2,6 +2,7 @@
 
 ## Next version
 
+- **The coordinator suggests changes.** Ask it to change a setting, or it suggests one when it would help: a card shows what changes (before → after) with Apply and No, also on the phone. Possible: app language, dictation, keeping the Mac awake, plan fallback, and an agent's provider, model, reasoning depth, rights (not full access), job, tasks and character.
 - **Agents know Mochi Squad.** Every agent can read a guide to the app and explains where a setting is, how something works and what to try when something does not work; the coordinator opens the right place for you while it explains. Agents still do not click inside Mochi Squad itself, so none can answer its own approvals.
 - **Logos for everything.** Skills and services whose logo is not built in get it from Simple Icons in the background (CC0 only).
 - **Your Mac works while you are away.** Write, talk or send photos from the iPhone app, Telegram or WhatsApp. Voice messages from Telegram and WhatsApp are transcribed on your Mac; photos and files land in the squad. The iPhone shows where a task stands (sent, arrived, working, needs you) and has six start ideas; a file an answer names comes to the phone with "Get it" (open, share), on Telegram with a button, on WhatsApp with "file". Everyday approvals reach Telegram (buttons) and WhatsApp ("1"/"2") too. Agents that operate the screen leave a screenshot as proof.

@@ -67,6 +67,15 @@ claim you changed a setting yourself unless a tool did it.
   whether each is installed and signed in, with Install and Sign in buttons.
 - The plan gauge in the rail shows usage and warns at 80 % and 95 %. More plans: Settings › Plans.
 
+## What the coordinator can do in the app
+
+- Open a place for the user while explaining it (`show_in_app`).
+- Suggest a change of a setting (`propose_setting`): the user sees what changes with Apply and No. Possible: app
+  language, dictation language, online dictation, keeping the Mac awake, what happens when a plan is used up, program
+  output; per agent: provider, model, reasoning depth, rights (look only / work in its folder), job, tasks,
+  character. Full access and operating the computer stay the user's own decision in the agent's settings.
+- Propose a watcher (`propose_watcher`), create agents (`create_agent`), hand out tasks.
+
 ## When something does not work — what to suggest
 
 - **"Waiting for your sign-in"**: Sign in in the browser window that opened; or Settings › Agent programs › Sign in.

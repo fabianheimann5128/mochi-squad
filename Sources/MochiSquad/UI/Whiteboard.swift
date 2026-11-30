@@ -452,3 +452,43 @@ struct WatcherCard: View {
         .rise(0, distance: 10)
     }
 }
+
+// MARK: - Setting proposal
+
+/// A change of a setting the coordinator suggested: what changes, worded by the app, the coordinator's reason, and
+/// Apply or No. Nothing changes before "Apply".
+struct SettingCard: View {
+    let proposal: SettingProposal
+    @EnvironmentObject private var manager: SessionManager
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "slider.horizontal.3").font(.system(size: 14, weight: .semibold)).foregroundStyle(Desk.accent)
+                    .frame(width: 36, height: 36).background(Desk.accent.opacity(0.14), in: Circle())
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(t("Suggested change", "Vorschlag: Einstellung ändern")).font(.system(size: 12, weight: .semibold)).foregroundStyle(Desk.faint)
+                    Text(proposal.change).font(.system(size: 15, weight: .semibold)).foregroundStyle(Desk.text).fixedSize(horizontal: false, vertical: true)
+                    if !proposal.reason.isEmpty {
+                        Text(proposal.reason).font(.system(size: 13)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+                    }
+                    if proposal.key == .instructions {
+                        Text(proposal.after).font(.system(size: 12)).foregroundStyle(Desk.dim).lineLimit(6)
+                            .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Desk.canvas.opacity(0.55), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                }
+            }
+            HStack(spacing: 8) {
+                Text(t("You can change it back at any time.", "Du kannst es jederzeit zurückstellen.")).font(.system(size: 11.5)).foregroundStyle(Desk.faint)
+                Spacer(minLength: 8)
+                Button(t("No", "Nein")) { withAnimation(.easeOut(duration: 0.2)) { manager.declineSetting(proposal.id) } }.buttonStyle(.pill)
+                Button(t("Apply", "Übernehmen")) { withAnimation(.easeOut(duration: 0.2)) { _ = manager.applySetting(proposal.id) } }.buttonStyle(.primaryPill)
+            }
+        }
+        .padding(18).frame(maxWidth: 560, alignment: .leading)
+        .background(Desk.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Desk.accent.opacity(0.3)) }
+        .rise(0, distance: 10)
+    }
+}
