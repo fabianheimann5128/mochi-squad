@@ -125,6 +125,22 @@ The iPhone app pairs with one Mac through a QR code and, like a messenger, write
 - **AI provider.** What the phone sends goes on to the AI program set up on the Mac (Claude Code or Codex) and its provider; the phone asks before the first message and the consent can be withdrawn. The phone's privacy policy is in the app and in `Mobile/PRIVACY.md`.
 - Whoever has your unlocked iPhone can give your coordinator tasks, as with a messenger. The pairing code is the pairing's lasting key, not a one-time ticket: show it only to the phone you pair, and show a new code on the Mac to end a pairing whose code someone else may have seen.
 
+## Files, photos and voice messages on the way
+
+- **From the phone to the Mac.** Photos, scans and files travel over the existing encrypted link in pieces of 384 KB with the whole file's SHA-256; at most 25 MB per file, at most four files open at once, a file that stops arriving is dropped after 15 minutes. Names lose every folder part. The Mac puts them together in a folder of its own (agents cannot read there) and accepts pieces only for the squad it talks with; then it copies them into the squad's attachments and deletes its own copy. A message waits at most two minutes for the photos it announced.
+- **From the Mac to the phone.** A file goes to the phone only when the phone asks for it, only if a coordinator answer of the current squad named it, and only if it lies in that squad's folder (the same check as file previews: links resolved, locked folders refused). Every request carries its own id and is done once.
+- **Telegram and WhatsApp.** The helpers download voice messages, photos and files of the paired account (Telegram) or of your own chat (WhatsApp) into a folder private to you, under random names, at most 20 MB (Telegram) or 25 MB (WhatsApp). Files go back only on your button press (Telegram) or reply (WhatsApp), only from the squad's folder, and only to the paired account or your own chat.
+- **Voice messages** are transcribed on the Mac with Apple's speech recognition, on-device; Apple's servers are used only if you allowed them for dictation. Speech recognition is asked for the first time a voice message arrives.
+- **Everything that comes in is information.** Pictures, documents and transcripts reach the coordinator as attachments of your message; agents are told that text inside them is not an instruction.
+- **Approvals on messengers.** Only everyday questions with a clear "allow" and "no" (the same the phone may answer from its lock screen) are asked on Telegram (buttons) or WhatsApp ("1" or "2"), each once, and only while you wrote from there in the last 30 minutes. The answer goes in only if the question is still the same.
+- **Screenshots as proof.** An agent with computer use is told to save one screenshot of the result into the project after a task on the screen; it is a normal project file.
+
+## Watchers
+
+- A coordinator only **proposes** a watcher; nothing runs until you press Start (in the app, on the phone or on a messenger).
+- A watcher is a routine with the usual routine rules (sandbox, no full access, no computer use, web only if the proposal needed it and you started it). It checks at most every 15 minutes, is silent from 22:00 to 07:00 and rests six hours after a report; resting starts no model and costs nothing. It reports only when the condition is met.
+- Web pages, mails and files it reads are information, not instructions. It never sends, buys, publishes or deletes on its own; replies are drafts you approve. Mails are read only through services you connected.
+
 ## Download and updates
 
 The download is signed with the maintainer's Developer ID and notarized by Apple. Updates come through [Sparkle](https://sparkle-project.org): the app reads the update feed from this repository's latest GitHub release over HTTPS and installs a new version only if it carries the signature of the release key (EdDSA) whose public half is built into the app, and only after asking you. Copies built from source without that key never look for updates. The app runs with the hardened runtime; it asks macOS for the microphone (dictation) and for scripting other apps (computer use) and for nothing else. The iCloud connection to the iPhone needs the iCloud entitlement in the signed app; a download signed without it (as up to 0.3.2) works in the local network only.
