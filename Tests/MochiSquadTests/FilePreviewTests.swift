@@ -236,6 +236,11 @@ import Testing
         let table = rows[1].table
         #expect(table?.count == 3)
         #expect(table.map { $0.map { $0.map { String($0.characters) } } } == [["Reel", "Views"], ["l57", "1,2 Mio"], ["l58 | B", ""]])
+        // A huge table is cut to a bounded window and says so.
+        let wide = "| " + (0..<32).map { "K\($0)" }.joined(separator: " | ") + " |\n|" + String(repeating: "---|", count: 32) + "\n"
+            + (0..<200).map { "| \($0) |" }.joined(separator: "\n")
+        let cut = TextRow.table(wide.components(separatedBy: "\n"))
+        #expect(cut?.count == TextRow.maxRows + 2 && cut?.allSatisfy { $0.count == TextRow.maxColumns } == true)
         // Without the separator line it stays text.
         #expect(TextRow.rows("| a | b |\n| c | d |").first?.table == nil)
     }

@@ -50,6 +50,8 @@ struct Workspace: View {
     @State private var showMemory = false
     /// Mochi's first greeting failed; it waits for the user's "Try again" (or the next launch).
     @State private var greetPaused = false
+    /// The window's width, so that "Save as routine" opens exactly one of the two panel forms.
+    @State private var width: CGFloat = 0
 
     /// Below this window width the chat list gives way to the chat; the icon rail then shows the agents.
     private static let listFrom: CGFloat = 760
@@ -69,6 +71,9 @@ struct Workspace: View {
         GeometryReader { geometry in
             let width = geometry.size.width
             let list = showRail && width >= Self.listFrom
+            Color.clear.frame(width: 0, height: 0)
+                .onAppear { self.width = width }
+                .onChange(of: width) { _, now in self.width = now }
             HStack(spacing: 0) {
                 IconRail(project: current, selection: $nav.selection, showProcesses: $showProcesses,
                          newAgent: newAgent, openSettings: { nav.showSettings = true }, openConnectors: { showConnectors = true },
@@ -106,7 +111,8 @@ struct Workspace: View {
             // Once after setup: the tour, then Mochi asks what the user is working on.
             if settings.value.onboarded, !UserDefaults.standard.bool(forKey: TourStep.doneKey), nav.tour == nil { nav.tour = .coordinator }
         }
-        .sheet(isPresented: Binding(get: { narrowPanel && selectedAgent != nil }, set: { narrowPanel = $0 })) {
+        // Only on windows too narrow for the column beside the chat: never both at once.
+        .sheet(isPresented: Binding(get: { narrowPanel && selectedAgent != nil && width < Self.panelFrom }, set: { narrowPanel = $0 })) {
             if let agent = selectedAgent {
                 AgentPanel(agent: agent, tab: $panelTab, openProcesses: { narrowPanel = false; showProcesses = true },
                            openConnectors: { narrowPanel = false; showConnectors = true }, close: { narrowPanel = false })
@@ -137,7 +143,8 @@ struct Workspace: View {
             // "Save as routine" in a chat: that agent's chat with its routines panel, the task already filled in.
             guard let draft, agents.agent(draft.agent) != nil else { return }
             nav.selection = .agent(draft.agent); showProcesses = false
-            panelTab = .routines; showPanel = true; narrowPanel = true
+            panelTab = .routines
+            if width >= Self.panelFrom { showPanel = true } else { narrowPanel = true }
         }
         .sheet(item: $editing) { agent in
             let store: (Agent) -> Void = { saved in

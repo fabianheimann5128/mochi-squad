@@ -334,9 +334,15 @@ def error_messages(event):
     return [text.strip()[:500] for text in texts if text.strip()][:5]
 
 
+# Characters of a run's output kept in the log; the app shows a summary, the full result is in the agent's chat.
+LOG_OUTPUT = 20_000
+
+
 def append_record(record, path=None):
     path = Path(path or common.DATA / "routine-runs.jsonl")
-    with open(path, "a", encoding="utf-8") as log:
+    if isinstance(record.get("output"), str) and len(record["output"]) > LOG_OUTPUT:
+        record = dict(record, output=record["output"][:LOG_OUTPUT] + "…")
+    with common.open_private_append(path) as log:
         fcntl.flock(log, fcntl.LOCK_EX)
         log.write(json.dumps(record, ensure_ascii=False) + "\n")
 

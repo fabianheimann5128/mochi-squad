@@ -104,9 +104,12 @@ enum AppPaths {
         base.merging(["MOCHI_LANG": L10n.language.rawValue]) { $1 }
     }
 
+    /// Creates the folder readable by the user only; an existing one with wider rights is set to 0700 as well.
     @discardableResult
-    private static func directory(_ url: URL) -> URL {
+    static func directory(_ url: URL) -> URL {
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        var info = stat()
+        if lstat(url.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFDIR, info.st_mode & 0o077 != 0 { _ = chmod(url.path, 0o700) }
         return url
     }
 }
@@ -147,6 +150,8 @@ enum JSONFile {
             try? fm.removeItem(at: temp)
             throw error
         }
+        // Replacing may keep the old file's wider rights (0644 from an older version): set them again.
+        _ = chmod(url.path, 0o600)
     }
 }
 

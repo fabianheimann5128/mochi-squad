@@ -45,3 +45,43 @@ import Testing
         #expect(AppSettings().serverDictation == nil)
     }
 }
+
+/// App data stays private also where an older version left wider rights (0.3.3 review).
+@Suite struct PrivateDataTests {
+    @Test func existingFilesAndFoldersBecomePrivate() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("private-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o755])
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("agents.json")
+        try Data("[]".utf8).write(to: file)
+        _ = chmod(file.path, 0o644)
+        try JSONFile.write(Data("[1]".utf8), to: file)
+        func mode(_ url: URL) throws -> Int { try (FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? NSNumber)?.intValue ?? -1 }
+        #expect(try mode(file) == 0o600)
+        AppPaths.directory(root)
+        #expect(try mode(root) == 0o700)
+    }
+}
+
+/// Smaller fixes from the 0.3.3 review: chat menu limits, cue labels, folder paths.
+@MainActor @Suite struct SmallFixTests {
+    @Test func aCutTaskSaysSo() {
+        let long = String(repeating: "a", count: MessageLimits.routine) + "Freigabe abwarten"
+        let taken = MessageLimits.cut(long, to: MessageLimits.routine)
+        #expect(taken.text.count == MessageLimits.routine && taken.notice != nil)
+        #expect(MessageLimits.cut("kurz", to: MessageLimits.routine).notice == nil)
+    }
+
+    @Test func appCuesHaveAShortLabel() {
+        L10n.language = .de
+        defer { L10n.language = .en }
+        let cue = RelayedMessage.appPrefix + "Alex has just set up Mochi Squad and finished the tour. Greet Alex."
+        #expect(RelayedMessage.cueLabel(cue, agent: "Nori") == "Nori begrüßt dich")
+        #expect(RelayedMessage.cueLabel("Hallo", agent: "Nori") == nil)
+    }
+
+    @Test func nestedFoldersShowTheirRealPath() {
+        #expect(shownFolderPath(URL(fileURLWithPath: "/Users/me/chats/Berichte/Juli"), home: "/Users/me") == "~/chats/Berichte/Juli")
+        #expect(shownFolderPath(URL(fileURLWithPath: "/Volumes/Platte/Squad"), home: "/Users/me") == "/Volumes/Platte/Squad")
+    }
+}

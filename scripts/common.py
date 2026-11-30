@@ -206,13 +206,25 @@ def clean_child_env(env=None):
 
 
 def write_private(path, text):
-    """Writes a file only the user can read (0600), atomically."""
+    """Writes a file only the user can read (0600), atomically. Also an older file with wider rights ends up 0600."""
     path = Path(path)
     temp = path.with_name(path.name + ".tmp")
-    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    os.fchmod(fd, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
         handle.write(text)
     os.replace(temp, path)
+
+
+def open_private_append(path):
+    """A log opened for appending, readable by the user only: created as 0600, and an existing one (from an older
+    version, or copied over with wider rights) is set to 0600 on the opened file itself."""
+    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    try:
+        os.fchmod(fd, 0o600)
+    except OSError:
+        pass
+    return os.fdopen(fd, "a", encoding="utf-8")
 
 
 def read_json(path, default=None):

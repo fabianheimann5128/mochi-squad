@@ -209,7 +209,9 @@ struct ConnectorsView: View {
                             Text(String(shown.name.prefix(1)).uppercased()).font(.system(size: 14, weight: .semibold)).foregroundStyle(Desk.text)
                                 .frame(width: 32, height: 32).background(Desk.selected, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(shown.name).font(.system(size: 13.5, weight: .medium)).lineLimit(1)
+                                // Two lines and the whole name on hover: long names with different ends stay apart.
+                                Text(shown.name).font(.system(size: 13.5, weight: .medium)).lineLimit(2).truncationMode(.middle)
+                                    .fixedSize(horizontal: false, vertical: true).help(row.name)
                                 HStack(spacing: 5) {
                                     Circle().fill(row.color).frame(width: 6, height: 6)
                                     Text(row.label).font(.system(size: 12)).foregroundStyle(Desk.dim)
@@ -218,7 +220,7 @@ struct ConnectorsView: View {
                             }
                             Spacer()
                             if row.state == "login" { Button(t("Sign in", "Anmelden")) { Task { await perform("login", [row.name]) } }.buttonStyle(.pill).disabled(busy) }
-                        }.padding(.horizontal, 10).frame(height: 52).background(Desk.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }.padding(.horizontal, 10).padding(.vertical, 8).frame(minHeight: 52).background(Desk.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
                     if rows.isEmpty {
                         if busy { ProgressView().controlSize(.small).padding(.top, 40) }

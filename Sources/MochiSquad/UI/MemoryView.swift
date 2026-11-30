@@ -381,7 +381,7 @@ private struct HowItWorks: View {
                 }
                 arrow(progress: Self.segment(phase, from: 0.08, to: 0.42))
                 step(active: Self.near(phase, 0.5), title: t("It is saved here", "Es wird hier gespeichert"),
-                     detail: t("as a note you can correct", "als Notiz, die du korrigieren kannst")) {
+                     detail: t("as a note you can change", "als Notiz. Du kannst sie ändern")) {
                     Image(systemName: "brain").font(.system(size: 16, weight: .medium)).foregroundStyle(.white)
                         .frame(width: 34, height: 34).background(Desk.accent, in: Circle())
                 }
@@ -413,8 +413,8 @@ private struct HowItWorks: View {
             icon().scaleEffect(active ? 1.08 : 1).shadow(color: Desk.accent.opacity(active ? 0.6 : 0), radius: 8)
                 .animation(.easeOut(duration: 0.3), value: active)
             VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
-                Text(detail).font(.system(size: 11.5)).foregroundStyle(Desk.dim).lineLimit(1)
+                Text(title).font(.system(size: 12.5, weight: .semibold)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                Text(detail).font(.system(size: 11.5)).foregroundStyle(Desk.dim).lineLimit(2).fixedSize(horizontal: false, vertical: true)
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }

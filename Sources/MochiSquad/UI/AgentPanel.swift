@@ -77,9 +77,14 @@ private struct ComputerView: View {
             VStack(alignment: .leading, spacing: 16) {
                 Screen(title: t("\(agent.name)'s computer", "Computer von \(agent.name)"), status: status) {
                     VStack(alignment: .leading, spacing: 5) {
-                        Text("~/" + session.project.lastPathComponent + " · " + session.provider.title)
+                        Text(shownFolderPath(session.project) + " · " + session.provider.title)
                             .font(.system(size: 10.5, design: .monospaced)).foregroundStyle(Color.white.opacity(0.38)).lineLimit(1)
-                        if events.isEmpty { Text("› " + session.task.replacingOccurrences(of: "\n", with: " ")).lineLimit(3) }
+                            .truncationMode(.head).help(session.project.path)
+                        if events.isEmpty {
+                            // A cue of the app is named in the user's language, not as the internal task.
+                            Text("› " + (RelayedMessage.cueLabel(session.task, agent: agent.name)
+                                         ?? (RelayedMessage.parse(session.task)?.body ?? session.task)).replacingOccurrences(of: "\n", with: " ")).lineLimit(3)
+                        }
                         ForEach(events.suffix(7)) { Text("› " + $0.text.replacingOccurrences(of: "\n", with: " ")).lineLimit(2) }
                         Spacer(minLength: 0)
                     }.font(.system(size: 11, design: .monospaced)).foregroundStyle(Color(white: 0.86))
@@ -233,6 +238,13 @@ private struct ComputerView: View {
             }.font(.system(size: 12.5))
         }
     }
+}
+
+/// The real folder, relative to the home where it lies there ("~/chats/Berichte/Juli"), otherwise absolute; two
+/// squads with the same last folder name stay apart.
+func shownFolderPath(_ folder: URL, home: String = NSHomeDirectory()) -> String {
+    let path = folder.standardizedFileURL.path
+    return path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
 }
 
 func clock(_ seconds: TimeInterval) -> String {
@@ -417,6 +429,8 @@ private struct RoutinePanel: View {
     @EnvironmentObject private var store: RoutineStore
     @EnvironmentObject private var nav: Navigation
     @State private var draft: Routine?
+    /// What the draft from a chat comes with (a cut task, a squad message for several agents).
+    @State private var draftNote: String?
     @State private var confirmDelete = false
     private var days: [(Int, String)] { (1...7).map { ($0, Routine.dayNames[$0]) } }
 
@@ -441,6 +455,10 @@ private struct RoutinePanel: View {
                     }
                 }
             }
+            if let draftNote, draft != nil {
+                Label(draftNote, systemImage: "info.circle").font(.system(size: 12.5)).foregroundStyle(Desk.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if let shown { form(shown) } else if saved.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(t("Let \(agent.name) work on their own", "Lass \(agent.name) von selbst arbeiten")).font(.system(size: 15, weight: .semibold))
@@ -448,9 +466,17 @@ private struct RoutinePanel: View {
                         .font(.system(size: 12.5)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
                 }
                 VStack(spacing: 6) {
-                    starter("sunrise", t("Every morning at 8", "Jeden Morgen um 8 Uhr"), t("e.g. a news summary", "z. B. eine Nachrichten-Übersicht"), .time)
-                    starter("arrow.triangle.2.circlepath", t("Every few hours", "Alle paar Stunden"), t("e.g. check for new emails", "z. B. neue E-Mails prüfen"), .hours)
-                    starter("folder", t("When a folder changes", "Wenn sich ein Ordner ändert"), t("e.g. sort new invoices", "z. B. neue Rechnungen sortieren"), .folder)
+                    // Each example comes as a task to edit, with what it needs said beside it; no right is changed on its own.
+                    starter("sunrise", t("Every morning at 8", "Jeden Morgen um 8 Uhr"), t("e.g. a news summary (needs web access)", "z. B. eine Nachrichten-Übersicht (braucht Webzugriff)"), .time,
+                            task: t("Summarise the most important news of the day on … in five short points.", "Fasse die wichtigsten Nachrichten des Tages zu … in fünf kurzen Punkten zusammen."),
+                            note: t("For current news the routine needs web access: switch it on below if you want it.", "Für aktuelle Nachrichten braucht die Routine Webzugriff: Schalte ihn unten ein, wenn du das willst."))
+                    starter("arrow.triangle.2.circlepath", t("Every few hours", "Alle paar Stunden"), t("e.g. sum up new files in the squad folder", "z. B. neue Dateien im Squad-Ordner zusammenfassen"), .hours,
+                            task: t("Look at which files in the squad folder are new since the last run and sum them up briefly.", "Sieh nach, welche Dateien im Squad-Ordner seit dem letzten Lauf neu sind, und fasse sie kurz zusammen."),
+                            note: nil)
+                    starter("folder", t("When a folder changes", "Wenn sich ein Ordner ändert"), t("e.g. sort new invoices (needs a folder and the right to change it)", "z. B. neue Rechnungen sortieren (braucht einen Ordner und das Recht, ihn zu ändern)"), .folder,
+                            task: t("Sort the new invoices in the watched folder into subfolders by month.", "Sortiere die neuen Rechnungen im beobachteten Ordner nach Monat in Unterordner."),
+                            note: t("Choose the folder to watch. To move files, \(agent.name) needs “\(Agent.Access.edit.title)” or full access; the routine uses \(agent.name)'s rights.",
+                                    "Wähle den Ordner, der beobachtet wird. Zum Verschieben braucht \(agent.name) „\(Agent.Access.edit.title)“ oder Vollzugriff; die Routine nutzt die Rechte von \(agent.name)."))
                 }
                 Label(t("Runs even when Mochi Squad is closed. You get the result as a notification.",
                         "Läuft auch, wenn Mochi Squad geschlossen ist. Das Ergebnis kommt als Mitteilung."), systemImage: "bell")
@@ -465,19 +491,21 @@ private struct RoutinePanel: View {
                 }.buttonStyle(.press)
             }
         }
-        .onChange(of: agent.id) { _, _ in draft = nil; takeDraft() }
+        .onChange(of: agent.id) { _, _ in draft = nil; draftNote = nil; takeDraft() }
         .onChange(of: nav.routineDraft) { _, _ in takeDraft() }
         .onAppear(perform: takeDraft)
     }
 
     /// One way to start, as a row: a click opens a new routine with that kind already chosen.
-    private func starter(_ icon: String, _ title: String, _ example: String, _ kind: Routine.Trigger) -> some View {
+    private func starter(_ icon: String, _ title: String, _ example: String, _ kind: Routine.Trigger, task: String, note: String?) -> some View {
         Button {
             var fresh = Routine(agent: agent)
             fresh.active = true
             fresh.trigger = kind == .time ? nil : kind
             if kind == .hours { fresh.every = 3 }
+            fresh.task = task
             draft = fresh
+            draftNote = note
         } label: {
             HStack(spacing: 12) {
                 Image(systemName: icon).font(.system(size: 14)).foregroundStyle(Desk.accent)
@@ -502,6 +530,7 @@ private struct RoutinePanel: View {
         fresh.task = request.task
         fresh.active = true
         draft = fresh
+        draftNote = request.note
     }
 
     /// The routine being edited: the draft, otherwise the first saved one.
@@ -618,8 +647,8 @@ private struct RoutinePanel: View {
                 if let issue = keywordIssue(routine) {
                     Text(issue).font(.system(size: 11.5)).foregroundStyle(Desk.warning).fixedSize(horizontal: false, vertical: true)
                 }
-                Text(t("Write “\(Routine.normalized(keyword: routine.keyword) ?? "#report") …” to your coordinator on Telegram or WhatsApp. The routine starts, and the rest of your message goes along as part of the task. Works while Mochi Squad is open.",
-                       "Schreib „\(Routine.normalized(keyword: routine.keyword) ?? "#bericht") …“ per Telegram oder WhatsApp an deinen Koordinator. Die Routine startet, und der Rest deiner Nachricht geht als Teil des Auftrags mit. Funktioniert, solange Mochi Squad offen ist."))
+                Text(t("Write “\(Routine.normalized(keyword: routine.keyword) ?? "#report") …” to your coordinator from the paired iPhone app, Telegram or WhatsApp. The routine starts, and the rest of your message goes along as part of the task. Works while Mochi Squad is running on your Mac.",
+                       "Schreib „\(Routine.normalized(keyword: routine.keyword) ?? "#bericht") …“ in der gekoppelten iPhone-App, per Telegram oder WhatsApp an deinen Koordinator. Die Routine startet, und der Rest deiner Nachricht geht als Teil des Auftrags mit. Mochi Squad muss dafür auf dem Mac laufen."))
                     .font(.system(size: 11.5)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
             case .link:
                 if let link = routine.startLink {

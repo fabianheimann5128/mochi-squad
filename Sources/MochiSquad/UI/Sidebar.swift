@@ -608,6 +608,7 @@ private struct AgentRow: View {
             if text.isEmpty {
                 return agent.isCoordinator ? t("Keeps an eye on your whole squad", "Behält den Überblick über deinen Squad") : t("No messages yet", "Noch kein Verlauf")
             }
+            if let cue = RelayedMessage.cueLabel(text, agent: agent.name) { return cue }
             if let relay = RelayedMessage.parse(text) { return relay.sender + ": " + relay.body }
             return text.replacingOccurrences(of: "\n", with: " ")
         }()

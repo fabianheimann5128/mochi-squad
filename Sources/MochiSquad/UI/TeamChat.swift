@@ -36,7 +36,8 @@ struct TeamChat: View {
                             let head = index == 0 || team.lines[index - 1].from != line.from || team.lines[index - 1].kind != line.kind
                             TeamLineView(line: line, agent: author(of: line), names: members.map(\.name), head: head, project: project)
                                 .equatable()
-                                .messageMenu(line.text, routineAgent: line.kind == .user ? routineAgent(for: line.text)?.id : nil)
+                                .messageMenu(line.text, routineAgent: line.kind == .user ? routineAgent(for: line.text)?.id : nil,
+                                             routineNote: line.kind == .user ? routineNote(for: line.text) : nil)
                                 .padding(.top, head ? 14 : 4)
                         }
                         ForEach(manager.teamPrompts(project: project)) { session in
@@ -80,11 +81,29 @@ struct TeamChat: View {
                 }.composerCapsule()
             }.frame(maxWidth: 960).padding(.horizontal, 24).padding(.top, 6).padding(.bottom, 24).frame(maxWidth: .infinity)
         }.background(Desk.canvas)
+        .environment(\.projectFolder, project)
     }
 
-    /// Who would do this task again: the agent it names first, otherwise the coordinator.
+    /// Who would do this task again: the one agent it names, otherwise the coordinator (who answers when nobody is
+    /// named, and who hands out a task for several).
     private func routineAgent(for text: String) -> Agent? {
-        members.first { !$0.isCoordinator && Mention.contains(text, $0.name) } ?? members.first
+        let named = members.filter { !$0.isCoordinator && Mention.contains(text, $0.name) }
+        return named.count == 1 && !addressesMany(text) ? named[0] : members.first
+    }
+
+    /// A task for a group or for everyone: a routine runs with one agent, so the form says who that is.
+    private func routineNote(for text: String) -> String? {
+        let named = members.filter { !$0.isCoordinator && Mention.contains(text, $0.name) }
+        guard named.count > 1 || addressesMany(text), let lead = members.first else { return nil }
+        let names = named.map(\.name).joined(separator: ", ")
+        return t("This message went to \(names.isEmpty ? "several agents" : names). A routine runs with one agent: this one is for \(lead.name), who hands the work out. For another agent, save the task from that agent's chat.",
+                 "Diese Nachricht ging an \(names.isEmpty ? "mehrere Agenten" : names). Eine Routine läuft mit einem Agenten: diese ist für \(lead.name), der die Arbeit verteilt. Für einen anderen Agenten speicherst du den Auftrag aus dessen Chat.")
+    }
+
+    /// "@all" or a group's name.
+    private func addressesMany(_ text: String) -> Bool {
+        let groups = Set(members.compactMap(\.group))
+        return (Mention.everyone + groups).contains { Mention.contains(text, $0) }
     }
 
     /// The agent that wrote a line: by its id, or by name for lines from before ids were stored.

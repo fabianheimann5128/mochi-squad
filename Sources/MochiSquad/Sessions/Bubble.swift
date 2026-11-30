@@ -68,11 +68,21 @@ struct TextRow: Equatable, Identifiable {
         guard lines.count >= 2 else { return nil }
         let separator = cells(lines[1])
         guard !separator.isEmpty, separator.allSatisfy({ $0.range(of: #"^:?-{1,}:?$"#, options: .regularExpression) != nil }) else { return nil }
-        var rows = [cells(lines[0])] + lines.dropFirst(2).map(cells)
-        let width = rows.map(\.count).max() ?? 0
-        rows = rows.map { $0 + Array(repeating: "", count: width - $0.count) }
+        // At most `maxRows` body rows and `maxColumns` columns are drawn; a larger table says what was left out.
+        let body = lines.dropFirst(2)
+        var rows = [cells(lines[0])] + body.prefix(maxRows).map(cells)
+        let widest = rows.map(\.count).max() ?? 0
+        let width = min(widest, maxColumns)
+        rows = rows.map { Array($0.prefix(width)) + Array(repeating: "", count: max(0, width - $0.count)) }
+        if body.count > maxRows || widest > maxColumns {
+            let note = t("… The table is larger; only part of it is shown.", "… Die Tabelle ist größer; gezeigt wird nur ein Teil.")
+            rows.append([note] + Array(repeating: "", count: max(0, width - 1)))
+        }
         return rows
     }
+
+    /// The largest Markdown table drawn in a bubble.
+    static let maxRows = 60, maxColumns = 12
 
     /// "- text", "* text", "• text" or "1. text" → marker and text.
     static func listItem(_ line: String) -> (marker: String, text: String)? {
@@ -231,6 +241,15 @@ enum RelayedMessage {
     /// A cue of the app itself to an agent (the welcome after the tour, say). The user did not write it, so the
     /// agent's chat leaves it out and shows only the answer.
     static let appPrefix = "Mochi Squad · "
+
+    /// How a cue of the app is named where it would otherwise show (chat list, accessibility, the computer panel):
+    /// a short line in the user's language instead of the internal English task. nil for anything else.
+    static func cueLabel(_ text: String, agent: String) -> String? {
+        guard text.hasPrefix(appPrefix) else { return nil }
+        if text.contains("finished the tour") { return t("\(agent) greets you", "\(agent) begrüßt dich") }
+        if text.contains(" passes on what ") { return t("\(agent) takes over a colleague's knowledge", "\(agent) übernimmt das Wissen eines Kollegen") }
+        return t("A note from Mochi Squad for \(agent)", "Hinweis von Mochi Squad an \(agent)")
+    }
     static let teamContext = "\n\n[Recent team chat]"
     static let teamHint = "\n[Note] "
     private static let legacyPostPrefix = "Nachricht von "

@@ -102,3 +102,29 @@ class HistoryRegressionTests(unittest.TestCase):
         os.mkfifo(fifo)
         with self.assertRaises(OSError):
             history.read(fifo, "claude", 0, 40)
+
+
+class PrivateFileTests(unittest.TestCase):
+    def test_logs_and_state_are_private_also_when_they_existed(self):
+        import os
+        import common
+        import pulse
+        import routine
+        with tempfile.TemporaryDirectory() as folder:
+            log = Path(folder) / "routine-runs.jsonl"
+            log.write_text("")
+            os.chmod(log, 0o644)
+            routine.append_record({"id": "x", "output": "y" * (routine.LOG_OUTPUT + 50)}, log)
+            self.assertEqual(log.stat().st_mode & 0o777, 0o600)
+            self.assertLess(len(log.read_text()), routine.LOG_OUTPUT + 200)
+            state = Path(folder) / "pulse-state.json"
+            pulse.write_json(state, {"a": 1})
+            self.assertEqual(state.stat().st_mode & 0o777, 0o600)
+            line = Path(folder) / "pulse.jsonl"
+            pulse.append_line(line, {"a": 1})
+            self.assertEqual(line.stat().st_mode & 0o777, 0o600)
+            target = Path(folder) / "settings.json"
+            target.write_text("{}")
+            os.chmod(target, 0o644)
+            common.write_private(target, "{}")
+            self.assertEqual(target.stat().st_mode & 0o777, 0o600)

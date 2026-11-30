@@ -59,14 +59,14 @@ def write_json(path, value):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_name("." + path.name + "." + str(os.getpid()))
-    temp.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
+    common.write_private(temp, json.dumps(value, ensure_ascii=False))
     os.replace(temp, path)
 
 
 def append_line(path, record):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "a", encoding="utf-8") as log:
+    with common.open_private_append(path) as log:
         log.write(json.dumps(record, ensure_ascii=False) + "\n")
 
 

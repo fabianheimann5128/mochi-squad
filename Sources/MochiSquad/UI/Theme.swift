@@ -9,7 +9,7 @@ enum Desk {
     static let canvas = rgb(10, 10, 10)          // --background
     static let card = rgb(35, 35, 35)            // --card, --muted
     static let incoming = card                   // reply bubble
-    static let bubble = rgb(47, 107, 255)        // own messages: strong blue
+    static let bubble = rgb(38, 96, 235)         // own messages: strong blue, at least 4.5:1 with the text
     static let pillSelected = rgb(62, 62, 62)    // selected pill in pickers
     static let relayed = rgb(28, 40, 72)         // relayed message
     static let dialog = rgb(22, 22, 22)          // --dialog
