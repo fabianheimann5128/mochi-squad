@@ -18,6 +18,7 @@ Please do **not** open a public issue. Use "Report a vulnerability" under the *S
 | Change client settings and Git hooks in the project (`.claude/`, `.codex/`, `.git/hooks/`, `.git/config`) | never | deny rule and write lock, so that an agent cannot give itself more rights or leave code for later sessions |
 | Read credentials and other apps' data | never | locked for commands **and** for the client's own file tools: `~/.ssh`, `~/.aws`, `~/.codex`, `~/.claude`, the keychain, `~/Library/Application Support`, browser and mail data and more. Client folders you moved elsewhere (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`) are locked as well |
 | Reach local network ports | never | sandboxed commands can neither open ports nor reach services on `localhost` |
+| Web search in a chat | on | a search runs without asking (Claude Code `WebSearch`, Codex `web_search="live"`); opening a page (`WebFetch`) still asks |
 | Internet in routines | off | can be switched on per routine; off means the web tools are denied outright |
 | Publish, upload, pay | never on its own | instruction in the briefing; the client asks before anything risky |
 

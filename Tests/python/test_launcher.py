@@ -170,6 +170,10 @@ class SettingsTests(unittest.TestCase):
         self.assertNotIn("WebFetch", allowed["deny"])
         # In a chat the user is there to confirm a request, so nothing is denied outright.
         self.assertNotIn("WebFetch", self.settings()["permissions"]["deny"])
+        # A search runs without asking in a chat; opening a page still asks.
+        chat = self.settings()["permissions"]
+        self.assertIn("WebSearch", chat["allow"])
+        self.assertNotIn("WebFetch", chat["allow"])
 
     def test_routines_load_no_project_settings_or_servers(self):
         """Without the user present there is no trust question, so a routine takes nothing from the project."""
@@ -338,7 +342,11 @@ class ArgumentTests(unittest.TestCase):
         launcher.codex_args(other)
         self.assertNotEqual(other["profileName"], name)
         self.assertIn('":root" = "read"', profile)
-        self.assertIn('web_search="disabled"', args)
+        # In a chat a web search needs no confirmation; a routine without web access gets none.
+        self.assertIn('web_search="live"', args)
+        routine = make_spec(self.dir.name)
+        routine["unattended"] = True
+        self.assertIn('web_search="disabled"', launcher.codex_args(routine))
         self.assertIn('model_reasoning_effort="minimal"', args)
 
     def test_codex_profile_check_fails_closed(self):

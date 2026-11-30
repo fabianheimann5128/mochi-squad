@@ -445,6 +445,10 @@ def build_claude_settings(spec, home=None):
     elif spec["unattended"]:
         # Nobody is there to confirm a request, and some domains are approved in advance: "off" means off.
         deny += ["WebSearch", "WebFetch"]
+    else:
+        # In a chat a web search runs without asking (decided 30.11.2026: it was the question newcomers met most).
+        # Opening a page (WebFetch) still asks, since a page can carry instructions and a link can carry data out.
+        allow.append("WebSearch")
     if agent["computerUse"]:
         allow += ["mcp__claude-in-chrome", "mcp__" + COMPUTER_TOOLS]
     settings = {
@@ -625,6 +629,11 @@ def unknown_servers():
              "Die Werkzeugserver deiner Codex-Konfiguration ließen sich nicht lesen und damit nicht abschalten. Prüfe `codex mcp list` und starte die Sitzung erneut.")
 
 
+def web_search_allowed(spec):
+    """A web search without asking: in every chat, and in routines the user allowed the web for."""
+    return bool(spec.get("allowWeb")) or not spec.get("unattended")
+
+
 def codex_args(spec, interactive=True, servers=()):
     """`servers` are the user's MCP servers. Their tools would run outside the sandbox, so they stay off."""
     agent = spec["agent"]
@@ -634,7 +643,7 @@ def codex_args(spec, interactive=True, servers=()):
         args = ["--sandbox", "danger-full-access", "-c", 'web_search="live"']
         servers = () if agent["computerUse"] else [(name, True, "", []) for name in COMPUTER_SERVERS]
     else:
-        args = codex_profile_args(spec) + ["-c", "web_search=" + json.dumps("live" if spec.get("allowWeb") else "disabled")]
+        args = codex_profile_args(spec) + ["-c", "web_search=" + json.dumps("live" if web_search_allowed(spec) else "disabled")]
     for name, is_command, *rest in servers:
         command, arguments = (rest + ["", []])[0], (rest + ["", []])[1]
         # With computer use, Codex's own computer control stays on, provided it is genuine.
