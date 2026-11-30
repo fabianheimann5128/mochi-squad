@@ -77,7 +77,7 @@ import Testing
         wroutines.save(mail, agent: lead)
         save(WatchersView().environmentObject(wroutines).environmentObject(wagents).dialogStyle(), "12-watchers", CGSize(width: 600, height: 520))
         let memory = MemoryStore(folder: memoryFolder)
-        save(MemoryView(previewVault: URL(fileURLWithPath: "/tmp/Claude-Wissen")).environmentObject(memory).background(Desk.dialog),
+        save(MemoryView(previewVault: URL(fileURLWithPath: "/tmp/Notizen")).environmentObject(memory).background(Desk.dialog),
              "7-memory", CGSize(width: 820, height: 760))
     }
 }
