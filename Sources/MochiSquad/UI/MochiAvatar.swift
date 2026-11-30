@@ -5,13 +5,15 @@ import SwiftUI
 
 /// Look of a mochi. Stored as the key "mochi:<build>.<top>.<eyes>.<extra>:<RRGGBB>".
 struct MochiLook: Equatable, Hashable {
-    enum Build: Int, CaseIterable { case classic, tall, chubby, small }
+    // New parts are only ever appended: the raw values are stored in every agent's key.
+    enum Build: Int, CaseIterable { case classic, tall, chubby, small, slim, flat, mini }
     enum Top: Int, CaseIterable {
         case none, bear, cat, bunny, antenna, horns, tuft, sprout
         case headphones, cap, beanie, crown, propeller, flower, spikes
+        case wizard, topHat, halo, unicorn, chef, headband, party, leaf
     }
-    enum Eyes: Int, CaseIterable { case oval, happy, wink, big, sleepy, shiny, focused, star }
-    enum Extra: Int, CaseIterable { case none, glasses, blush, bow, scarf, freckles, moustache, badge }
+    enum Eyes: Int, CaseIterable { case oval, happy, wink, big, sleepy, shiny, focused, star, heart, dot, squint, anime, lashes, button }
+    enum Extra: Int, CaseIterable { case none, glasses, blush, bow, scarf, freckles, moustache, badge, sunglasses, bowtie, monocle, tongue, bandaid, pearls, sweat, whiskers }
 
     var build = Build.classic
     var top = Top.none
@@ -21,7 +23,10 @@ struct MochiLook: Equatable, Hashable {
 
     static var palette: [(name: String, hex: String)] { [
         (t("Cream", "Creme"), "F7F2EA"), (t("Blue", "Blau"), "4C8DFF"), (t("Green", "Grün"), "3CCB7F"), (t("Coral", "Koralle"), "FF6B5E"), (t("Sun", "Sonne"), "FFC43D"),
-        (t("Violet", "Violett"), "9B7BFF"), (t("Teal", "Türkis"), "2CC5B6"), (t("Pink", "Rosa"), "FF7EB6"), (t("Slate", "Schiefer"), "94A3B8")
+        (t("Violet", "Violett"), "9B7BFF"), (t("Teal", "Türkis"), "2CC5B6"), (t("Pink", "Rosa"), "FF7EB6"), (t("Slate", "Schiefer"), "94A3B8"),
+        (t("Mint", "Mint"), "8EE3C8"), (t("Lavender", "Lavendel"), "C7B8FF"), (t("Peach", "Pfirsich"), "FFB38A"), (t("Sky", "Himmel"), "7FD3FF"),
+        (t("Lime", "Limette"), "B5E356"), (t("Cherry", "Kirsche"), "E0405A"), (t("Navy", "Marine"), "3B4BA8"), (t("Gold", "Gold"), "E8B14A"),
+        (t("Charcoal", "Anthrazit"), "4A4F5A")
     ] }
     /// The mochi of the coordinator and the app: cream-coloured with cat ears.
     static let coordinator = MochiLook(top: .cat)
@@ -122,7 +127,8 @@ enum Mochi {
     static func topShape(_ top: MochiLook.Top) -> Path {
         var p = Path()
         switch top {
-        case .none, .sprout, .headphones, .cap, .beanie, .crown, .propeller, .flower: break
+        case .none, .sprout, .headphones, .cap, .beanie, .crown, .propeller, .flower,
+             .wizard, .topHat, .halo, .unicorn, .chef, .headband, .party, .leaf: break
         case .bear:
             p.addEllipse(in: CGRect(x: 22, y: 6, width: 19, height: 19))
             p.addEllipse(in: CGRect(x: 59, y: 6, width: 19, height: 19))
@@ -182,6 +188,9 @@ enum Mochi {
         case .tall: return (0.86, 1.06)
         case .chubby: return (1.06, 0.9)
         case .small: return (0.9, 0.82)
+        case .slim: return (0.76, 1.1)
+        case .flat: return (1.18, 0.78)
+        case .mini: return (0.74, 0.68)
         }
     }
 }
@@ -305,6 +314,17 @@ struct MochiCanvas: View, Equatable {
         if look.extra == .glasses { drawGlasses(&body, ink: ink) }
         if look.extra == .bow { drawBow(&body) }
         if look.extra == .moustache { drawMoustache(&body, ink: ink) }
+        switch look.extra {
+        case .sunglasses: drawSunglasses(&body)
+        case .bowtie: drawBowtie(&body)
+        case .monocle: drawMonocle(&body)
+        case .tongue: body.fill(Path(ellipseIn: CGRect(x: 47.6, y: 51.6, width: 4.8, height: 5.2)), with: .color(Color(.sRGB, red: 1, green: 0.45, blue: 0.52)))
+        case .bandaid: drawBandaid(&body)
+        case .pearls: drawPearls(&body)
+        case .sweat: drawSweat(&body)
+        case .whiskers: drawWhiskers(&body, ink: ink)
+        default: break
+        }
     }
 
     private func drawEyes(_ ctx: inout GraphicsContext, ink: Color, glint: Color) {
@@ -343,6 +363,60 @@ struct MochiCanvas: View, Equatable {
                 star.closeSubpath()
                 eye.fill(star, with: .color(ink))
                 eye.fill(Path(ellipseIn: CGRect(x: -2.4, y: -3, width: 2.4, height: 2.4)), with: .color(glint.opacity(0.8)))
+            case .heart:
+                var heart = Path()
+                heart.move(to: CGPoint(x: 0, y: 6))
+                heart.addCurve(to: CGPoint(x: -6.6, y: -2.2), control1: CGPoint(x: -3, y: 3.5), control2: CGPoint(x: -6.6, y: 1.2))
+                heart.addCurve(to: CGPoint(x: 0, y: -3.6), control1: CGPoint(x: -6.6, y: -7.2), control2: CGPoint(x: -1.2, y: -7.4))
+                heart.addCurve(to: CGPoint(x: 6.6, y: -2.2), control1: CGPoint(x: 1.2, y: -7.4), control2: CGPoint(x: 6.6, y: -7.2))
+                heart.addCurve(to: CGPoint(x: 0, y: 6), control1: CGPoint(x: 6.6, y: 1.2), control2: CGPoint(x: 3, y: 3.5))
+                heart.closeSubpath()
+                eye.scaleBy(x: 1, y: max(0.08, 1 - blink))
+                eye.fill(heart, with: .linearGradient(Gradient(colors: [Color(.sRGB, red: 1, green: 0.42, blue: 0.52), Color(.sRGB, red: 0.88, green: 0.16, blue: 0.3)]),
+                                                      startPoint: CGPoint(x: 0, y: -6), endPoint: CGPoint(x: 0, y: 6)))
+                eye.fill(Path(ellipseIn: CGRect(x: -4.2, y: -4.4, width: 2.6, height: 2.6)), with: .color(.white.opacity(0.85)))
+            case .dot:
+                eye.scaleBy(x: 1, y: max(0.08, 1 - blink))
+                eye.fill(Path(ellipseIn: CGRect(x: -3.3, y: -2.6, width: 6.6, height: 6.6)), with: .color(ink))
+            case .squint:
+                var mark = Path()
+                let side: CGFloat = index == 0 ? 1 : -1
+                mark.move(to: CGPoint(x: -side * 4.5, y: -4.5))
+                mark.addLine(to: CGPoint(x: side * 4, y: 0))
+                mark.addLine(to: CGPoint(x: -side * 4.5, y: 4.5))
+                eye.stroke(mark, with: .color(ink), style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
+            case .anime:
+                let w: CGFloat = 13, h: CGFloat = 18
+                eye.scaleBy(x: 1, y: max(0.08, 1 - blink))
+                let outer = Path(ellipseIn: CGRect(x: -w / 2, y: -h / 2, width: w, height: h))
+                eye.fill(outer, with: .color(ink))
+                var iris = eye
+                iris.clip(to: outer)
+                iris.fill(Path(ellipseIn: CGRect(x: -w / 2 + 1.4, y: -1, width: w - 2.8, height: h / 2 + 2)),
+                          with: .linearGradient(Gradient(colors: [Mochi.color("2CC5B6", factor: 0.6), Mochi.color("7FD3FF")]),
+                                                startPoint: CGPoint(x: 0, y: 0), endPoint: CGPoint(x: 0, y: h / 2)))
+                if blink < 0.5 {
+                    eye.fill(Path(ellipseIn: CGRect(x: -4.4, y: -6.6, width: 5.2, height: 5.6)), with: .color(.white.opacity(0.95)))
+                    eye.fill(Path(ellipseIn: CGRect(x: 1.4, y: 2.6, width: 2.4, height: 2.4)), with: .color(.white.opacity(0.8)))
+                }
+            case .lashes:
+                let w: CGFloat = 10.4, h: CGFloat = 15
+                eye.scaleBy(x: 1, y: max(0.08, 1 - blink))
+                eye.fill(Path(ellipseIn: CGRect(x: -w / 2, y: -h / 2, width: w, height: h)), with: .color(ink))
+                if blink < 0.5 { eye.fill(Path(ellipseIn: CGRect(x: -3.2, y: -4.6, width: 3.2, height: 4)), with: .color(glint.opacity(0.7))) }
+                let side: CGFloat = index == 0 ? -1 : 1
+                var lashes = Path()
+                for (fromX, fromY, toX, toY) in [(3.6, -5.6, 7.6, -8.4), (4.8, -3.4, 8.8, -4.6), (5.2, -1.0, 8.8, -0.8)] as [(CGFloat, CGFloat, CGFloat, CGFloat)] {
+                    lashes.move(to: CGPoint(x: side * fromX, y: fromY)); lashes.addLine(to: CGPoint(x: side * toX, y: toY))
+                }
+                eye.stroke(lashes, with: .color(ink), style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+            case .button:
+                eye.scaleBy(x: 1, y: max(0.08, 1 - blink))
+                eye.fill(Path(ellipseIn: CGRect(x: -6.2, y: -6.2, width: 12.4, height: 12.4)), with: .color(ink))
+                if blink < 0.5 {
+                    eye.fill(Path(ellipseIn: CGRect(x: -3.8, y: -4.2, width: 4.4, height: 4.4)), with: .color(glint.opacity(0.9)))
+                    eye.fill(Path(ellipseIn: CGRect(x: 1.4, y: 1.4, width: 1.8, height: 1.8)), with: .color(glint.opacity(0.6)))
+                }
             case .oval, .wink, .big:
                 let big = style == .big
                 let w: CGFloat = big ? 12.5 : 10.4, h: CGFloat = big ? 17 : 16
@@ -434,7 +508,14 @@ struct MochiCanvas: View, Equatable {
     private static let charcoalHex = "2C2F36"
     private static let creamHex = "F3F0EA"
 
+    /// Tall hats sit a little lower, so they stay inside the tile; the face is drawn on the untouched context.
     private func drawHeadwear(_ ctx: inout GraphicsContext) {
+        var hat = ctx
+        if [.wizard, .party, .chef].contains(look.top) { hat.translateBy(x: 0, y: 5) }
+        drawHat(&hat)
+    }
+
+    private func drawHat(_ ctx: inout GraphicsContext) {
         switch look.top {
         case .sprout: drawSprout(&ctx)
         case .headphones:
@@ -524,8 +605,162 @@ struct MochiCanvas: View, Equatable {
                 }
             }
             solid(ctx, Path(ellipseIn: CGRect(x: center.x - 3.4, y: center.y - 3.4, width: 6.8, height: 6.8)), hex: "FFAF38")
+        case .wizard:
+            castShadow(ctx, below: 13, depth: 5)
+            var cone = Path()
+            cone.move(to: CGPoint(x: 29, y: 12))
+            cone.addCurve(to: CGPoint(x: 62, y: -22), control1: CGPoint(x: 40, y: 4), control2: CGPoint(x: 50, y: -10))
+            cone.addQuadCurve(to: CGPoint(x: 66, y: -17), control: CGPoint(x: 67, y: -22))
+            cone.addCurve(to: CGPoint(x: 71, y: 12), control1: CGPoint(x: 62, y: -6), control2: CGPoint(x: 66, y: 4))
+            cone.closeSubpath()
+            solid(ctx, cone, hex: "5B4BCC")
+            solid(ctx, Path(ellipseIn: CGRect(x: 19, y: 8.5, width: 62, height: 8)), hex: "4A3BB0")
+            for (x, y, r) in [(45.0, -2.0, 2.0), (55.0, 5.0, 1.4), (58.0, -10.0, 1.2)] {
+                solid(ctx, Path(ellipseIn: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r)), hex: "FFD86B")
+            }
+        case .topHat:
+            castShadow(ctx, below: 12, depth: 5)
+            solid(ctx, Path(roundedRect: CGRect(x: 36, y: -15, width: 28, height: 26), cornerRadius: 2.5, style: .continuous), hex: Self.charcoalHex)
+            solid(ctx, Path(roundedRect: CGRect(x: 36, y: 2.5, width: 28, height: 5), cornerRadius: 1), hex: accentHex)
+            solid(ctx, Path(ellipseIn: CGRect(x: 25, y: 8.5, width: 50, height: 7)), hex: Self.charcoalHex)
+        case .halo:
+            ctx.drawLayer { glow in
+                glow.addFilter(.blur(radius: 2.2))
+                glow.stroke(Path(ellipseIn: CGRect(x: 31, y: -12, width: 38, height: 9)), with: .color(Color(.sRGB, red: 1, green: 0.85, blue: 0.4, opacity: 0.8)), lineWidth: 4)
+            }
+            ctx.stroke(Path(ellipseIn: CGRect(x: 31, y: -12, width: 38, height: 9)), with: .color(Mochi.color("FFD86B")), lineWidth: 2.6)
+        case .unicorn:
+            var horn = Path()
+            horn.move(to: CGPoint(x: 43.5, y: 9))
+            horn.addLine(to: CGPoint(x: 50, y: -21))
+            horn.addLine(to: CGPoint(x: 56.5, y: 9))
+            horn.closeSubpath()
+            solid(ctx, horn, hex: "FFD86B")
+            var twist = ctx
+            twist.clip(to: horn)
+            for y in stride(from: -16.0, to: 9.0, by: 5.5) {
+                var line = Path(); line.move(to: CGPoint(x: 40, y: y + 4)); line.addLine(to: CGPoint(x: 60, y: y - 1))
+                twist.stroke(line, with: .color(Mochi.color("E8A63A")), lineWidth: 1.3)
+            }
+        case .chef:
+            castShadow(ctx, below: 12, depth: 5)
+            for (x, y, r) in [(38.0, -4.0, 9.5), (62.0, -4.0, 9.5), (50.0, -10.0, 11.5)] {
+                solid(ctx, Path(ellipseIn: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r)), hex: "FAFAF7")
+            }
+            solid(ctx, Path(roundedRect: CGRect(x: 32, y: -1, width: 36, height: 13), cornerRadius: 3, style: .continuous), hex: "FAFAF7")
+            var pleats = ctx
+            pleats.clip(to: Path(roundedRect: CGRect(x: 32, y: -1, width: 36, height: 13), cornerRadius: 3))
+            for x in stride(from: 38.0, to: 68.0, by: 6) {
+                var line = Path(); line.move(to: CGPoint(x: x, y: -1)); line.addLine(to: CGPoint(x: x, y: 12))
+                pleats.stroke(line, with: .color(.black.opacity(0.08)), lineWidth: 0.8)
+            }
+        case .headband:
+            var clipped = ctx
+            clipped.clip(to: Mochi.body)
+            var band = Path()
+            band.move(to: CGPoint(x: 10, y: 24)); band.addQuadCurve(to: CGPoint(x: 90, y: 24), control: CGPoint(x: 50, y: 16))
+            clipped.stroke(band, with: .color(accent), style: StrokeStyle(lineWidth: 6, lineCap: .round))
+            clipped.stroke(band.applying(CGAffineTransform(translationX: 0, y: -1.6)), with: .color(.white.opacity(0.2)), lineWidth: 1)
+            for (dx, dy) in [(9.0, -6.0), (11.0, 3.0)] {
+                var tail = Path()
+                tail.move(to: CGPoint(x: 80, y: 22)); tail.addQuadCurve(to: CGPoint(x: 80 + dx, y: 22 + dy), control: CGPoint(x: 86, y: 22 + dy / 2 - 3))
+                ctx.stroke(tail, with: .color(accentShade), style: StrokeStyle(lineWidth: 4, lineCap: .round))
+            }
+        case .party:
+            castShadow(ctx, below: 11, depth: 4)
+            var cone = Path()
+            cone.move(to: CGPoint(x: 40, y: 10)); cone.addLine(to: CGPoint(x: 57, y: -19)); cone.addLine(to: CGPoint(x: 64, y: 8)); cone.closeSubpath()
+            solid(ctx, cone, hex: accentHex)
+            var stripes = ctx
+            stripes.clip(to: cone)
+            for y in stride(from: -14.0, to: 12.0, by: 7) {
+                var stripe = Path(); stripe.move(to: CGPoint(x: 36, y: y + 6)); stripe.addLine(to: CGPoint(x: 68, y: y - 2))
+                stripes.stroke(stripe, with: .color(Mochi.color(Self.creamHex).opacity(0.85)), lineWidth: 2.4)
+            }
+            solid(ctx, Path(ellipseIn: CGRect(x: 53.5, y: -23.5, width: 7.5, height: 7.5)), hex: "FFD86B")
+        case .leaf:
+            var stem = Path()
+            stem.move(to: CGPoint(x: 50, y: 6)); stem.addQuadCurve(to: CGPoint(x: 53, y: -4), control: CGPoint(x: 50, y: 0))
+            ctx.stroke(stem, with: .color(Color(.sRGB, red: 0.35, green: 0.5, blue: 0.2)), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+            var blade = Path()
+            blade.move(to: CGPoint(x: 53, y: -4))
+            blade.addQuadCurve(to: CGPoint(x: 72, y: -12), control: CGPoint(x: 58, y: -16))
+            blade.addQuadCurve(to: CGPoint(x: 53, y: -4), control: CGPoint(x: 68, y: -2))
+            ctx.fill(blade, with: .linearGradient(Gradient(colors: [Color(.sRGB, red: 0.45, green: 0.82, blue: 0.35), Color(.sRGB, red: 0.2, green: 0.58, blue: 0.25)]),
+                                                  startPoint: CGPoint(x: 53, y: -4), endPoint: CGPoint(x: 72, y: -12)))
+            var vein = Path(); vein.move(to: CGPoint(x: 54, y: -5)); vein.addQuadCurve(to: CGPoint(x: 70, y: -11.5), control: CGPoint(x: 62, y: -10))
+            ctx.stroke(vein, with: .color(.white.opacity(0.3)), lineWidth: 0.7)
         default: break
         }
+    }
+
+    private func drawSunglasses(_ ctx: inout GraphicsContext) {
+        let lens = Gradient(colors: [Color(white: 0.22), Color(white: 0.05)])
+        for x in [30.5, 50.5] {
+            let shape = Path(roundedRect: CGRect(x: x, y: 33, width: 19, height: 13.5), cornerRadius: 5, style: .continuous)
+            ctx.fill(shape, with: .linearGradient(lens, startPoint: CGPoint(x: x, y: 33), endPoint: CGPoint(x: x, y: 46.5)))
+            var shine = Path(); shine.move(to: CGPoint(x: x + 4, y: 43)); shine.addLine(to: CGPoint(x: x + 10, y: 35.5))
+            ctx.stroke(shine, with: .color(.white.opacity(0.35)), style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+        }
+        var bridge = Path(); bridge.move(to: CGPoint(x: 49, y: 37)); bridge.addLine(to: CGPoint(x: 51.5, y: 37))
+        ctx.stroke(bridge, with: .color(Color(white: 0.1)), lineWidth: 2.2)
+    }
+
+    private func drawBowtie(_ ctx: inout GraphicsContext) {
+        var tie = Path()
+        tie.move(to: CGPoint(x: 50, y: 61)); tie.addLine(to: CGPoint(x: 40, y: 55.5)); tie.addLine(to: CGPoint(x: 40, y: 66.5)); tie.closeSubpath()
+        tie.move(to: CGPoint(x: 50, y: 61)); tie.addLine(to: CGPoint(x: 60, y: 55.5)); tie.addLine(to: CGPoint(x: 60, y: 66.5)); tie.closeSubpath()
+        solid(ctx, tie, hex: accentHex)
+        solid(ctx, Path(roundedRect: CGRect(x: 47.3, y: 58, width: 5.4, height: 6), cornerRadius: 1.6), hex: accentHex)
+        ctx.fill(Path(roundedRect: CGRect(x: 47.3, y: 58, width: 5.4, height: 6), cornerRadius: 1.6), with: .color(.black.opacity(0.18)))
+    }
+
+    private func drawMonocle(_ ctx: inout GraphicsContext) {
+        let gold = Mochi.color("E8B14A")
+        ctx.fill(Path(ellipseIn: CGRect(x: 50.5, y: 31, width: 18, height: 18)), with: .color(.white.opacity(0.1)))
+        ctx.stroke(Path(ellipseIn: CGRect(x: 50.5, y: 31, width: 18, height: 18)), with: .color(gold), lineWidth: 2)
+        var chain = Path(); chain.move(to: CGPoint(x: 68, y: 44)); chain.addQuadCurve(to: CGPoint(x: 74, y: 64), control: CGPoint(x: 76, y: 52))
+        ctx.stroke(chain, with: .color(gold.opacity(0.85)), style: StrokeStyle(lineWidth: 1, dash: [1.6, 1.2]))
+    }
+
+    private func drawBandaid(_ ctx: inout GraphicsContext) {
+        var plaster = ctx
+        plaster.translateBy(x: 27, y: 50)
+        plaster.rotate(by: .degrees(-24))
+        let strip = Path(roundedRect: CGRect(x: -8, y: -2.8, width: 16, height: 5.6), cornerRadius: 2.8)
+        plaster.fill(strip, with: .color(Color(.sRGB, red: 0.96, green: 0.8, blue: 0.62)))
+        plaster.fill(Path(roundedRect: CGRect(x: -3, y: -2.8, width: 6, height: 5.6), cornerRadius: 1), with: .color(Color(.sRGB, red: 0.9, green: 0.7, blue: 0.52)))
+        for dx in [-5.5, 5.5] { plaster.fill(Path(ellipseIn: CGRect(x: dx - 0.6, y: -0.6, width: 1.2, height: 1.2)), with: .color(.black.opacity(0.18))) }
+    }
+
+    private func drawPearls(_ ctx: inout GraphicsContext) {
+        for i in 0..<9 {
+            let f = CGFloat(i) / 8
+            let x = 24 + f * 52, y = 57 + sin(f * .pi) * 5
+            solid(ctx, Path(ellipseIn: CGRect(x: x - 2.4, y: y - 2.4, width: 4.8, height: 4.8)), hex: "F6F1E8")
+        }
+    }
+
+    private func drawSweat(_ ctx: inout GraphicsContext) {
+        var drop = Path()
+        drop.move(to: CGPoint(x: 74, y: 18))
+        drop.addQuadCurve(to: CGPoint(x: 77.5, y: 27), control: CGPoint(x: 79, y: 23))
+        drop.addQuadCurve(to: CGPoint(x: 70.5, y: 27), control: CGPoint(x: 74, y: 31))
+        drop.addQuadCurve(to: CGPoint(x: 74, y: 18), control: CGPoint(x: 69, y: 23))
+        ctx.fill(drop, with: .linearGradient(Gradient(colors: [Color(.sRGB, red: 0.75, green: 0.92, blue: 1), Color(.sRGB, red: 0.35, green: 0.68, blue: 1)]),
+                                             startPoint: CGPoint(x: 74, y: 18), endPoint: CGPoint(x: 74, y: 29)))
+        ctx.fill(Path(ellipseIn: CGRect(x: 72, y: 23, width: 1.8, height: 2.6)), with: .color(.white.opacity(0.8)))
+    }
+
+    private func drawWhiskers(_ ctx: inout GraphicsContext, ink: Color) {
+        var lines = Path()
+        for side in [-1.0, 1.0] {
+            for (dy, ty) in [(-1.5, -4.0), (1.0, 1.0), (3.5, 6.0)] {
+                lines.move(to: CGPoint(x: 50 + side * 15, y: 49 + dy))
+                lines.addLine(to: CGPoint(x: 50 + side * 29, y: 49 + ty))
+            }
+        }
+        ctx.stroke(lines, with: .color(ink.opacity(0.7)), style: StrokeStyle(lineWidth: 1.1, lineCap: .round))
     }
 
     /// Scarf around the spot where the head merges into the foot, with a knot and a loose end.

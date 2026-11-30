@@ -8,6 +8,7 @@ struct AgentEditor: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var settings: SettingsStore
     @State private var confirmRemove = false
+    @State private var showStudio = false
     /// Fetching the Codex model list of the chosen plan did not work.
     @State private var fetchFailed = false
 
@@ -140,26 +141,15 @@ struct AgentEditor: View {
 
     private var divider: some View { Rectangle().fill(Desk.rule).frame(height: 1).padding(.horizontal, 24).padding(.vertical, 18) }
 
-    /// The parts of the Mochi's look, behind one small button.
+    /// The Mochi's look: a small button that opens the studio.
     private var lookMenu: some View {
-        Menu {
-            part(t("Body", "Körper"), Self.builds, look.build.rawValue, set { $0.build = .init(rawValue: $1)! })
-            part(t("Head", "Kopf"), Self.tops, look.top.rawValue, set { $0.top = .init(rawValue: $1)! })
-            part(t("Eyes", "Augen"), Self.eyes, look.eyes.rawValue, set { $0.eyes = .init(rawValue: $1)! })
-            part("Extra", Self.extras, look.extra.rawValue, set { $0.extra = .init(rawValue: $1)! })
-            Menu(t("Colour", "Farbe")) {
-                ForEach(MochiLook.palette, id: \.hex) { color in
-                    Button { var next = look; next.hex = color.hex; agent.avatar = next.key } label: {
-                        if look.hex == color.hex { Label(color.name, systemImage: "checkmark") } else { Text(color.name) }
-                    }
-                }
-            }
-        } label: {
+        Button { showStudio = true } label: {
             Image(systemName: "paintbrush").font(.system(size: 13, weight: .medium)).foregroundStyle(Desk.text)
                 .padding(.horizontal, 13).frame(height: 30).background(Desk.hover, in: Capsule()).overlay { Capsule().strokeBorder(Desk.edge) }
                 .contentShape(Capsule())
         }
-        .menuStyle(.button).buttonStyle(.press).menuIndicator(.hidden).fixedSize()
+        .buttonStyle(.press)
+        .popover(isPresented: $showStudio, arrowEdge: .bottom) { MochiStudio(key: $agent.avatar).preferredColorScheme(.dark) }
         .help(t("Customise look", "Aussehen anpassen")).accessibilityLabel(t("Customise look", "Aussehen anpassen"))
     }
 
@@ -173,35 +163,6 @@ struct AgentEditor: View {
         VStack(alignment: .leading, spacing: 5) {
             Text(title).font(.system(size: 12)).foregroundStyle(Desk.dim)
             field()
-        }
-    }
-
-    /// A choice from a short list, drawn in the app's own style instead of the system's pop-up button.
-    // Names of the look's parts, in the order of their raw values.
-    private static var builds: [String] { [t("Classic", "Klassisch"), t("Tall", "Groß"), t("Wide", "Breit"), t("Small", "Klein")] }
-    private static var tops: [String] {
-        [t("None", "Nichts"), t("Bear ears", "Bärenohren"), t("Cat ears", "Katzenohren"), t("Bunny ears", "Hasenohren"), t("Antenna", "Antenne"),
-         t("Little horns", "Hörnchen"), t("Tuft of hair", "Haarbüschel"), t("Sprout", "Sprössling"), t("Headphones", "Kopfhörer"), "Cap",
-         t("Beanie", "Mütze"), t("Crown", "Krone"), t("Propeller hat", "Propellermütze"), t("Flower", "Blume"), t("Spikes", "Stacheln")]
-    }
-    private static var eyes: [String] {
-        ["Oval", t("Happy", "Fröhlich"), t("Winking", "Zwinkern"), t("Big", "Groß"), t("Sleepy", "Verschlafen"), t("Shiny", "Glänzend"),
-         t("Focused", "Konzentriert"), t("Stars", "Sterne")]
-    }
-    private static var extras: [String] {
-        [t("None", "Nichts"), t("Glasses", "Brille"), t("Rosy cheeks", "Bäckchen"), t("Bow", "Schleife"), t("Scarf", "Schal"),
-         t("Freckles", "Sommersprossen"), t("Moustache", "Schnurrbart"), t("Star", "Stern")]
-    }
-
-    private func set(_ change: @escaping (inout MochiLook, Int) -> Void) -> (Int) -> Void {
-        { index in var next = look; change(&next, index); agent.avatar = next.key }
-    }
-
-    private func part(_ title: String, _ names: [String], _ current: Int, _ choose: @escaping (Int) -> Void) -> some View {
-        Menu(title) {
-            ForEach(Array(names.enumerated()), id: \.offset) { index, name in
-                Button { choose(index) } label: { if index == current { Label(name, systemImage: "checkmark") } else { Text(name) } }
-            }
         }
     }
 
