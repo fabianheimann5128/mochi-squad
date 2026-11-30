@@ -2,6 +2,8 @@
 
 ## Next version
 
+- **Agents know Mochi Squad.** Every agent can read a guide to the app and explains where a setting is, how something works and what to try when something does not work; the coordinator opens the right place for you while it explains. Agents still do not click inside Mochi Squad itself, so none can answer its own approvals.
+- **Logos for everything.** Skills and services whose logo is not built in get it from Simple Icons in the background (CC0 only).
 - **Your Mac works while you are away.** Write, talk or send photos from the iPhone app, Telegram or WhatsApp. Voice messages from Telegram and WhatsApp are transcribed on your Mac; photos and files land in the squad. The iPhone shows where a task stands (sent, arrived, working, needs you) and has six start ideas; a file an answer names comes to the phone with "Get it" (open, share), on Telegram with a button, on WhatsApp with "file". Everyday approvals reach Telegram (buttons) and WhatsApp ("1"/"2") too. Agents that operate the screen leave a screenshot as proof.
 - **Watchers.** Ask your coordinator to keep an eye on something; it proposes a watcher in one sentence with Start and No (in the app, on the phone, on Telegram). It checks at its interval (from 15 minutes), reports only when it happens, rests six hours after a report and stays quiet at night, without using your plan then. Tools › Watchers lists them with their last check and what they saw, to pause or remove; a hint says when one checks often.
 - **Photos and scans from the iPhone.** The "+" in the chat takes a photo, picks pictures, scans a document into a PDF or picks a file (up to six, 25 MB each); the camera is asked for only when you choose it. Answers on the iPhone stand without a bubble, like on the Mac.

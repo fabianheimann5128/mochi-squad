@@ -50,6 +50,10 @@ TOOLS = dict([
     tool("list_jobs", "List live agent sessions with their state."),
     tool("list_chats", "List saved chats of a project.", PROJECT),
     tool("read_chat", "Read the recent messages of a saved chat.", PROJECT, ("chat", "Chat id from list_chats.")),
+    tool("show_in_app", "Open a place in the Mochi Squad app on the user's Mac while you explain it: settings, skills, memory, "
+         "watchers, services, marketplace, running_tasks, glossary or tour. Use it when the user asks where something is or "
+         "how to change it; it changes nothing by itself.",
+         ("place", "One of: settings, skills, memory, watchers, services, marketplace, running_tasks, glossary, tour.")),
     tool("propose_watcher", "When the user asks you to keep an eye on something ('tell me when the price falls below 200 €', "
          "'when a customer mails, draft a reply'), propose a watcher: a check at an interval that reports only when the "
          "condition is met. The user sees your sentence as a card and starts it or not; nothing runs before. Prefer 60 "

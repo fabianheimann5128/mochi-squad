@@ -28,6 +28,9 @@ import Foundation
     @Published private(set) var accessRequests = [AccessRequest]()
     /// Watchers a coordinator proposed; each waits for the user's "Start" (WatcherCard), at most ten.
     @Published private(set) var watcherProposals = [WatcherProposal]()
+    /// A place of the app the coordinator opened for the user (show_in_app); the window opens it and clears this.
+    @Published var requestedPlace: AppPlace?
+
     func addProposal(_ proposal: WatcherProposal) {
         watcherProposals.removeAll { $0.project == proposal.project && $0.condition == proposal.condition }
         watcherProposals.append(proposal)
@@ -1411,6 +1414,12 @@ import Foundation
             return ["projects": settings.projects.map { ["path": $0.path, "name": $0.lastPathComponent] }]
         case "overview":
             return ["projects": settings.projects.map(overview)]
+        case "show_in_app":
+            guard let place = AppPlace(rawValue: args["place"] ?? "") else {
+                return ["error": "Unknown place. Use one of: " + AppPlace.allCases.map(\.rawValue).joined(separator: ", ") + "."]
+            }
+            requestedPlace = place
+            return ["opened": place.rawValue, "note": "It is open on the user's Mac now. Explain what they see there."]
         case "list_models":
             var programs: [[String: Any]] = [["program": Provider.claude.title, "default": ClaudeModels.standard,
                                               "models": ClaudeModels.all.map { ["id": $0.id, "name": $0.label] }]]

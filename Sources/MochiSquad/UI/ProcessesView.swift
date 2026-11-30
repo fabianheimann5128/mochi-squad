@@ -206,9 +206,7 @@ struct ConnectorsView: View {
                     ForEach(rows, id: \.name) { row in
                         let shown = Self.display(row.name)
                         HStack(spacing: 12) {
-                            if let brand = BrandIcons.match(shown.name) {
-                                BrandBadge(icon: brand)
-                            } else {
+                            BrandLogo(name: shown.name) {
                                 Text(String(shown.name.prefix(1)).uppercased()).font(.system(size: 14, weight: .semibold)).foregroundStyle(Desk.text)
                                     .frame(width: 32, height: 32).background(Desk.selected, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                             }

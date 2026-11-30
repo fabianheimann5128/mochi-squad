@@ -38,3 +38,30 @@ import Testing
         #expect(BrandIcons.image(try #require(BrandIcons.match("cloudflare"))) != nil)
     }
 }
+
+/// Logos that are not bundled (0.3.4): taken from a cached Simple Icons list and file, only plain CC0 paths. No network.
+@MainActor @Suite struct BrandIconFetchTests {
+    @Test func onlyPlainSvgPathsAreKept() {
+        #expect(BrandIconFetcher.plain(Data(#"<svg viewBox="0 0 24 24"><path d="M0 0h24v24H0z"/></svg>"#.utf8)))
+        #expect(!BrandIconFetcher.plain(Data(#"<svg><script>alert(1)</script><path d="M0 0"/></svg>"#.utf8)))
+        #expect(!BrandIconFetcher.plain(Data(#"<svg><image href="https://x/y.png"/><path d="M0"/></svg>"#.utf8)))
+        #expect(!BrandIconFetcher.plain(Data("<html>not an svg</html>".utf8)))
+    }
+
+    @Test func aNameThatIsABrandGetsItsLogoFromTheCache() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("brand-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let before = BrandIconFetcher.folder
+        BrandIconFetcher.folder = folder
+        defer { BrandIconFetcher.folder = before }
+        let list = #"[{"title":"Linear","slug":"linear","hex":"5E6AD2"},{"title":"Restricted","slug":"restricted","hex":"000000","license":{"type":"CC-BY-NC-4.0"}}]"#
+        try Data(list.utf8).write(to: folder.appendingPathComponent("simple-icons.json"))
+        try Data(#"<svg viewBox="0 0 24 24"><path d="M0 0h24v24H0z"/></svg>"#.utf8).write(to: folder.appendingPathComponent("linear.svg"))
+        let fetcher = BrandIconFetcher()
+        #expect(await fetcher.icon(for: "linear")?.slug == "linear")
+        #expect(await fetcher.icon(for: "Linear Issues")?.slug == "linear")
+        // A logo with a restrictive licence, or a name that is no brand, gets nothing.
+        #expect(await fetcher.icon(for: "restricted") == nil)
+        #expect(await fetcher.icon(for: "my-skill") == nil)
+    }
+}

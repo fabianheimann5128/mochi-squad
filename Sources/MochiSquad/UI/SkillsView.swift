@@ -155,11 +155,7 @@ struct SkillsView: View {
     /// The tile tells where a skill comes from at a glance.
     @ViewBuilder private func badge(_ skill: Skill) -> some View {
         // The real logo where the skill names a brand (Cloudflare, Hostinger …); otherwise where it comes from.
-        if let brand = BrandIcons.match(skill.name, description: skill.description) {
-            BrandBadge(icon: brand)
-        } else {
-            originBadge(skill)
-        }
+        BrandLogo(name: skill.name, description: skill.description) { originBadge(skill) }
     }
 
     private func originBadge(_ skill: Skill) -> some View {

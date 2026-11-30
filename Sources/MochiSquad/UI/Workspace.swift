@@ -29,6 +29,8 @@ enum PanelTab: String, CaseIterable, Identifiable {
     /// The file on the whiteboard beside the chat, and the board's share of the room (the user drags the border).
     @Published var board: BoardItem?
     @Published var boardShare: CGFloat = 0.5
+    /// A sheet of the rail the coordinator asked to open (watchers, glossary).
+    @Published var place: AppPlace?
 }
 
 /// Main window: icon rail, chat list, chat or processes, right column.
@@ -167,6 +169,21 @@ struct Workspace: View {
         // Anything else picked on the rail leads out of the marketplace.
         .onChange(of: showProcesses) { _, now in if now { showMarketplace = false } }
         .task(id: current) { await open(current) }
+        // The coordinator opened a place of the app while explaining it.
+        .onChange(of: manager.requestedPlace) { _, place in
+            guard let place else { return }
+            manager.requestedPlace = nil
+            switch place {
+            case .settings: nav.showSettings = true
+            case .skills: showSkills = true
+            case .memory: showMemory = true
+            case .services: showConnectors = true
+            case .marketplace: showProcesses = false; withAnimation(.easeOut(duration: 0.2)) { showMarketplace = true }
+            case .runningTasks: showProcesses = true
+            case .tour: nav.tour = .coordinator
+            case .watchers, .glossary: nav.place = place
+            }
+        }
         // Another squad: its files are not this board's.
         .onChange(of: current) { _, _ in nav.board = nil }
         .animation(.easeInOut(duration: 0.25), value: nav.board)

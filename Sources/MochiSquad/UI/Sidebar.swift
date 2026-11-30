@@ -132,6 +132,14 @@ struct IconRail: View {
         .sheet(isPresented: $showNews) { WhatsNew().dialogStyle() }
         .sheet(isPresented: $showGlossary) { Glossary().dialogStyle() }
         .sheet(isPresented: $showWatchers) { WatchersView().dialogStyle() }
+        .onChange(of: nav.place) { _, place in
+            switch place {
+            case .watchers: showWatchers = true
+            case .glossary: showGlossary = true
+            default: return
+            }
+            nav.place = nil
+        }
         .sheet(isPresented: $showRequests) { AccessRequestsView().dialogStyle() }
     }
 }

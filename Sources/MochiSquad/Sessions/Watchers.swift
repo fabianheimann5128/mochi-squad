@@ -1,6 +1,12 @@
 import Foundation
 import MochiLink
 
+/// Places of the app the coordinator may open for the user while it explains them (tool show_in_app).
+enum AppPlace: String, CaseIterable {
+    case settings, skills, memory, watchers, services, marketplace, glossary, tour
+    case runningTasks = "running_tasks"
+}
+
 /// A watcher the coordinator proposed: shown to the user as a card in one sentence; only "Start" creates it.
 struct WatcherProposal: Identifiable, Equatable {
     let id: String

@@ -135,6 +135,12 @@ The iPhone app pairs with one Mac through a QR code and, like a messenger, write
 - **Approvals on messengers.** Only everyday questions with a clear "allow" and "no" (the same the phone may answer from its lock screen) are asked on Telegram (buttons) or WhatsApp ("1" or "2"), each once, and only while you wrote from there in the last 30 minutes. The answer goes in only if the question is still the same.
 - **Screenshots as proof.** An agent with computer use is told to save one screenshot of the result into the project after a task on the screen; it is a normal project file.
 
+## Help inside the app and logos
+
+- **Guide for agents.** Every agent's briefing names a guide to Mochi Squad (where things are, what to suggest when something does not work). The app copies it from its own bundle into the shared area agents may read; agents only read it. A coordinator can open a place of the app for you while it explains (`show_in_app`: settings, skills, memory, watchers, services, marketplace, running tasks, glossary, tour); that only opens a window, it changes nothing.
+- **Agents do not operate Mochi Squad's own window.** Claude Code hides the app that runs it from its screen control, and Mochi Squad keeps it that way: an agent that could click inside Mochi Squad could answer its own approval cards. Changes to the app stay your click.
+- **Logos.** About 150 logos of Simple Icons (CC0) are built in. For a skill or service whose name is a brand without a built-in logo, the app loads the Simple Icons list (about 460 KB, kept 30 days) and that one logo from cdn.jsdelivr.net; jsDelivr sees the request (which logo), nothing else. Only CC0 logos and only plain SVG paths (no scripts, links or images) are kept, in the app's cache.
+
 ## Watchers
 
 - A coordinator only **proposes** a watcher; nothing runs until you press Start (in the app, on the phone or on a messenger).
