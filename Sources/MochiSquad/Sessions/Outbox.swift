@@ -62,6 +62,12 @@ import Foundation
         didSet { if entries != oldValue { save() } }
     }
 
+    /// History lines (per agent, by their number) that already confirmed a message, and when: the next look must not
+    /// take the same line for a second, still unconfirmed message. Kept for `receiptWindow`, longer than a history
+    /// line can confirm a message sent before it.
+    private var consumed = [UUID: [Int: Date]]()
+    nonisolated static let receiptWindow: TimeInterval = 10 * 60
+
     /// How long a delivered message is kept after its session ended without the history showing it, before it is
     /// marked as unconfirmed (never dropped silently).
     nonisolated static let afterEnd: TimeInterval = 60
@@ -141,10 +147,21 @@ import Foundation
     /// any, among the lines not yet taken by another message: one history line confirms one message only.
     /// `running` tells whether the agent still has a running session.
     func settle(agent: UUID, now: Date = Date(), running: Bool, receipt: (Entry, Set<Int>) -> Int?) {
-        var taken = Set<Int>(), done = Set<UUID>()
+        settle(agent: agent, now: now, running: running, remember: true, receipt: receipt)
+    }
+
+    /// `remember`: the line numbers are the history's own (stable), so a line that confirmed a message stays taken
+    /// for the next looks too, not only within this one.
+    private func settle(agent: UUID, now: Date, running: Bool, remember: Bool, receipt: (Entry, Set<Int>) -> Int?) {
+        var used = (consumed[agent] ?? [:]).filter { now.timeIntervalSince($0.value) < Self.receiptWindow }
+        var taken = remember ? Set(used.keys) : Set<Int>(), done = Set<UUID>()
         for entry in entries where entry.agent == agent && [.delivered, .typed, .unconfirmed].contains(entry.state) {
-            if let line = receipt(entry, taken) { taken.insert(line); done.insert(entry.id) }
+            if let line = receipt(entry, taken) {
+                taken.insert(line); done.insert(entry.id)
+                if remember { used[line] = now }
+            }
         }
+        if remember { consumed[agent] = used.isEmpty ? nil : used }
         entries.removeAll { done.contains($0.id) }
         for index in entries.indices where entries[index].agent == agent && !running {
             switch entries[index].state {
@@ -161,7 +178,7 @@ import Foundation
     /// For callers that only know whether a message shows: every message that shows takes a line of its own.
     func settle(agent: UUID, now: Date = Date(), running: Bool, shown: (Entry) -> Bool) {
         var next = 0
-        settle(agent: agent, now: now, running: running) { entry, _ in
+        settle(agent: agent, now: now, running: running, remember: false) { entry, _ in
             guard shown(entry) else { return nil }
             next -= 1
             return next

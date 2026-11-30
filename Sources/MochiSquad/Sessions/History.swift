@@ -262,7 +262,9 @@ struct ActivityEvent: Decodable, Identifiable, Equatable {
     private func loadOnce(_ path: String, provider: Provider, earlier: [String] = [], more: Bool = false) async {
         if file != path { let keep = owner; reset(owner: keep); file = path }
         guard !busy else { return }
-        if more { limit += 60; position = 0 }
+        // "Earlier messages" reads more than is on screen now, never less: a chat open for a long time may show far
+        // more lines than its first page (up to the page plus keepLines).
+        if more { limit = max(limit, lines.count) + 60; position = 0 }
         let now = FileIdentity(URL(fileURLWithPath: path))
         if now != identity, identity != nil { position = 0 }
         guard let size = (try? FileManager.default.attributesOfItem(atPath: path)[.size] as? NSNumber)?.intValue,
@@ -375,10 +377,19 @@ struct ActivityEvent: Decodable, Identifiable, Equatable {
     }
 
     /// Continuations contain copies of the old history: same role, time and text count only once.
+    /// Earlier histories before the current one; a line the current one has too (a continued session copies its start)
+    /// shows once. Compared by role, time and the whole text, and counted: two different messages of the same second
+    /// with the same opening both stay, and so do two equal ones the current history has only once.
     static func merge(_ before: [ChatLine], _ current: [ChatLine]) -> [ChatLine] {
-        func key(_ line: ChatLine) -> String { line.role + "|" + line.timestamp + "|" + String(line.text.prefix(200)) }
-        let known = Set(current.map(key))
-        let merged = before.filter { !known.contains(key($0)) } + current
+        func key(_ line: ChatLine) -> String { line.role + "|" + line.timestamp + "|" + line.text }
+        var known = [String: Int]()
+        for line in current { known[key(line), default: 0] += 1 }
+        let kept = before.filter { line in
+            guard let left = known[key(line)], left > 0 else { return true }
+            known[key(line)] = left - 1
+            return false
+        }
+        let merged = kept + current
         return merged.enumerated().sorted { a, b in
             let left = a.element.timestamp.count > 8 ? a.element.timestamp : "~"
             let right = b.element.timestamp.count > 8 ? b.element.timestamp : "~"

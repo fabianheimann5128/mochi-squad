@@ -44,6 +44,28 @@ import UIKit
     @Published var unpairedByMac = false
     /// A look around without a Mac (for people who just installed the app, and for App Review).
     @Published private(set) var demo = false
+    /// A code of another Mac that was scanned or opened while this phone is paired: nothing changes until the user
+    /// confirms the switch (a link opened by mistake must not wipe the conversation or the messages on their way).
+    @Published private(set) var candidate: Pairing?
+    /// The conversation could not be written on this iPhone (storage full, not unlocked yet): it is kept in memory and
+    /// tried again; the chat says so.
+    @Published private(set) var storageFailing = false
+    /// Routines started or saved from this phone and what the Mac said about each (by the request's id).
+    @Published private(set) var operations = [UUID: Operation]()
+    /// The latest start request for each routine, so its button can show what became of it.
+    @Published private(set) var routineRuns = [String: UUID]()
+    /// When the Mac settled a request (started it or turned it down): a later team report without the run ends it.
+    private var settledAt = [UUID: Date]()
+    enum Operation: Equatable {
+        /// On its way: written to the Mac, no word from it yet.
+        case sent
+        /// The Mac has it.
+        case accepted
+        /// The Mac started (or saved) it.
+        case done
+        /// The Mac has it but did not run it (already running, failed, another squad by now).
+        case failed
+    }
     #if DEBUG
     /// Measurements for the speed test (`-MochiBench`), shown to the UI test in "bench-state".
     struct Bench { var restore: TimeInterval = 0; var ready: TimeInterval = 0; var root: TimeInterval?; var render: TimeInterval?; var burst: TimeInterval?; var saved: Int?; var drawn: Int?; var on = false }
@@ -83,8 +105,8 @@ import UIKit
     /// The last hello that went through iCloud: the Mac answers it with its whole state, so not on every return to the app.
     private var cloudHello: Date?
     static let cloudHelloEvery: TimeInterval = 5 * 60
-    /// The conversation is written in the background, the latest state wins.
-    private let writer = ConversationWriter()
+    /// The conversation is written in the background, the latest state wins; a failed write keeps its state.
+    private let writer = LatestWriter(label: "mochi.phone.conversation", options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     private static let secretKey = "pairing"
     private static let tokenKey = "cloudChangeToken"
 
@@ -94,13 +116,16 @@ import UIKit
         let restoring = Date()
         if ProcessInfo.processInfo.arguments.contains("-MochiBench") { Self.writeBenchConversation(to: Self.file) }
         #endif
-        restore()
+        // The pairing first: the conversation, the queue and the widget are taken only if they belong to it.
+        let stored = Self.loadPairing()
+        let restored = restore(for: stored)
         #if DEBUG
         bench.restore = Date().timeIntervalSince(restoring)
         Self.mark("restored")
         #endif
-        // The widget keeps what it showed (the questions waiting, the last contact) until the Mac reports anew.
-        Glance.shared.restore()
+        // The widget keeps what it showed (the questions waiting, the last contact) until the Mac reports anew, if it
+        // showed this pairing; otherwise it starts empty.
+        if restored { Glance.shared.restore() } else { Glance.shared.reset() }
         #if DEBUG
         Self.mark("glanceRestored")
         #endif
@@ -113,6 +138,9 @@ import UIKit
         #if DEBUG
         Self.mark("contact")
         #endif
+        writer.onFailing = { failing in
+            Task { @MainActor in PhoneStore.shared.storageFailing = failing }
+        }
         #if os(iOS)
         active = UIApplication.shared.applicationState != .background
         let center = NotificationCenter.default
@@ -128,7 +156,7 @@ import UIKit
         if ProcessInfo.processInfo.arguments.contains("-MochiDemo") { startDemo() }
         else if startFixtureIfAsked() {}
         else if benchIfAsked() {}
-        else if let pairing = Self.loadPairing() {
+        else if let pairing = stored {
             open(pairing)
             // Already in front (the store was made late): start now; otherwise becoming active does it.
             #if os(iOS)
@@ -166,13 +194,39 @@ import UIKit
     }
 
     private func pair(_ pairing: Pairing) -> Bool {
+        // Already paired with another Mac (or the same Mac with a new key): the switch waits for the user's yes.
+        if let current = self.pairing, current.identity != pairing.identity, !demo {
+            candidate = pairing
+            return true
+        }
+        return switchTo(pairing)
+    }
+
+    /// How many of the user's messages the Mac has not confirmed yet: they would be lost with a switch.
+    var unconfirmedCount: Int { lines.filter { $0.kind == .user && outbox.pending.contains($0.id) && !outbox.confirmed($0.id) }.count }
+
+    /// The user confirmed the switch to the scanned Mac.
+    func confirmCandidate() {
+        guard let candidate else { return }
+        self.candidate = nil
+        switchTo(candidate)
+    }
+
+    func cancelCandidate() { candidate = nil }
+
+    @discardableResult
+    private func switchTo(_ pairing: Pairing) -> Bool {
         guard Self.savePairing(pairing) else { return false }
         link?.stop()
         demo = false
         unpairedByMac = false
         UserDefaults.standard.removeObject(forKey: Self.tokenKey)
-        // Another Mac: nothing of the previous one stays on screen, in the notifications or in the widget (I12).
-        if pairing.mac != self.pairing?.mac { resetForNewMac(); persist() }
+        // Another pairing (another Mac, or a new key): nothing of the previous one stays on screen, in the
+        // notifications or in the widget (I12). Written at once and bound to the new pairing, so a restart in between
+        // never shows the old conversation with the new Mac.
+        let changed = pairing.identity != self.pairing?.identity
+        self.pairing = pairing
+        if changed { resetForNewMac(); persist(); writer.flush() }
         macName = pairing.name
         open(pairing)
         // A new pairing says hello at once, whichever way works.
@@ -215,6 +269,12 @@ import UIKit
             guard let self, let link, self.link === link else { return }
             self.handle(frame)
         }
+        // From iCloud: deleted there only once it is on this iPhone's disk (or known); otherwise read again later.
+        link.accept = { [weak self, weak link] frame in
+            guard let self, let link, self.link === link else { return false }
+            self.handle(frame)
+            return self.writer.flush()
+        }
         link.onDirect = { [weak self, weak link] up in
             guard let self, let link, self.link === link else { return }
             // Only once the Mac proved the pairing on it: an open port alone is no "same Wi-Fi".
@@ -253,11 +313,13 @@ import UIKit
             await resendUnsent()
             return
         }
+        // A Mac that does not read iCloud: nothing goes there, also no hello.
+        if throughCloud, !cloudAllowed { return }
         if throughCloud { cloudHello = now }
         let device = UIDeviceName.current
         // This phone binds every message to the squad it shows (and sends none before it knows one).
         _ = try? await link.send(.hello(device: device, app: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0",
-                                        binds: true))
+                                        binds: true), viaCloud: cloudAllowed)
         await resendUnsent()
     }
 
@@ -266,7 +328,7 @@ import UIKit
         link = nil
         if let old {
             Task {
-                _ = try? await old.send(.unpair)
+                _ = try? await old.send(.unpair, viaCloud: cloudAllowed)
                 try? await Task.sleep(for: .milliseconds(500))
                 old.stop()
                 // Leave the unpair frame in iCloud until the peer reads it.
@@ -292,9 +354,12 @@ import UIKit
     private func resetForNewMac() {
         lines = []; team = nil; approvals = []; outbox = Outbox(); answering = [:]; direct = false; heard = nil; savedHeard = nil
         macName = ""; owner = ""; macInbox = false; macCloud = nil; cloudHello = nil; freshness = Freshness(); approvalsKnown = false; delivering = []
+        operations = [:]; routineRuns = [:]; settledAt = [:]
+        // Every notification of the app belongs to the one pairing: questions and answers of the previous Mac leave
+        // the lock screen and the notification centre, delivered or still scheduled.
         let center = UNUserNotificationCenter.current()
-        center.removeDeliveredNotifications(withIdentifiers: announced.map { "approval-" + $0 })
-        center.removePendingNotificationRequests(withIdentifiers: announced.map { "approval-" + $0 })
+        center.removeAllDeliveredNotifications()
+        center.removeAllPendingNotificationRequests()
         announced = []
         UserDefaults.standard.removeObject(forKey: "announcedApprovals")
         Glance.shared.reset()
@@ -328,8 +393,9 @@ import UIKit
                 guard !Task.isCancelled, let self, self.active, let link = self.link else { continue }
                 guard !self.direct else { continue }
                 await link.fetch()
-                // What found no way before (iCloud was off or busy) goes again on its own.
-                if !self.outbox.unsent.isEmpty { await self.resendUnsent() }
+                // What found no way before (iCloud was off or busy) goes again on its own; to a Mac that does not
+                // read iCloud only once it is reached directly.
+                if !self.outbox.unsent.isEmpty, self.reachable { await self.resendUnsent() }
             }
         }
     }
@@ -344,8 +410,8 @@ import UIKit
         writer.flush()
     }
 
-    /// Called on a push from iCloud.
-    func fetch() async { await link?.fetch() }
+    /// Called on a push from iCloud: what it brought, for iOS.
+    func fetch() async -> CloudFetchResult { await link?.fetch() ?? .noData }
 
     // MARK: Messages
 
@@ -354,11 +420,13 @@ import UIKit
     /// and is no reason to wait.
     var awaitingSquad: Bool { paired && !demo && team == nil }
 
-    /// False if nothing was sent: empty, or the squad is not known yet (the caller keeps the draft).
+    /// False if nothing was sent: empty, too long, the squad is not known yet, or the user has not agreed yet that
+    /// messages go on to the AI program on the Mac (the caller keeps the draft).
     @discardableResult
     func send(_ text: String) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !awaitingSquad else { return false }
+        guard !trimmed.isEmpty, !awaitingSquad, trimmed.count <= ChatLine.maxText else { return false }
+        guard !needsConsent else { askConsent = true; return false }
         // Bound to the squad it was written to: a Mac that has switched squads since does not pass it to another team.
         let line = ChatLine(kind: .user, from: owner, text: trimmed, squad: team?.squad)
         lines.append(line)
@@ -375,8 +443,10 @@ import UIKit
         #if DEBUG
         if fixture { let ok = await transmit(.chat(line)); outbox.sent(line.id, ok: ok); return }
         #endif
-        guard let link else { outbox.sent(line.id, ok: false); persist(); return }
-        let ok = (try? await link.send(.chat(line))) ?? false
+        // A Mac that does not read iCloud and is not reached directly: nothing goes into iCloud, the message waits here
+        // ("not sent") until the phone is in the same Wi-Fi.
+        guard let link, reachable else { outbox.sent(line.id, ok: false); persist(); return }
+        let ok = (try? await link.send(.chat(line), viaCloud: cloudAllowed)) ?? false
         guard self.link === link, outbox.pending.contains(line.id) else { return }
         // A receipt that came in meanwhile stays: a failed later attempt does not take it back. A Mac that does not
         // read iCloud cannot get it away from home: "not sent" at once, and it goes again in the same Wi-Fi.
@@ -415,24 +485,26 @@ import UIKit
         for line in outbox.toResend(lines, inbox: macInbox) { await deliver(line) }
     }
 
+    /// Starts a routine on the Mac. True once the request is on its way; `operations` then follows what the Mac says
+    /// about it (accepted, started, not started). The request has its own id: however often it arrives, it runs once.
     func startRoutine(_ routine: TeamSnapshot.Routine) async -> Bool {
-        if demo, let team {
-            let routines = team.routines.map { item in
-                TeamSnapshot.Routine(id: item.id, agent: item.agent, summary: item.summary,
-                                     task: item.task, running: item.running || item.id == routine.id)
-            }
-            self.team = TeamSnapshot(project: team.project, coordinator: team.coordinator, members: team.members, routines: routines)
-            lines.append(ChatLine(kind: .notice, from: "", text: t("▶︎ Started: \(routine.agent) · \(routine.summary). The result follows here.",
-                                                                   "▶︎ Gestartet: \(routine.agent) · \(routine.summary). Das Ergebnis kommt hierher.")))
-            return true
-        }
-        return (try? await link?.send(.startRoutine(routine.id))) == true
+        if demo { return demoStart(routine) }
+        guard !needsConsent else { askConsent = true; return false }
+        let op = UUID()
+        guard await transmit(.startRoutine(routine.id, op: op)) else { return false }
+        operations[op] = operations[op] ?? .sent
+        routineRuns[routine.id] = op
+        return true
     }
+
+    /// What became of the latest start of this routine from this phone (nil: none, or another pairing).
+    func run(of routine: TeamSnapshot.Routine) -> Operation? { routineRuns[routine.id].flatMap { operations[$0] } }
 
     func refresh() async {
         if demo { return }
         await link?.fetch()
-        _ = try? await link?.send(.refresh)
+        guard reachable else { return }
+        _ = try? await link?.send(.refresh, viaCloud: cloudAllowed)
     }
 
     func handle(_ frame: Frame) {
@@ -442,11 +514,20 @@ import UIKit
         Glance.shared.contact(at: contact)
         switch frame.message {
         case .receipt(let id, let read, let refused, let failed):
+            // A routine started or saved from here: what the Mac did with it.
+            if operations[id] != nil {
+                operations[id] = refused == true || failed == true ? .failed : read ? .done : (operations[id] == .done ? .done : .accepted)
+                if operations[id] == .done || operations[id] == .failed { settledAt[id] = frame.sent }
+                break
+            }
             // The Mac's word, with the time it wrote it; only for this phone's own messages.
             guard lines.contains(where: { $0.id == id && $0.kind == .user }) else { break }
             outbox.receipt(id, read: read, refused: refused == true, failed: failed == true, at: frame.sent)
             persist()
         case .welcome(let mac, let owner, let inbox, let cloud):
+            // An older welcome that came the slow way (iCloud, after a newer one directly) does not turn back what the
+            // Mac said last, for example whether it reads iCloud.
+            guard freshness.accept("welcome", sent: frame.sent, seq: frame.seq) else { break }
             macName = mac; self.owner = owner
             macInbox = inbox == true
             macCloud = cloud
@@ -464,6 +545,12 @@ import UIKit
             // An older report of the team (it came the slow way) does not replace a newer one.
             guard freshness.accept("snapshot", sent: frame.sent, seq: frame.seq), team.map({ snapshot.time >= $0.time }) ?? true else { break }
             team = snapshot
+            // A run that the Mac started and that its newer report no longer shows running is over: "Run now" again.
+            for (routine, op) in routineRuns {
+                guard let settled = settledAt[op], snapshot.time > settled,
+                      snapshot.routines.first(where: { $0.id == routine })?.running != true else { continue }
+                routineRuns[routine] = nil
+            }
             persist()
             // Before the Mac's first list of questions in this run, the widget keeps the number it showed.
             Glance.shared.update(team: snapshot, approvals: approvalsKnown ? approvals : nil)
@@ -502,9 +589,10 @@ import UIKit
     /// Answers a waiting question. False if the Mac could not be reached; the question then stays.
     func answer(_ approval: String, option: String) async -> Bool {
         guard let item = approvals.first(where: { $0.id == approval }) else {
-            // Answered from a notification before the list arrived: the Mac decides whether it is still open.
+            // Answered from a notification before the list arrived: the Mac decides whether it is still open. Through
+            // the same way as everything else: a Mac that does not read iCloud is not reached away from home.
             guard !demo else { return false }
-            return (try? await link?.send(.answer(approval: approval, option: option))) == true
+            return await transmit(.answer(approval: approval, option: option))
         }
         if demo {
             approvals.removeAll { $0.id == approval }
@@ -529,28 +617,52 @@ import UIKit
 
     /// Makes a routine of a task: the coordinator does it at this time (days 1 = Monday … 7; empty = daily). `squad` is
     /// the squad the form showed when it opened; the Mac refuses the routine if it has switched squads since.
-    func saveRoutine(task: String, hour: Int, minute: Int, days: [Int], squad: (name: String, id: String?)) async -> Bool {
-        if demo {
-            let summary = String(format: "%02d:%02d", hour, minute)
-            lines.append(ChatLine(kind: .notice, from: "", text: t("🗓 New routine: \(coordinator) · daily at \(summary). You can change it on the Mac.",
-                                                                   "🗓 Neue Routine: \(coordinator) · täglich um \(summary). Ändern kannst du sie auf dem Mac.")))
-            return true
-        }
-        return await transmit(.saveRoutine(task: task, hour: hour, minute: minute, days: days, squad: squad.name, squadID: squad.id))
+    /// `op` is the form's own id: saving again from the same form (its answer got lost) makes no second routine.
+    func saveRoutine(task: String, hour: Int, minute: Int, days: [Int], squad: (name: String, id: String?), op: UUID = UUID()) async -> Bool {
+        if demo { return demoSave(task: task, hour: hour, minute: minute, days: days) }
+        guard !needsConsent else { askConsent = true; return false }
+        guard await transmit(.saveRoutine(task: task, hour: hour, minute: minute, days: days, squad: squad.name, squadID: squad.id, op: op)) else { return false }
+        operations[op] = operations[op] ?? .sent
+        return true
     }
 
-    /// Sends one message to the Mac; false if it found no way.
+    /// Sends one message to the Mac; false if it found no way. Nothing goes into iCloud for a Mac that said it does
+    /// not read it: that way the message would only wait there, unseen, and arrive much later or never.
     private func transmit(_ message: LinkMessage) async -> Bool {
         #if DEBUG
-        if fixture { fixtureSent.append(Self.describe(message)); return reachable }
+        // Like the real way: nothing leaves for a Mac that cannot be reached (it does not read iCloud).
+        if fixture { guard reachable else { return false }; fixtureSent.append(Self.describe(message)); return true }
         #endif
-        guard let link else { return false }
-        let sent = (try? await link.send(message)) == true
-        return sent && reachable
+        guard let link, reachable else { return false }
+        return (try? await link.send(message, viaCloud: cloudAllowed)) == true
     }
 
     /// The Mac can be reached now: directly, or through iCloud unless it said it does not read it.
-    var reachable: Bool { direct || macCloud != false }
+    var reachable: Bool { direct || cloudAllowed }
+    /// Whether anything may go through iCloud: not to a Mac that said it does not read it.
+    var cloudAllowed: Bool { macCloud != false }
+
+    // MARK: Consent
+
+    /// What the user writes here goes to the Mac, and there to the AI program set up on it (Claude Code, Codex),
+    /// whose provider receives it. Asked once, before the first real message; can be withdrawn in the settings.
+    @Published private(set) var consented = UserDefaults.standard.bool(forKey: PhoneStore.consentKey)
+    /// The chat shows the question (set when something was to be sent without the user's yes).
+    @Published var askConsent = false
+    static let consentKey = "providerConsent.v1"
+
+    var needsConsent: Bool {
+        #if DEBUG
+        if fixture, !ProcessInfo.processInfo.arguments.contains("-MochiAskConsent") { return false }
+        #endif
+        return !demo && !consented
+    }
+
+    func setConsent(_ yes: Bool) {
+        consented = yes
+        UserDefaults.standard.set(yes, forKey: Self.consentKey)
+        if yes { askConsent = false }
+    }
 
     private func notify(_ approval: Approval) {
         let content = UNMutableNotificationContent()
@@ -559,6 +671,8 @@ import UIKit
         var body = shown.isEmpty ? approval.subline : shown
         // A folder question names the whole folder: two folders can share their last part (finding I05).
         if approval.promptKind == .folder, let folder = approval.folder { body += "\n" + folder }
+        // Without text in notifications: only that a question waits, and no quick answer (nothing to decide on).
+        if !Self.notificationText { body = "" }
         content.body = body.isEmpty ? t("Open Mochi to answer.", "Öffne Mochi, um zu antworten.") : String(body.prefix(Approval.notificationLimit))
         content.sound = .default
         var info: [String: String] = ["approval": approval.id]
@@ -566,7 +680,7 @@ import UIKit
         // suggestion, whose full task is read in the app, not for a decision with real consequences, not for a
         // question longer than a notification shows, and not for a folder (decided in the app, on its path; an older
         // Mac still sends the marks for it).
-        if approval.caution != true, !approval.isIdea, approval.complete, approval.promptKind != .folder,
+        if Self.notificationText, approval.caution != true, !approval.isIdea, approval.complete, approval.promptKind != .folder,
            Self.fitsNotification(body), Self.fitsNotification(content.title),
            let allow = approval.allowOption, let deny = approval.denyOption {
             content.categoryIdentifier = Self.approvalCategory
@@ -593,12 +707,17 @@ import UIKit
         persist()
     }
 
+    /// Notifications with the text of the answer (default), or only that there is one: the lock screen then shows
+    /// no project names or paths, whatever the iOS preview setting is.
+    static let notificationTextKey = "notificationText"
+    static var notificationText: Bool { UserDefaults.standard.object(forKey: notificationTextKey) as? Bool ?? true }
+
     private func notify(_ line: ChatLine) {
         let content = UNMutableNotificationContent()
         content.title = line.kind == .coordinator ? line.from : "Mochi Squad"
-        content.body = String(line.shown(t).prefix(300))
+        content.body = Self.notificationText ? String(line.shown(t).prefix(300)) : t("New message. Open Mochi to read it.", "Neue Nachricht. Öffne Mochi, um sie zu lesen.")
         content.sound = .default
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: line.id.uuidString, content: content, trigger: nil))
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "chat-" + line.id.uuidString, content: content, trigger: nil))
     }
 
     // MARK: Demo
@@ -630,6 +749,43 @@ import UIKit
         Glance.shared.update(team: team, approvals: approvals)
     }
 
+    /// The demo starts a routine and, a moment later, shows a result that says it is made up.
+    private func demoStart(_ routine: TeamSnapshot.Routine) -> Bool {
+        setDemoRunning(routine.id, true)
+        lines.append(ChatLine(kind: .notice, from: "", text: t("▶︎ Started: \(routine.agent) · \(routine.summary). The result follows here.",
+                                                               "▶︎ Gestartet: \(routine.agent) · \(routine.summary). Das Ergebnis kommt hierher.")))
+        Task {
+            try? await Task.sleep(for: .seconds(3))
+            guard demo else { return }
+            setDemoRunning(routine.id, false)
+            lines.append(ChatLine(kind: .coordinator, from: "Mochi", text: t("Demo result of “\(routine.task)”: with your Mac connected, \(routine.agent)'s real result arrives here.",
+                                                                             "Demo-Ergebnis von „\(routine.task)“: Mit verbundenem Mac kommt hier das echte Ergebnis von \(routine.agent) an.")))
+        }
+        return true
+    }
+
+    private func setDemoRunning(_ id: String, _ running: Bool) {
+        guard let team else { return }
+        let routines = team.routines.map { item in
+            TeamSnapshot.Routine(id: item.id, agent: item.agent, summary: item.summary, task: item.task, running: item.id == id ? running : item.running)
+        }
+        self.team = TeamSnapshot(project: team.project, coordinator: team.coordinator, members: team.members, routines: routines, squad: team.squad)
+    }
+
+    /// The demo keeps a routine made from the chat like the Mac would: with the chosen days, in the list.
+    private func demoSave(task: String, hour: Int, minute: Int, days: [Int]) -> Bool {
+        let summary = RoutineWording.summary(hour: hour, minute: minute, days: days, t)
+        lines.append(ChatLine(kind: .notice, from: "", text: t("🗓 New routine: \(coordinator) · \(summary). You can change it on the Mac.",
+                                                               "🗓 Neue Routine: \(coordinator) · \(summary). Ändern kannst du sie auf dem Mac.")))
+        if let team {
+            let routine = TeamSnapshot.Routine(id: "demo-" + UUID().uuidString.prefix(8).lowercased(), agent: coordinator, summary: summary,
+                                               task: String(task.prefix(200)), running: false)
+            self.team = TeamSnapshot(project: team.project, coordinator: team.coordinator, members: team.members,
+                                     routines: team.routines + [routine], squad: team.squad)
+        }
+        return true
+    }
+
     func endDemo() {
         demo = false
         lines = []; team = nil; approvals = []; owner = ""; macName = ""
@@ -656,6 +812,9 @@ import UIKit
         var lost: Set<UUID>?; var attempted: [UUID: Date]?
         /// Whether the Mac reads iCloud (its welcome); optional like the rest.
         var macCloud: Bool?
+        /// The pairing all of this belongs to (`Pairing.identity`). A state of another pairing, or of none, is not
+        /// shown, not sent again and not given to the widget. Nil from versions up to 0.3.3 (build 5).
+        var pairing: String?
     }
 
     fileprivate static var file: URL {
@@ -679,20 +838,39 @@ import UIKit
         let saved = Saved(lines: kept, team: team, macName: macName, owner: owner, pending: box.pending, unsent: box.unsent,
                           deliveredAt: box.deliveredAt, readAt: box.readAt, heard: heard,
                           refused: box.refused, macInbox: macInbox, freshness: freshness, lost: box.lost, attempted: box.attempted,
-                          macCloud: macCloud)
+                          macCloud: macCloud, pairing: pairing?.identity)
         // Encoded and written off the main thread; several changes in a row are written once.
         writer.write(saved, to: Self.file)
         savedHeard = heard
     }
 
-    private func restore() {
-        guard let data = try? Data(contentsOf: Self.file), let saved = try? JSONDecoder().decode(Saved.self, from: data) else { return }
+    /// Reads the saved conversation if it belongs to `pairing`; true if it did (or there was none). One of another
+    /// pairing (a switch the app did not finish writing), or one without any pairing, is deleted unseen.
+    private func restore(for pairing: Pairing?) -> Bool {
+        guard let data = try? Data(contentsOf: Self.file), let saved = try? JSONDecoder().decode(Saved.self, from: data) else { return true }
+        var mine = Self.belongs(saved: saved.pairing, to: pairing?.identity)
+        #if DEBUG
+        // The speed test writes its own conversation for a made-up Mac.
+        if ProcessInfo.processInfo.arguments.contains("-MochiBench") { mine = true }
+        #endif
+        guard mine else {
+            try? FileManager.default.removeItem(at: Self.file)
+            return false
+        }
         outbox = Outbox(pending: saved.pending ?? Set(saved.lines.filter { $0.kind == .user }.map(\.id)), unsent: saved.unsent ?? [],
                         deliveredAt: saved.deliveredAt ?? [:], readAt: saved.readAt ?? [:], refused: saved.refused ?? [],
                         lost: saved.lost ?? [], attempted: saved.attempted ?? [:])
         lines = saved.lines; team = saved.team; macName = saved.macName; owner = saved.owner
         heard = saved.heard; savedHeard = saved.heard
         macInbox = saved.macInbox ?? false; freshness = saved.freshness ?? Freshness(); macCloud = saved.macCloud
+        return true
+    }
+
+    /// A saved state belongs to the current pairing if it names it. A state from before this rule (no name) is taken
+    /// once for the pairing there is, and named with the next write; without a pairing nothing is taken.
+    nonisolated static func belongs(saved: String?, to current: String?) -> Bool {
+        guard let current else { return false }
+        return saved.map { $0 == current } ?? true
     }
 
     // The pairing's secret lives in the keychain, on this device only.
@@ -806,7 +984,7 @@ extension PhoneStore {
     /// What a frame says, short enough for a test to read it.
     fileprivate static func describe(_ message: LinkMessage) -> String {
         switch message {
-        case .saveRoutine(let task, _, _, _, let squad, let id): return "routine|\(task)|\(squad ?? "")|\(id ?? "")"
+        case .saveRoutine(let task, _, _, _, let squad, let id, _): return "routine|\(task)|\(squad ?? "")|\(id ?? "")"
         case .answer(let approval, let option): return "answer|\(approval)|\(option)"
         case .chat(let line): return "chat|\(line.text)|\(line.squad ?? "")"
         default: return "other"
@@ -819,35 +997,6 @@ extension PhoneStore {
         return [fixtureSent.last ?? "-", heard, macName, team?.project ?? "-", "\(approvals.count)", "\(lines.count)"].joined(separator: " · ")
     }
     #endif
-}
-
-/// Writes the conversation in the background: the main thread only hands over the state, and when several changes
-/// come in a row (a history, a burst of answers) only the latest is written.
-final class ConversationWriter: @unchecked Sendable {
-    private let queue = DispatchQueue(label: "mochi.phone.conversation", qos: .utility)
-    private let lock = NSLock()
-    private var waiting: (any Encodable & Sendable, URL)?
-
-    func write(_ value: some Encodable & Sendable, to file: URL) {
-        let first = lock.withLock { () -> Bool in
-            defer { waiting = (value, file) }
-            return waiting == nil
-        }
-        guard first else { return }
-        queue.async { [self] in drain() }
-    }
-
-    /// Waits until everything handed over is on disk (before the app is suspended, and in tests).
-    func flush() { queue.sync { drain() } }
-
-    private func drain() {
-        guard let (value, file) = lock.withLock({ () -> (any Encodable & Sendable, URL)? in
-            defer { waiting = nil }
-            return waiting
-        }) else { return }
-        guard let data = try? JSONEncoder().encode(value) else { return }
-        try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-    }
 }
 
 #if DEBUG
@@ -907,7 +1056,7 @@ extension PhoneStore {
                                         : ChatLine(kind: .coordinator, from: "Mochi", text: benchText(index), time: time))
         }
         let saved = Saved(lines: lines, team: nil, macName: "Bench Mac", owner: "Alex", pending: [], unsent: [], deliveredAt: [:], readAt: [:],
-                          heard: Date(), refused: [], macInbox: true, freshness: nil, lost: [], attempted: [:], macCloud: true)
+                          heard: Date(), refused: [], macInbox: true, freshness: nil, lost: [], attempted: [:], macCloud: true, pairing: nil)
         try? JSONEncoder().encode(saved).write(to: file, options: .atomic)
     }
 }

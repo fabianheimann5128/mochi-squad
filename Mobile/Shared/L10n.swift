@@ -20,6 +20,8 @@ enum Desk {
     static let primary = rgb(245, 245, 245)
     static let onPrimary = rgb(18, 18, 18)
     static let accent = rgb(77, 155, 255)
+    /// Text and symbols on the blue accent: dark, since white on it reads at only 2.8:1 (this is 6.6:1).
+    static let onAccent = rgb(18, 18, 18)
     static let success = rgb(0, 186, 105)
     static let working = rgb(14, 159, 90)
     static let warning = rgb(226, 134, 0)

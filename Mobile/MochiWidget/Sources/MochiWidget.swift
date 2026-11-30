@@ -142,9 +142,14 @@ struct TeamWidgetView: View {
             AccessoryWidgetBackground()
             VStack(spacing: 0) {
                 Text(data.stale(at: entry.date) ? "–" : data.waiting > 0 ? "!" : "\(data.working.count)").font(.title2.weight(.bold)).widgetAccentable()
-                Text(data.waiting > 0 ? t("ask", "Frage") : t("busy", "aktiv")).font(.system(size: 9))
+                // Without contact the old state is not claimed, also not in the word under the number.
+                Text(data.stale(at: entry.date) ? t("offline", "offline") : data.waiting > 0 ? t("ask", "Frage") : t("busy", "aktiv")).font(.system(size: 9))
             }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(data.stale(at: entry.date) ? t("No contact with the Mac", "Kein Kontakt zum Mac")
+                            : data.waiting > 0 ? t("\(data.waiting) questions wait", "\(data.waiting) Fragen warten")
+                            : t("\(data.working.count) agents working", "\(data.working.count) Agenten arbeiten"))
     }
 }
 
@@ -161,21 +166,26 @@ struct TeamLiveActivity: Widget {
                         .frame(width: 40, height: 40)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    Text(context.state.since, style: .timer).font(.caption.monospacedDigit()).foregroundStyle(Desk.dim)
-                        .multilineTextAlignment(.trailing).frame(width: 60)
+                    // Out of date (no word from the Mac for a while): no clock that claims the work goes on.
+                    if !context.isStale {
+                        Text(context.state.since, style: .timer).font(.caption.monospacedDigit()).foregroundStyle(Desk.dim)
+                            .multilineTextAlignment(.trailing).frame(width: 60)
+                    }
                 }
                 DynamicIslandExpandedRegion(.center) {
-                    Text(ActivityText.title(context.state)).font(.headline).lineLimit(1)
+                    Text(ActivityText.title(context.state, stale: context.isStale)).font(.headline).lineLimit(1)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    Text(ActivityText.detail(context.state, project: context.attributes.project)).font(.caption)
-                        .foregroundStyle(context.state.waiting > 0 ? Desk.warning : Desk.dim).lineLimit(2)
+                    Text(ActivityText.detail(context.state, project: context.attributes.project, stale: context.isStale)).font(.caption)
+                        .foregroundStyle(context.state.waiting > 0 && !context.isStale ? Desk.warning : Desk.dim).lineLimit(2)
                 }
             } compactLeading: {
                 MochiCanvas(look: MochiLook(key: context.state.avatars.first ?? context.attributes.coordinatorAvatar), round: true)
                     .frame(width: 22, height: 22)
             } compactTrailing: {
-                if context.state.waiting > 0 {
+                if context.isStale {
+                    Image(systemName: "wifi.slash").foregroundStyle(Desk.dim).accessibilityLabel(t("No contact with the Mac", "Kein Kontakt zum Mac"))
+                } else if context.state.waiting > 0 {
                     Image(systemName: "hand.raised.fill").foregroundStyle(Desk.warning)
                 } else {
                     Text("\(context.state.working.count)").font(.caption.weight(.bold)).foregroundStyle(Desk.working)
@@ -200,12 +210,12 @@ struct LockScreenActivity: View {
                 }
             }
             VStack(alignment: .leading, spacing: 3) {
-                Text(ActivityText.title(context.state)).font(.headline).foregroundStyle(Desk.text).lineLimit(1)
-                Text(ActivityText.detail(context.state, project: context.attributes.project)).font(.subheadline)
-                    .foregroundStyle(context.state.waiting > 0 ? Desk.warning : Desk.dim).lineLimit(2)
+                Text(ActivityText.title(context.state, stale: context.isStale)).font(.headline).foregroundStyle(Desk.text).lineLimit(1)
+                Text(ActivityText.detail(context.state, project: context.attributes.project, stale: context.isStale)).font(.subheadline)
+                    .foregroundStyle(context.state.waiting > 0 && !context.isStale ? Desk.warning : Desk.dim).lineLimit(2)
             }
             Spacer(minLength: 0)
-            if !context.state.working.isEmpty {
+            if !context.state.working.isEmpty, !context.isStale {
                 Text(context.state.since, style: .timer).font(.subheadline.monospacedDigit()).foregroundStyle(Desk.dim)
                     .multilineTextAlignment(.trailing).frame(width: 64)
             }
@@ -215,7 +225,10 @@ struct LockScreenActivity: View {
 }
 
 enum ActivityText {
-    static func title(_ state: TeamActivity.ContentState) -> String {
+    /// `stale`: iOS marks the activity out of date (no word from the Mac since its stale date): then it claims
+    /// nobody's work and says that the contact is gone.
+    static func title(_ state: TeamActivity.ContentState, stale: Bool = false) -> String {
+        if stale { return t("No contact with the Mac", "Kein Kontakt zum Mac") }
         switch state.working.count {
         case 0: return state.waiting > 0 ? t("A question waits", "Eine Frage wartet") : t("All done", "Alles erledigt")
         case 1: return t("\(state.working[0]) is working", "\(state.working[0]) arbeitet")
@@ -224,7 +237,8 @@ enum ActivityText {
         }
     }
 
-    static func detail(_ state: TeamActivity.ContentState, project: String) -> String {
+    static func detail(_ state: TeamActivity.ContentState, project: String, stale: Bool = false) -> String {
+        if stale { return t("Last state unknown · open Mochi", "Letzter Stand unbekannt · Mochi öffnen") }
         if state.waiting > 0, let agent = state.waitingAgent {
             return state.waiting == 1 ? t("\(agent) needs your answer", "\(agent) braucht deine Antwort")
                                       : t("\(state.waiting) questions wait for you", "\(state.waiting) Fragen warten auf dich")

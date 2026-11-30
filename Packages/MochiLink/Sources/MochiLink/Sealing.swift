@@ -16,6 +16,10 @@ public final class Sealer: @unchecked Sendable {
     private let receiving: SymmetricKey
     private let lock = NSLock()
     private var seen = [UUID: Date]()
+    /// Above this many remembered frames the expired ones are cleared out. Raised after a clear-out that freed too
+    /// little (every frame still young), so a busy pairing does not filter the whole list again on every frame.
+    private var pruneAbove = Sealer.rememberedFrames
+    static let rememberedFrames = 5000
     /// Counts the frames sealed here, so the other side can order two of the same millisecond (Frame.seq).
     private var sealed = 0
 
@@ -68,10 +72,23 @@ public final class Sealer: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         if seen[frame.id] != nil { throw Failure.duplicate }
         seen[frame.id] = frame.sent
-        if seen.count > 5000 {
+        if seen.count > pruneAbove {
             let cutoff = now.addingTimeInterval(-Self.maxAge)
             seen = seen.filter { $0.value > cutoff }
+            // Everything still young: the next clear-out waits for another thousand frames (the age limit itself
+            // keeps holding, a frame older than a week is refused above whether it is remembered or not).
+            pruneAbove = max(Self.rememberedFrames, seen.count + 1000)
         }
         return frame
     }
+
+    /// Forgets that a frame was opened: its receiver could not keep it (the app could not save it), so the same
+    /// frame read again later is handed on once more instead of being taken for a copy.
+    public func forget(_ id: UUID) {
+        lock.lock(); defer { lock.unlock() }
+        seen[id] = nil
+    }
+
+    /// How many full clear-outs of the remembered frames would run (for the tests).
+    var pruneThreshold: Int { lock.lock(); defer { lock.unlock() }; return pruneAbove }
 }

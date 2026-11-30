@@ -43,18 +43,21 @@ python_bench() {
 }
 
 swift_bench() {
-    DEVELOPER_DIR=${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer} swift build --build-tests >/dev/null
+    DEVELOPER_DIR=${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer} swift build --build-tests >/dev/null || return 1
+    local failed=0
     for test in ${MOCHI_BENCH_ONLY:-coldStart sendToBubble longChat idleCPU}; do
         HOME="$home" CFFIXED_USER_HOME="$home" MOCHI_BENCH=1 MOCHI_BENCH_OUT="$results" MOCHI_SCRIPTS="$root/scripts" \
             PATH="$home/.local/bin:/usr/bin:/bin" \
             DEVELOPER_DIR=${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer} \
-            swift test --skip-build --filter "PerformanceBenchmarks/$test" >"$out/$test.log" 2>&1 || { echo "$test failed, see $out/$test.log" >&2; }
-        grep "\"bench\": *\"$test" "$results" || true
+            swift test --skip-build --filter "PerformanceBenchmarks/$test" >"$out/$test.log" 2>&1 || { echo "$test failed, see $out/$test.log" >&2; failed=1; }
+        # A run without its result line is a failure too, not a quiet success.
+        grep "\"bench\": *\"$test" "$results" || { echo "$test wrote no result" >&2; failed=1; }
     done
+    return $failed
 }
 
 case "${1:-all}" in
     python) python_bench ;;
     swift) swift_bench ;;
-    *) swift_bench; python_bench ;;
+    *) status=0; swift_bench || status=1; python_bench || status=1; exit $status ;;
 esac

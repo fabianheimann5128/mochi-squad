@@ -452,13 +452,14 @@ enum Keychain {
         manager.onLost = { [weak self] id in self?.phone.mark(id, .failed) }
         // In the session (or a routine starts): never handed on by itself again, also not after a restart (I08).
         manager.onPassed = { [weak self] id in self?.phone.mark(id, .passed) }
-        phone.onStartRoutine = { [weak self] id in self?.startFromPhone(id) }
+        phone.onStartRoutine = { [weak self] id, op in self?.startFromPhone(id, op: op) }
         phone.history = { [weak self] in await self?.phoneHistory() ?? [] }
         phone.snapshot = { [weak self] in self?.teamSnapshot() }
+        phone.squad = { [weak self] in self?.settings.messengerProject.map { SquadID.of(path: $0.path) } }
         phone.approvals = { [weak self] in self?.waitingApprovals() ?? [] }
         phone.onAnswer = { [weak self] id, option in self?.answerFromPhone(id, option: option) }
-        phone.onSaveRoutine = { [weak self] task, hour, minute, days, squad in
-            self?.saveRoutineFromPhone(task, hour: hour, minute: minute, days: days, squad: squad)
+        phone.onSaveRoutine = { [weak self] task, hour, minute, days, squad, op in
+            self?.saveRoutineFromPhone(task, hour: hour, minute: minute, days: days, squad: squad, op: op)
         }
         team.onAppend = { [weak self] line, project in self?.forward(line, project: project) }
         watchers = [telegram.$state.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.flush("Telegram") },
@@ -515,15 +516,19 @@ enum Keychain {
     /// Lines for the phone go out one after the other, each once its file names are known.
     private var phoneQueue: Task<Void, Never>?
 
+    /// Each line is bound to the pairing and the squad it was written in: if the user switches squads or pairs
+    /// another phone while its file names are looked up, it is dropped, not sent with the new state or to the new phone.
     private func sendToPhone(_ line: TeamLine) {
         let previous = phoneQueue
+        let bound = phone.binding
+        let project = settings.messengerProject
         phoneQueue = Task { @MainActor [weak self] in
             await previous?.value
-            guard let self else { return }
-            if line.kind == .agent, self.manager.isCoordinator(line.agent), let project = self.settings.messengerProject {
+            guard let self, self.phone.binding == bound else { return }
+            if line.kind == .agent, self.manager.isCoordinator(line.agent), let project {
                 await self.lookUpFiles([line], project: project)
             }
-            if let chat = self.chatLine(line) { self.phone.send(chat) }
+            if let chat = self.chatLine(line) { self.phone.send(chat, boundTo: bound) }
         }
     }
 
@@ -788,41 +793,72 @@ enum Keychain {
     }
 
     /// A task from the phone becomes a routine of the coordinator at the chosen time.
-    private func saveRoutineFromPhone(_ task: String, hour: Int, minute: Int, days: [Int], squad: PhoneLink.SquadTag) {
-        guard let project = settings.messengerProject?.path, let routines, let coordinator = messengerCoordinator else { return }
+    /// `op`: the phone's request id (newer phones). The routine gets an id made from it, so the same request read
+    /// again (a copy, a restart before its receipt) finds its routine instead of making a second one.
+    private func saveRoutineFromPhone(_ task: String, hour: Int, minute: Int, days: [Int], squad: PhoneLink.SquadTag, op: UUID? = nil) {
+        guard let project = settings.messengerProject?.path, let routines, let coordinator = messengerCoordinator else {
+            if let op { phone.mark(op, .failed) }
+            return
+        }
         let name = URL(fileURLWithPath: project).lastPathComponent
         // Made for the squad the phone showed: if the Mac has switched squads since, nothing lands in the wrong one.
         // The id tells apart two squads with the same folder name; a phone without it names the folder.
         // A phone that binds its messages also names the squad's id: a routine from it without one is refused too.
         if squad.id.map({ $0 != SquadID.of(path: project) }) ?? squad.name.map({ $0 != name || phone.phoneBinds }) ?? phone.phoneBinds {
+            if let op { phone.mark(op, .refused) }
             phone.send(notice: .routineNotSavedOtherSquad)
             return
         }
         // The whole task or nothing: a part of it would be confirmed as if it were the task.
         guard task.count <= TeamSnapshot.maxRoutineTask else {
+            if let op { phone.mark(op, .failed) }
             phone.send(notice: .routineTooLong, [String(TeamSnapshot.maxRoutineTask)])
             return
         }
         var routine = Routine(agent: coordinator)
+        if let op {
+            routine.id = Self.routineID(for: op)
+            // Saved before (its receipt got lost): confirmed again, not saved a second time.
+            if routines.routines.contains(where: { $0.id == routine.id }) { phone.mark(op, .handed); return }
+            // Noted before it is saved: a restart in between does not save it again (the request is "passed").
+            guard phone.markDurably(op, .passed) else { phone.send(notice: .notSaved); return }
+        }
         routine.task = task; routine.hour = hour; routine.minute = minute; routine.days = days.count == 7 ? [] : days.sorted()
         routine.active = true
-        routines.save(routine, agent: coordinator)
+        let saved = routines.save(routine, agent: coordinator)
+        if let op { phone.mark(op, saved ? .handed : .failed) }
+        guard saved else { return }
         // The squad is named: an older phone cannot say which one it meant.
         team.notice(t("🗓 New routine in “\(name)”: \(coordinator.name) · \(routine.summary). You can change it on the Mac.",
                       "🗓 Neue Routine in „\(name)“: \(coordinator.name) · \(routine.summary). Ändern kannst du sie auf dem Mac."), project: project)
         sendSnapshotIfChanged()
     }
 
-    private func startFromPhone(_ id: String) {
-        guard let project = settings.messengerProject, let routines else { return }
+    /// A routine id made from the phone's request id: the same request always names the same routine.
+    nonisolated static func routineID(for op: UUID) -> String { "p" + String(op.uuidString.lowercased().prefix(7)) }
+
+    /// `op`: the phone's request id (newer phones), noted in the inbox. It is marked passed on disk before the start
+    /// (if that fails, nothing starts), and handed or failed after it: the same request never starts a second run.
+    private func startFromPhone(_ id: String, op: UUID? = nil) {
+        guard let project = settings.messengerProject, let routines else {
+            if let op { phone.mark(op, .failed) }
+            return
+        }
         // Only what the phone was offered: an archived agent's routine is not started from an old list.
         guard let routine = phoneRoutines(in: project).first(where: { $0.id == id }) else {
+            if let op { phone.mark(op, .failed) }
             phone.send(notice: .routineNotStartable)
             return sendSnapshotIfChanged()
         }
+        if let op, !phone.markDurably(op, .passed) {
+            phone.send(notice: .notSaved)
+            return
+        }
         let what = routine.agent.name + " · " + routine.summary
         let text: String
-        switch routines.start(routine) {
+        let result = routines.start(routine)
+        if let op { phone.mark(op, result == .started ? .handed : .failed) }
+        switch result {
         case .started: text = t("▶︎ Started: \(what). The result follows here.", "▶︎ Gestartet: \(what). Das Ergebnis kommt hierher.")
         case .alreadyRunning: text = t("\(what) is still running from before.", "\(what) läuft noch vom letzten Mal.")
         case .failed: text = t("The routine could not be started.", "Die Routine ließ sich nicht starten.")
@@ -921,7 +957,11 @@ enum Keychain {
             let what = routine.agent.name + " · " + routine.summary
             // Noted on disk before the routine starts: neither a copy nor a restart in between starts it a second
             // time (finding I08); if the Mac stops right now, the phone keeps "delivered" and is not run again.
-            if let id { phone.mark(id, .passed) }
+            // If "passed" cannot be written, the routine does not start and nothing is confirmed (a restart would
+            // otherwise find the message still waiting and start it again).
+            if let id, !phone.markDurably(id, .passed) {
+                return tell(.notSaved, to: channel)
+            }
             let result = routines.start(routine, input: input.isEmpty ? nil : input)
             if let id { phone.mark(id, result == .started ? .handed : .failed) }
             switch result {
@@ -944,6 +984,9 @@ enum Keychain {
     /// `only`: the messages that waited before the link opened (see start); what arrived since is on its way already.
     func resumePhoneMessages(now: Date = Date(), only backlog: Set<UUID>? = nil) {
         for entry in phone.unfinished() where backlog.map({ $0.contains(entry.id) }) ?? true && !phone.arrived.contains(entry.id) {
+            // A routine request noted but never started (the Mac quit right then): not started this late; its
+            // receipt says so, and the phone offers "Run now" again.
+            if entry.operation == true { phone.mark(entry.id, .failed); continue }
             guard let text = entry.text, now.timeIntervalSince(entry.time) < PhoneInbox.resumeWithin else {
                 phone.mark(entry.id, .failed)
                 tell(.tooOldAfterRestart, [SessionManager.oneLine(entry.text ?? "", 80)], to: "iPhone")

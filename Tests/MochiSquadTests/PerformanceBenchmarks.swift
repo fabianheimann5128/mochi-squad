@@ -58,7 +58,11 @@ enum Bench {
     }
 
     static func median(_ values: [Double]) -> Double { values.sorted()[values.count / 2].rounded(toPlaces: 1) }
-    static func p95(_ values: [Double]) -> Double { values.sorted()[min(values.count - 1, Int(Double(values.count) * 0.95))].rounded(toPlaces: 1) }
+    /// The 95th percentile by the nearest-rank rule (ceil(0.95 · n)-th value): of 20 values the 19th, not the largest.
+    static func p95(_ values: [Double]) -> Double {
+        let rank = max(1, Int((Double(values.count) * 0.95).rounded(.up)))
+        return values.sorted()[min(values.count, rank) - 1].rounded(toPlaces: 1)
+    }
 
     /// The app's data for a set-up squad: settings, four agents (the coordinator among them).
     @MainActor static func prepareData() {
@@ -181,17 +185,22 @@ extension Double {
         watch.watch(file.path) { Task { @MainActor in await store.load(file.path, provider: .claude, owner: owner) } }
         let clock = ContinuousClock()
         var times = [Double]()
+        var timeouts = 0
         for round in 0..<20 {
             let answer = "Antwort \(round)"
             let start = clock.now
             Bench.append(Bench.line("user", "Frage \(round)") + Bench.line("assistant", answer), to: file)
             let deadline = clock.now.advanced(by: .seconds(5))
             while store.lastLine?.text != answer, clock.now < deadline { try await Task.sleep(for: .milliseconds(1)) }
-            times.append(Bench.ms(clock.now - start))
+            // Only an answer that really showed is a measurement; a round that ran into the limit is counted apart.
+            if store.lastLine?.text == answer { times.append(Bench.ms(clock.now - start)) } else { timeouts += 1 }
             try await Task.sleep(for: .milliseconds(150))
         }
         watch.stop()
-        Bench.report("sendToBubble", ["medianMs": Bench.median(times), "p95Ms": Bench.p95(times), "minMs": times.min() ?? 0, "rounds": times.count])
+        #expect(timeouts == 0, "\(timeouts) of 20 answers never showed")
+        guard !times.isEmpty else { return }
+        Bench.report("sendToBubble", ["medianMs": Bench.median(times), "p95Ms": Bench.p95(times), "minMs": times.min() ?? 0,
+                                      "rounds": times.count, "timeouts": timeouts])
     }
 
     /// (d) A chat with 5,000 messages, 200 of them naming files: reading, preparing the bubbles, drawing the list.

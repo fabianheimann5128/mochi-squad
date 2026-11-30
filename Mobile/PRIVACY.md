@@ -1,0 +1,69 @@
+# Mochi for iPhone – Privacy policy / Datenschutzerklärung
+
+This is the source of the privacy policy that the iPhone app shows itself (Mac › Privacy, and on the welcome screen,
+`Mobile/MochiPhone/Sources/Privacy.swift`). The same text belongs on the website as its own page for the iPhone app,
+linked in App Store Connect (“Privacy Policy URL”). The website's general privacy page describes the website, not the
+app. Keep app, this file and the web page in step. As of 30 November 2026.
+
+## English
+
+**In short.** Mochi for iPhone talks only to your own Mac. The developer of Mochi Squad runs no server and receives
+none of your data: no account, no analytics, no advertising, no tracking.
+
+**Your messages and the AI provider.** What you write or dictate, the routines you start or save and your answers to
+questions go to Mochi Squad on your Mac. There they are handed to the AI program you set up on the Mac (Claude Code by
+Anthropic or Codex by OpenAI). That provider receives the text and processes it under its own terms and privacy
+policy; the answer comes back to the phone. The app asks before the first message or routine and the consent can be
+withdrawn under Mac › Privacy.
+
+**How messages travel.** In the same Wi-Fi the iPhone talks to the Mac directly. Elsewhere, messages go through the
+private iCloud database of the user's own Apple account (CloudKit), if the Mac app reads iCloud; a Mac that does not
+is reached only in the same Wi-Fi, and nothing is stored in iCloud for it. Every message is encrypted end to end with
+a key that only the Mac and the iPhone have; Apple stores only the encrypted record. A record is deleted once the
+other device has saved it, at the latest after seven days.
+
+**What stays on the iPhone.** The key of the pairing (keychain, this device only), the latest 300 lines of the
+conversation, messages not yet confirmed by the Mac (at most seven days), the team, the questions waiting and the
+widget's state. All of it is protected until the first unlock and bound to one pairing; a switch to another Mac
+removes it. “Disconnect” or deleting the app removes everything.
+
+**Dictation, notifications, widget.** Speech is turned into text on the iPhone only; no audio leaves it.
+Notifications, the widget and the Live Activity can show agent and squad names, the number of questions and the start
+of an answer on the lock screen, depending on the iOS settings. The Live Activity can be turned off in the app,
+notification previews in the iOS settings.
+
+**Your rights.** The data is on the user's own devices, in their iCloud and with the AI provider they chose; it can be
+deleted there. For data at Apple or the AI provider their privacy policies and the user's rights against them apply
+(GDPR Art. 15–21). Contact: the legal notice on mochi-squad.com.
+
+## Deutsch
+
+**Kurz gesagt.** Mochi fürs iPhone spricht nur mit deinem eigenen Mac. Der Entwickler von Mochi Squad betreibt keinen
+Server und erhält keine deiner Daten: kein Konto, keine Analyse, keine Werbung, kein Tracking.
+
+**Deine Nachrichten und der KI-Anbieter.** Was du schreibst oder diktierst, die Routinen, die du startest oder
+speicherst, und deine Antworten auf Fragen gehen an Mochi Squad auf deinem Mac. Dort werden sie an das KI-Programm
+übergeben, das du auf dem Mac eingerichtet hast (Claude Code von Anthropic oder Codex von OpenAI). Dieser Anbieter
+erhält den Text und verarbeitet ihn nach seinen eigenen Bedingungen und seiner Datenschutzerklärung; die Antwort kommt
+aufs iPhone zurück. Die App fragt vor der ersten Nachricht oder Routine; die Einwilligung lässt sich unter
+Mac › Datenschutz widerrufen.
+
+**Wie Nachrichten reisen.** Im selben WLAN spricht das iPhone direkt mit dem Mac. Unterwegs gehen Nachrichten über die
+private iCloud-Datenbank des eigenen Apple-Kontos (CloudKit), wenn die Mac-App iCloud liest; ein Mac, der das nicht
+tut, ist nur im selben WLAN erreichbar, und für ihn wird nichts in iCloud abgelegt. Jede Nachricht ist
+Ende-zu-Ende verschlüsselt, mit einem Schlüssel, den nur Mac und iPhone haben; Apple speichert nur den verschlüsselten
+Datensatz. Ein Datensatz wird gelöscht, sobald das andere Gerät ihn gespeichert hat, spätestens nach sieben Tagen.
+
+**Was auf dem iPhone bleibt.** Der Schlüssel der Kopplung (Schlüsselbund, nur dieses Gerät), die letzten 300 Zeilen
+des Gesprächs, vom Mac noch nicht bestätigte Nachrichten (höchstens sieben Tage), das Team, die wartenden Fragen und
+der Stand des Widgets. Alles ist bis zur ersten Entsperrung geschützt und an eine Kopplung gebunden; ein Wechsel zu
+einem anderen Mac entfernt es. „Trennen“ oder das Löschen der App entfernt alles.
+
+**Diktat, Mitteilungen, Widget.** Sprache wird nur auf dem iPhone in Text umgewandelt; kein Audio verlässt es.
+Mitteilungen, Widget und Live-Aktivität können je nach iOS-Einstellung Namen von Agenten und Squad, die Zahl der
+Fragen und den Anfang einer Antwort auf dem Sperrbildschirm zeigen. Die Live-Aktivität lässt sich in der App
+abschalten, die Vorschau von Mitteilungen in den iOS-Einstellungen.
+
+**Deine Rechte.** Die Daten liegen auf den eigenen Geräten, in der eigenen iCloud und beim gewählten KI-Anbieter und
+lassen sich dort löschen. Für Daten bei Apple oder beim KI-Anbieter gelten deren Datenschutzerklärungen und die Rechte
+ihnen gegenüber (DSGVO Art. 15–21). Kontakt: Impressum auf mochi-squad.com.

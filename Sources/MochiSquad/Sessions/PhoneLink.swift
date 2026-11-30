@@ -20,11 +20,13 @@ typealias PhoneLine = MochiLink.ChatLine
     @Published private(set) var state = State.off
     /// What the user writes on the phone, once per message: the inbox has noted it before this is called.
     var onMessage: ((PhoneLine) -> Void)?
-    var onStartRoutine: ((String) -> Void)?
+    /// The phone starts a routine. `op`: the request's own id (newer phones), already noted in the inbox; the hub
+    /// marks it passed before the start and handed or failed after it, so it runs once whatever arrives again.
+    var onStartRoutine: ((_ routine: String, _ op: UUID?) -> Void)?
     /// The phone answers a waiting question of an agent's program.
     var onAnswer: ((_ approval: String, _ option: String) -> Void)?
     /// The phone makes a routine out of a task.
-    var onSaveRoutine: ((_ task: String, _ hour: Int, _ minute: Int, _ days: [Int], _ squad: SquadTag) -> Void)?
+    var onSaveRoutine: ((_ task: String, _ hour: Int, _ minute: Int, _ days: [Int], _ squad: SquadTag, _ op: UUID?) -> Void)?
     /// The squad a request of the phone was made for: its folder name (newer phones) and its id (newest phones).
     struct SquadTag: Equatable { var name: String?; var id: String? }
     /// Questions that wait for the user, filled in by the hub.
@@ -33,6 +35,16 @@ typealias PhoneLine = MochiLink.ChatLine
     /// The conversation for the phone; async so the hub can check file names off the main thread.
     var history: () async -> [PhoneLine] = { [] }
     var snapshot: () -> TeamSnapshot? = { nil }
+    /// The squad the phone talks with now (its `SquadID`), filled in by the hub. What was put together for one squad
+    /// is not sent once the Mac has switched to another.
+    var squad: () -> String? = { nil }
+
+    /// Counts the links opened: work that waited (a history while file names were looked up) belongs to the link it
+    /// was made for, and is dropped if another pairing or a new code has taken its place meanwhile.
+    private(set) var generation = 0
+    /// Where something for the phone belongs: the link (pairing) and the squad at the time it was made.
+    struct Binding: Equatable { let generation: Int; let squad: String? }
+    var binding: Binding { Binding(generation: generation, squad: squad()) }
 
     private let settings: SettingsStore
     /// Every message of the paired phone and what became of it, on disk: a copy sent again (its receipt got lost,
@@ -102,6 +114,7 @@ typealias PhoneLine = MochiLink.ChatLine
     }
 
     private func open(_ pairing: Pairing) {
+        generation += 1
         let link = LinkChannel(pairing: pairing, side: .mac, useCloud: useCloud, changeToken: UserDefaults.standard.data(forKey: Self.tokenKey))
         link.onTokenChange = { [weak self, weak link] token in
             DispatchQueue.main.async {
@@ -109,9 +122,10 @@ typealias PhoneLine = MochiLink.ChatLine
                 UserDefaults.standard.set(token, forKey: Self.tokenKey)
             }
         }
-        link.onMessage = { [weak self, weak link] frame in
-            guard let self, let link, self.link === link else { return }
-            self.handle(frame)
+        // A frame counts as taken (and leaves iCloud) only once the Mac has noted it on disk where that matters.
+        link.accept = { [weak self, weak link] frame in
+            guard let self, let link, self.link === link else { return false }
+            return self.handle(frame)
         }
         link.onDirect = { [weak self, weak link] direct in
             guard let self, let link, self.link === link else { return }
@@ -136,8 +150,10 @@ typealias PhoneLine = MochiLink.ChatLine
         state = .paired(device: device, direct: direct)
     }
 
-    /// One frame of the phone (called by the link; internal for tests).
-    func handle(_ frame: Frame) {
+    /// One frame of the phone (called by the link; internal for tests). False if it could not be noted on disk
+    /// (a message or a request that must run once): then it stays in iCloud and is read again later.
+    @discardableResult
+    func handle(_ frame: Frame) -> Bool {
         switch frame.message {
         case .hello(let device, _, let binds):
             let name = String(device.prefix(60))
@@ -151,14 +167,14 @@ typealias PhoneLine = MochiLink.ChatLine
             for entry in inbox.recent(pairing: pairingID) { acknowledge(entry.id, entry.state) }
         case .chat(let line) where line.kind == .user:
             // The phone sends a message again while no receipt reached it: it gets the state it has, not a second run.
-            if let known = inbox.state(of: line.id, pairing: pairingID) { return acknowledge(line.id, known) }
+            if let known = inbox.state(of: line.id, pairing: pairingID) { acknowledge(line.id, known); return true }
             let text = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !text.isEmpty else { return }
+            guard !text.isEmpty else { return true }
             // Noted on disk before anything happens: after a restart the Mac still knows it, and what it did with it.
             // If that fails, nothing happens and nothing is confirmed: the phone sends it again later (finding I02).
             guard inbox.receive(line, pairing: pairingID) else {
                 send(Self.notice(.notSaved))
-                return
+                return false
             }
             arrived.insert(line.id)
             // A newer phone always names the squad; one without it was written before the phone knew where it goes
@@ -166,35 +182,60 @@ typealias PhoneLine = MochiLink.ChatLine
             if line.squad == nil, phoneBinds {
                 mark(line.id, .refused)
                 send(Self.notice(.unbound))
-                return
+                return true
             }
             sendReceipt(line.id, read: false)
             onMessage?(line)
         case .refresh:
             sendState()
-        case .startRoutine(let id):
-            onStartRoutine?(id)
+        case .startRoutine(let id, let op):
+            guard let op else { onStartRoutine?(id, nil); return true }
+            guard let noted = note(op) else { return false }
+            if noted { onStartRoutine?(id, op) }
         case .answer(let approval, let option):
             onAnswer?(approval, option)
-        case .saveRoutine(let task, let hour, let minute, let days, let squad, let squadID):
+        case .saveRoutine(let task, let hour, let minute, let days, let squad, let squadID, let op):
             let text = task.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !text.isEmpty, (0..<24).contains(hour), (0..<60).contains(minute) else { return }
+            guard !text.isEmpty, (0..<24).contains(hour), (0..<60).contains(minute) else { return true }
+            if let op {
+                guard let noted = note(op) else { return false }
+                guard noted else { return true }
+            }
             // The whole task or none: the hub refuses one that is too long instead of saving a part of it.
-            onSaveRoutine?(text, hour, minute, days.filter { (1...7).contains($0) }, .init(name: squad, id: squadID))
+            onSaveRoutine?(text, hour, minute, days.filter { (1...7).contains($0) }, .init(name: squad, id: squadID), op)
         case .unpair:
             forget(tellPhone: false)
         default:
             break
         }
+        return true
     }
 
-    /// The conversation and the team, as the phone shows them.
+    /// A request that must run once (a routine started or saved from the phone), by its own id. True: new, noted on
+    /// disk, to be done now. False: known already (a copy, or read again after a restart): the phone gets its state
+    /// again, nothing runs a second time. Nil: it could not be noted, so nothing happens and nothing is confirmed.
+    private func note(_ op: UUID) -> Bool? {
+        if let known = inbox.state(of: op, pairing: pairingID) { acknowledge(op, known); return false }
+        guard inbox.receive(operation: op, pairing: pairingID) else {
+            send(Self.notice(.notSaved))
+            return nil
+        }
+        arrived.insert(op)
+        sendReceipt(op, read: false)
+        return true
+    }
+
+    /// The conversation and the team, as the phone shows them. Bound to the pairing and the squad of the moment it
+    /// was asked for: if either changed while the history was put together (file names are looked up meanwhile),
+    /// nothing of it goes out; the new pairing or squad gets its own state.
     func sendState() {
         let previous = stateTask
+        let bound = binding
         stateTask = Task { @MainActor [weak self] in
             await previous?.value
-            guard let self else { return }
+            guard let self, self.binding == bound else { return }
             let lines = await self.history()
+            guard self.binding == bound else { return }
             self.send(.history(lines))
             if let team = self.snapshot() { self.send(.snapshot(team)) }
             self.send(.approvals(self.approvals()))
@@ -207,6 +248,14 @@ typealias PhoneLine = MochiLink.ChatLine
     func send(approvals list: [Approval]) { send(.approvals(list)) }
 
     func send(_ line: PhoneLine) { send(.chat(line)) }
+
+    /// Sends a line only if the pairing and the squad are still the ones it was made for (`binding` then).
+    @discardableResult
+    func send(_ line: PhoneLine, boundTo bound: Binding) -> Bool {
+        guard binding == bound else { return false }
+        send(.chat(line))
+        return true
+    }
 
     /// A notice of the app, worded on the phone in its own language (NoticeWording).
     func send(notice key: NoticeKey, _ values: [String] = []) { send(Self.notice(key, values)) }
@@ -246,6 +295,16 @@ typealias PhoneLine = MochiLink.ChatLine
         acknowledge(id, state)
     }
 
+    /// Like `mark`, but true only if the new state is on disk. Before something runs that must not run twice (a
+    /// routine): if it cannot be noted, it does not start and nothing is confirmed.
+    func markDurably(_ id: UUID, _ state: PhoneInbox.State) -> Bool {
+        switch inbox.set(id, to: state, pairing: pairingID) {
+        case .saved: acknowledge(id, state); return true
+        case .unchanged: return true
+        case .notSaved: return false
+        }
+    }
+
     /// Messages that arrived but were never handed on (the Mac quit while they waited), oldest first.
     func unfinished() -> [PhoneInbox.Entry] { inbox.unfinished(pairing: pairingID) }
 
@@ -264,6 +323,7 @@ typealias PhoneLine = MochiLink.ChatLine
     func stop() {
         poll?.cancel(); poll = nil
         link?.stop(); link = nil
+        generation += 1
     }
 
     /// Ends the pairing on both sides and removes its traces from the keychain and from iCloud.
@@ -271,6 +331,7 @@ typealias PhoneLine = MochiLink.ChatLine
         let old = link
         poll?.cancel(); poll = nil
         link = nil
+        generation += 1
         if tellPhone, paired, let old {
             // Keep the unpair frame until the phone receives it.
             Task {
@@ -315,6 +376,8 @@ typealias PhoneLine = MochiLink.ChatLine
         /// Kept only until the message is handed on: then the squad chat has it.
         var text: String?
         var squad: String?
+        /// True for a request that must run once (a routine started or saved), noted by its own id; nil for a message.
+        var operation: Bool?
     }
     struct Saved: Codable { var pairing: String; var entries: [Entry] }
 
@@ -377,6 +440,38 @@ typealias PhoneLine = MochiLink.ChatLine
             return false
         }
         return true
+    }
+
+    /// Notes a request that must run once (a routine started or saved), by its own id. False if it could not be saved.
+    func receive(operation id: UUID, pairing: String, now: Date = Date()) -> Bool {
+        let before = load(pairing)
+        guard !before.entries.contains(where: { $0.id == id }) else { return true }
+        var value = before
+        value.entries.append(Entry(id: id, state: .received, time: now, text: nil, squad: nil, operation: true))
+        guard store(value, now: now) else {
+            saved = before
+            return false
+        }
+        return true
+    }
+
+    enum Change { case saved, unchanged, notSaved }
+
+    /// Sets the state and says whether it is on disk. On a failed write the change is not kept in memory either, so
+    /// what runs next cannot rely on a state a restart would not find.
+    func set(_ id: UUID, to state: State, pairing: String) -> Change {
+        let before = load(pairing)
+        guard let index = before.entries.firstIndex(where: { $0.id == id }), before.entries[index].state != state else { return .unchanged }
+        let old = before.entries[index].state
+        if old == .handed || (old == .passed && state == .received) { return .unchanged }
+        var value = before
+        value.entries[index].state = state
+        if state != .received { value.entries[index].text = nil }
+        guard store(value) else {
+            saved = before
+            return .notSaved
+        }
+        return .saved
     }
 
     /// The phone's latest messages, for receipts that may have got lost: those of the last day, at most 50.

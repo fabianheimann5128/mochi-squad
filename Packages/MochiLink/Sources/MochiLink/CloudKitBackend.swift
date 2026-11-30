@@ -57,14 +57,24 @@ final class CloudKitBackend: CloudBackend, @unchecked Sendable {
         do {
             let changes = try await database.recordZoneChanges(inZoneWith: zone, since: since)
             var frames = [CloudFrame]()
+            var incomplete = false
             for (id, result) in changes.modificationResultsByID {
-                // One record that cannot be read does not hold up the others.
-                guard let record = try? result.get().record, let tag = record["tag"] as? String, let to = record["to"] as? String,
+                let record: CKRecord
+                switch result {
+                case .success(let modification): record = modification.record
+                case .failure(let error):
+                    // Gone meanwhile: nothing to read. Anything else (network, busy) may work next time: the page is
+                    // read again then, the others of it are taken now (CloudLink).
+                    if (error as? CKError)?.code != .unknownItem { incomplete = true }
+                    continue
+                }
+                // A record of another kind or shape is not one of ours: left alone, also next time.
+                guard let tag = record["tag"] as? String, let to = record["to"] as? String,
                       let payload = record["payload"] as? Data else { continue }
                 frames.append(CloudFrame(id: id.recordName, tag: tag, to: to, payload: payload, created: record.creationDate))
             }
             let archived = try? NSKeyedArchiver.archivedData(withRootObject: changes.changeToken, requiringSecureCoding: true)
-            return CloudChanges(frames: frames, token: archived, more: changes.moreComing)
+            return CloudChanges(frames: frames, token: archived, more: changes.moreComing, incomplete: incomplete)
         } catch { throw Self.problem(error) }
     }
 

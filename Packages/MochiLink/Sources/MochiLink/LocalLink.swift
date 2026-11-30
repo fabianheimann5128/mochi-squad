@@ -36,6 +36,13 @@ enum Framing {
         return Data(bytes: &length, count: 4) + data
     }
 
+    /// Writes one frame and waits for the network's word on it: false if the write failed.
+    static func write(_ data: Data, to connection: NWConnection) async -> Bool {
+        await withCheckedContinuation { done in
+            connection.send(content: pack(data), completion: .contentProcessed { error in done.resume(returning: error == nil) })
+        }
+    }
+
     /// Reads one frame after another and hands each to `handle`; stops on an error or a frame that is too large.
     static func receive(on connection: NWConnection, _ handle: @escaping (Data) -> Void, ended: @escaping () -> Void) {
         connection.receive(minimumIncompleteLength: 4, maximumLength: 4) { head, _, complete, error in
@@ -107,6 +114,16 @@ public final class LocalServer: @unchecked Sendable {
             targets.forEach { $0.send(content: Framing.pack(data), completion: .contentProcessed { _ in }) }
             return !targets.isEmpty
         }
+    }
+
+    /// Like `send`, but true only once the frame was written into at least one proved connection without an error
+    /// (the network can go away between the check and the write): then the caller still has iCloud.
+    public func deliver(_ data: Data) async -> Bool {
+        let targets = queue.sync { connections.filter { trusted.contains($0.key) }.map(\.value) }
+        guard !targets.isEmpty else { return false }
+        var any = false
+        for target in targets where await Framing.write(data, to: target) { any = true }
+        return any
     }
 
     private func accept(_ connection: NWConnection) {
@@ -234,6 +251,17 @@ public final class LocalClient: @unchecked Sendable {
             connection.send(content: Framing.pack(data), completion: .contentProcessed { _ in })
             return confirmed
         }
+    }
+
+    /// Like `send`, but true only once the frame was written without an error: a connection that broke during the
+    /// write (the phone left the Wi-Fi) reports false, and the caller takes iCloud.
+    public func deliver(_ data: Data, beforeProof: Bool = true) async -> Bool {
+        let target: (NWConnection, Bool)? = queue.sync {
+            guard let connection, connection.state == .ready, confirmed || beforeProof else { return nil }
+            return (connection, confirmed)
+        }
+        guard let (connection, proved) = target else { return false }
+        return await Framing.write(data, to: connection) && proved
     }
 
     private func connect(_ endpoint: NWEndpoint) {

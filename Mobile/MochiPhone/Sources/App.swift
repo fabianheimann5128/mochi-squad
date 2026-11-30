@@ -62,8 +62,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                      fetchCompletionHandler completion: @escaping (UIBackgroundFetchResult) -> Void) {
         Task { @MainActor in
             guard PhoneStore.shared.paired else { completion(.noData); return }
-            await PhoneStore.shared.fetch()
-            completion(.newData)
+            // The real outcome: new frames kept on this iPhone, nothing new, or the read failed (iOS budgets the
+            // background time by it). A look already under way is waited for, not reported before it ends.
+            switch await PhoneStore.shared.fetch() {
+            case .newData: completion(.newData)
+            case .noData: completion(.noData)
+            case .failed: completion(.failed)
+            }
         }
     }
 }
@@ -91,6 +96,7 @@ struct MochiPhoneApp: App {
                 .preferredColorScheme(.dark)
                 .tint(Desk.accent)
                 // A pairing link opened from elsewhere (the camera app reads the QR code too).
+                // While paired, a code of another Mac only proposes the switch; the user confirms it (RootView).
                 .onOpenURL { store.pair(url: $0) }
         }
         // The store follows the app's state itself (also on the first launch, which brings no change of the phase).

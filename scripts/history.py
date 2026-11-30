@@ -696,7 +696,9 @@ def activity(path, provider):
 
 def thread(paths, count):
     """Earlier sessions of an agent as one history: in time order, copies from continuations only once."""
-    merged, seen, older = [], set(), False
+    # A line counts as a copy only with the same role, time and whole text; and only as often as one file has it, so
+    # two different messages of one second with the same opening both stay (they are not copies of each other).
+    merged, seen, older = [], {}, False
     for path in paths:
         provider = "codex" if path.startswith(str(common.codex_home())) or "/rollout-" in path else "claude"
         try:
@@ -704,10 +706,12 @@ def thread(paths, count):
         except OSError:
             continue
         older = older or page["older"]
+        here = {}
         for line in page["messages"]:
-            key = (line["role"], line["timestamp"], line["text"][:200])
-            if key not in seen:
-                seen.add(key)
+            key = (line["role"], line["timestamp"], line["text"])
+            here[key] = here.get(key, 0) + 1
+            if here[key] > seen.get(key, 0):
+                seen[key] = here[key]
                 merged.append(line)
     merged.sort(key=lambda line: line["timestamp"] or "~")
     older = older or len(merged) > count

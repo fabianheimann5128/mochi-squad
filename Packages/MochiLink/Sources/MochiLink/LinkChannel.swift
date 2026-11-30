@@ -16,6 +16,10 @@ public final class LinkChannel: @unchecked Sendable {
     /// What is wrong with iCloud right now (nil: nothing), for the app to say ("not signed in", "storage full").
     public var onCloudProblem: ((CloudProblem?) -> Void)?
     public var onMessage: ((Frame) -> Void)?
+    /// Takes a frame on the main actor and says whether the app has kept it for good (saved it, or knew it). Only
+    /// then is a frame from iCloud deleted there; one the app could not keep is read again later. Without it,
+    /// `onMessage` gets the frame and it counts as kept. For the direct connection `onMessage` goes first if set.
+    public var accept: (@MainActor (Frame) -> Bool)?
     /// True while the direct connection is up (on the phone: once the Mac proved the pairing on it).
     public var onDirect: ((Bool) -> Void)?
     /// The phone opened a direct connection that waits for the Mac's first genuine frame: say hello on it.
@@ -28,10 +32,11 @@ public final class LinkChannel: @unchecked Sendable {
     enum LocalTransport {
         case server(LocalServer)
         case client(LocalClient)
-        func send(_ data: Data, beforeProof: Bool) -> Bool {
+        /// True once written into a proved connection without an error.
+        func deliver(_ data: Data, beforeProof: Bool) async -> Bool {
             switch self {
-            case .server(let server): return server.send(data)
-            case .client(let client): return client.send(data, beforeProof: beforeProof)
+            case .server(let server): return await server.deliver(data)
+            case .client(let client): return await client.deliver(data, beforeProof: beforeProof)
             }
         }
         var connected: Bool {
@@ -57,7 +62,7 @@ public final class LinkChannel: @unchecked Sendable {
             }
         }
         cloud?.changeToken = changeToken
-        cloud?.onFrame = { [weak self] in self?.receive($0) }
+        cloud?.receive = { [weak self] data in await self?.receiveKept(data) ?? false }
         switch local {
         case .server(let server):
             // A frame decides on the spot whether the connection that brought it is genuine.
@@ -97,26 +102,32 @@ public final class LinkChannel: @unchecked Sendable {
     /// Throws only if it could not be sealed; a message without any way is reported as false, and then it really
     /// went nowhere: on a direct connection that is not proved yet only the phone's hello is written (the Mac's
     /// answer to it is the proof), everything else waits for the proof or takes iCloud.
+    /// `viaCloud` false: only the direct way (the other side does not read iCloud); nothing is stored in iCloud then,
+    /// not even for a moment.
     @discardableResult
-    public func send(_ message: LinkMessage) async throws -> Bool {
+    public func send(_ message: LinkMessage, viaCloud: Bool = true) async throws -> Bool {
         var message = message
         // A long conversation goes with as many of its latest lines as fit into one frame (and one iCloud record).
         if case .history(let lines) = message { message = .history(ChatLine.fitting(lines, budget: Self.historyBudget)) }
         let data = try sealer.seal(message)
-        if local.send(data, beforeProof: message.introduces) { return true }
-        guard let cloud else { return false }
+        if await local.deliver(data, beforeProof: message.introduces) { return true }
+        guard viaCloud, let cloud else { return false }
         do { try await cloud.send(data); return true } catch { return false }
     }
 
     /// The most a history may take in a frame: well inside a frame and an iCloud record, quick to send.
     public static let historyBudget = 400_000
 
-    /// Looks in iCloud for what arrived (after a push, when the app becomes active, or now and then).
-    public func fetch() async { await cloud?.fetch() }
+    /// Looks in iCloud for what arrived (after a push, when the app becomes active, or now and then), and says what it
+    /// brought: iOS wants to know after a background fetch.
+    @discardableResult
+    public func fetch() async -> CloudFetchResult { await cloud?.fetch() ?? .noData }
 
     /// Removes this pairing's messages from iCloud.
     public func clear() async { await cloud?.clear() }
 
+    /// A frame of the direct connection: true if it is genuine (that proves the connection). Chats have receipts and
+    /// operations their own ids, so a frame the app could not keep is sent again by its writer.
     @discardableResult
     private func receive(_ data: Data) -> Bool {
         let frame: Frame
@@ -124,7 +135,27 @@ public final class LinkChannel: @unchecked Sendable {
             // A copy that came the other way too is genuine, just not new.
             return true
         } catch { return false }
-        DispatchQueue.main.async { [weak self] in self?.onMessage?(frame) }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            // An app that hands direct frames on without saving each at once (the phone writes in the background)
+            // sets `onMessage`; otherwise `accept` decides, and a frame it could not keep may come again.
+            if let onMessage = self.onMessage { onMessage(frame) }
+            else if let accept = self.accept, !MainActor.assumeIsolated({ accept(frame) }) { self.sealer.forget(frame.id) }
+        }
         return true
+    }
+
+    /// A frame from iCloud: true once the app has kept it (or it is a copy, or not one to keep: damaged, too old).
+    /// Until then it stays in iCloud, and the sealer lets the same frame through again next time.
+    private func receiveKept(_ data: Data) async -> Bool {
+        let frame: Frame
+        do { frame = try sealer.open(data) } catch Sealer.Failure.duplicate { return true } catch { return true }
+        let kept: Bool = await MainActor.run {
+            if let accept = self.accept { return accept(frame) }
+            if let onMessage = self.onMessage { onMessage(frame); return true }
+            return false
+        }
+        if !kept { sealer.forget(frame.id) }
+        return kept
     }
 }

@@ -34,7 +34,7 @@ import Testing
         let routine = TeamSnapshot.Routine(id: "sample", agent: "Mira", summary: "daily", task: "Check", running: false)
         mac.snapshot = { TeamSnapshot(project: "Shop", coordinator: "Mochi", members: [], routines: [routine]) }
         var started: String?
-        mac.onStartRoutine = { started = $0 }
+        mac.onStartRoutine = { id, _ in started = id }
         var written = [String]()
         mac.onMessage = { written.append($0.text) }
 

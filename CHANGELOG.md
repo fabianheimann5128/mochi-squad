@@ -20,6 +20,7 @@
 - **Plainer words.** "Running tasks" instead of "Processes", "Connected services" instead of "Connectors", "Restart agent", "Program output" instead of "Console", "Chat load" with "Room for this chat" instead of "Context" and "Context window", and "protected work area" instead of "sandbox".
 - **Tables in answers.** Markdown tables appear as real tables and scroll sideways when they are wide.
 - **iPhone.** An answer that shows files says "File on the Mac: reel.mp4" on the phone; the files themselves stay on the Mac for now.
+- **iPhone link, sturdier.** What goes to the phone is bound to the squad and the pairing it was made for: switching squads or pairing another phone while the Mac prepares a history no longer sends it there. Routines started or saved from the phone run once, also when iCloud brings the request twice or the Mac restarts, and a routine keyword whose start cannot be noted does not run. A message leaves iCloud only once the receiving app has saved it. The Mac's chat no longer lets one history line confirm two equal messages over two looks, keeps two different messages of the same second that start alike, and "Load earlier messages" no longer shrinks a long-open chat.
 
 ## 0.3.2
 

@@ -19,7 +19,22 @@ public struct CloudChanges: Sendable {
     public var frames: [CloudFrame]
     public var token: Data?
     public var more: Bool
-    public init(frames: [CloudFrame], token: Data?, more: Bool) { self.frames = frames; self.token = token; self.more = more }
+    /// A record of this page could not be read for now (not one of another app's or an unknown kind): the page is
+    /// read again later instead of being passed with its token.
+    public var incomplete: Bool
+    public init(frames: [CloudFrame], token: Data?, more: Bool, incomplete: Bool = false) {
+        self.frames = frames; self.token = token; self.more = more; self.incomplete = incomplete
+    }
+}
+
+/// What one look into iCloud brought, for iOS's background fetch.
+public enum CloudFetchResult: Sendable, Equatable {
+    /// At least one new frame was taken by the app.
+    case newData
+    /// Read, nothing new.
+    case noData
+    /// Could not read (no account, no network), or a frame is waiting for the app to take it.
+    case failed
 }
 
 /// What can go wrong on the way through iCloud, in the terms the link acts on.
@@ -74,6 +89,11 @@ public final class CloudLink: @unchecked Sendable {
     private var prepared = false
     private var fetching = false
     private var again = false
+    /// Callers that joined a look already under way: they learn its outcome when it ends, not before.
+    private var joined = [CheckedContinuation<CloudFetchResult, Never>]()
+    /// The last problem storing a frame (storage full, signed out): a successful read does not make it go away,
+    /// only a frame stored again does.
+    private var writeProblem: CloudProblem?
     private var lastSweep: Date?
     private var _changeToken: Data?
     /// Where reading the zone's changes left off; kept by the app between launches.
@@ -81,7 +101,13 @@ public final class CloudLink: @unchecked Sendable {
         get { queue.sync { _changeToken } }
         set { queue.sync { _changeToken = newValue } }
     }
+    /// Hands a frame to the app; the frame counts as taken once this returns (tests, older callers).
     public var onFrame: ((Data) -> Void)?
+    /// Hands a frame to the app and says whether the app has kept it for good (saved it, or knows it already). A frame
+    /// is deleted from iCloud, and the place where reading left off moves past it, only after a true: one the app
+    /// could not keep yet (it was ending, its disk was full) is read again next time. Without a receiver nothing is
+    /// taken at all.
+    public var receive: ((Data) async -> Bool)?
     public var onTokenChange: ((Data?) -> Void)?
     /// The last problem (nil: iCloud works), for the app to show ("not signed in", "storage full").
     public var onProblem: ((CloudProblem?) -> Void)?
@@ -131,6 +157,7 @@ public final class CloudLink: @unchecked Sendable {
             do {
                 try await ensurePrepared()
                 try await backend.save(frame)
+                queue.sync { writeProblem = nil }
                 onProblem?(nil)
                 return
             } catch let problem as CloudProblem {
@@ -143,68 +170,122 @@ public final class CloudLink: @unchecked Sendable {
                 case .zoneGone: retry = attempt < 3
                 default: retry = false
                 }
-                if !retry { onProblem?(problem); throw problem }
+                if !retry {
+                    if problem == .full || problem == .noAccount { queue.sync { writeProblem = problem } }
+                    onProblem?(problem)
+                    throw problem
+                }
             }
         }
     }
 
     /// Reads what is new in the zone: frames for this side are handed on (in the order iCloud stored them) and
-    /// deleted, everything else is left. Called on a push from iCloud, when the app becomes active, and every few
-    /// seconds while no direct connection is up.
-    public func fetch(now: Date = Date()) async {
+    /// deleted once the app kept them, everything else is left. Called on a push from iCloud, when the app becomes
+    /// active, and every few seconds while no direct connection is up. A call while a look is under way waits for
+    /// that look (and the one more it asks for) to end, so iOS hears the real outcome of a background fetch.
+    @discardableResult
+    public func fetch(now: Date = Date()) async -> CloudFetchResult {
         let start: Bool = queue.sync {
             if fetching { again = true; return false }
             fetching = true; return true
         }
-        guard start else { return }
+        guard start else {
+            return await withCheckedContinuation { waiter in
+                let late: CloudFetchResult? = queue.sync {
+                    // The look ended in between: nothing to wait for.
+                    guard fetching else { return .noData }
+                    joined.append(waiter)
+                    return nil
+                }
+                if let late { waiter.resume(returning: late) }
+            }
+        }
         var restarted = false
+        var outcome = CloudFetchResult.noData
         repeat {
+            var failed = false
             do {
                 try await ensurePrepared()
-                try await readChanges()
+                if try await readChanges() { outcome = .newData }
                 if queue.sync(execute: { lastSweep.map { now.timeIntervalSince($0) > Self.sweepEvery } ?? true }) {
                     try await sweep(now: now)
                     queue.sync { lastSweep = now }
                 }
-                onProblem?(nil)
+                // Reading works, so the account is there; storage full stays until a frame is stored again.
+                onProblem?(queue.sync { () -> CloudProblem? in
+                    if writeProblem == .noAccount { writeProblem = nil }
+                    return writeProblem
+                })
             } catch let problem as CloudProblem where (problem == .tokenExpired || problem == .zoneGone) && !restarted {
                 // Read again from the start (a zone made anew starts empty).
                 forget(after: problem)
                 setToken(nil)
                 restarted = true
                 continue
+            } catch CloudLink.Waiting.receiver {
+                failed = true
             } catch let problem as CloudProblem {
                 forget(after: problem)
                 onProblem?(problem)
+                failed = true
             } catch {
                 onProblem?(.other(error.localizedDescription))
+                failed = true
             }
-            let finished = queue.sync {
-                if again { again = false; return false }
+            if failed, outcome != .newData { outcome = .failed }
+            let waiting: [CheckedContinuation<CloudFetchResult, Never>]? = queue.sync {
+                if again { again = false; return nil }
                 fetching = false
-                return true
+                defer { joined = [] }
+                return joined
             }
-            if finished { return }
+            if let waiting {
+                waiting.forEach { $0.resume(returning: outcome) }
+                return outcome
+            }
         } while true
     }
+
+    /// The app did not keep a frame: reading stops there and goes on from the same place next time.
+    enum Waiting: Error { case receiver }
 
     private func setToken(_ token: Data?) {
         queue.sync { _changeToken = token }
         onTokenChange?(token)
     }
 
-    private func readChanges() async throws {
+    /// True if the app took at least one new frame.
+    private func readChanges() async throws -> Bool {
         var more = true
+        var took = false
         while more {
             let changes = try await backend.changes(since: changeToken)
             // CloudKit gives no order: the frames go on in the order they were stored.
             let mine = changes.frames.filter { $0.tag == tag && $0.to == side.rawValue }
-                .sorted { ($0.created ?? .distantPast) < ($1.created ?? .distantPast) }
-            for frame in mine { onFrame?(frame.payload) }
-            try await backend.delete(mine.map(\.id))
+                .sorted { ($0.created ?? .distantPast, $0.id) < ($1.created ?? .distantPast, $1.id) }
+            var kept = [String]()
+            var held = false
+            for frame in mine {
+                if await hand(frame.payload) { kept.append(frame.id) } else { held = true; break }
+            }
+            // Deleted only once kept: a frame the app did not keep stays for the next look, and so does everything
+            // after it, in order.
+            try await backend.delete(kept)
+            if !kept.isEmpty { took = true }
+            if held { throw Waiting.receiver }
+            // A record that could not be read for now: the page is read again next time, its token is not passed.
+            if changes.incomplete { return took }
             more = changes.more
             setToken(changes.token)
         }
+        return took
+    }
+
+    /// Gives a frame to the app: true once the app has kept it.
+    private func hand(_ payload: Data) async -> Bool {
+        if let receive { return await receive(payload) }
+        if let onFrame { onFrame(payload); return true }
+        return false
     }
 
     /// Removes records nobody will read any more: older than `expireAfter`, whichever pairing and side they are for.
@@ -278,6 +359,8 @@ public final class MemoryCloud: CloudBackend, @unchecked Sendable {
 
     public func changes(since token: Data?) async throws -> CloudChanges {
         try lock.withLock {
+            // Signed out: nothing of the private database can be read any more, also by a link prepared before.
+            guard account else { throw CloudProblem.noAccount }
             if !failChanges.isEmpty { throw failChanges.removeFirst() }
             let start = token.flatMap { Int(String(decoding: $0, as: UTF8.self)) } ?? 0
             guard start <= log.count else { throw CloudProblem.tokenExpired }
@@ -293,7 +376,8 @@ public final class MemoryCloud: CloudBackend, @unchecked Sendable {
     }
 
     public func delete(_ ids: [String]) async throws {
-        lock.withLock {
+        try lock.withLock {
+            guard account else { throw CloudProblem.noAccount }
             for id in ids where stored.removeValue(forKey: id) != nil { log.append((id, nil)) }
         }
     }

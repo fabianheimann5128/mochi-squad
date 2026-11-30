@@ -109,6 +109,9 @@ import Testing
         try Data("a\n".utf8).write(to: file)
         defer { try? FileManager.default.removeItem(at: file) }
         let watch = HistoryWatch()
+        // A pause long enough that the read is certainly still waiting when the chat switches (the 15 ms of the app
+        // made the old version of this test depend on the machine's load).
+        watch.settleDelay = .milliseconds(500)
         var reads = 0
         watch.watch(file.path) { reads += 1 }
         let handle = try FileHandle(forWritingTo: file)
@@ -116,10 +119,30 @@ import Testing
         try handle.write(contentsOf: Data("b\n".utf8))
         try handle.close()
         // The event arrives, its read is scheduled; then another chat opens.
-        try await Task.sleep(for: .milliseconds(25))
+        let deadline = Date().addingTimeInterval(3)
+        while !watch.scheduled, Date() < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(watch.scheduled)
+        let atStop = reads
         watch.stop()
-        try await Task.sleep(for: .milliseconds(200))
-        #expect(reads == 0)
+        try await Task.sleep(for: .milliseconds(800))
+        #expect(reads == atStop)
+    }
+
+    @Test func aScheduledReadRunsWhileStillWatching() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("watch-\(UUID().uuidString).jsonl")
+        try Data("a\n".utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let watch = HistoryWatch()
+        defer { watch.stop() }
+        var reads = 0
+        watch.watch(file.path) { reads += 1 }
+        let handle = try FileHandle(forWritingTo: file)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data("b\n".utf8))
+        try handle.close()
+        let deadline = Date().addingTimeInterval(3)
+        while reads == 0, Date() < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(reads == 1)
     }
 
     @Test func aReadForAnotherChatIsNotApplied() async {

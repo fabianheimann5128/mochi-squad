@@ -12,6 +12,10 @@ import os
     private(set) var generation = 0
     /// Writes come in bursts (one line per block); one read shortly after the first is enough.
     nonisolated static let settle: Duration = .milliseconds(15)
+    /// The pause before the read (tests make it longer to stop the watch while a read waits).
+    var settleDelay: Duration = HistoryWatch.settle
+    /// A read is scheduled and has not run yet.
+    var scheduled: Bool { pending != nil }
 
     /// Watches `path` (nil stops watching). `changed` runs on the main actor, at most once per burst.
     func watch(_ path: String?, changed: @escaping @MainActor () -> Void) {
@@ -31,7 +35,7 @@ import os
                 if !source.data.isDisjoint(with: [.delete, .rename]) { self.source?.cancel(); self.source = nil; self.path = nil }
                 guard self.pending == nil else { return }
                 self.pending = Task { @MainActor [weak self] in
-                    try? await Task.sleep(for: Self.settle)
+                    try? await Task.sleep(for: self?.settleDelay ?? Self.settle)
                     guard let self, !Task.isCancelled, self.generation == started else { return }
                     self.pending = nil
                     changed()

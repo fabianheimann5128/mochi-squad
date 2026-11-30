@@ -65,13 +65,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mochi hört zu, solange du das Mikrofon gedrückt hältst, damit du mit deinem Koordinator sprechen kannst."
+            "value" : "Mochi hört zu, während du eine Nachricht an deinen Koordinator sprichst. Die Aufnahme endet, sobald du das Mikrofon loslässt oder auf Senden bzw. Verwerfen tippst."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mochi listens while you hold the microphone, so you can talk to your coordinator."
+            "value" : "Mochi listens while you speak a message to your coordinator. Recording ends when you let go of the microphone or tap Send or Discard."
           }
         }
       }

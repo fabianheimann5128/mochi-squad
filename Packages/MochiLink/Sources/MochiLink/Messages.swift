@@ -210,8 +210,10 @@ public enum LinkMessage: Codable, Equatable, Sendable {
     case snapshot(TeamSnapshot)
     /// The phone asks for history and snapshot.
     case refresh
-    /// The phone starts a routine; the Mac answers in the chat.
-    case startRoutine(String)
+    /// The phone starts a routine; the Mac answers in the chat. `op` is the request's own id, the same for every copy of
+    /// it (iCloud may bring one twice, a restart may read it again): the Mac starts it once and confirms it with a
+    /// receipt for `op` (read true: started, failed true: not started). Nil from older phones.
+    case startRoutine(String, op: UUID? = nil)
     /// The Mac forgets this phone (or the phone this Mac): the pairing ends on both sides.
     case unpair
     /// Every question that waits for the user right now (empty: none). Sent whenever the list changes.
@@ -223,7 +225,9 @@ public enum LinkMessage: Codable, Equatable, Sendable {
     /// The phone makes a routine out of a task: the coordinator does it daily at this time (days 1 = Monday … 7; empty = daily).
     /// `squad` names the squad the phone showed, `squadID` is its stable id (`SquadID`); the Mac refuses the routine
     /// if its messenger squad has changed since. Optional, so older phones and Macs keep reading each other.
-    case saveRoutine(task: String, hour: Int, minute: Int, days: [Int], squad: String? = nil, squadID: String? = nil)
+    /// `op`: the request's own id (one per form): the Mac saves one routine for it however often it arrives, under an id
+    /// made from `op`, and confirms it with a receipt for `op`. Nil from older phones.
+    case saveRoutine(task: String, hour: Int, minute: Int, days: [Int], squad: String? = nil, squadID: String? = nil, op: UUID? = nil)
     /// The Mac confirms a message of the phone: received (read false), or taken up by the coordinator (read true).
     /// `refused`: it arrived but was not passed on (it was written for another squad); nil from older Macs.
     /// `failed`: it arrived but could not be passed on (the session closed, the start failed, too old after a restart);
@@ -235,6 +239,42 @@ public enum LinkMessage: Codable, Equatable, Sendable {
 extension LinkMessage {
     /// The phone's hello: the one message written into a direct connection before the Mac has proved itself.
     var introduces: Bool { if case .hello = self { return true }; return false }
+
+    /// The request id of an operation that must run once (a routine started or saved from the phone).
+    public var operation: UUID? {
+        switch self {
+        case .startRoutine(_, let op): return op
+        case .saveRoutine(_, _, _, _, _, _, let op): return op
+        default: return nil
+        }
+    }
+}
+
+extension Pairing {
+    /// Who the pairing is with, including its key: the Mac's id alone can stay the same while the secret changes, and
+    /// a new secret is a new pairing (a conversation, a queue and the widget belong to exactly one of them).
+    public var identity: String { mac.uuidString + "/" + tag }
+}
+
+/// What a routine's schedule says, worded on each side in its own language (`t` picks English or German), in the
+/// same words as the Mac's routine summary: "daily at 08:00", "Mon–Fri at 08:00", "Tue, Wed, Sun at 07:30".
+public enum RoutineWording {
+    public static func summary(hour: Int, minute: Int, days: [Int], _ t: (String, String) -> String) -> String {
+        let time = String(format: "%02d:%02d", hour, minute)
+        let picked = Array(Set(days.filter { (1...7).contains($0) })).sorted()
+        let short = t("Mon Tue Wed Thu Fri Sat Sun", "Mo Di Mi Do Fr Sa So").split(separator: " ").map(String.init)
+        let rhythm = picked.isEmpty || picked.count == 7 ? t("daily", "täglich")
+            : picked == [1, 2, 3, 4, 5] ? t("Mon–Fri", "Mo–Fr")
+            : picked.map { short[$0 - 1] }.joined(separator: ", ")
+        return rhythm + t(" at ", " um ") + time
+    }
+
+    /// The whole name of a weekday (1 = Monday), for VoiceOver.
+    public static func dayName(_ day: Int, _ t: (String, String) -> String) -> String {
+        let names = t("Monday Tuesday Wednesday Thursday Friday Saturday Sunday", "Montag Dienstag Mittwoch Donnerstag Freitag Samstag Sonntag")
+            .split(separator: " ").map(String.init)
+        return (1...7).contains(day) ? names[day - 1] : ""
+    }
 }
 
 /// A message as it is sealed: with an id against duplicates and replays, and the time it was written.

@@ -179,13 +179,20 @@ enum AppMover {
                         }) throws -> URL {
         try fm.createDirectory(at: folder, withIntermediateDirectories: true)
         let target = folder.appendingPathComponent(name)
-        if fm.fileExists(atPath: target.path) { try check(target) }
+        // The copy the check allowed to replace, by its identity on disk (nil: nothing was there).
+        let checked: NSObject?
+        if fm.fileExists(atPath: target.path) { try check(target); checked = identity(of: target) } else { checked = nil }
         // Copy next to the target first: the old copy goes only once the new one is complete.
         let staging = folder.appendingPathComponent("." + name + ".moving-" + UUID().uuidString)
         try fm.copyItem(at: source, to: staging)
         var trashed: URL?
         do {
-            if fm.fileExists(atPath: target.path) { trashed = try trash(target) }
+            // Copying takes a while: whatever is at the target now must still be the very copy that was checked. One
+            // that appeared meanwhile, or replaced it (another installation), is not put in the Trash unchecked.
+            if fm.fileExists(atPath: target.path) {
+                if checked == nil || identity(of: target) != checked { try check(target) }
+                trashed = try trash(target)
+            }
             try fm.moveItem(at: staging, to: target)
         } catch {
             try? fm.removeItem(at: staging)
@@ -196,6 +203,13 @@ enum AppMover {
         // out. Otherwise the mark stays, and Gatekeeper checks the copy when it opens.
         if verify(target) { removeQuarantine(target) }
         return target
+    }
+
+    /// The item's identity on its volume (stays the same across renames, changes when another item takes the place).
+    static func identity(of url: URL) -> NSObject? {
+        var fresh = url
+        fresh.removeAllCachedResourceValues()
+        return (try? fresh.resourceValues(forKeys: [.fileResourceIdentifierKey]))?.fileResourceIdentifier as? NSObject
     }
 
     private static func removeQuarantine(_ app: URL) {
