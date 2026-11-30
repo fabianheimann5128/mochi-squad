@@ -11,7 +11,10 @@ public final class LinkChannel: @unchecked Sendable {
     private let sealer: Sealer
     private let local: LocalTransport
     private let cloud: CloudLink?
+    /// iCloud works (true) or not (false), after every attempt.
     public var onCloudAvailability: ((Bool) -> Void)?
+    /// What is wrong with iCloud right now (nil: nothing), for the app to say ("not signed in", "storage full").
+    public var onCloudProblem: ((CloudProblem?) -> Void)?
     public var onMessage: ((Frame) -> Void)?
     /// True while the direct connection is up (on the phone: once the Mac proved the pairing on it).
     public var onDirect: ((Bool) -> Void)?
@@ -39,14 +42,19 @@ public final class LinkChannel: @unchecked Sendable {
         }
     }
 
-    public init(pairing: Pairing, side: LinkSide, useCloud: Bool = CloudLink.available, changeToken: Data? = nil) {
+    /// `cloudBackend`: where the iCloud way stores its frames (CloudKit unless a test hands in a stand-in).
+    public init(pairing: Pairing, side: LinkSide, useCloud: Bool = CloudLink.available, changeToken: Data? = nil,
+                cloudBackend: CloudBackend? = nil) {
         self.pairing = pairing
         self.side = side
         sealer = Sealer(pairing: pairing, side: side)
         local = side == .mac ? .server(LocalServer(tag: pairing.tag)) : .client(LocalClient(tag: pairing.tag))
-        cloud = useCloud ? CloudLink(tag: pairing.tag, side: side) : nil
+        cloud = useCloud ? CloudLink(tag: pairing.tag, side: side, backend: cloudBackend) : nil
         cloud?.onProblem = { [weak self] problem in
-            DispatchQueue.main.async { self?.onCloudAvailability?(problem == nil) }
+            DispatchQueue.main.async {
+                self?.onCloudAvailability?(problem == nil)
+                self?.onCloudProblem?(problem)
+            }
         }
         cloud?.changeToken = changeToken
         cloud?.onFrame = { [weak self] in self?.receive($0) }
@@ -91,11 +99,17 @@ public final class LinkChannel: @unchecked Sendable {
     /// answer to it is the proof), everything else waits for the proof or takes iCloud.
     @discardableResult
     public func send(_ message: LinkMessage) async throws -> Bool {
+        var message = message
+        // A long conversation goes with as many of its latest lines as fit into one frame (and one iCloud record).
+        if case .history(let lines) = message { message = .history(ChatLine.fitting(lines, budget: Self.historyBudget)) }
         let data = try sealer.seal(message)
         if local.send(data, beforeProof: message.introduces) { return true }
         guard let cloud else { return false }
         do { try await cloud.send(data); return true } catch { return false }
     }
+
+    /// The most a history may take in a frame: well inside a frame and an iCloud record, quick to send.
+    public static let historyBudget = 400_000
 
     /// Looks in iCloud for what arrived (after a push, when the app becomes active, or now and then).
     public func fetch() async { await cloud?.fetch() }

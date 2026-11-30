@@ -48,6 +48,21 @@ public struct ChatLine: Codable, Equatable, Identifiable, Sendable {
 
     public static let maxText = 20_000
     public static let maxFiles = 8
+
+    /// The latest lines that together take at most `budget` bytes on the way (oldest left out first), in their order.
+    public static func fitting(_ lines: [Self], budget: Int) -> [Self] {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .millisecondsSince1970
+        var total = 0
+        var start = lines.count
+        for line in lines.reversed() {
+            let size = (try? encoder.encode(line).count) ?? budget
+            guard total + size <= budget else { break }
+            total += size
+            start -= 1
+        }
+        return Array(lines[start...])
+    }
 }
 
 /// What the phone shows about the team: who is there, who works right now, which routines can be started.
@@ -185,7 +200,9 @@ public enum LinkMessage: Codable, Equatable, Sendable {
     case hello(device: String, app: String, binds: Bool? = nil)
     /// The Mac confirms the pairing and says how it is called. `inbox`: it remembers every message of the phone
     /// across restarts, so sending one again is safe (older Macs: nil, and the phone only resends what never went out).
-    case welcome(mac: String, owner: String, inbox: Bool? = nil)
+    /// `cloud`: the Mac reads iCloud, so the phone reaches it also away from home; false for a Mac app signed without
+    /// iCloud (built from source, or a download up to 0.3.2), nil from older Macs (not known).
+    case welcome(mac: String, owner: String, inbox: Bool? = nil, cloud: Bool? = nil)
     /// A line of the conversation: from the user on the phone, or from the coordinator on the Mac.
     case chat(ChatLine)
     /// The latest lines, when the phone opens or reconnects.
