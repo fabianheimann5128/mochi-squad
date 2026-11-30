@@ -114,17 +114,64 @@ struct IconRail: View {
 
 /// While the chat list is hidden: the squad and its Mochis as a strip of avatars beside the icon rail, so every chat
 /// stays one click away without crowding the rail's functions. The chat's own header brings the chat list back.
+/// Lets the coordinator's Mochi glide between the chat list and the folded strip.
+private struct MochiHeroKey: EnvironmentKey { static let defaultValue: Namespace.ID? = nil }
+extension EnvironmentValues {
+    var mochiHero: Namespace.ID? {
+        get { self[MochiHeroKey.self] }
+        set { self[MochiHeroKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// Marks the coordinator's avatar so it flies from one place to the other when the list folds or unfolds.
+    @ViewBuilder func coordinatorHero(_ isCoordinator: Bool, in space: Namespace.ID?) -> some View {
+        if isCoordinator, let space { matchedGeometryEffect(id: "coordinator", in: space) } else { self }
+    }
+}
+
 struct AgentStrip: View {
     static let width: CGFloat = 64
 
     let project: URL
     @Binding var selection: Selection?
     @Binding var showProcesses: Bool
+    /// Folded by the user: only the coordinator stays, in the middle; a click opens its chat and unfolds the list.
+    var expand: (() -> Void)? = nil
     @EnvironmentObject private var agents: AgentStore
+    @Environment(\.mochiHero) private var hero
+    @State private var hovered = false
 
     private var members: [Agent] { agents.agents(in: project) }
 
     var body: some View {
+        if let expand, let coordinator = members.first(where: \.isCoordinator) {
+            VStack {
+                Spacer(minLength: 0)
+                Button {
+                    selection = .agent(coordinator.id); showProcesses = false
+                    expand()
+                } label: {
+                    MochiAvatar(key: coordinator.avatar, size: 46, working: hovered, round: true)
+                        .coordinatorHero(true, in: hero)
+                        .avatarRing(selection == .agent(coordinator.id) && !showProcesses)
+                        .scaleEffect(hovered ? 1.06 : 1)
+                        .shadow(color: Desk.accent.opacity(hovered ? 0.35 : 0), radius: 12)
+                }
+                .buttonStyle(.press)
+                .onHover { inside in withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { hovered = inside } }
+                .help(t("\(coordinator.name): open the chat and the list", "\(coordinator.name): Chat und Liste öffnen"))
+                .accessibilityLabel(coordinator.name)
+                Spacer(minLength: 0)
+            }
+            .frame(width: Self.width).frame(maxHeight: .infinity).background(Desk.canvas)
+        } else {
+            all
+        }
+    }
+
+    /// Every Mochi of the squad, centred between top and bottom (on windows too narrow for the list).
+    private var all: some View {
         VStack(spacing: 10) {
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 10) {
@@ -139,14 +186,18 @@ struct AgentStrip: View {
                     }
                     ForEach(members) { agent in
                         Button { selection = .agent(agent.id); showProcesses = false } label: {
-                            MochiAvatar(key: agent.avatar, size: 40, round: true).avatarRing(selection == .agent(agent.id) && !showProcesses)
+                            MochiAvatar(key: agent.avatar, size: 40, round: true).coordinatorHero(agent.isCoordinator, in: hero)
+                                .avatarRing(selection == .agent(agent.id) && !showProcesses)
                         }.buttonStyle(.press).help(agent.name + " · " + agent.jobTitle).accessibilityLabel(agent.name)
                             .modifier(TourMark(step: agent.isCoordinator ? .coordinator : nil))
                     }
-                }.padding(.vertical, 4)
+                }
+                .padding(.vertical, 4)
+                .frame(maxWidth: .infinity)
             }
+            .defaultScrollAnchor(.center)
         }
-        // The first Mochi sits level with the rail's first button.
+        .frame(maxHeight: .infinity)
         .padding(.top, 48).padding(.bottom, 14)
         .frame(width: Self.width).frame(maxHeight: .infinity).background(Desk.canvas)
     }
@@ -652,6 +703,7 @@ func shortStamp(_ date: Date) -> String {
 
 /// Agent row; observes the running session so that status and animation stay current.
 private struct AgentRow: View {
+    @Environment(\.mochiHero) private var hero
     let agent: Agent
     let session: AgentSession?
     let chosen: Bool
@@ -690,7 +742,7 @@ private struct AgentRow: View {
             return text.replacingOccurrences(of: "\n", with: " ")
         }()
         return row(name: agent.name, job: agent.jobTitle, time: agent.updated, preview: preview, chosen: chosen, hoverID: hovered) {
-            MochiAvatar(key: agent.avatar, size: 38, working: working)
+            MochiAvatar(key: agent.avatar, size: 38, working: working).coordinatorHero(agent.isCoordinator, in: hero)
                 .overlay(alignment: .bottomTrailing) {
                     if running {
                         Circle().fill(Desk.working).frame(width: 9, height: 9)

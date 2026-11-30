@@ -43,6 +43,10 @@ struct Workspace: View {
     @EnvironmentObject private var nav: Navigation
     @State private var showProcesses = false
     @State private var showRail = true
+    /// The coordinator's Mochi glides between list and strip.
+    @Namespace private var hero
+    /// Folding and unfolding the chat list: a soft spring with a little overshoot.
+    static let railSpring = Animation.spring(response: 0.52, dampingFraction: 0.74)
     @State private var showPanel = false
     @State private var panelTab = PanelTab.computer
     @State private var editing: Agent?
@@ -99,13 +103,16 @@ struct Workspace: View {
                 if !showMarketplace, !list {
                     // The chat list is folded away: the Mochis move into a strip of their own beside the rail.
                     Rectangle().fill(Desk.rule).frame(width: 1)
-                    AgentStrip(project: current, selection: $nav.selection, showProcesses: $showProcesses)
+                    // Folded by the user: only the coordinator, centred; on a narrow window or beside the board: everyone.
+                    AgentStrip(project: current, selection: $nav.selection, showProcesses: $showProcesses,
+                               expand: !showRail && width >= Self.listFrom && nav.board == nil ? { withAnimation(Self.railSpring) { showRail = true } } : nil)
+                        .transition(.opacity)
                 }
                 if !showMarketplace, list {
                     Sidebar(project: current, selection: $nav.selection, showProcesses: $showProcesses,
                             chooseProject: choose, addProject: addProject, removeProject: removeProject, newAgent: newAgent,
                             editAgent: { editing = $0 },
-                            hide: { withAnimation(.easeInOut(duration: 0.2)) { showRail = false } })
+                            hide: { withAnimation(Self.railSpring) { showRail = false } })
                         .frame(width: Desk.railWidth(width))
                 }
                 if !showMarketplace {
@@ -129,6 +136,7 @@ struct Workspace: View {
             }
         }
         .background(Desk.canvas)
+        .environment(\.mochiHero, hero)
         .background(ThinScrollers().frame(width: 0, height: 0))
         .environment(\.openOnBoard, BoardOpener { item, automatic in
             // A file an agent just named opens by itself only on windows wide enough for chat and board side by side.
@@ -233,7 +241,7 @@ struct Workspace: View {
 
     /// `listShown` is false only when the user hid the chat list on a wide window; the chat header then offers to bring it back.
     @ViewBuilder private func content(listShown: Bool, wide: Bool) -> some View {
-        let rail = Binding(get: { listShown }, set: { showRail = $0 })
+        let rail = Binding(get: { listShown }, set: { value in withAnimation(Self.railSpring) { showRail = value } })
         // Beside the chat on a wide window, as a sheet over it on a narrow one.
         let panel = Binding(get: { wide ? showPanel : narrowPanel }, set: { if wide { showPanel = $0 } else { narrowPanel = $0 } })
         if showProcesses {
