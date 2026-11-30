@@ -37,8 +37,6 @@ import Testing
         save(MarketplacePreview.page(squads[0]), "2-detail", CGSize(width: 1280, height: 2300))
         save(MarketplacePreview.add(squads[0]).background(Desk.dialog), "3-hinzufuegen", CGSize(width: 520, height: 560))
         save(MarketplacePreview.page(squads[2]), "4-detail-recherche", CGSize(width: 900, height: 2400))
-        save(VStack(spacing: 40) { GoalPicker(compact: false) { _ in }; GoalPicker(compact: true) { _ in } }.padding(30).background(Desk.canvas),
-             "5-ziele", CGSize(width: 760, height: 620))
         save(Glossary().background(Desk.dialog), "6-begriffe", CGSize(width: 520, height: 620))
         let memoryFolder = home.appendingPathComponent("Mochi Memory", isDirectory: true)
         for (name, text) in [("Brand Guide.txt", String(repeating: "Blau und Weiß. ", count: 2000)), ("Preise.txt", "Kaffee 3 Euro")] {
@@ -95,6 +93,10 @@ import Testing
                       openConnectors: {}, openSkills: {}, openMemory: {}, openMarketplace: {}, folded: {})
                 .environmentObject(settings).environmentObject(wagents).environmentObject(wmanager).environmentObject(nav)
                 .environmentObject(LimitStore()), "16-rail-folded", CGSize(width: 76, height: 760))
+        let update = Updates(arguments: ["-MochiDemoUpdate"], bundle: Bundle(for: SettingsStore.self))
+        save(UpdateSheet(updates: update).environmentObject(wmanager).dialogStyle(), "17-update", CGSize(width: 420, height: 430))
+        save(VStack(spacing: 14) { UpdateBadge(updates: update); UsageGauge() }.padding(18).background(Desk.canvas)
+                .environmentObject(settings).environmentObject(LimitStore()), "18-update-badge", CGSize(width: 76, height: 140))
         var mail = Routine(agent: lead)
         mail.active = false
         mail.watch = Routine.Watch(condition: "Ein Kunde schreibt eine Mail an info@", minutes: 30)

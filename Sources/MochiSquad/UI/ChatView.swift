@@ -33,11 +33,6 @@ struct AgentChat: View {
 
     private var session: AgentSession? { manager.latestSession(for: agent.id) }
 
-    /// A message the user typed (not the app's own cue, not one relayed from another agent).
-    static func ownWords(_ bubble: Bubble) -> Bool {
-        bubble.kind == .user && bubble.relayedFrom == nil && !bubble.plain.hasPrefix(RelayedMessage.appPrefix)
-    }
-
     /// A forwarded message lands in the input field, so the user can add a line before sending it.
     private func takeForward() {
         guard let forward = nav.forwardDraft, forward.agent == agent.id else { return }
@@ -74,10 +69,7 @@ struct AgentChat: View {
             } else {
                 TranscriptList(agentName: agent.name, peers: peers, loadEarlier: { Task { await refresh(more: true) } }, session: session) {
                     if session == nil, transcript.bubbles.isEmpty, !transcript.loading { EmptyChat(agent: agent) { draft = $0 } }
-                    // After the coordinator's greeting and until the user has written once: what can I get done here?
-                    else if agent.isCoordinator, !transcript.loading, !transcript.bubbles.contains(where: Self.ownWords) {
-                        GoalPicker(compact: true) { draft = $0 }.padding(.top, 8)
-                    }
+
                     // Until the client has written the new message into its history, it is shown here, below the earlier chat.
                     // The start preview shows only what the user wrote here; squad chat, messenger and app cues stay out.
                     if let session, !sent(session), !RelayedMessage.isTeam(session.task), !session.task.hasPrefix(RelayedMessage.appPrefix),
@@ -1030,10 +1022,14 @@ private struct EmptyChat: View {
 
     var body: some View {
         if agent.isCoordinator {
-            VStack(spacing: 0) {
+            // Clean: Mochi and one sentence; the user simply writes.
+            VStack(spacing: 10) {
                 MochiAvatar(key: agent.avatar, size: 88, working: true)
-                GoalPicker(compact: false, suggest: suggest).padding(.top, 18)
-            }.frame(maxWidth: 560).frame(maxWidth: .infinity).padding(.top, 60)
+                Text(agent.name).font(.system(size: 22, weight: .semibold)).padding(.top, 6)
+                Text(t("Just write what you need. \(agent.name) puts the right team together.",
+                       "Schreib einfach, was du brauchst. \(agent.name) stellt das passende Team zusammen."))
+                    .font(.system(size: 14)).foregroundStyle(Desk.dim).multilineTextAlignment(.center)
+            }.frame(maxWidth: 460).frame(maxWidth: .infinity).padding(.top, 80)
         } else {
             examplesView
         }
@@ -1067,61 +1063,6 @@ private struct EmptyChat: View {
             .overlay { RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Desk.edge) }
             .padding(.top, 26)
         }.frame(maxWidth: 460).frame(maxWidth: .infinity).padding(.top, 80)
-    }
-}
-
-/// "What do you want to get done?": a few everyday goals for someone who has never worked with agents. A click puts
-/// the start of the sentence into the input field; the user finishes it and the coordinator builds the right team.
-struct GoalPicker: View {
-    var compact: Bool
-    let suggest: (String) -> Void
-    @State private var hovered: String?
-
-    static var goals: [(symbol: String, title: String, start: String)] { [
-        ("magnifyingglass", t("Research something", "Etwas recherchieren"),
-         t("Research for me: ", "Recherchiere für mich: ")),
-        ("play.rectangle", t("Make videos or posts", "Videos oder Posts machen"),
-         t("I want to make videos about ", "Ich möchte Videos machen über ")),
-        ("macwindow", t("Build a website", "Eine Webseite bauen"),
-         t("Build me a website for ", "Bau mir eine Webseite für ")),
-        ("doc.text", t("Write a text", "Einen Text schreiben"),
-         t("Write a text for me about ", "Schreib mir einen Text über ")),
-        ("folder", t("Tidy up my files", "Ordnung in Dateien bringen"),
-         t("Help me sort the files in this folder: ", "Hilf mir, die Dateien in diesem Ordner zu ordnen: ")),
-        ("sparkles", t("Something else", "Etwas anderes"),
-         t("I need help with ", "Ich brauche Hilfe bei ")),
-    ] }
-
-    var body: some View {
-        VStack(alignment: compact ? .leading : .center, spacing: 12) {
-            VStack(alignment: compact ? .leading : .center, spacing: 4) {
-                Text(t("What do you want to get done?", "Was willst du erledigen?")).font(.system(size: compact ? 15 : 22, weight: .semibold))
-                Text(t("Pick one or just write below. Your coordinator puts the right team together.",
-                       "Wähl etwas aus oder schreib einfach unten. Dein Koordinator stellt das passende Team zusammen."))
-                    .font(.system(size: compact ? 12.5 : 14)).foregroundStyle(Desk.dim).multilineTextAlignment(compact ? .leading : .center)
-            }
-            LazyVGrid(columns: compact ? [GridItem(.adaptive(minimum: 210), spacing: 8)] : Array(repeating: GridItem(.flexible(), spacing: 8), count: 2), spacing: 8) {
-                ForEach(Array(Self.goals.enumerated()), id: \.element.title) { index, goal in
-                    Button { suggest(goal.start) } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: goal.symbol).font(.system(size: 13, weight: .semibold)).foregroundStyle(Desk.accent)
-                                .frame(width: 28, height: 28).background(Desk.accent.opacity(0.13), in: Circle())
-                            Text(goal.title).font(.system(size: 13, weight: .medium)).foregroundStyle(Desk.text).lineLimit(1)
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.horizontal, 10).frame(height: 46)
-                        .background(hovered == goal.title ? Desk.hover : Desk.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(hovered == goal.title ? Desk.accent.opacity(0.4) : Desk.edge) }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.press)
-                    .onHover { inside in hovered = inside ? goal.title : (hovered == goal.title ? nil : hovered) }
-                    .animation(.easeOut(duration: 0.12), value: hovered)
-                    .rise(0.05 + Double(index) * 0.04, distance: 8)
-                }
-            }
-        }
-        .frame(maxWidth: compact ? 620 : 520, alignment: compact ? .leading : .center)
     }
 }
 

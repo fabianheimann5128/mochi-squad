@@ -31,6 +31,7 @@ struct IconRail: View {
     @State private var showHelp = false
     @State private var showGlossary = false
     @State private var showWatchers = false
+    @ObservedObject private var updates = Updates.shared
     @EnvironmentObject private var nav: Navigation
 
     private func startTour() { nav.tour = .coordinator }
@@ -103,6 +104,10 @@ struct IconRail: View {
                 .transition(.scale(scale: 0.6).combined(with: .opacity))
                 Spacer(minLength: 0)
             }
+            // A new version: a round button with a "1" above the gauge, gone again once it is installed.
+            if updates.waiting {
+                UpdateBadge().transition(.scale(scale: 0.4).combined(with: .opacity))
+            }
             UsageGauge().tourAnchor(.usage)
             RailButton(label: t("Help and feedback", "Hilfe und Feedback"), active: showHelp, action: { showHelp = true }) {
                 Image(systemName: "questionmark.bubble")
@@ -141,6 +146,8 @@ struct IconRail: View {
             nav.place = nil
         }
         .sheet(isPresented: $showRequests) { AccessRequestsView().dialogStyle() }
+        .sheet(isPresented: $updates.showSheet) { UpdateSheet().dialogStyle() }
+        .animation(.spring(response: 0.4, dampingFraction: 0.7), value: updates.waiting)
     }
 }
 
