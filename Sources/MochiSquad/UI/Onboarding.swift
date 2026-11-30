@@ -49,6 +49,8 @@ struct ClientRow: View {
     var models: [String] = []
     /// After a good update.
     var updated: () -> Void = {}
+    /// Installs the missing program in the app; without it the row only links to the guide.
+    var install: (() -> Void)? = nil
     let login: () -> Void
     @ObservedObject private var updater = ClientUpdater.shared
 
@@ -72,9 +74,13 @@ struct ClientRow: View {
             Spacer()
             if let entry {
                 if !entry.installed {
-                    Button(t("Guide", "Anleitung")) {
-                        NSWorkspace.shared.open(URL(string: provider == .claude ? "https://docs.claude.com/claude-code" : "https://developers.openai.com/codex/cli")!)
-                    }.buttonStyle(.pill)
+                    if let install {
+                        Button(t("Install", "Installieren"), action: install).buttonStyle(.primaryPill)
+                            .help(t("Installs \(provider.title) with its official installer. No admin password needed.",
+                                    "Installiert \(provider.title) mit dem offiziellen Installer. Kein Admin-Passwort nötig."))
+                    } else {
+                        Button(t("Guide", "Anleitung")) { NSWorkspace.shared.open(provider.guide) }.buttonStyle(.pill)
+                    }
                 } else if !entry.loggedIn {
                     Button(t("Sign in", "Anmelden"), action: login).buttonStyle(.primaryPill)
                 }
@@ -84,7 +90,7 @@ struct ClientRow: View {
 
     private var text: String {
         guard let entry else { return t("checking …", "wird geprüft …") }
-        if !entry.installed { return t("not installed", "nicht installiert") }
+        if !entry.installed { return install == nil ? t("not installed", "nicht installiert") : t("not installed yet · one click", "noch nicht installiert · ein Klick") }
         let plan = provider == .claude ? "Claude" : "ChatGPT"
         let version = (updater.versions[provider] ?? entry.clientVersion).map { " · \($0)" } ?? ""
         return (entry.loggedIn ? t("signed in", "angemeldet") : t("installed · sign in with your \(plan) plan", "installiert · mit deinem \(plan)-Abo anmelden")) + version
@@ -99,33 +105,149 @@ struct LoginSheet: View {
     let done: () -> Void
     @Environment(\.dismiss) private var dismiss
 
+    @StateObject private var handle = TerminalHandle()
+    @State private var code = ""
+    @State private var showCode = false
+    @State private var showOutput = false
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        // Only the browser matters: the program runs out of sight (one click shows it), a code goes in through a field.
+        VStack(spacing: 16) {
+            MochiAvatar(key: MochiLook.coordinator.key, size: 72, working: true)
+            VStack(spacing: 6) {
+                Text(t("Sign in in your browser", "Melde dich im Browser an")).font(.system(size: 20, weight: .bold))
+                Text(t("Your browser opens in a moment. Sign in there with your \(provider == .claude ? "Claude" : "ChatGPT") subscription and confirm. This window closes by itself.",
+                       "Gleich öffnet sich dein Browser. Melde dich dort mit deinem \(provider == .claude ? "Claude" : "ChatGPT")-Abo an und bestätige. Dieses Fenster schließt sich von selbst."))
+                    .font(.system(size: 13.5)).foregroundStyle(Desk.dim).multilineTextAlignment(.center).lineSpacing(2.5)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text(t("Waiting for your sign-in …", "Warte auf deine Anmeldung …")).font(.system(size: 12.5)).foregroundStyle(Desk.faint)
+            }
+            HStack(spacing: 10) {
+                if let link = handle.link {
+                    Button(t("Open the browser again", "Browser erneut öffnen")) { NSWorkspace.shared.open(link) }.buttonStyle(.pill)
+                }
+                Button(showCode ? t("Hide code field", "Codefeld ausblenden") : t("The browser shows a code", "Der Browser zeigt einen Code")) {
+                    withAnimation(.easeOut(duration: 0.15)) { showCode.toggle() }
+                }.buttonStyle(.pill)
+            }
+            if showCode {
+                HStack(spacing: 8) {
+                    TextField(t("Paste the code here", "Code hier einfügen"), text: $code).textFieldStyle(.plain).font(.system(size: 13, design: .monospaced))
+                        .padding(.horizontal, 12).frame(height: 36).field(10).onSubmit(sendCode)
+                    Button(t("Send", "Senden"), action: sendCode).buttonStyle(.primaryPill).disabled(code.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+            // The program keeps running here even while hidden.
+            LoginTerminal(provider: provider, account: account, handle: handle) { dismiss(); done() }
+                .frame(width: 472, height: showOutput ? 220 : 1).opacity(showOutput ? 1 : 0)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             HStack {
-                Text(t("Sign in to \(provider.title)", "Bei \(provider.title) anmelden")).font(.system(size: 17, weight: .semibold))
+                Button(showOutput ? t("Hide program output", "Programmausgabe ausblenden") : t("Show program output", "Programmausgabe zeigen")) {
+                    withAnimation(.easeOut(duration: 0.15)) { showOutput.toggle() }
+                }
+                .buttonStyle(.press).font(.system(size: 12)).foregroundStyle(Desk.faint)
                 Spacer()
                 Button(t("Close", "Schließen")) { dismiss(); done() }.buttonStyle(.pill).keyboardShortcut(.cancelAction)
             }
-            Text(t("Your browser opens in a moment. Confirm the sign-in with your subscription there; if a code is asked for, paste it below.",
-                   "Gleich öffnet sich dein Browser. Bestätige dort die Anmeldung mit deinem Abo; falls ein Code verlangt wird, füge ihn unten ein."))
+        }
+        .padding(24).frame(width: 520).dialogStyle()
+    }
+
+    private func sendCode() {
+        handle.enterCode(code)
+        code = ""
+    }
+}
+
+/// Reaches the program running in a hidden launcher terminal: the sign-in address it printed, and a code to type in.
+@MainActor final class TerminalHandle: ObservableObject {
+    weak var view: LocalProcessTerminalView?
+    @Published var link: URL?
+
+    func enterCode(_ code: String) {
+        let clean = String(code.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) || "-_#.".unicodeScalars.contains($0) }.map(Character.init))
+        guard let view, view.process.running, !clean.isEmpty, clean.count <= 512 else { return }
+        view.send(txt: clean + "\r")
+    }
+
+    /// Reads the screen for the provider's sign-in address (AgentSession.signInLink).
+    func look() {
+        guard link == nil, let view else { return }
+        let screen = view.getTerminal()
+        let text = (0..<screen.rows).compactMap { screen.getLine(row: $0)?.translateToString(trimRight: true) }.joined(separator: "\n")
+        link = AgentSession.signInLink(text)
+    }
+}
+
+/// Installs a missing agent program: the official installer runs visibly in a small terminal, then sign-in follows.
+struct InstallSheet: View {
+    let provider: Provider
+    /// After the window closed; `installed` when the program is there now.
+    let done: (_ installed: Bool) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var outcome: Int32?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(t("Install \(provider.title)", "\(provider.title) installieren")).font(.system(size: 17, weight: .semibold))
+                Spacer()
+                Button(outcome == 0 ? t("Continue to sign-in", "Weiter zur Anmeldung") : t("Close", "Schließen")) { dismiss(); done(outcome == 0) }
+                    .buttonStyle(outcome == 0 ? .primaryPill : .pill).keyboardShortcut(outcome == 0 ? .defaultAction : .cancelAction)
+            }
+            Text(outcome == 0
+                 ? t("Done. Next you sign in with your \(provider == .claude ? "Claude" : "ChatGPT") subscription.",
+                     "Fertig. Als Nächstes meldest du dich mit deinem \(provider == .claude ? "Claude" : "ChatGPT")-Abo an.")
+                 : outcome == nil
+                 ? t("The official installer is running. This takes a minute or two; you can watch it below. No admin password is needed.",
+                     "Der offizielle Installer läuft. Das dauert ein, zwei Minuten; unten siehst du, was passiert. Ein Admin-Passwort ist nicht nötig.")
+                 : t("That didn't work. The lines below say why. You can close this and try again, or use the guide.",
+                     "Das hat nicht geklappt. Die Zeilen unten sagen, warum. Du kannst schließen und es erneut versuchen oder die Anleitung nutzen."))
                 .explanation()
-            LoginTerminal(provider: provider, account: account) { dismiss(); done() }
-                .frame(width: 640, height: 300).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            LauncherTerminal(arguments: ["install", provider.rawValue]) { code in
+                withAnimation(.easeOut(duration: 0.2)) { outcome = code ?? 1 }
+            }
+            .frame(width: 640, height: 260).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            if let code = outcome, code != 0 {
+                Button(t("Open the guide", "Anleitung öffnen")) { NSWorkspace.shared.open(provider.guide) }.buttonStyle(.pill)
+            }
         }.padding(20).dialogStyle()
     }
 }
 
-private struct LoginTerminal: NSViewRepresentable {
+extension Provider {
+    /// The program's own installation guide.
+    var guide: URL { URL(string: self == .claude ? "https://docs.claude.com/claude-code" : "https://developers.openai.com/codex/cli")! }
+}
+
+private struct LoginTerminal: View {
     let provider: Provider
     let account: String
+    var handle: TerminalHandle? = nil
     let finished: () -> Void
+    var body: some View {
+        LauncherTerminal(arguments: ["login", provider.rawValue] + (account.isEmpty ? [] : [account]), handle: handle) { code in
+            guard code == 0 else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { finished() }
+        }
+    }
+}
+
+/// A launcher command in a small terminal of its own, so that the user sees and can answer what it asks.
+private struct LauncherTerminal: NSViewRepresentable {
+    let arguments: [String]
+    var handle: TerminalHandle? = nil
+    let finished: (Int32?) -> Void
 
     final class Coordinator: NSObject, LocalProcessTerminalViewDelegate {
-        let finished: () -> Void
-        init(finished: @escaping () -> Void) { self.finished = finished }
+        let finished: (Int32?) -> Void
+        init(finished: @escaping (Int32?) -> Void) { self.finished = finished }
         func processTerminated(source: TerminalView, exitCode: Int32?) {
-            guard exitCode == 0 else { return }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.finished() }
+            DispatchQueue.main.async { self.finished(exitCode) }
         }
         func sizeChanged(source: LocalProcessTerminalView, newCols: Int, newRows: Int) {}
         func setTerminalTitle(source: LocalProcessTerminalView, title: String) {}
@@ -144,14 +266,19 @@ private struct LoginTerminal: NSViewRepresentable {
             var env = AppPaths.helperEnvironment()
             env["TERM"] = "xterm-256color"
             env["PATH"] = (env["PATH"] ?? "/usr/bin:/bin") + ":" + NSHomeDirectory() + "/.local/bin:/opt/homebrew/bin:/usr/local/bin"
-            view.startProcess(executable: AppPaths.python.path, args: ["-B", launcher.path, "login", provider.rawValue] + (account.isEmpty ? [] : [account]),
+            view.startProcess(executable: AppPaths.python.path, args: ["-B", launcher.path] + arguments,
                               environment: env.map { $0.key + "=" + $0.value })
         }
         DispatchQueue.main.async { view.window?.makeFirstResponder(view) }
+        if let handle {
+            handle.view = view
+            // The address appears within a few seconds; look a few times, then stop.
+            for delay in [1.5, 3, 5, 8] { DispatchQueue.main.asyncAfter(deadline: .now() + delay) { handle.look() } }
+        }
         return view
     }
     func updateNSView(_ nsView: LocalProcessTerminalView, context: Context) {}
-    /// Closing the window also cancels the sign-in.
+    /// Closing the window also cancels what runs in it.
     static func dismantleNSView(_ nsView: LocalProcessTerminalView, coordinator: Coordinator) {
         if nsView.process.running { nsView.terminate() }
     }
@@ -173,6 +300,7 @@ struct Onboarding: View {
     @State private var folder: URL?
     @State private var status: ClientStatus?
     @State private var login: Provider?
+    @State private var installing: Provider?
     @State private var keepInDock = true
     /// Checked in the background when the window appears: never while SwiftUI lays out the form (see pythonAvailable).
     @State private var toolsMissing = false
@@ -185,22 +313,31 @@ struct Onboarding: View {
         VStack(spacing: 0) {
             Spacer()
             VStack(spacing: 22) {
-                MochiCanvas(look: .coordinator).frame(width: 96, height: 96)
-                Group {
+                // Mochi breathes and blinks while it walks the user through setup.
+                MochiAvatar(key: MochiLook.coordinator.key, size: 96, working: true)
+                // In a ZStack the old and the new step cross over in one place instead of stacking.
+                ZStack { Group {
                     switch step {
                     case 0: welcome
                     case 1: projectStep
                     case 2: clients
                     default: phoneStep
                     }
-                }.frame(width: 460)
+                }
+                .frame(width: 460)
+                .id(step)
+                .transition(.asymmetric(insertion: .opacity.combined(with: .offset(x: 24)), removal: .opacity.combined(with: .offset(x: -24))))
+                }
             }
+            .animation(.spring(response: 0.42, dampingFraction: 0.86), value: step)
             Spacer()
             HStack(spacing: 6) {
                 ForEach(0..<4, id: \.self) { index in
                     Capsule().fill(index == step ? Desk.text : Desk.edge).frame(width: index == step ? 18 : 6, height: 6)
                 }
-            }.padding(.bottom, 28)
+            }
+            .animation(.spring(response: 0.35, dampingFraction: 0.75), value: step)
+            .padding(.bottom, 28)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity).background(Desk.canvas)
         .onAppear {
@@ -215,6 +352,9 @@ struct Onboarding: View {
         }
         .sheet(item: $login) { provider in
             LoginSheet(provider: provider) { Task { status = await ClientStatus.load() } }
+        }
+        .sheet(item: $installing) { provider in
+            InstallSheet(provider: provider) { installed in afterInstall(provider, installed) }
         }
     }
 
@@ -273,7 +413,8 @@ struct Onboarding: View {
                     "Mochi Squad nutzt Claude Code und Codex mit deinem bestehenden Claude- oder ChatGPT-Abo.\n\nEines von beiden genügt; jeder Agent, auch der Koordinator, kann mit beiden laufen."))
             ForEach(Provider.allCases) { provider in
                 // The first agent gets the default model: offer the update before it starts.
-                ClientRow(provider: provider, entry: status?.entry(provider), models: provider == .claude ? [ClaudeModels.standard] : []) { login = provider }
+                ClientRow(provider: provider, entry: status?.entry(provider), models: provider == .claude ? [ClaudeModels.standard] : [],
+                          install: { installing = provider }) { login = provider }
             }
             if let status, status.claude.installed || status.codex.installed {
                 // The program the coordinator will really get (Workspace.coordinatorProvider), said before it starts.
@@ -281,7 +422,7 @@ struct Onboarding: View {
                 note(t("Your coordinator \(coordinatorName) will run with \(program).", "Dein Koordinator \(coordinatorName) läuft mit \(program)."), Desk.dim)
             }
             if status.map({ !$0.claude.installed && !$0.codex.installed }) == true {
-                note(t("Install at least one of the programs. Mochi Squad will then detect it by itself.", "Installiere mindestens eines der Programme. Mochi Squad erkennt es danach von selbst."), Desk.warning)
+                note(t("Click “Install” next to one of the two. If you're unsure, take Claude Code.", "Klick bei einem der beiden auf „Installieren“. Wenn du unsicher bist, nimm Claude Code."), Desk.dim)
             }
             Toggle(t("Keep Mochi Squad in the Dock", "Mochi Squad im Dock behalten"), isOn: $keepInDock).toggleStyle(.checkbox).font(.system(size: 13.5))
             HStack(spacing: 10) {
@@ -309,6 +450,16 @@ struct Onboarding: View {
                 Button(t("Back", "Zurück")) { step = 2 }.buttonStyle(.pill)
                 Button(t("Let's go", "Los geht's"), action: complete).buttonStyle(.primaryPill).keyboardShortcut(.defaultAction)
             }
+        }
+    }
+
+    /// After an install the sign-in follows right away, once the install window is gone.
+    private func afterInstall(_ provider: Provider, _ installed: Bool) {
+        Task {
+            status = await ClientStatus.load()
+            guard installed, status?.entry(provider).loggedIn == false else { return }
+            try? await Task.sleep(for: .milliseconds(450))
+            login = provider
         }
     }
 
@@ -431,6 +582,7 @@ struct SettingsView: View {
     @State private var coordinator = ""
     @State private var status: ClientStatus?
     @State private var login: Provider?
+    @State private var installing: Provider?
     @State private var accountLogin: Account?
     @State private var removing: Account?
     @EnvironmentObject private var manager: SessionManager
@@ -484,7 +636,7 @@ struct SettingsView: View {
             Text(t("Agent programs", "Agent-Programme")).font(.system(size: 13, weight: .semibold)).foregroundStyle(Desk.dim)
             ForEach(Provider.allCases) { provider in
                 ClientRow(provider: provider, entry: status?.entry(provider), models: agentModels(provider),
-                          updated: { manager.restartAfterUpdate(provider) }) { login = provider }
+                          updated: { manager.restartAfterUpdate(provider) }, install: { installing = provider }) { login = provider }
             }
             Text(t("You sign in inside the respective program with your subscription. Mochi Squad stores no credentials.",
                    "Angemeldet wird im jeweiligen Programm mit deinem Abo. Mochi Squad speichert keine Zugangsdaten."))
@@ -507,6 +659,9 @@ struct SettingsView: View {
         .task { status = await ClientStatus.load() }
         .sheet(item: $login) { provider in
             LoginSheet(provider: provider) { Task { status = await ClientStatus.load() } }
+        }
+        .sheet(item: $installing) { provider in
+            InstallSheet(provider: provider) { installed in afterInstall(provider, installed) }
         }
         .sheet(item: $accountLogin) { account in
             LoginSheet(provider: account.program, account: account.id) { Task { status = await ClientStatus.load() } }
@@ -647,6 +802,16 @@ struct SettingsView: View {
         guard !name.isEmpty else { return }
         if provider == .claude { newClaudeAccount = "" } else { newAccount = "" }
         accountLogin = settings.addAccount(named: name, provider: provider)
+    }
+
+    /// After an install the sign-in follows right away, once the install window is gone.
+    private func afterInstall(_ provider: Provider, _ installed: Bool) {
+        Task {
+            status = await ClientStatus.load()
+            guard installed, status?.entry(provider).loggedIn == false else { return }
+            try? await Task.sleep(for: .milliseconds(450))
+            login = provider
+        }
     }
 
     private func apply() {

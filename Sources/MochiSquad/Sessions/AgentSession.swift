@@ -260,7 +260,7 @@ enum LaunchError: LocalizedError {
             prompt = ask
         }
         // While no history exists yet, the launcher may be waiting at the sign-in (see launcher.LOGIN_NOTICE).
-        let login = isRunning && usage.historyPath == nil && screenText().contains("MOCHI-SIGN-IN")
+        let login = isRunning && usage.historyPath == nil && Self.waitingForSignIn(screenText())
         if login != needsLogin { needsLogin = login }
         if isRunning { noteClientError() }
         collectPost()
@@ -430,6 +430,34 @@ enum LaunchError: LocalizedError {
         let cursor = screen.getCursorLocation()
         guard (1...4).contains(cursor.x), let row = screen.getLine(row: cursor.y) else { return false }
         return TerminalPromptScanner.isInputPrompt(row.translateToString(trimRight: true, startCol: 0, endCol: cursor.x))
+    }
+
+    /// The launcher waits at the sign-in (launcher.LOGIN_NOTICE) until the program reports it done; what the program
+    /// shows after that (its first-start notes, for example) is an ordinary question in the chat again.
+    nonisolated static func waitingForSignIn(_ screen: String) -> Bool {
+        guard let marker = screen.range(of: "MOCHI-SIGN-IN") else { return false }
+        let after = screen[marker.upperBound...].lowercased()
+        return !["login successful", "successfully logged in", "logged in successfully", "signed in"].contains { after.contains($0) }
+    }
+
+    /// The sign-in address the program printed, in case the browser did not open by itself. Only the providers' own hosts.
+    nonisolated static func signInLink(_ screen: String) -> URL? {
+        let hosts = ["claude.ai", "console.anthropic.com", "auth.openai.com", "chatgpt.com"]
+        let pattern = try? NSRegularExpression(pattern: #"https://[^\s"'<>]+"#)
+        let range = NSRange(screen.startIndex..., in: screen)
+        for match in pattern?.matches(in: screen, range: range) ?? [] {
+            guard let found = Range(match.range, in: screen), let url = URL(string: String(screen[found])),
+                  let host = url.host?.lowercased(), hosts.contains(where: { host == $0 || host.hasSuffix("." + $0) }) else { continue }
+            return url
+        }
+        return nil
+    }
+
+    /// Types a sign-in code the browser showed into the waiting program. Only the characters such codes have.
+    func enterSignInCode(_ code: String) {
+        let clean = String(code.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) || "-_#.".unicodeScalars.contains($0) }.map(Character.init))
+        guard isRunning, needsLogin, !clean.isEmpty, clean.count <= 512 else { return }
+        terminal.send(txt: clean + "\r")
     }
 
     /// `submitted` reports whether the Return went in after the paste (false when the session ended first).

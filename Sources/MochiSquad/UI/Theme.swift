@@ -135,6 +135,9 @@ struct SendGlyph: View {
         Image(systemName: "arrow.up").font(.system(size: 14, weight: .semibold))
             .foregroundStyle(enabled ? Desk.onPrimary : Desk.text.opacity(0.3)).frame(width: 32, height: 32)
             .background(enabled ? Desk.primary : Desk.primary.opacity(0.13), in: Circle()).contentShape(Circle())
+            // Lights up with a small pop as soon as there is something to send.
+            .scaleEffect(enabled ? 1 : 0.92)
+            .animation(.spring(response: 0.3, dampingFraction: 0.6), value: enabled)
     }
 }
 
@@ -152,11 +155,13 @@ struct TypingBubble: View {
     let name: String
     @Environment(\.accessibilityReduceMotion) private var still
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 0.35)) { context in
-            let step = still ? 1 : Int(context.date.timeIntervalSinceReferenceDate / 0.35) % 3
+        // The dots hop one after another in a soft wave.
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: still)) { context in
+            let time = context.date.timeIntervalSinceReferenceDate
             HStack(spacing: 5) {
                 ForEach(0..<3, id: \.self) { index in
-                    Circle().fill(Color(white: index == step ? 0.85 : 0.45)).frame(width: 6, height: 6)
+                    let wave = still ? 0 : max(0, sin((time * 2 * .pi / 1.1) - Double(index) * 0.9))
+                    Circle().fill(Color(white: 0.45 + 0.4 * wave)).frame(width: 6, height: 6).offset(y: -3 * wave)
                 }
             }.padding(.horizontal, 16).padding(.vertical, 13)
                 .background(Desk.incoming, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -243,4 +248,97 @@ struct Donut<Label: View>: View {
         .padding(lineWidth / 2)
         .animation(.easeOut(duration: 0.4), value: parts.map(\.value))
     }
+}
+
+/// A soft entrance: the view fades in and rises a few points, optionally a little after its neighbours.
+/// Plays once when the view first appears; with "Reduce motion" it simply is there.
+private struct Rise: ViewModifier {
+    let delay: Double
+    let distance: CGFloat
+    @State private var shown = false
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown || still ? 1 : 0)
+            .offset(y: shown || still ? 0 : distance)
+            .onAppear {
+                guard !shown, !still else { return }
+                withAnimation(.spring(response: 0.5, dampingFraction: 0.86).delay(delay)) { shown = true }
+            }
+    }
+}
+
+/// Lifts a card a little while the pointer rests on it: a shadow only, so the hover area never moves under the pointer.
+private struct HoverLift: ViewModifier {
+    @State private var hovered = false
+
+    func body(content: Content) -> some View {
+        content
+            .shadow(color: .black.opacity(hovered ? 0.3 : 0), radius: hovered ? 14 : 0, y: hovered ? 8 : 0)
+            .animation(.easeOut(duration: 0.18), value: hovered)
+            .onHover { hovered = $0 }
+    }
+}
+
+/// A message that just arrived springs in from below; one that was already there (or scrolls back into view) is
+/// simply there. `born` is when the app first saw it; anything older than a moment never animates.
+private struct Arrive: ViewModifier {
+    @State private var shown: Bool
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    init(born: Date?) {
+        _shown = State(initialValue: born.map { Date().timeIntervalSince($0) > 1.2 } ?? true)
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown || still ? 1 : 0)
+            .offset(y: shown || still ? 0 : 14)
+            .scaleEffect(shown || still ? 1 : 0.97, anchor: .bottom)
+            .onAppear {
+                guard !shown else { return }
+                withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) { shown = true }
+            }
+    }
+}
+
+extension View {
+    func arrive(born: Date?) -> some View { modifier(Arrive(born: born)) }
+    func rise(_ delay: Double = 0, distance: CGFloat = 12) -> some View { modifier(Rise(delay: delay, distance: distance)) }
+    func hoverLift() -> some View { modifier(HoverLift()) }
+}
+
+/// Thin, quiet scroll bars everywhere in the window: the overlay style (only while scrolling), the small size and a
+/// light knob on the dark surface. SwiftUI has no switch for this, so the window's scroll views are adjusted directly.
+struct ThinScrollers: NSViewRepresentable {
+    final class Probe: NSView {
+        private var timer: Timer?
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            timer?.invalidate()
+            guard window != nil else { return }
+            tune()
+            // Chats, sheets' parents and lists appear later: look again now and then (cheap, only flags are set).
+            timer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in self?.tune() }
+        }
+        override func removeFromSuperview() { timer?.invalidate(); super.removeFromSuperview() }
+        private func tune() {
+            guard let root = window?.contentView else { return }
+            var stack = [root]
+            while let view = stack.popLast() {
+                if let scroll = view as? NSScrollView { Self.thin(scroll) }
+                stack += view.subviews
+            }
+        }
+        static func thin(_ scroll: NSScrollView) {
+            if scroll.scrollerStyle != .overlay { scroll.scrollerStyle = .overlay }
+            if scroll.scrollerKnobStyle != .light { scroll.scrollerKnobStyle = .light }
+            for scroller in [scroll.verticalScroller, scroll.horizontalScroller].compactMap({ $0 }) where scroller.controlSize != .small {
+                scroller.controlSize = .small
+            }
+        }
+    }
+    func makeNSView(context: Context) -> Probe { Probe() }
+    func updateNSView(_ view: Probe, context: Context) {}
 }

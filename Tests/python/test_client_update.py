@@ -165,3 +165,53 @@ class UpdateTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class InstallTests(unittest.TestCase):
+    """Installing a missing client (0.3.4): the route per Mac and the install run, with stand-ins only."""
+
+    def test_claude_uses_the_official_installer_over_https_without_sudo(self):
+        plan = launcher.install_plan("claude")
+        self.assertEqual(plan["how"], "official")
+        script = " ".join(plan["command"])
+        self.assertIn(launcher.CLAUDE_INSTALLER, script)
+        self.assertIn('--proto "=https"', script)
+        self.assertNotIn("sudo", script)
+
+    def test_codex_prefers_homebrew_then_npm_then_asks(self):
+        self.assertEqual(launcher.install_plan("codex", brew=lambda: "/opt/homebrew/bin/brew")["command"],
+                         ["/opt/homebrew/bin/brew", "install", "--cask", "codex"])
+        npm = launcher.install_plan("codex", brew=lambda: None, which=lambda name: "/usr/local/bin/npm")
+        self.assertEqual(npm["command"], ["/usr/local/bin/npm", "install", "-g", "@openai/codex"])
+        manual = launcher.install_plan("codex", brew=lambda: None, which=lambda name: None)
+        self.assertIsNone(manual["command"])
+        self.assertIn(launcher.CODEX_GUIDE, manual["instruction"])
+
+    def test_install_runs_the_plan_and_checks_the_result(self):
+        found = []
+        ran = []
+
+        def run(command, **kwargs):
+            ran.append((command, kwargs))
+            found.append(True)
+            return subprocess.CompletedProcess(command, 0)
+
+        plan = {"how": "brew", "command": ["/bin/true"], "instruction": "x"}
+        code = launcher.install("codex", run=run, euid=lambda: 501, plan=plan, find=lambda provider: "/x/codex" if found else None)
+        self.assertEqual(code, 0)
+        self.assertEqual(len(ran), 1)
+        # Nothing can stop to wait for a password: no stdin, no askpass helpers.
+        self.assertEqual(ran[0][1]["stdin"], subprocess.DEVNULL)
+        self.assertNotIn("SUDO_ASKPASS", ran[0][1]["env"])
+
+    def test_install_refuses_root_skips_present_and_reports_failure(self):
+        plan = {"how": "brew", "command": ["/bin/false"], "instruction": "x"}
+        never = mock.Mock()
+        self.assertEqual(launcher.install("codex", run=never, euid=lambda: 0, plan=plan, find=lambda p: None), 1)
+        self.assertEqual(launcher.install("codex", run=never, euid=lambda: 501, plan=plan, find=lambda p: "/x/codex"), 0)
+        never.assert_not_called()
+        failed = launcher.install("codex", run=lambda c, **k: subprocess.CompletedProcess(c, 1), euid=lambda: 501, plan=plan,
+                                  find=lambda p: None)
+        self.assertEqual(failed, 1)
+        manual = {"how": "manual", "command": None, "instruction": "guide"}
+        self.assertEqual(launcher.install("codex", run=never, euid=lambda: 501, plan=manual, find=lambda p: None), 2)

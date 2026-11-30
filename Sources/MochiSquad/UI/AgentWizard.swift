@@ -130,7 +130,7 @@ struct AgentWizard: View {
             question(t("Which provider and model should \(shownName) use?", "Welchen Anbieter und welches Modell soll \(shownName) haben?"),
                      t("Both run on your existing subscription. You can change this at any time.", "Beide laufen über dein bestehendes Abo. Du kannst das jederzeit ändern."))
             PillPicker(selection: Binding(get: { agent.provider }, set: { agent.provider = $0; agent.model = ""; agent.effort = ""; agent.account = nil }),
-                       options: Provider.allCases.map { ($0, $0.vendor + " · " + $0.title) })
+                       options: Provider.allCases.map { ($0, $0.brand) })
             HStack(spacing: 8) {
                 PillMenu(title: agent.model.isEmpty ? t("Choose a model", "Modell wählen") : agent.modelLabel,
                          options: agent.models.map { ($0, agent.provider.label(for: $0, account: agent.account)) }, current: agent.model) { model in
@@ -168,7 +168,7 @@ struct AgentWizard: View {
         VStack(spacing: 16) {
             question(t("What may \(shownName) do?", "Was darf \(shownName)?"), t("You can change this at any time later.", "Das kannst du später jederzeit umstellen."))
             PillPicker(selection: $agent.access, options: Agent.Access.allCases.map { ($0, $0.title) })
-            Text(agent.access.note).font(.system(size: 12.5)).foregroundStyle(agent.access == .full ? Desk.warning : Desk.dim)
+            Text((agent.access == .edit ? t("Recommended. ", "Empfohlen. ") : "") + agent.access.note).font(.system(size: 12.5)).foregroundStyle(agent.access == .full ? Desk.warning : Desk.dim)
                 .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             Toggle(Self.computerUseLabel(agent.provider),
                    isOn: Binding(get: { agent.computerUse == true }, set: { agent.computerUse = $0 ? true : nil }))

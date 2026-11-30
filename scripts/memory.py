@@ -293,6 +293,67 @@ def clip(items, render=plain):
     return list(reversed(kept))
 
 
+DOCS_FOLDER = "Unterlagen"
+DOC_CHARS = 12000
+DOCS_CHARS = 40000
+
+
+def documents(root):
+    """(profile documents, {project path: documents}) under "<memory>/Unterlagen/*/": notes the app wrote from files the
+    user dropped in (properties "mochi: document", "source", "project" for a squad). Each document is {"name", "text"}."""
+    profile, projects = [], {}
+    base = Path(root) / DOCS_FOLDER
+    if not base.is_dir() or base.is_symlink():
+        return profile, projects
+    for topic in sorted(base.iterdir()):
+        if topic.is_symlink() or not topic.is_dir():
+            continue
+        for note in sorted(topic.glob("*.md")):
+            text = read_note(note)
+            if text is None:
+                continue
+            props = properties(text)
+            if props.get("mochi") != "document":
+                continue
+            _, body = split(text)
+            doc = {"name": props.get("source") or note.stem, "text": "\n".join(body).strip()}
+            if props.get("project"):
+                projects.setdefault(props["project"], []).append(doc)
+            else:
+                profile.append(doc)
+    return profile, projects
+
+
+def clip_documents(docs, budget=DOCS_CHARS, each=DOC_CHARS):
+    """What of the documents fits into a briefing: each at most `each` characters, all together `budget`. Lines that
+    look like secrets are left out. Returns [{"name", "text", "cut"}]."""
+    kept = []
+    for doc in docs:
+        if budget <= 200:
+            break
+        lines = [line for line in doc["text"].splitlines() if not looks_secret(line)]
+        text = "\n".join(lines).strip()
+        room = min(each, budget)
+        cut = len(text) > room
+        text = text[:room].rstrip()
+        if not text:
+            continue
+        kept.append({"name": doc["name"][:120], "text": text, "cut": cut})
+        budget -= len(text)
+    return kept
+
+
+def documents_for(project, settings=None, home=None):
+    """The user's own documents first, then this project's, within the briefing's budget."""
+    profile, projects = documents(folder(settings, home))
+    try:
+        key = str(Path(project).resolve())
+    except OSError:
+        key = str(project)
+    own = projects.get(str(project)) or projects.get(key) or []
+    return clip_documents(profile + own)
+
+
 def for_project(project, settings=None, home=None, reach="", render=plain):
     """What an agent in `project` whose session can do `reach` should know: (folder, lines about the user, lines
     about the project), each list within the briefing's budget."""

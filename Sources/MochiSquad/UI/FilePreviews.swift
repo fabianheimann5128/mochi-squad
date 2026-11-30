@@ -298,6 +298,7 @@ private struct FileBar: View {
     let file: URL
     let quickLook: () -> Void
     @State private var size: String?
+    @Environment(\.openOnBoard) private var openOnBoard
 
     var body: some View {
         HStack(spacing: 8) {
@@ -306,6 +307,9 @@ private struct FileBar: View {
                 .help(file.path)
             if let size { Text(size).font(.system(size: 12)).foregroundStyle(Desk.faint).monospacedDigit().fixedSize() }
             Spacer(minLength: 6)
+            if let openOnBoard {
+                icon("rectangle.righthalf.inset.filled", t("Open on the whiteboard", "Auf dem Whiteboard öffnen")) { openOnBoard(file) }
+            }
             icon("eye", t("Quick Look (space bar)", "Übersicht (Leertaste)"), quickLook)
             icon("folder", t("Show in Finder", "Im Finder zeigen")) { FileAction.reveal(file) }
             if FileMentions.mayOpen(file) {

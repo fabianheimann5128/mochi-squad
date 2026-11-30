@@ -37,6 +37,10 @@ struct PromptGuide: Equatable {
     var kind: PromptKind = .question
     /// For a folder question: the folder as the program names it.
     var folder: String? = nil
+    /// For an everyday approval: what will happen, in plain words (nil when the program's screen is not one we know).
+    /// The Mac's card leads with it and shows the program's own text only on request. Title and text above stay the
+    /// shared wording the phone and messengers use (PromptWording), until the phone words summaries itself.
+    var summary: ApprovalSummary? = nil
 
     static func explain(_ ask: ClientPrompt, name: String) -> PromptGuide {
         let context = ask.context.joined(separator: "\n")
@@ -95,10 +99,12 @@ struct PromptGuide: Equatable {
                 return Choice(key: option.key, title: words.title, detail: words.detail, primary: option.key == ask.options.first?.key,
                               allow: allow, role: PromptWording.approvalRole(option.label)?.role)
             }
+            let summary = ApprovalSummary.make(ask.context, agent: name)
             return PromptGuide(
-                symbol: "hand.raised.fill", title: title(.approval), text: PromptWording.text(.approval, agent: name, t),
-                tone: .calm, original: context.isEmpty ? nil : context, showOriginal: true, choices: choices, permission: true,
-                kind: .approval)
+                symbol: summary.map(Self.symbol) ?? "hand.raised.fill", title: title(.approval),
+                text: PromptWording.text(.approval, agent: name, t),
+                tone: summary?.caution == true ? .caution : .calm, original: context.isEmpty ? nil : context, showOriginal: true,
+                choices: choices, permission: true, kind: .approval, summary: summary)
         }
 
         // Any other choice of the program, in its own words.
@@ -108,6 +114,20 @@ struct PromptGuide: Equatable {
             tone: .calm, original: context.isEmpty ? nil : context, showOriginal: true,
             choices: ask.options.map { .init(key: $0.key, title: $0.label, detail: nil, primary: $0.key == (marked ?? "1"), allow: nil) },
             permission: false, kind: .question)
+    }
+
+    private static func symbol(_ summary: ApprovalSummary) -> String {
+        if summary.effect == .deletes { return "trash.fill" }
+        if summary.effect == .admin { return "exclamationmark.shield.fill" }
+        switch summary.action {
+        case .command: return summary.effect == .reads ? "eye.fill" : summary.effect == .online ? "globe" : "terminal.fill"
+        case .editFile: return "pencil"
+        case .createFile: return "doc.badge.plus"
+        case .readFile: return "doc.text.magnifyingglass"
+        case .fetch: return "globe"
+        case .search: return "magnifyingglass"
+        case .tool: return "puzzlepiece.extension.fill"
+        }
     }
 
     /// For an agent with full access the user has decided already, in its settings, that it works without asking. That

@@ -97,7 +97,7 @@ struct MemoryNote: Identifiable, Equatable {
 @MainActor final class MemoryStore: ObservableObject {
     @Published private(set) var notes = [MemoryNote]()
     @Published private(set) var folder: URL
-    static let profileTitle = "About me"
+    nonisolated static let profileTitle = "About me"
     static let profileIntro = "What your agents remember about you. You can change or delete any line."
     static let projectIntro = "What your agents remember about this squad. About the person: [[\(profileTitle)]]"
     /// Intros earlier versions wrote: notes that still carry one hold nothing but the app's own lines as well.
@@ -309,6 +309,8 @@ struct MemoryNote: Identifiable, Equatable {
             let now = AppPaths.readSmallFile(source.url, limit: Self.maxNote)
             if now != source.data || (try? fm.removeItem(at: source.url)) == nil { stayed.append(source.url.lastPathComponent) }
         }
+        // Documents dropped into memory move along with the notes.
+        stayed += MemoryDocuments.moveAll(from: folder, to: target)
         use(target)
         return Move(switched: true, stayed: stayed)
     }

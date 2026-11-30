@@ -3,7 +3,7 @@ import SwiftUI
 /// The guided tour after setup: one part of the window after the other is lit, with a short note beside it,
 /// "Next" and "Skip tour". It ends where the work begins: Mochi asks what the user is working on.
 enum TourStep: Int, CaseIterable, Hashable {
-    case coordinator, newAgent, processes, connectors, skills, memory, usage, idea, bug, settings, start
+    case coordinator, newAgent, processes, tools, usage, help, settings, start
 
     /// `name` is what the user called the coordinator.
     func title(_ name: String = "Mochi") -> String {
@@ -11,12 +11,9 @@ enum TourStep: Int, CaseIterable, Hashable {
         case .coordinator: return t("This is \(name), your coordinator", "Das ist \(name), dein Koordinator")
         case .newAgent: return t("New agents", "Neue Agenten")
         case .processes: return t("Running tasks", "Laufende Aufgaben")
-        case .connectors: return t("Connected services", "Verbundene Dienste")
-        case .skills: return t("Skills", "Skills")
-        case .memory: return "Mochi Memory"
+        case .tools: return t("Your agents' tools", "Werkzeuge deiner Agenten")
         case .usage: return t("Your plan", "Dein Abo")
-        case .idea: return t("Missing something?", "Fehlt dir etwas?")
-        case .bug: return t("Something does not work?", "Klappt etwas nicht?")
+        case .help: return t("Help and feedback", "Hilfe und Feedback")
         case .settings: return t("Settings", "Einstellungen")
         case .start: return t("Let's hire your first agent", "Lass uns deinen ersten Agenten anstellen")
         }
@@ -33,24 +30,15 @@ enum TourStep: Int, CaseIterable, Hashable {
         case .processes:
             return t("Here you see what your squad is working on right now.",
                      "Hier siehst du, woran dein Squad gerade arbeitet.")
-        case .connectors:
-            return t("Services such as your calendar or e-mail that your agents may use.",
-                     "Dienste wie Kalender oder E-Mail, die deine Agenten nutzen dürfen.")
-        case .skills:
-            return t("What your agents know how to do. Skills from Claude Code and Codex come in by themselves.",
-                     "Was deine Agenten können. Skills aus Claude Code und Codex kommen von selbst dazu.")
-        case .memory:
-            return t("What your agents learn about you and your squads. You can read and correct everything.",
-                     "Was deine Agenten über dich und deine Squads lernen. Du kannst alles lesen und korrigieren.")
+        case .tools:
+            return t("Services like your calendar or e-mail, skills, and what your agents remember. You only need this when you want more.",
+                     "Dienste wie Kalender oder E-Mail, Skills und das, was deine Agenten sich merken. Brauchst du erst, wenn du mehr willst.")
         case .usage:
             return t("How much of your plan is used. You get a warning at 80 % and 95 %.",
                      "Wie viel von deinem Abo verbraucht ist. Bei 80 % und 95 % bekommst du einen Hinweis.")
-        case .idea:
-            return t("Suggest a feature here. Every idea is read.",
-                     "Hier schlägst du eine Funktion vor. Jede Idee wird gelesen.")
-        case .bug:
-            return t("Report it here: the form on GitHub opens right away.",
-                     "Melde es hier: Das Formular auf GitHub öffnet sich sofort.")
+        case .help:
+            return t("What's new, the tour again, an idea or a bug report. Every message is read.",
+                     "Neuigkeiten, die Tour noch einmal, eine Idee oder ein Fehler. Jede Nachricht wird gelesen.")
         case .settings:
             return t("Your iPhone, messengers, more plans and this tour, any time.",
                      "Dein iPhone, Messenger, weitere Abos und diese Tour, jederzeit.")
@@ -151,12 +139,9 @@ struct TourOverlay: View {
         case .coordinator, .start: return nil
         case .newAgent: return "plus"
         case .processes: return "waveform.path.ecg"
-        case .connectors: return "puzzlepiece.extension"
-        case .skills: return "graduationcap"
-        case .memory: return "brain"
+        case .tools: return "square.grid.2x2"
         case .usage: return "gauge.with.dots.needle.50percent"
-        case .idea: return "lightbulb"
-        case .bug: return "ladybug"
+        case .help: return "questionmark.bubble"
         case .settings: return "gearshape"
         }
     }

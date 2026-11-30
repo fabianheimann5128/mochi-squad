@@ -7,7 +7,11 @@ import Foundation
     enum Handover { case delivered(AgentSession), queued(AgentSession), started(AgentSession), failed(String) }
 
     nonisolated static let maxRunning = 8
-    nonisolated static let relayLimit = 24
+    /// Hand-overs between agents (agent post, team relays, the coordinator's tasks) without a word of the user in
+    /// between. It only stops agents that keep passing work back and forth on their own: every message of the user
+    /// starts the count over (userSpoke), so a normal conversation never reaches it. Before 0.3.4 the limit was 24
+    /// per half hour whatever the user did, and a busy squad stopped mid-conversation.
+    nonisolated static let relayLimit = 40
     nonisolated static let relayWindow: TimeInterval = 1800
     /// Longest task text handed to one recipient of a team message.
     nonisolated static let teamTextLimit = 8000
@@ -96,6 +100,8 @@ import Foundation
     private var feeds = [UUID: TeamFeed]()
     private var waiting = [WaitingPost]()
     private var relays = [String: [Date]]()
+    /// Squads whose agents were paused by the relay limit and whose user was asked to let them go on.
+    private var relayPaused = Set<String>()
     private var loops = [Task<Void, Never>]()
 
     /// `outboxFile` keeps the user's open messages across launches (the app passes its private file; tests none).
@@ -572,6 +578,7 @@ import Foundation
     @discardableResult
     func post(_ text: String, to agent: UUID) -> ChatOutbox.Entry {
         Latency.sent(agent)
+        if let project = agents.agent(agent)?.project { userSpoke(project: project) }
         return outbox.add(text, agent: agent, target: liveSession(for: agent)?.target) { [weak self] in self?.offer($0) }
     }
 
@@ -830,7 +837,8 @@ import Foundation
         let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !body.isEmpty else { return "The message is empty." }
         guard allowRelays(1, project: origin.project.path) else {
-            return "The limit of \(Self.relayLimit) agent messages per half hour is reached. Summarise the state in the chat."
+            return "Paused: the agents passed on \(Self.relayLimit) messages without a word from \(settings.value.owner). Do not try again. "
+                + "Tell \(settings.value.owner) in one or two plain sentences where things stand; their next message lets the team go on."
         }
         let answer = sender.map { useAnswer(from: $0, to: target) } ?? false
         asked(target.id, by: origin.agentID)
@@ -845,14 +853,41 @@ import Foundation
         }
     }
 
-    /// Relays are limited per project so that a talkative team does not slow other projects down.
+    /// Relays are limited per project so that agents passing work back and forth on their own come to a stop.
+    /// The user's own messages start the count over (userSpoke). When the limit is reached, the user is asked once
+    /// in plain words and can let the team go on with one click.
     private func allowRelays(_ count: Int, project: String) -> Bool {
         let now = Date()
         var log = (relays[project] ?? []).filter { now.timeIntervalSince($0) <= Self.relayWindow }
         defer { relays[project] = log }
-        guard log.count + count <= Self.relayLimit else { return false }
+        guard log.count + count <= Self.relayLimit else {
+            pauseRelays(project: project)
+            return false
+        }
         log.append(contentsOf: Array(repeating: now, count: count))
         return true
+    }
+
+    /// The user wrote in this squad (an agent's chat, the squad chat, an approved task): the agents may go on.
+    func userSpoke(project: String) {
+        relays[project] = nil
+        relayPaused.remove(project)
+    }
+
+    /// How many hand-overs are left before the pause (for tests).
+    func relaysLeft(project: String) -> Int {
+        Self.relayLimit - (relays[project] ?? []).filter { Date().timeIntervalSince($0) <= Self.relayWindow }.count
+    }
+
+    private func pauseRelays(project: String) {
+        guard relayPaused.insert(project).inserted else { return }
+        let squad = URL(fileURLWithPath: project).lastPathComponent
+        team.notice(t("Short break: your agents passed \(Self.relayLimit) messages among themselves without hearing from you. Write anything, or click “Let them go on”, and they continue.",
+                      "Kurze Pause: Deine Agenten haben sich \(Self.relayLimit) Nachrichten hin- und hergeschickt, ohne von dir zu hören. Schreib einfach etwas oder klick auf „Weiterarbeiten lassen“, dann geht es weiter."),
+                    project: project)
+        notice = t("Your agents in “\(squad)” took a short break. They passed \(Self.relayLimit) messages among themselves without a word from you; this protects your plan from agents that talk in circles.",
+                   "Deine Agenten in „\(squad)“ machen eine kurze Pause. Sie haben sich \(Self.relayLimit) Nachrichten hin- und hergeschickt, ohne dass du etwas geschrieben hast. Das schützt dein Abo vor Agenten, die sich im Kreis drehen.")
+        noticeFix = .confirm(t("Let them go on", "Weiterarbeiten lassen")) { [weak self] in self?.userSpoke(project: project) }
     }
 
     /// Deliver waiting messages as soon as the recipient's input is free.
@@ -931,6 +966,7 @@ import Foundation
         let logged = via == "iPhone" && team.recent(project: project.path, count: 400).contains(where: { $0.id == id })
         guard !logged || resume else { return }
         if !logged { team.append(TeamLine(id: id, kind: .user, text: body, via: via), project: project.path) }
+        userSpoke(project: project.path)
         relay(body, from: nil, project: project, via: via, line: id)
     }
 
@@ -940,6 +976,7 @@ import Foundation
     func sendTask(_ text: String, to agentID: UUID, project: URL) -> Bool {
         let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !body.isEmpty, let target = agents.agents(in: project).first(where: { $0.id == agentID }) else { return false }
+        userSpoke(project: project.path)
         team.append(TeamLine(id: UUID(), kind: .user, text: target.isCoordinator ? body : "@\(target.name) " + body), project: project.path)
         let voices = agents.agents(in: project).filter { $0.id == target.id }
         let message = RelayedMessage.teamPrefix + RelayedMessage.headerName(settings.value.owner) + ": " + String(body.prefix(Self.teamTextLimit))
@@ -1247,11 +1284,7 @@ import Foundation
             }
         } else {
             guard !targets.isEmpty else { return [] }
-            guard allowRelays(targets.count, project: project.path) else {
-                team.notice(t("Pause: the agents reached the limit of \(Self.relayLimit) relays per half hour.",
-                              "Pause: Die Agenten haben das Limit von \(Self.relayLimit) Weitergaben je halbe Stunde erreicht."), project: project.path)
-                return []
-            }
+            guard allowRelays(targets.count, project: project.path) else { return [] }
         }
         if text.count > Self.teamTextLimit {
             team.notice(t("That message is very long. The agents received its first \(Self.teamTextLimit) characters; put longer material into a file in the squad's folder.",
@@ -1405,7 +1438,10 @@ import Foundation
             guard mayReach(lead, agent, replies: false) else {
                 return ["error": "\(agent.name) has full access or operates the computer. Only \(settings.value.owner) gives such tasks; ask them to write to \(agent.name) directly."]
             }
-            guard allowRelays(1, project: project.path) else { return ["error": "Limit reached: at most \(Self.relayLimit) tasks per half hour."] }
+            guard allowRelays(1, project: project.path) else {
+                return ["error": "Paused: the agents passed on \(Self.relayLimit) messages without a word from \(settings.value.owner). Do not try again; "
+                    + "tell \(settings.value.owner) in one or two plain sentences where things stand. Their next message lets the team go on."]
+            }
             // Marked as the coordinator's message so that the task does not look typed by the user in the chat.
             let from = RelayedMessage.headerName(lead.project == project.path ? lead.name : "\(lead.name), \(URL(fileURLWithPath: lead.project).lastPathComponent)")
             switch hand(RelayedMessage.postPrefix + from + " (coordinator): " + task, to: agent, from: lead.id, personal: false) {

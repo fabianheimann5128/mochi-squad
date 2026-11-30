@@ -33,6 +33,11 @@ struct AgentChat: View {
 
     private var session: AgentSession? { manager.latestSession(for: agent.id) }
 
+    /// A message the user typed (not the app's own cue, not one relayed from another agent).
+    static func ownWords(_ bubble: Bubble) -> Bool {
+        bubble.kind == .user && bubble.relayedFrom == nil && !bubble.plain.hasPrefix(RelayedMessage.appPrefix)
+    }
+
     /// A forwarded message lands in the input field, so the user can add a line before sending it.
     private func takeForward() {
         guard let forward = nav.forwardDraft, forward.agent == agent.id else { return }
@@ -69,6 +74,10 @@ struct AgentChat: View {
             } else {
                 TranscriptList(agentName: agent.name, peers: peers, loadEarlier: { Task { await refresh(more: true) } }, session: session) {
                     if session == nil, transcript.bubbles.isEmpty, !transcript.loading { EmptyChat(agent: agent) { draft = $0 } }
+                    // After the coordinator's greeting and until the user has written once: what can I get done here?
+                    else if agent.isCoordinator, !transcript.loading, !transcript.bubbles.contains(where: Self.ownWords) {
+                        GoalPicker(compact: true) { draft = $0 }.padding(.top, 8)
+                    }
                     // Until the client has written the new message into its history, it is shown here, below the earlier chat.
                     // The start preview shows only what the user wrote here; squad chat, messenger and app cues stay out.
                     if let session, !sent(session), !RelayedMessage.isTeam(session.task), !session.task.hasPrefix(RelayedMessage.appPrefix),
@@ -305,6 +314,12 @@ struct TranscriptList<Extras: View>: View {
     @ViewBuilder let extras: () -> Extras
     @EnvironmentObject private var transcript: TranscriptStore
     @Environment(\.routineAgent) private var routineAgent
+    @Environment(\.openOnBoard) private var openOnBoard
+    @Environment(\.projectFolder) private var projectFolder
+    @Environment(\.sessionFolder) private var sessionFolder
+    /// When each bubble first showed up while this chat was open; only those spring in.
+    @State private var born = [String: Date]()
+    @State private var known: Set<String>?
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -321,12 +336,26 @@ struct TranscriptList<Extras: View>: View {
                         BubbleRow(bubble: bubble, avatar: bubble.relayedFrom.flatMap { peers[$0] }, routineAgent: routineAgent,
                                   steps: transcript.stepsAfter[bubble.id], live: session.flatMap { session in
                                       transcript.stepsAfter[bubble.id]?.id == transcript.turns.last?.id ? session : nil })
+                            .arrive(born: born[bubble.id])
                     }
                     VStack(alignment: .leading, spacing: 12) { extras() }.padding(.top, 14)
                     Color.clear.frame(height: 1).id("end")
                 }.frame(maxWidth: 960, alignment: .leading).padding(.horizontal, 24).padding(.vertical, 18).frame(maxWidth: .infinity)
             }
             .defaultScrollAnchor(.bottom)
+            .onAppear { known = Set(transcript.bubbles.map(\.id)) }
+            .onChange(of: transcript.bubbles.map(\.id)) { _, ids in
+                // A history that loads in one go stays still; a message or two arriving is a moment.
+                let fresh = ids.filter { !(known?.contains($0) ?? false) }
+                if (1...3).contains(fresh.count), known?.isEmpty == false {
+                    let now = Date()
+                    for id in fresh { born[id] = now }
+                    // A file the fresh answer names goes on the whiteboard.
+                    let named = transcript.bubbles.filter { fresh.contains($0.id) && $0.kind != .user }.flatMap(\.mentions)
+                    BoardAutoOpen.consider(named, bases: [projectFolder, sessionFolder].compactMap { $0 }, opener: openOnBoard)
+                }
+                known = Set(ids)
+            }
             .onChange(of: transcript.lineCount) { _, _ in
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(150))
@@ -467,8 +496,9 @@ struct BubbleView: View, Equatable {
                     FilePreviewList(mentions: bubble.mentions, bases: [project] + (sessionFolder.map { [$0] } ?? [])).padding(.top, 2)
                 }
             }
-            .frame(maxWidth: 620, alignment: outgoing ? .trailing : .leading)
-            if !outgoing { Spacer(minLength: 120) }
+            // Answers read like a document, a little wider than a bubble; own messages stay bubbles.
+            .frame(maxWidth: outgoing ? 620 : 720, alignment: outgoing ? .trailing : .leading)
+            if !outgoing { Spacer(minLength: 40) }
         }.frame(maxWidth: .infinity, alignment: outgoing ? .trailing : .leading)
     }
 
@@ -483,8 +513,9 @@ struct BubbleView: View, Equatable {
             }
             RowsView(rows: bubble.rows, font: bubble.kind == .code ? .system(size: 13, design: .monospaced) : .system(size: 15))
         }
-        .padding(.horizontal, 16).padding(.vertical, 10)
-        .background(outgoing ? (bubble.relayedFrom == nil ? Desk.bubble : Desk.relayed) : Desk.incoming,
+        // An agent's words stand on the background like a page, without a bubble; code keeps a quiet card.
+        .padding(.horizontal, bubble.kind == .agent ? 2 : 16).padding(.vertical, bubble.kind == .agent ? 4 : 10)
+        .background(outgoing ? (bubble.relayedFrom == nil ? Desk.bubble : Desk.relayed) : (bubble.kind == .agent ? Color.clear : Desk.incoming),
                     in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }
@@ -547,18 +578,109 @@ struct PromptCard: View {
     var body: some View {
         if let ask = session.prompt {
             let guide = PromptGuide.explain(ask, name: name)
+            if Self.calm(guide) { calmCard(guide, shown: ask) } else { fullCard(guide, ask: ask) }
+        }
+    }
+
+    /// Everyday steps (reading, a script in the protected work area, a look on the web) ask in one quiet line;
+    /// deleting, admin rights and changes outside the squad keep the full card.
+    static func calm(_ guide: PromptGuide) -> Bool {
+        guard let summary = guide.summary, !summary.caution, [.reads, .runs, .online].contains(summary.effect) else { return false }
+        return guide.choices.contains { $0.allow == true } && guide.choices.contains { $0.allow == false }
+    }
+
+    private func calmCard(_ guide: PromptGuide, shown: ClientPrompt) -> some View {
+        let summary = guide.summary!
+        let yes = guide.choices.first { $0.allow == true && $0.primary } ?? guide.choices.first { $0.allow == true }!
+        let no = guide.choices.last { $0.allow == false }!
+        let more = guide.choices.filter { $0.key != yes.key && $0.key != no.key }
+        // Bound to the question on screen now, like the full card: a click never answers a newer question.
+        let serial = session.promptSerial
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 12) {
+                Image(systemName: guide.symbol).font(.system(size: 13, weight: .semibold)).foregroundStyle(Desk.accent)
+                    .frame(width: 30, height: 30).background(Desk.accent.opacity(0.14), in: Circle())
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(summary.headline).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Desk.text)
+                    if let target = summary.target, !target.isEmpty {
+                        Text(target).font(.system(size: 12.5)).foregroundStyle(Desk.dim).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+                    }
+                }
+                Spacer(minLength: 10)
+                quiet(no, shown: shown, serial: serial, primary: false)
+                quiet(yes, shown: shown, serial: serial, primary: true)
+            }
+            if !more.isEmpty || guide.original != nil {
+                HStack(spacing: 14) {
+                    ForEach(more, id: \.key) { choice in
+                        Button { answer(choice, shown: shown, serial: serial) } label: { Text(choice.title) }
+                            .buttonStyle(.press).help(note(choice, shown: shown) ?? "")
+                    }
+                    Spacer(minLength: 0)
+                    if guide.original != nil {
+                        Button { withAnimation(.easeOut(duration: 0.15)) { showOriginal.toggle() } } label: {
+                            Label(showOriginal ? t("Hide details", "Details ausblenden") : t("Details", "Details"), systemImage: showOriginal ? "chevron.up" : "chevron.down")
+                        }.buttonStyle(.press)
+                    }
+                }
+                .font(.system(size: 12)).foregroundStyle(Desk.faint).padding(.leading, 42)
+            }
+            if showOriginal, let original = guide.original {
+                Text(original).font(.system(size: 12, design: .monospaced)).foregroundStyle(Desk.text.opacity(0.8))
+                    .lineSpacing(3).lineLimit(10).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12).padding(.vertical, 10)
+                    .background(Desk.canvas.opacity(0.55), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 12).frame(maxWidth: 560, alignment: .leading)
+        .background(Desk.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Desk.edge) }
+        .onChange(of: shown) { showOriginal = false }
+        .rise(0, distance: 8)
+    }
+
+    private func quiet(_ choice: PromptGuide.Choice, shown: ClientPrompt, serial: Int, primary: Bool) -> some View {
+        Button { answer(choice, shown: shown, serial: serial) } label: {
+            Text(primary ? t("Allow", "Erlauben") : t("No", "Nein")).font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(primary ? Color.white : Desk.text)
+                .padding(.horizontal, 14).frame(height: 30)
+                .background(primary ? Desk.accent : Desk.pillSelected.opacity(0.7), in: Capsule())
+        }
+        .buttonStyle(.press).help(note(choice, shown: shown) ?? choice.title)
+    }
+
+    private func answer(_ choice: PromptGuide.Choice, shown: ClientPrompt, serial: Int) {
+        guard let option = shown.options.first(where: { $0.key == choice.key }) else { return }
+        session.answer(option, to: shown, serial: serial)
+    }
+
+    @ViewBuilder private func fullCard(_ guide: PromptGuide, ask: ClientPrompt) -> some View {
             let tint = guide.tone == .caution ? Desk.warning : Desk.accent
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .top, spacing: 12) {
                     Image(systemName: guide.symbol).font(.system(size: 15, weight: .semibold)).foregroundStyle(tint)
                         .frame(width: 36, height: 36).background(tint.opacity(0.14), in: Circle())
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(guide.title).font(.system(size: 15, weight: .semibold)).foregroundStyle(Desk.text)
-                        Text(guide.text).font(.system(size: 13)).foregroundStyle(Desk.dim).lineSpacing(2)
+                        Text(guide.summary?.headline ?? guide.title).font(.system(size: 15, weight: .semibold)).foregroundStyle(Desk.text)
+                        Text(guide.summary?.meaning ?? guide.text).font(.system(size: 13)).foregroundStyle(Desk.dim).lineSpacing(2)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                if let original = guide.original, guide.showOriginal || showOriginal {
+                if let summary = guide.summary, summary.target != nil || summary.reason != nil {
+                    VStack(alignment: .leading, spacing: 6) {
+                        if let target = summary.target, !target.isEmpty {
+                            Text(target).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Desk.text).lineLimit(2).truncationMode(.middle)
+                                .textSelection(.enabled)
+                        }
+                        if let reason = summary.reason, !reason.isEmpty {
+                            Text(t("\(name)'s reason: “\(reason)”", "Begründung von \(name): „\(reason)“"))
+                                .font(.system(size: 12.5)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.vertical, 10)
+                    .background(Desk.canvas.opacity(0.55), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                if let original = guide.original, (guide.showOriginal && guide.summary == nil) || showOriginal {
                     Text(original).font(.system(size: 12, design: .monospaced)).foregroundStyle(Desk.text.opacity(0.8))
                         .lineSpacing(3).lineLimit(10).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 12).padding(.vertical, 10)
@@ -566,9 +688,9 @@ struct PromptCard: View {
                 }
                 choices(guide, shown: ask, serial: session.promptSerial)
                 HStack(spacing: 14) {
-                    if guide.original != nil, !guide.showOriginal {
+                    if guide.original != nil, !guide.showOriginal || guide.summary != nil {
                         Button { withAnimation(.easeOut(duration: 0.15)) { showOriginal.toggle() } } label: {
-                            Label(showOriginal ? t("Hide original", "Original ausblenden") : t("Show original", "Original anzeigen"),
+                            Label(showOriginal ? t("Hide details", "Details ausblenden") : t("Show details", "Details anzeigen"),
                                   systemImage: showOriginal ? "chevron.up" : "text.alignleft")
                         }.buttonStyle(.press)
                     }
@@ -582,7 +704,7 @@ struct PromptCard: View {
             .background(Desk.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(guide.tone == .caution ? Desk.warning.opacity(0.35) : Desk.edge) }
             .onChange(of: ask) { showOriginal = false }
-        }
+            .rise(0, distance: 10)
     }
 
     /// Two short answers sit side by side, the main one on the right; longer lists stack.
@@ -606,7 +728,7 @@ struct PromptCard: View {
         } label: {
             VStack(alignment: .leading, spacing: 1) {
                 Text(choice.title).font(.system(size: 13.5, weight: .semibold))
-                if let detail = choice.detail { Text(detail).font(.system(size: 11.5)).opacity(0.7).lineLimit(2) }
+                if let detail = note(choice, shown: shown) { Text(detail).font(.system(size: 11.5)).opacity(0.7).lineLimit(2) }
             }
             .multilineTextAlignment(.leading).foregroundStyle(choice.primary ? Color.white : Desk.text)
             .frame(maxWidth: wide ? .infinity : nil, alignment: .leading)
@@ -615,6 +737,12 @@ struct PromptCard: View {
                         in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .contentShape(Rectangle())
         }.buttonStyle(.press)
+    }
+
+    /// The small line under an answer: the program's long wording in plain words where it is known.
+    private func note(_ choice: PromptGuide.Choice, shown: ClientPrompt) -> String? {
+        guard let label = shown.options.first(where: { $0.key == choice.key })?.label else { return choice.detail }
+        return ApprovalSummary.answerNote(label, agent: name) ?? choice.detail
     }
 
     /// An approval is recognised by yes and no answers.
@@ -628,6 +756,70 @@ struct PromptCard: View {
     static func wording(_ label: String) -> (title: String, detail: String?) {
         guard let known = PromptWording.approvalRole(label) else { return (label, nil) }
         return (PromptWording.answer(known.role, t), known.showLabel ? label : nil)
+    }
+}
+
+/// The first sign-in of an agent: only the browser matters. The program's terminal stays out of sight (one click
+/// away for those who want it); a code the browser shows can be pasted here; the sheet closes once it is done.
+private struct SignInSheet: View {
+    @ObservedObject var session: AgentSession
+    let name: String
+    let close: () -> Void
+    @State private var code = ""
+    @State private var showCode = false
+    @State private var showOutput = false
+
+    var body: some View {
+        let link = AgentSession.signInLink(session.screenText())
+        VStack(spacing: 16) {
+            MochiAvatar(key: AppState.shared.agents.agent(session.agentID)?.avatar ?? MochiLook.coordinator.key, size: 72, working: true)
+            VStack(spacing: 6) {
+                Text(t("Sign in in your browser", "Melde dich im Browser an")).font(.system(size: 20, weight: .bold))
+                Text(t("A browser window has opened. Sign in there with your \(session.provider == .claude ? "Claude" : "ChatGPT") subscription and confirm. \(name) starts by itself afterwards.",
+                       "Ein Browserfenster hat sich geöffnet. Melde dich dort mit deinem \(session.provider == .claude ? "Claude" : "ChatGPT")-Abo an und bestätige. \(name) startet danach von selbst."))
+                    .font(.system(size: 13.5)).foregroundStyle(Desk.dim).multilineTextAlignment(.center).lineSpacing(2.5)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text(t("Waiting for your sign-in …", "Warte auf deine Anmeldung …")).font(.system(size: 12.5)).foregroundStyle(Desk.faint)
+            }
+            HStack(spacing: 10) {
+                if let link {
+                    Button(t("Open the browser again", "Browser erneut öffnen")) { NSWorkspace.shared.open(link) }.buttonStyle(.pill)
+                }
+                Button(showCode ? t("Hide code field", "Codefeld ausblenden") : t("The browser shows a code", "Der Browser zeigt einen Code")) {
+                    withAnimation(.easeOut(duration: 0.15)) { showCode.toggle() }
+                }.buttonStyle(.pill)
+            }
+            if showCode {
+                HStack(spacing: 8) {
+                    TextField(t("Paste the code here", "Code hier einfügen"), text: $code).textFieldStyle(.plain).font(.system(size: 13, design: .monospaced))
+                        .padding(.horizontal, 12).frame(height: 36).field(10).onSubmit(sendCode)
+                    Button(t("Send", "Senden"), action: sendCode).buttonStyle(.primaryPill).disabled(code.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+            if showOutput {
+                SessionTerminal(session: session).frame(height: 220).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+            HStack {
+                Button(showOutput ? t("Hide program output", "Programmausgabe ausblenden") : t("Show program output", "Programmausgabe zeigen")) {
+                    withAnimation(.easeOut(duration: 0.15)) { showOutput.toggle() }
+                }
+                .buttonStyle(.press).font(.system(size: 12)).foregroundStyle(Desk.faint)
+                Spacer()
+                Button(t("Close", "Schließen"), action: close).buttonStyle(.pill).keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(24).frame(width: 520).background(Desk.dialog)
+        // Done in the browser: the sheet goes by itself.
+        .onChange(of: session.needsLogin) { _, waiting in if !waiting { close() } }
+    }
+
+    private func sendCode() {
+        session.enterSignInCode(code)
+        code = ""
     }
 }
 
@@ -646,16 +838,7 @@ private struct SessionNotice: View {
         VStack(alignment: .leading, spacing: 0) { notice }
             .onAppear { if session.needsLogin { signIn = true } }
             .onChange(of: session.needsLogin) { _, needed in signIn = needed }
-            .sheet(isPresented: $signIn) {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(t("Sign in for \(name)", "Anmeldung für \(name)")).font(.system(size: 16, weight: .semibold))
-                    Text(t("Sign in with your plan in the browser window that opened. If the program asks something here, answer it here.",
-                           "Melde dich im Browserfenster, das sich geöffnet hat, mit deinem Abo an. Fragt das Programm hier etwas, antworte hier."))
-                        .font(.system(size: 13)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
-                    SessionTerminal(session: session).frame(minWidth: 640, minHeight: 380)
-                    HStack { Spacer(); Button(t("Done", "Fertig")) { signIn = false }.buttonStyle(.primaryPill) }
-                }.padding(20).background(Desk.dialog)
-            }
+            .sheet(isPresented: $signIn) { SignInSheet(session: session, name: name) { signIn = false } }
     }
 
     @ViewBuilder private var notice: some View {
@@ -841,6 +1024,17 @@ private struct EmptyChat: View {
     }
 
     var body: some View {
+        if agent.isCoordinator {
+            VStack(spacing: 0) {
+                MochiAvatar(key: agent.avatar, size: 88, working: true)
+                GoalPicker(compact: false, suggest: suggest).padding(.top, 18)
+            }.frame(maxWidth: 560).frame(maxWidth: .infinity).padding(.top, 60)
+        } else {
+            examplesView
+        }
+    }
+
+    private var examplesView: some View {
         VStack(spacing: 0) {
             MochiAvatar(key: agent.avatar, size: 88)
             Text(agent.name).font(.system(size: 22, weight: .semibold)).padding(.top, 14)
@@ -868,6 +1062,61 @@ private struct EmptyChat: View {
             .overlay { RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Desk.edge) }
             .padding(.top, 26)
         }.frame(maxWidth: 460).frame(maxWidth: .infinity).padding(.top, 80)
+    }
+}
+
+/// "What do you want to get done?": a few everyday goals for someone who has never worked with agents. A click puts
+/// the start of the sentence into the input field; the user finishes it and the coordinator builds the right team.
+struct GoalPicker: View {
+    var compact: Bool
+    let suggest: (String) -> Void
+    @State private var hovered: String?
+
+    static var goals: [(symbol: String, title: String, start: String)] { [
+        ("magnifyingglass", t("Research something", "Etwas recherchieren"),
+         t("Research for me: ", "Recherchiere für mich: ")),
+        ("play.rectangle", t("Make videos or posts", "Videos oder Posts machen"),
+         t("I want to make videos about ", "Ich möchte Videos machen über ")),
+        ("macwindow", t("Build a website", "Eine Webseite bauen"),
+         t("Build me a website for ", "Bau mir eine Webseite für ")),
+        ("doc.text", t("Write a text", "Einen Text schreiben"),
+         t("Write a text for me about ", "Schreib mir einen Text über ")),
+        ("folder", t("Tidy up my files", "Ordnung in Dateien bringen"),
+         t("Help me sort the files in this folder: ", "Hilf mir, die Dateien in diesem Ordner zu ordnen: ")),
+        ("sparkles", t("Something else", "Etwas anderes"),
+         t("I need help with ", "Ich brauche Hilfe bei ")),
+    ] }
+
+    var body: some View {
+        VStack(alignment: compact ? .leading : .center, spacing: 12) {
+            VStack(alignment: compact ? .leading : .center, spacing: 4) {
+                Text(t("What do you want to get done?", "Was willst du erledigen?")).font(.system(size: compact ? 15 : 22, weight: .semibold))
+                Text(t("Pick one or just write below. Your coordinator puts the right team together.",
+                       "Wähl etwas aus oder schreib einfach unten. Dein Koordinator stellt das passende Team zusammen."))
+                    .font(.system(size: compact ? 12.5 : 14)).foregroundStyle(Desk.dim).multilineTextAlignment(compact ? .leading : .center)
+            }
+            LazyVGrid(columns: compact ? [GridItem(.adaptive(minimum: 210), spacing: 8)] : Array(repeating: GridItem(.flexible(), spacing: 8), count: 2), spacing: 8) {
+                ForEach(Array(Self.goals.enumerated()), id: \.element.title) { index, goal in
+                    Button { suggest(goal.start) } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: goal.symbol).font(.system(size: 13, weight: .semibold)).foregroundStyle(Desk.accent)
+                                .frame(width: 28, height: 28).background(Desk.accent.opacity(0.13), in: Circle())
+                            Text(goal.title).font(.system(size: 13, weight: .medium)).foregroundStyle(Desk.text).lineLimit(1)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 10).frame(height: 46)
+                        .background(hovered == goal.title ? Desk.hover : Desk.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(hovered == goal.title ? Desk.accent.opacity(0.4) : Desk.edge) }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.press)
+                    .onHover { inside in hovered = inside ? goal.title : (hovered == goal.title ? nil : hovered) }
+                    .animation(.easeOut(duration: 0.12), value: hovered)
+                    .rise(0.05 + Double(index) * 0.04, distance: 8)
+                }
+            }
+        }
+        .frame(maxWidth: compact ? 620 : 520, alignment: compact ? .leading : .center)
     }
 }
 
