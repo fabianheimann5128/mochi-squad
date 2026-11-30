@@ -37,4 +37,12 @@ final class PhoneSuperUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Datei auswählen"].exists)
         shot("super-03-attach-menu")
     }
+
+    func testAPhotoWaitsInTheComposerAndCanBeSentWithoutText() {
+        let app = launch(["-MochiDraftPhoto", "-MochiEmpty"])
+        XCTAssertTrue(app.buttons["Heizung.jpg entfernen"].waitForExistence(timeout: 60))
+        // With a photo waiting, the send button replaces the microphone.
+        XCTAssertTrue(app.buttons["Senden"].exists)
+        shot("super-04-photo-in-composer")
+    }
 }

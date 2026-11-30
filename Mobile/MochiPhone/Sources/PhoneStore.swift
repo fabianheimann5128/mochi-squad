@@ -796,6 +796,15 @@ import UIKit
         #if DEBUG
         // Screenshots of the first moment: an empty chat with the start ideas (`-MochiEmpty`, debug builds only).
         if ProcessInfo.processInfo.arguments.contains("-MochiEmpty") { lines = []; approvals = [] }
+        // Screenshots of the composer with a photo waiting (`-MochiDraftPhoto`, debug builds only).
+        if ProcessInfo.processInfo.arguments.contains("-MochiDraftPhoto") {
+            let size = CGSize(width: 800, height: 600)
+            let image = UIGraphicsImageRenderer(size: size).image { context in
+                UIColor(red: 0.95, green: 0.55, blue: 0.3, alpha: 1).setFill(); context.fill(CGRect(origin: .zero, size: size))
+                UIColor.white.setFill(); context.fill(CGRect(x: 250, y: 150, width: 300, height: 300))
+            }
+            files.add(photo: image, name: "Heizung.jpg")
+        }
         #endif
         Glance.shared.update(team: team, approvals: approvals)
     }
