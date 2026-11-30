@@ -60,7 +60,7 @@ struct AgentEditor: View {
             VStack(alignment: .leading, spacing: 14) {
                 row(t("Provider", "Anbieter")) {
                     PillPicker(selection: Binding(get: { agent.provider }, set: { agent.provider = $0; agent.model = $0.defaultModel(); agent.effort = ""; agent.account = nil }),
-                               options: Provider.allCases.map { ($0, $0.vendor + " · " + $0.title) })
+                               options: Provider.allCases.map { ($0, $0.brand) })
                 }
                 row(t("Model", "Modell")) {
                     HStack(spacing: 8) {

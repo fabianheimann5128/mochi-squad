@@ -130,7 +130,7 @@ struct AgentWizard: View {
             question(t("Which provider and model should \(shownName) use?", "Welchen Anbieter und welches Modell soll \(shownName) haben?"),
                      t("Both run on your existing subscription. You can change this at any time.", "Beide laufen über dein bestehendes Abo. Du kannst das jederzeit ändern."))
             PillPicker(selection: Binding(get: { agent.provider }, set: { agent.provider = $0; agent.model = ""; agent.effort = ""; agent.account = nil }),
-                       options: Provider.allCases.map { ($0, $0.vendor + " · " + $0.title) })
+                       options: Provider.allCases.map { ($0, $0.brand) })
             HStack(spacing: 8) {
                 PillMenu(title: agent.model.isEmpty ? t("Choose a model", "Modell wählen") : agent.modelLabel,
                          options: agent.models.map { ($0, agent.provider.label(for: $0, account: agent.account)) }, current: agent.model) { model in

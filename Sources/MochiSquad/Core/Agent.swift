@@ -6,6 +6,8 @@ enum Provider: String, Codable, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String { self == .claude ? "Claude Code" : "Codex" }
     var vendor: String { self == .claude ? "Anthropic" : "OpenAI" }
+    /// The name people know: what the agent runs on, in the pickers.
+    var brand: String { self == .claude ? "Claude" : "ChatGPT" }
 
     /// Models to choose from. `account` is an extra ChatGPT subscription whose plan may offer a different list.
     func models(account: String? = nil) -> [String] {
@@ -219,17 +221,17 @@ struct Agent: Codable, Identifiable, Hashable {
         var rank: Int { ["read": 0, "edit": 1, "full": 2][rawValue]! }
         var title: String {
             switch self {
-            case .read: return t("Read only", "Nur lesen")
-            case .edit: return t("Edit in the folder", "Im Ordner ändern")
+            case .read: return t("Look only", "Nur anschauen")
+            case .edit: return t("Work in its folder", "Im Squad-Ordner arbeiten")
             case .full: return t("Full access", "Vollzugriff")
             }
         }
         var note: String {
             switch self {
-            case .read: return t("Reads in the squad's folder and asks you in the chat when it needs more.",
-                                 "Liest im Ordner des Squads und fragt dich im Chat, wenn mehr nötig ist.")
-            case .edit: return t("Works in a protected work area that may only write inside the squad's folder.",
-                                 "Arbeitet in einem geschützten Arbeitsbereich, der nur in den Ordner des Squads schreiben darf.")
+            case .read: return t("Looks at the files in the squad's folder but changes nothing. Asks you in the chat when it needs more.",
+                                 "Schaut sich die Dateien im Squad-Ordner an, ändert aber nichts. Fragt dich im Chat, wenn mehr nötig ist.")
+            case .edit: return t("Creates and changes files in the squad's folder. Everything else on your Mac stays protected.",
+                                 "Legt Dateien im Squad-Ordner an und ändert sie. Alles andere auf deinem Mac bleibt geschützt.")
             case .full: return t("No protected work area and no confirmations: the agent can read, change and delete every file and app on this Mac. Only for agents you trust completely.",
                                  "Ohne geschützten Arbeitsbereich und ohne Rückfragen: Der Agent kann alle Dateien und Programme dieses Macs lesen, ändern und löschen. Nur für Agenten, denen du voll vertraust.")
             }

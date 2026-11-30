@@ -55,6 +55,9 @@ import Testing
                      ChatLine(id: 2, role: "assistant", text: "Gute Nachrichten: Das Skript steht.\n\n## Was fertig ist\n\n- **Skript** mit Hook in den ersten sechs Sekunden\n- Drei Thumbnail-Ideen\n\nAls Nächstes schneidet Vera den Rohschnitt. Soll ich ihr Bescheid geben?", timestamp: "2026-11-30T16:00:20.000Z")]
         save(ScrollView { VStack(alignment: .leading, spacing: 14) { ForEach(Bubble.make(from: lines)) { BubbleView(bubble: $0, avatar: nil) } }.padding(24) }
                 .background(Desk.canvas), "9-chat", CGSize(width: 900, height: 520))
+        var nora = Agent(name: "Nora", job: "Content Creator", project: home.path)
+        nora.access = .edit
+        save(AgentEditor(agent: nora, save: { _ in }, remove: {}).dialogStyle(), "10-agent", CGSize(width: 560, height: 900))
         let memory = MemoryStore(folder: memoryFolder)
         save(MemoryView(previewVault: URL(fileURLWithPath: "/tmp/Claude-Wissen")).environmentObject(memory).background(Desk.dialog),
              "7-memory", CGSize(width: 820, height: 760))
