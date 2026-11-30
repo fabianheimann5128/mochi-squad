@@ -133,6 +133,11 @@ import SwiftUI
         if !busy { phase = .idle }
     }
 
+    #if DEBUG
+    /// For pictures of the dialog in tests.
+    func showForPreview(_ phase: Phase) { self.phase = phase }
+    #endif
+
     /// Whether version a is newer than b ("1.10" > "1.9").
     nonisolated static func newer(_ a: String, than b: String) -> Bool {
         a.compare(b, options: .numeric) == .orderedDescending
