@@ -61,6 +61,9 @@ struct AppSettings: Codable, Equatable {
     var language: Language?
     /// The language the user dictates in: "de" or "en"; nil means: like the interface.
     var dictation: String?
+    /// Dictation may use Apple's speech recognition servers when the Mac cannot recognise the language on its own.
+    /// Off (nil) by default: then dictation runs on the Mac only, or says why it cannot.
+    var serverDictation: Bool?
     /// For power users: the switch between chat and the client's console in the chat header (View menu). Off by default.
     var showConsole: Bool?
     var messengers: Messengers?

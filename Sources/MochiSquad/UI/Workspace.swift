@@ -280,10 +280,21 @@ struct Workspace: View {
         await chats.refresh(folder)
     }
 
-    /// A new coordinator runs with Claude Code where that is installed, otherwise with Codex.
+    /// A new coordinator runs with a program the user is signed in to: Claude Code first, then Codex. If neither is
+    /// signed in yet, with the one that is installed (Claude Code first).
     static func coordinatorProvider() async -> Provider {
         guard let status = await ClientStatus.load() else { return .claude }
-        return !status.claude.installed && status.codex.installed ? .codex : .claude
+        return coordinatorProvider(status)
+    }
+
+    static func coordinatorProvider(_ status: ClientStatus) -> Provider {
+        coordinatorProvider(claude: (status.claude.installed, status.claude.loggedIn), codex: (status.codex.installed, status.codex.loggedIn))
+    }
+
+    static func coordinatorProvider(claude: (installed: Bool, loggedIn: Bool), codex: (installed: Bool, loggedIn: Bool)) -> Provider {
+        if claude.installed && claude.loggedIn { return .claude }
+        if codex.installed && codex.loggedIn { return .codex }
+        return !claude.installed && codex.installed ? .codex : .claude
     }
 
     private func choose(_ folder: URL) {

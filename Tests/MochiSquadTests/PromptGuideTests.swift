@@ -139,7 +139,8 @@ import Testing
 
 @Suite struct TourTests {
     @Test func everyStepSaysSomethingAndTheTourEndsWithTheFirstAgent() {
-        for step in TourStep.allCases { #expect(!step.title.isEmpty && !step.text.isEmpty) }
+        for step in TourStep.allCases { #expect(!step.title().isEmpty && !step.text().isEmpty) }
+        #expect(TourStep.coordinator.title("Nori").contains("Nori") && !TourStep.coordinator.title("Nori").contains("Mochi"))
         #expect(TourStep.allCases.first == .coordinator && TourStep.allCases.last == .start)
         #expect(TourStep.allCases.contains(.processes) && TourStep.allCases.contains(.skills) && TourStep.allCases.contains(.memory))
     }

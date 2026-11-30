@@ -69,6 +69,21 @@ enum DictationSetup {
         analyzerOS && analyzerAvailable && languageSupported ? .analyzer : .legacy
     }
 
+    /// How the older recogniser may run: on the Mac only, with Apple's servers (only if the user allowed that), or not
+    /// at all. Nothing falls back to the servers on its own, on any macOS version.
+    enum Legacy: Equatable { case onDevice, server, unavailable }
+
+    static func legacy(supportsOnDevice: Bool, serverAllowed: Bool) -> Legacy {
+        if supportsOnDevice && !serverAllowed { return .onDevice }
+        return serverAllowed ? .server : .unavailable
+    }
+
+    /// Said when dictation cannot run on the Mac alone and the servers are not allowed.
+    static var onDeviceUnavailable: String {
+        t("This Mac cannot recognise this language by itself right now, so dictation did not start. In Settings you can allow Apple's servers for dictation; the recording and the names of your agents and squads then go to Apple.",
+          "Dieser Mac kann diese Sprache gerade nicht selbst erkennen, darum startet das Diktat nicht. In den Einstellungen kannst du für das Diktat Apples Server erlauben; die Aufnahme und die Namen deiner Agenten und Squads gehen dann an Apple.")
+    }
+
     /// The language the user speaks: chosen in the settings ("de", "en"), or else the interface language.
     static func locale(_ choice: String?, interface: Language) -> Locale {
         switch choice {
@@ -133,14 +148,22 @@ enum DictationSetup {
     /// What the recognition wrote into the field last; if the field differs, the user typed.
     private var written = ""
     private var peak: CGFloat = 0
+    /// How the older recogniser runs in this recording.
+    private var legacyMode = DictationSetup.Legacy.onDevice
     private var lastLevel = Date.distantPast
 
     /// The start the user asked for last. A stop clears it, so a permission answer that arrives late
     /// (after the user left the chat or the app) cannot switch the microphone on.
     private var wanted: UUID?
 
-    func toggle(text: Binding<String>, locale: Locale, vocabulary: [String]) {
-        if listening || starting || wanted != nil { stop() } else { start(text, locale: locale, vocabulary: vocabulary) }
+    /// Whether the user allowed Apple's servers for dictation (Settings).
+    private var serverAllowed = false
+
+    func toggle(text: Binding<String>, locale: Locale, vocabulary: [String], serverAllowed: Bool = false) {
+        if listening || starting || wanted != nil { stop() } else {
+            self.serverAllowed = serverAllowed
+            start(text, locale: locale, vocabulary: vocabulary)
+        }
     }
 
     private func start(_ text: Binding<String>, locale: Locale, vocabulary: [String]) {
@@ -148,19 +171,30 @@ enum DictationSetup {
         let request = UUID()
         wanted = request
         hints = vocabulary
+        // One question after the other: the microphone is asked for only once speech recognition is allowed and the
+        // dictation is still wanted.
         SFSpeechRecognizer.requestAuthorization { status in
-            AVCaptureDevice.requestAccess(for: .audio) { granted in
-                Task { @MainActor in
-                    guard self.wanted == request else { return }
+            Task { @MainActor in
+                guard self.wanted == request else { return }
+                guard status == .authorized else {
                     self.wanted = nil
-                    guard status == .authorized, granted else {
-                        self.issue = t("Allow Mochi Squad to use the microphone and speech recognition in System Settings under “Privacy & Security”.",
-                                       "Erlaube Mochi Squad in den Systemeinstellungen unter „Datenschutz & Sicherheit“ das Mikrofon und die Spracherkennung.")
-                        return
+                    self.issue = t("Allow Mochi Squad to use speech recognition in System Settings under “Privacy & Security” › “Speech Recognition”.",
+                                   "Erlaube Mochi Squad in den Systemeinstellungen unter „Datenschutz & Sicherheit“ › „Spracherkennung“ die Spracherkennung.")
+                    return
+                }
+                AVCaptureDevice.requestAccess(for: .audio) { granted in
+                    Task { @MainActor in
+                        guard self.wanted == request else { return }
+                        self.wanted = nil
+                        guard granted else {
+                            self.issue = t("Allow Mochi Squad to use the microphone in System Settings under “Privacy & Security” › “Microphone”.",
+                                           "Erlaube Mochi Squad in den Systemeinstellungen unter „Datenschutz & Sicherheit“ › „Mikrofon“ das Mikrofon.")
+                            return
+                        }
+                        // Recording starts only in front of the user's eyes.
+                        guard NSApp.isActive, !NSApp.isHidden else { return }
+                        await self.begin(text, locale: locale)
                     }
-                    // Recording starts only in front of the user's eyes.
-                    guard NSApp.isActive, !NSApp.isHidden else { return }
-                    await self.begin(text, locale: locale)
                 }
             }
         }
@@ -175,8 +209,8 @@ enum DictationSetup {
         #if compiler(>=6.2)
         if #available(macOS 26, *), let run = await AnalyzerRun.prepare(locale: locale, hints: hints, note: { [weak self] in self?.note = $0 }) {
             note = nil
-            // Stopped while the model was prepared.
-            guard round == current else { return }
+            // Stopped while the model was prepared: the prepared analyzer is ended too.
+            guard round == current else { run.cancel(); return }
             dictation = DictationText(text.wrappedValue)
             written = text.wrappedValue
             guard startEngine() else { run.cancel(); return }
@@ -188,7 +222,8 @@ enum DictationSetup {
                 if text.wrappedValue != self.written { self.dictation.edited(text.wrappedValue, restart: false) }
                 if final { self.dictation.final(spoken) } else { self.dictation.volatile(spoken) }
                 self.write(into: text)
-            } failed: { [weak self] in
+            } ended: { [weak self] in
+                // An error or the end of the results, however it came: the microphone goes off with it.
                 guard let self, self.round == current else { return }
                 self.stop()
             }
@@ -202,6 +237,9 @@ enum DictationSetup {
             issue = t("Speech recognition is not available right now.", "Die Spracherkennung ist gerade nicht verfügbar.")
             return
         }
+        // Never to Apple's servers unless the user allowed it: on the Mac, or not at all, with the reason.
+        legacyMode = DictationSetup.legacy(supportsOnDevice: recognizer.supportsOnDeviceRecognition, serverAllowed: serverAllowed)
+        guard legacyMode != .unavailable else { issue = DictationSetup.onDeviceUnavailable; return }
         self.recognizer = recognizer
         dictation = DictationText(text.wrappedValue)
         written = text.wrappedValue
@@ -248,9 +286,8 @@ enum DictationSetup {
         request.shouldReportPartialResults = true
         request.addsPunctuation = true
         request.contextualStrings = hints
-        // Not forced onto the device: the older on-device model recognises much worse. macOS decides, within the
-        // user's system settings, whether Apple's servers help (see SECURITY.md, Dictation).
-        request.requiresOnDeviceRecognition = false
+        // On the Mac only unless the user allowed Apple's servers in the settings (see SECURITY.md, Dictation).
+        request.requiresOnDeviceRecognition = legacyMode != .server
         feed.set(request)
         task = recognizer.recognitionTask(with: request) { [weak self] result, error in
             let spoken = result?.bestTranscription.formattedString ?? ""
@@ -349,7 +386,8 @@ enum DictationSetup {
 @MainActor protocol DictationRun: AnyObject {
     /// Takes the microphone's audio; called on the audio thread.
     nonisolated var feed: @Sendable (AVAudioPCMBuffer) -> Void { get }
-    func results(_ update: @escaping (String, Bool) -> Void, failed: @escaping () -> Void)
+    /// `ended` runs once when the results stop, by an error or because the recogniser finished on its own.
+    func results(_ update: @escaping (String, Bool) -> Void, ended: @escaping () -> Void)
     func cancel()
 }
 
@@ -386,7 +424,8 @@ enum DictationSetup {
             } catch { return nil }
         }
         guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else { return nil }
-        let (stream, input) = AsyncStream.makeStream(of: AnalyzerInput.self)
+        // A bounded queue: if the analyzer falls behind, the oldest audio goes rather than memory filling up.
+        let (stream, input) = AsyncStream.makeStream(of: AnalyzerInput.self, bufferingPolicy: .bufferingNewest(256))
         let analyzer = SpeechAnalyzer(modules: [transcriber])
         do {
             // Names of the squad and the app's terms. Whether the transcriber weighs them is up to macOS; it may not.
@@ -404,14 +443,15 @@ enum DictationSetup {
         }
     }
 
-    func results(_ update: @escaping (String, Bool) -> Void, failed: @escaping () -> Void) {
+    func results(_ update: @escaping (String, Bool) -> Void, ended: @escaping () -> Void) {
         let transcriber = self.transcriber
         reading = Task { @MainActor in
             do {
                 for try await result in transcriber.results {
                     update(String(result.text.characters), result.isFinal)
                 }
-            } catch { if !Task.isCancelled { failed() } }
+            } catch {}
+            if !Task.isCancelled { ended() }
         }
     }
 
@@ -484,7 +524,8 @@ struct MicControl: View {
             Button {
                 speech.toggle(text: $draft, locale: DictationSetup.locale(settings.value.dictation, interface: settings.language),
                               vocabulary: DictationSetup.vocabulary(agents: agents.agents, project: project, squads: settings.value.projects,
-                                                                    coordinator: settings.value.coordinatorName))
+                                                                    coordinator: settings.value.coordinatorName),
+                              serverAllowed: settings.value.serverDictation == true)
             } label: {
                 Image(systemName: speech.listening ? "stop.fill" : "mic").font(.system(size: speech.listening ? 11 : 14, weight: .medium))
                     .foregroundStyle(speech.listening ? Color.white : Desk.dim)

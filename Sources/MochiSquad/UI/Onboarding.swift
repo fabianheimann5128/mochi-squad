@@ -174,7 +174,9 @@ struct Onboarding: View {
     @State private var status: ClientStatus?
     @State private var login: Provider?
     @State private var keepInDock = true
-    @State private var toolsMissing = !AppPaths.pythonAvailable
+    /// Checked in the background when the window appears: never while SwiftUI lays out the form (see pythonAvailable).
+    @State private var toolsMissing = false
+    @State private var folderProblem: String?
     @State private var toolsInstalling = false
     /// Suggestion for the first project so nobody has to look for a folder first. It is created only at the end.
     static let starterFolder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Mochi Squad", isDirectory: true)
@@ -207,7 +209,10 @@ struct Onboarding: View {
             coordinator = settings.value.coordinatorName
             folder = settings.projects.first ?? Self.starterFolder
         }
-        .task { status = await ClientStatus.load() }
+        .task {
+            toolsMissing = !(await Task.detached(priority: .userInitiated) { AppPaths.pythonAvailable }.value)
+            status = await ClientStatus.load()
+        }
         .sheet(item: $login) { provider in
             LoginSheet(provider: provider) { Task { status = await ClientStatus.load() } }
         }
@@ -248,11 +253,15 @@ struct Onboarding: View {
                     Text(folder.map { FileManager.default.fileExists(atPath: $0.path) } == false ? t("will be created", "wird angelegt") : t("Change", "Ändern")).foregroundStyle(Desk.faint)
                 }.font(.system(size: 13.5)).padding(.horizontal, 14).frame(height: 40).field(12).contentShape(Rectangle())
             }.buttonStyle(.press)
-            if folderAllowed { note(t("Agents may read in this folder. Only those you allow may write.", "Agenten dürfen in diesem Ordner lesen. Schreiben dürfen nur die, denen du es erlaubst."), Desk.dim) }
+            if let folderProblem { note(folderProblem, Desk.warning) }
+            else if folderAllowed { note(t("Agents may read in this folder. Only those you allow may write.", "Agenten dürfen in diesem Ordner lesen. Schreiben dürfen nur die, denen du es erlaubst."), Desk.dim) }
             else { note(SettingsStore.refusedProject, Desk.warning) }
             HStack(spacing: 10) {
                 Button(t("Back", "Zurück")) { step = 0 }.buttonStyle(.pill)
-                Button(t("Continue", "Weiter")) { step = 2 }.buttonStyle(.primaryPill).keyboardShortcut(.defaultAction).disabled(!folderAllowed)
+                Button(t("Continue", "Weiter")) {
+                    folderProblem = folder.flatMap(Self.folderProblem)
+                    if folderProblem == nil { step = 2 }
+                }.buttonStyle(.primaryPill).keyboardShortcut(.defaultAction).disabled(!folderAllowed)
             }
         }
     }
@@ -266,8 +275,10 @@ struct Onboarding: View {
                 // The first agent gets the default model: offer the update before it starts.
                 ClientRow(provider: provider, entry: status?.entry(provider), models: provider == .claude ? [ClaudeModels.standard] : []) { login = provider }
             }
-            if status.map({ !$0.claude.installed && $0.codex.installed }) == true {
-                note(t("Claude Code is not installed, so your coordinator will run with Codex.", "Claude Code ist nicht installiert, dein Koordinator läuft deshalb mit Codex."), Desk.dim)
+            if let status, status.claude.installed || status.codex.installed {
+                // The program the coordinator will really get (Workspace.coordinatorProvider), said before it starts.
+                let program = Workspace.coordinatorProvider(status).title
+                note(t("Your coordinator \(coordinatorName) will run with \(program).", "Dein Koordinator \(coordinatorName) läuft mit \(program)."), Desk.dim)
             }
             if status.map({ !$0.claude.installed && !$0.codex.installed }) == true {
                 note(t("Install at least one of the programs. Mochi Squad will then detect it by itself.", "Installiere mindestens eines der Programme. Mochi Squad erkennt es danach von selbst."), Desk.warning)
@@ -312,11 +323,38 @@ struct Onboarding: View {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false; panel.canChooseDirectories = true; panel.canCreateDirectories = true
         panel.prompt = t("Choose folder", "Ordner wählen")
-        if panel.runModal() == .OK { folder = panel.url?.standardizedFileURL.resolvingSymlinksInPath() }
+        if panel.runModal() == .OK { folder = panel.url?.standardizedFileURL.resolvingSymlinksInPath(); folderProblem = nil }
+    }
+
+    /// Why the folder cannot become the squad's folder, or nil: a file of that name is in the way, or it cannot be
+    /// created or written.
+    static func folderProblem(_ folder: URL) -> String? {
+        let fm = FileManager.default
+        var directory: ObjCBool = false
+        if fm.fileExists(atPath: folder.path, isDirectory: &directory) {
+            if !directory.boolValue {
+                return t("There is a file named “\(folder.lastPathComponent)” at this place, so the folder cannot be created. Choose another folder.",
+                         "An dieser Stelle liegt eine Datei „\(folder.lastPathComponent)“, darum lässt sich der Ordner nicht anlegen. Wähle einen anderen Ordner.")
+            }
+            return fm.isWritableFile(atPath: folder.path) ? nil
+                : t("Mochi Squad may not write in this folder. Choose another folder.", "Mochi Squad darf in diesen Ordner nicht schreiben. Wähle einen anderen Ordner.")
+        }
+        var parent = folder.deletingLastPathComponent()
+        while !fm.fileExists(atPath: parent.path), parent.path != "/" { parent = parent.deletingLastPathComponent() }
+        return fm.isWritableFile(atPath: parent.path) ? nil
+            : t("The folder cannot be created here. Choose another folder.", "Der Ordner lässt sich hier nicht anlegen. Wähle einen anderen Ordner.")
     }
 
     private func complete() {
-        guard let folder, folderAllowed, (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil else { return }
+        guard let folder, folderAllowed else { step = 1; return }
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        } catch {
+            // Back to the folder, with the reason, instead of a button that seems to do nothing.
+            folderProblem = Self.folderProblem(folder) ?? error.localizedDescription
+            step = 1
+            return
+        }
         settings.value.ownerName = name.trimmingCharacters(in: .whitespaces)
         settings.value.coordinatorName = coordinatorName
         settings.addProject(folder)
@@ -427,6 +465,15 @@ struct SettingsView: View {
                            options: [("", t("Like the interface", "Wie die Oberfläche")), ("de", "Deutsch"), ("en", "English")])
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
+            // Off by default: dictation stays on the Mac. On, Apple's servers may help where the Mac cannot recognise alone.
+            VStack(alignment: .leading, spacing: 4) {
+                Toggle(t("Allow Apple's servers for dictation", "Für das Diktat Apples Server erlauben"),
+                       isOn: Binding(get: { settings.value.serverDictation == true }, set: { settings.value.serverDictation = $0 ? true : nil }))
+                    .toggleStyle(.checkbox)
+                Text(t("Only when this Mac cannot recognise the language itself. Then the recording and the names of your agents and squads go to Apple's speech recognition. Off, dictation stays on the Mac or tells you why it cannot start.",
+                       "Nur wenn dieser Mac die Sprache nicht selbst erkennen kann. Dann gehen die Aufnahme und die Namen deiner Agenten und Squads an Apples Spracherkennung. Aus bleibt das Diktat auf dem Mac oder sagt dir, warum es nicht startet."))
+                    .font(.system(size: 12)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+            }.padding(.leading, 2)
             line(t("Tour", "Tour")) {
                 Button(t("Show the tour again", "Tour noch einmal zeigen")) {
                     apply(); dismiss()

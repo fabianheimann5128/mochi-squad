@@ -5,12 +5,13 @@ import SwiftUI
 enum TourStep: Int, CaseIterable, Hashable {
     case coordinator, newAgent, processes, connectors, skills, memory, usage, idea, bug, settings, start
 
-    var title: String {
+    /// `name` is what the user called the coordinator.
+    func title(_ name: String = "Mochi") -> String {
         switch self {
-        case .coordinator: return t("This is Mochi, your coordinator", "Das ist Mochi, dein Koordinator")
+        case .coordinator: return t("This is \(name), your coordinator", "Das ist \(name), dein Koordinator")
         case .newAgent: return t("New agents", "Neue Agenten")
-        case .processes: return t("Processes", "Prozesse")
-        case .connectors: return t("Connectors", "Konnektoren")
+        case .processes: return t("Running tasks", "Laufende Aufgaben")
+        case .connectors: return t("Connected services", "Verbundene Dienste")
         case .skills: return t("Skills", "Skills")
         case .memory: return "Mochi Memory"
         case .usage: return t("Your plan", "Dein Abo")
@@ -21,17 +22,17 @@ enum TourStep: Int, CaseIterable, Hashable {
         }
     }
 
-    var text: String {
+    func text(_ name: String = "Mochi") -> String {
         switch self {
         case .coordinator:
-            return t("Tell Mochi what you need. Mochi hires agents for you and hands out the work.",
-                     "Sag Mochi einfach, was du brauchst. Mochi stellt Agenten für dich an und verteilt die Arbeit.")
+            return t("Tell \(name) what you need. \(name) hires agents for you and hands out the work.",
+                     "Sag \(name) einfach, was du brauchst. \(name) stellt Agenten für dich an und verteilt die Arbeit.")
         case .newAgent:
-            return t("Here you hire an agent yourself. Or simply ask Mochi to do it.",
-                     "Hier stellst du selbst einen Agenten an. Oder du bittest einfach Mochi darum.")
+            return t("Here you hire an agent yourself. Or simply ask \(name) to do it.",
+                     "Hier stellst du selbst einen Agenten an. Oder du bittest einfach \(name) darum.")
         case .processes:
-            return t("Here you see what your Mochi squad is working on right now.",
-                     "Hier siehst du, woran dein Mochi-Squad gerade arbeitet.")
+            return t("Here you see what your squad is working on right now.",
+                     "Hier siehst du, woran dein Squad gerade arbeitet.")
         case .connectors:
             return t("Services such as your calendar or e-mail that your agents may use.",
                      "Dienste wie Kalender oder E-Mail, die deine Agenten nutzen dürfen.")
@@ -54,8 +55,8 @@ enum TourStep: Int, CaseIterable, Hashable {
             return t("Your iPhone, messengers, more plans and this tour, any time.",
                      "Dein iPhone, Messenger, weitere Abos und diese Tour, jederzeit.")
         case .start:
-            return t("Mochi asks you what you are working on and suggests the right agents.",
-                     "Mochi fragt dich, woran du arbeitest, und schlägt dir passende Agenten vor.")
+            return t("\(name) asks you what you are working on and suggests the right agents.",
+                     "\(name) fragt dich, woran du arbeitest, und schlägt dir passende Agenten vor.")
         }
     }
 
@@ -98,7 +99,10 @@ struct TourOverlay: View {
     let next: () -> Void
     let skip: () -> Void
     @Environment(\.accessibilityReduceMotion) private var still
+    @EnvironmentObject private var settings: SettingsStore
     @State private var glow = false
+    /// The coordinator by the name the user gave it.
+    private var coordinatorName: String { settings.value.coordinatorName }
 
     private let bubbleWidth: CGFloat = 320
     private var centered: Bool { step == .start }
@@ -173,9 +177,9 @@ struct TourOverlay: View {
                 }
             }
             VStack(alignment: centered ? .center : .leading, spacing: 6) {
-                Text(step.title).font(.system(size: centered ? 19 : 15.5, weight: .semibold)).foregroundStyle(Desk.text)
+                Text(step.title(coordinatorName)).font(.system(size: centered ? 19 : 15.5, weight: .semibold)).foregroundStyle(Desk.text)
                     .multilineTextAlignment(centered ? .center : .leading).fixedSize(horizontal: false, vertical: true)
-                Text(step.text).font(.system(size: 13.5)).foregroundStyle(Desk.dim).lineSpacing(2.5)
+                Text(step.text(coordinatorName)).font(.system(size: 13.5)).foregroundStyle(Desk.dim).lineSpacing(2.5)
                     .multilineTextAlignment(centered ? .center : .leading).fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 12) {

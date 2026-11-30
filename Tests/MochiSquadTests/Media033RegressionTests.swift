@@ -48,3 +48,14 @@ import Testing
         #expect(preview.rows == [["Name", "Kategorien"], ["A", "rot,blau,grün,gelb"]])
     }
 }
+
+@Suite struct SafeLinkTests {
+    @Test func onlyWebAndMailLinksOpen() throws {
+        for good in ["https://example.com/a", "http://example.com", "mailto:nora@example.com"] {
+            #expect(SafeLinks.allowed(try #require(URL(string: good))))
+        }
+        for bad in ["file:///etc/passwd", "x-apple.systempreferences:com.apple.preference", "vscode://open", "ssh://host", "javascript:alert(1)", "https:///nohost"] {
+            #expect(!SafeLinks.allowed(try #require(URL(string: bad))))
+        }
+    }
+}

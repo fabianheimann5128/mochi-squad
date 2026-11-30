@@ -406,6 +406,18 @@ struct RowsView: View {
             }
         }
         .font(font).foregroundStyle(Desk.text).lineSpacing(4).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+        // Links in a message come from a model: only web and mail addresses open; files, apps and custom schemes do not
+        // (files have their own cards with their checks).
+        .environment(\.openURL, OpenURLAction { url in SafeLinks.allowed(url) ? .systemAction : .discarded })
+    }
+}
+
+/// Which links in messages may be opened with a click.
+enum SafeLinks {
+    static let schemes: Set = ["https", "http", "mailto"]
+    static func allowed(_ url: URL) -> Bool {
+        guard let scheme = url.scheme?.lowercased(), schemes.contains(scheme) else { return false }
+        return scheme == "mailto" || url.host?.isEmpty == false
     }
 }
 

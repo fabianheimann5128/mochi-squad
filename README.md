@@ -84,7 +84,7 @@ The iPhone app is not in the App Store. You build it with Xcode from `Mobile/Moc
   ```
 
   The shared `Mobile/Signing.xcconfig` includes that file. Instead of the file you can also add `DEVELOPMENT_TEAM=<your team ID>` to an `xcodebuild` command line. Never commit your team ID.
-- **Connection:** a copy you build yourself has no iCloud connection, so the phone reaches the Mac only in the same local network.
+- **Connection:** the connection through iCloud works only with a Mac app signed with Mochi Squad's iCloud entitlement. A copy you build yourself has none, and the downloads so far (up to 0.3.2) were signed without it, so the phone reaches the Mac only in the same local network. The app says which applies: under Settings › Messengers › iPhone it shows whether this copy can use iCloud.
 
 ## First steps
 
@@ -114,10 +114,10 @@ Your use remains subject to the terms of Anthropic ([Consumer Terms](https://www
 Mochi Squad stores everything it keeps on your Mac and runs no server of its own. What leaves your Mac:
 
 - **Your tasks and the files your agents read** go to Anthropic or OpenAI, through Claude Code or Codex, exactly as when you use those programs directly.
-- **Dictation** is recognised on the Mac itself from macOS 26 on (Apple's SpeechAnalyzer; the language model is downloaded once). On older macOS the system's speech recognition decides, within your system settings, whether Apple processes the audio on its servers. The dictation language can be set apart from the interface language in Settings.
+- **Dictation** is recognised on the Mac itself: from macOS 26 on with Apple's SpeechAnalyzer (the language model is downloaded once), otherwise, and for languages the analyzer does not offer, with the system's on-device recognition. Apple's speech recognition servers are used only if you switch on "Allow Apple's servers for dictation" in Settings; then the recording and the names of your agents and squads (as hints for the recogniser) go to Apple. With the switch off, which is the default, dictation that cannot run on the Mac does not start and tells you why. The dictation language can be set apart from the interface language in Settings.
 - **Messengers**, if you connect them: what you write and what your squad answers there travels through Telegram or WhatsApp.
 - **Another plan**, if an agent switches plans: its latest conversation goes word for word to the company of the plan that takes over, which can be the other provider. See [Switching plans and tidying up](#switching-plans-and-tidying-up).
-- **The iPhone app**, if you pair it: in the same Wi-Fi the iPhone talks to your Mac directly; elsewhere, with iCloud switched on, through your own private iCloud. Messages between the two are end-to-end encrypted, and Mochi Squad runs no server for it. The iPhone keeps the recent conversation, the squad overview and your answers' receipts on the device; dictation there is recognised on the iPhone itself.
+- **The iPhone app**, if you pair it: in the same Wi-Fi the iPhone talks to your Mac directly; elsewhere, with iCloud switched on and a Mac app signed with the iCloud entitlement (see [Build the iPhone app](#build-the-iphone-app)), through your own private iCloud. Messages between the two are end-to-end encrypted, and Mochi Squad runs no server for it. The iPhone keeps the recent conversation, the squad overview and your answers' receipts on the device; dictation there is recognised on the iPhone itself.
 
 | What | Where |
 |---|---|

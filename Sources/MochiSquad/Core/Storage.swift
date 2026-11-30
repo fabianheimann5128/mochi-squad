@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Where Mochi Squad keeps its data on the user's Mac.
 enum AppPaths {
@@ -77,7 +78,17 @@ enum AppPaths {
     static func script(_ name: String) -> URL? { Bundle.main.url(forResource: name, withExtension: "py") }
     /// The Python of the Xcode command line tools. Other paths are deliberately not used.
     static let python = URL(fileURLWithPath: "/usr/bin/python3")
-    static var pythonAvailable: Bool {
+    /// Whether the command line tools are installed. Runs a process and waits for it: never call it on the main
+    /// thread or while SwiftUI builds a view (it once crashed the first setup window). Once found, the answer is kept.
+    nonisolated static var pythonAvailable: Bool {
+        if toolsFound.withLock({ $0 }) { return true }
+        let found = checkTools()
+        if found { toolsFound.withLock { $0 = true } }
+        return found
+    }
+    private static let toolsFound = OSAllocatedUnfairLock(initialState: false)
+
+    private static func checkTools() -> Bool {
         let tools = Process()
         tools.executableURL = URL(fileURLWithPath: "/usr/bin/xcode-select")
         tools.arguments = ["-p"]
