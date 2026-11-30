@@ -37,10 +37,13 @@ struct IconRail: View {
             .overlay(alignment: .topTrailing) {
                 if manager.runningCount > 0 {
                     Text("\(manager.runningCount)").font(.system(size: 10, weight: .bold).monospacedDigit()).foregroundStyle(.white)
+                        .contentTransition(.numericText())
                         .padding(.horizontal, 4).frame(minWidth: 16, minHeight: 16).background(Desk.accent, in: Capsule())
                         .offset(x: 3, y: -3).allowsHitTesting(false)
+                        .transition(.scale(scale: 0.4).combined(with: .opacity))
                 }
             }
+            .animation(.spring(response: 0.35, dampingFraction: 0.65), value: manager.runningCount)
             .tourAnchor(.processes)
             // Only while a coordinator waits for the user's word on full access; no request gets lost behind a notice.
             if !manager.accessRequests.isEmpty {
@@ -141,13 +144,16 @@ private struct RailButton<Glyph: View>: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.press).help(label).accessibilityLabel(label).onHover { hovered = $0 }
+        .animation(.easeOut(duration: 0.15), value: hovered)
+        .animation(.spring(response: 0.3, dampingFraction: 0.75), value: active)
     }
 }
 
 private extension View {
     /// Ring around the avatar of the open chat.
     func avatarRing(_ chosen: Bool) -> some View {
-        padding(3).overlay { Circle().strokeBorder(chosen ? Desk.accent : .clear, lineWidth: 2) }
+        padding(3).overlay { Circle().strokeBorder(chosen ? Desk.accent : .clear, lineWidth: 2).scaleEffect(chosen ? 1 : 1.15) }
+            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: chosen)
     }
 }
 
@@ -567,6 +573,9 @@ func typingText(_ names: [String]) -> String {
     }.padding(.horizontal, 10).padding(.vertical, 10)
         .background(chosen ? Desk.selected : (hoverID == true ? Desk.selected.opacity(0.6) : .clear),
                     in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        // Highlights fade instead of switching hard.
+        .animation(.easeOut(duration: 0.12), value: hoverID)
+        .animation(.easeOut(duration: 0.18), value: chosen)
         .contentShape(Rectangle())
 }
 

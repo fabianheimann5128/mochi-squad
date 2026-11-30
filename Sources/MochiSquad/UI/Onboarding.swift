@@ -185,22 +185,31 @@ struct Onboarding: View {
         VStack(spacing: 0) {
             Spacer()
             VStack(spacing: 22) {
-                MochiCanvas(look: .coordinator).frame(width: 96, height: 96)
-                Group {
+                // Mochi breathes and blinks while it walks the user through setup.
+                MochiAvatar(key: MochiLook.coordinator.key, size: 96, working: true)
+                // In a ZStack the old and the new step cross over in one place instead of stacking.
+                ZStack { Group {
                     switch step {
                     case 0: welcome
                     case 1: projectStep
                     case 2: clients
                     default: phoneStep
                     }
-                }.frame(width: 460)
+                }
+                .frame(width: 460)
+                .id(step)
+                .transition(.asymmetric(insertion: .opacity.combined(with: .offset(x: 24)), removal: .opacity.combined(with: .offset(x: -24))))
+                }
             }
+            .animation(.spring(response: 0.42, dampingFraction: 0.86), value: step)
             Spacer()
             HStack(spacing: 6) {
                 ForEach(0..<4, id: \.self) { index in
                     Capsule().fill(index == step ? Desk.text : Desk.edge).frame(width: index == step ? 18 : 6, height: 6)
                 }
-            }.padding(.bottom, 28)
+            }
+            .animation(.spring(response: 0.35, dampingFraction: 0.75), value: step)
+            .padding(.bottom, 28)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity).background(Desk.canvas)
         .onAppear {

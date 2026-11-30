@@ -305,6 +305,9 @@ struct TranscriptList<Extras: View>: View {
     @ViewBuilder let extras: () -> Extras
     @EnvironmentObject private var transcript: TranscriptStore
     @Environment(\.routineAgent) private var routineAgent
+    /// When each bubble first showed up while this chat was open; only those spring in.
+    @State private var born = [String: Date]()
+    @State private var known: Set<String>?
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -321,12 +324,23 @@ struct TranscriptList<Extras: View>: View {
                         BubbleRow(bubble: bubble, avatar: bubble.relayedFrom.flatMap { peers[$0] }, routineAgent: routineAgent,
                                   steps: transcript.stepsAfter[bubble.id], live: session.flatMap { session in
                                       transcript.stepsAfter[bubble.id]?.id == transcript.turns.last?.id ? session : nil })
+                            .arrive(born: born[bubble.id])
                     }
                     VStack(alignment: .leading, spacing: 12) { extras() }.padding(.top, 14)
                     Color.clear.frame(height: 1).id("end")
                 }.frame(maxWidth: 960, alignment: .leading).padding(.horizontal, 24).padding(.vertical, 18).frame(maxWidth: .infinity)
             }
             .defaultScrollAnchor(.bottom)
+            .onAppear { known = Set(transcript.bubbles.map(\.id)) }
+            .onChange(of: transcript.bubbles.map(\.id)) { _, ids in
+                // A history that loads in one go stays still; a message or two arriving is a moment.
+                let fresh = ids.filter { !(known?.contains($0) ?? false) }
+                if (1...3).contains(fresh.count), known?.isEmpty == false {
+                    let now = Date()
+                    for id in fresh { born[id] = now }
+                }
+                known = Set(ids)
+            }
             .onChange(of: transcript.lineCount) { _, _ in
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(150))
@@ -596,6 +610,7 @@ struct PromptCard: View {
             .background(Desk.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(guide.tone == .caution ? Desk.warning.opacity(0.35) : Desk.edge) }
             .onChange(of: ask) { showOriginal = false }
+            .rise(0, distance: 10)
         }
     }
 

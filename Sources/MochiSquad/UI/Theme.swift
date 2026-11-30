@@ -135,6 +135,9 @@ struct SendGlyph: View {
         Image(systemName: "arrow.up").font(.system(size: 14, weight: .semibold))
             .foregroundStyle(enabled ? Desk.onPrimary : Desk.text.opacity(0.3)).frame(width: 32, height: 32)
             .background(enabled ? Desk.primary : Desk.primary.opacity(0.13), in: Circle()).contentShape(Circle())
+            // Lights up with a small pop as soon as there is something to send.
+            .scaleEffect(enabled ? 1 : 0.92)
+            .animation(.spring(response: 0.3, dampingFraction: 0.6), value: enabled)
     }
 }
 
@@ -152,11 +155,13 @@ struct TypingBubble: View {
     let name: String
     @Environment(\.accessibilityReduceMotion) private var still
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 0.35)) { context in
-            let step = still ? 1 : Int(context.date.timeIntervalSinceReferenceDate / 0.35) % 3
+        // The dots hop one after another in a soft wave.
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: still)) { context in
+            let time = context.date.timeIntervalSinceReferenceDate
             HStack(spacing: 5) {
                 ForEach(0..<3, id: \.self) { index in
-                    Circle().fill(Color(white: index == step ? 0.85 : 0.45)).frame(width: 6, height: 6)
+                    let wave = still ? 0 : max(0, sin((time * 2 * .pi / 1.1) - Double(index) * 0.9))
+                    Circle().fill(Color(white: 0.45 + 0.4 * wave)).frame(width: 6, height: 6).offset(y: -3 * wave)
                 }
             }.padding(.horizontal, 16).padding(.vertical, 13)
                 .background(Desk.incoming, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -276,7 +281,30 @@ private struct HoverLift: ViewModifier {
     }
 }
 
+/// A message that just arrived springs in from below; one that was already there (or scrolls back into view) is
+/// simply there. `born` is when the app first saw it; anything older than a moment never animates.
+private struct Arrive: ViewModifier {
+    @State private var shown: Bool
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    init(born: Date?) {
+        _shown = State(initialValue: born.map { Date().timeIntervalSince($0) > 1.2 } ?? true)
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown || still ? 1 : 0)
+            .offset(y: shown || still ? 0 : 14)
+            .scaleEffect(shown || still ? 1 : 0.97, anchor: .bottom)
+            .onAppear {
+                guard !shown else { return }
+                withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) { shown = true }
+            }
+    }
+}
+
 extension View {
+    func arrive(born: Date?) -> some View { modifier(Arrive(born: born)) }
     func rise(_ delay: Double = 0, distance: CGFloat = 12) -> some View { modifier(Rise(delay: delay, distance: distance)) }
     func hoverLift() -> some View { modifier(HoverLift()) }
 }

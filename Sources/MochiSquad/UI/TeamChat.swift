@@ -39,14 +39,15 @@ struct TeamChat: View {
                                 .messageMenu(line.text, routineAgent: line.kind == .user ? routineAgent(for: line.text)?.id : nil,
                                              routineNote: line.kind == .user ? routineNote(for: line.text) : nil)
                                 .padding(.top, head ? 14 : 4)
+                                .arrive(born: line.date)
                         }
                         ForEach(manager.teamPrompts(project: project)) { session in
                             PromptCard(session: session, name: agents.agent(session.agentID)?.name ?? "Agent").padding(.top, 12)
                         }
                         ForEach(pulse.ideas.filter { $0.project == project.path }) { idea in
-                            IdeaCard(idea: idea, coordinator: members.first(where: \.isCoordinator)?.name ?? "Mochi").padding(.top, 12)
+                            IdeaCard(idea: idea, coordinator: members.first(where: \.isCoordinator)?.name ?? "Mochi").padding(.top, 12).rise(0, distance: 10)
                         }
-                        if !typing.isEmpty { TypingBubble(name: typing[0]).padding(.top, 10) }
+                        if !typing.isEmpty { TypingBubble(name: typing[0]).padding(.top, 10).rise(0, distance: 6) }
                         Color.clear.frame(height: 1).id("end")
                     }.frame(maxWidth: 960, alignment: .leading).padding(.horizontal, 24).padding(.vertical, 18).frame(maxWidth: .infinity)
                 }
