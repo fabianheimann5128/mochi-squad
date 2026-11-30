@@ -20,6 +20,22 @@ import Testing
         let youtube = try #require(squads.first { $0.id == "youtube-automation" })
         #expect(youtube.members.count == 5)
         #expect(youtube.members.allSatisfy { $0.access != "full" && !$0.instructions.de.isEmpty && !$0.instructions.en.isEmpty })
+        #expect(youtube.featured == true && youtube.kind == .content)
+        // Every squad brings its own mochis, says what the user gets, and each member has a short sentence.
+        for squad in squads {
+            #expect(squad.members.allSatisfy { $0.avatar != nil && $0.handoff != nil && $0.pitch != nil })
+            #expect(squad.promise != nil && squad.outcomes?.count == 3)
+        }
+    }
+
+    @Test func aBrokenMochiOrColourLeavesTheSquadOut() {
+        let words = SquadListing.Words(en: "x", de: "x")
+        var odd = SquadListing(id: "odd", version: 1, symbol: "star", folder: "Odd", name: words, tagline: words, description: words,
+                               members: [.init(name: "Max", job: words, instructions: words, avatar: "mochi:9.9.9.9:XYZ")])
+        #expect(SquadCatalog.checked(SquadCatalog(version: 1, squads: [odd])).isEmpty)
+        odd = SquadListing(id: "odd", version: 1, symbol: "star", folder: "Odd", name: words, tagline: words, description: words,
+                           members: [.init(name: "Max", job: words, instructions: words, avatar: "mochi:0.1.2.3:ff6b5e")], colors: ["nothex"])
+        #expect(SquadCatalog.checked(SquadCatalog(version: 1, squads: [odd])).isEmpty)
     }
 
     @Test func listingsAskingForFullAccessAreLeftOut() {
@@ -49,6 +65,8 @@ import Testing
         let team = agents.agents(in: done.folder)
         #expect(team.count == squad.members.count)
         #expect(team.allSatisfy { $0.fullAccess != true && $0.computerUse != true && !$0.isCoordinator && !$0.model.isEmpty })
+        // Each agent wears the mochi of its listing.
+        #expect(team.allSatisfy { agent in squad.members.contains { squad.avatar(of: $0) == agent.avatar && $0.name == agent.name } })
         // A second time adds nobody twice.
         guard case .success(let again) = Marketplace.install(squad, into: folder, settings: settings, agents: agents) else {
             Issue.record("second install failed"); return

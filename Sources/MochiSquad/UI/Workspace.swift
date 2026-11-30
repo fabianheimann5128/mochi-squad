@@ -79,22 +79,36 @@ struct Workspace: View {
                 IconRail(project: current, selection: $nav.selection, showProcesses: $showProcesses,
                          newAgent: newAgent, openSettings: { nav.showSettings = true }, openConnectors: { showConnectors = true },
                          openSkills: { showSkills = true }, openMemory: { showMemory = true },
-                         openMarketplace: { showMarketplace = true })
-                if !list {
+                         openMarketplace: {
+                             // Leaves "running tasks" so that its button leads back out of the marketplace.
+                             if !showMarketplace { showProcesses = false }
+                             withAnimation(.easeOut(duration: 0.2)) { showMarketplace.toggle() }
+                         },
+                         marketplaceOpen: showMarketplace)
+                if showMarketplace {
+                    // The marketplace is a page of its own: it takes the room of the chat list, the chat and the panel.
+                    Rectangle().fill(Desk.rule).frame(width: 1)
+                    MarketplaceView(close: { withAnimation(.easeOut(duration: 0.2)) { showMarketplace = false } })
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .transition(.opacity)
+                }
+                if !showMarketplace, !list {
                     // The chat list is folded away: the Mochis move into a strip of their own beside the rail.
                     Rectangle().fill(Desk.rule).frame(width: 1)
                     AgentStrip(project: current, selection: $nav.selection, showProcesses: $showProcesses)
                 }
-                if list {
+                if !showMarketplace, list {
                     Sidebar(project: current, selection: $nav.selection, showProcesses: $showProcesses,
                             chooseProject: choose, addProject: addProject, removeProject: removeProject, newAgent: newAgent,
                             editAgent: { editing = $0 },
                             hide: { withAnimation(.easeInOut(duration: 0.2)) { showRail = false } })
                         .frame(width: Desk.railWidth(width))
                 }
-                Rectangle().fill(Desk.rule).frame(width: 1)
-                content(listShown: list || width < Self.listFrom, wide: width >= Self.panelFrom).frame(maxWidth: .infinity, maxHeight: .infinity)
-                if showPanel, !showProcesses, let agent = selectedAgent, width >= Self.panelFrom {
+                if !showMarketplace {
+                    Rectangle().fill(Desk.rule).frame(width: 1)
+                    content(listShown: list || width < Self.listFrom, wide: width >= Self.panelFrom).frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                if !showMarketplace, showPanel, !showProcesses, let agent = selectedAgent, width >= Self.panelFrom {
                     Rectangle().fill(Desk.rule).frame(width: 1)
                     AgentPanel(agent: agent, tab: $panelTab, openProcesses: { showProcesses = true },
                                openConnectors: { showConnectors = true },
@@ -121,6 +135,8 @@ struct Workspace: View {
                     .frame(width: 400, height: 560).dialogStyle()
             }
         }
+        // Anything else picked on the rail leads out of the marketplace.
+        .onChange(of: showProcesses) { _, now in if now { showMarketplace = false } }
         .task(id: current) { await open(current) }
         .task {
             while !Task.isCancelled {
@@ -177,7 +193,6 @@ struct Workspace: View {
         .sheet(isPresented: $showConnectors) { ConnectorsView(project: current).dialogStyle() }
         .sheet(isPresented: $showSkills) { SkillsView().dialogStyle() }
         .sheet(isPresented: $showMemory) { MemoryView().dialogStyle() }
-        .sheet(isPresented: $showMarketplace) { MarketplaceView().dialogStyle() }
         .alert(AppPaths.appName, isPresented: Binding(get: { manager.notice != nil }, set: { if !$0 { manager.notice = nil } })) {
             // One button: the one that fixes it, or OK when there is nothing to fix.
             if let fix = manager.noticeFix {

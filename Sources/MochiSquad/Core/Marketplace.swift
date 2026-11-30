@@ -14,6 +14,8 @@ struct SquadListing: Codable, Identifiable, Equatable {
     struct Member: Codable, Equatable {
         let name: String
         let job: Words
+        /// One short sentence on what this member does for the user, shown on its card.
+        var pitch: Words? = nil
         let instructions: Words
         /// "claude" or "codex"; Claude when left out.
         var provider: String?
@@ -22,6 +24,37 @@ struct SquadListing: Codable, Identifiable, Equatable {
         /// "read" or "edit". Full access is never part of a listing: that stays the user's own decision.
         var access: String?
         var group: String?
+        /// The member's mochi ("mochi:…" key). Without one, a fixed look derived from squad and name.
+        var avatar: String?
+        /// What this member hands on in the team's flow, in a few words ("3 topics with sources").
+        var handoff: Words?
+    }
+
+    /// What the user ends up with: one result of the squad's work, in a few words.
+    struct Outcome: Codable, Equatable {
+        let symbol: String
+        let title: Words
+        let text: Words
+    }
+
+    enum Category: String, CaseIterable {
+        case content, research, code, office
+        var title: String {
+            switch self {
+            case .content: return t("Content & Social", "Content & Social")
+            case .research: return t("Research", "Recherche")
+            case .code: return t("Building & Code", "Bauen & Code")
+            case .office: return t("Office & Mail", "Büro & E-Mail")
+            }
+        }
+        var symbol: String {
+            switch self {
+            case .content: return "sparkles.tv"
+            case .research: return "magnifyingglass"
+            case .code: return "chevron.left.forwardslash.chevron.right"
+            case .office: return "tray.full"
+            }
+        }
     }
 
     let id: String
@@ -33,6 +66,25 @@ struct SquadListing: Codable, Identifiable, Equatable {
     let tagline: Words
     let description: Words
     let members: [Member]
+    var category: String?
+    /// Two colours ("RRGGBB") for the squad's artwork; a calm blue when left out.
+    var colors: [String]?
+    /// Shown big at the top of the marketplace.
+    var featured: Bool?
+    /// What someone needs for the squad to do its job.
+    var needs: [Words]?
+    /// The squad's result in one sentence ("You name the topic. Your team delivers the finished video.").
+    var promise: Words?
+    var outcomes: [Outcome]?
+
+    var kind: Category? { category.flatMap(Category.init(rawValue:)) }
+    var palette: (String, String) {
+        let c = colors ?? []
+        return (c.first ?? "2A6BFF", c.count > 1 ? c[1] : "7A5CFF")
+    }
+    func avatar(of member: Member) -> String {
+        member.avatar ?? MochiLook(key: id + "/" + member.name).key
+    }
 }
 
 struct SquadCatalog: Codable, Equatable {
@@ -57,8 +109,25 @@ struct SquadCatalog: Codable, Equatable {
                         && (member.access ?? "edit") != "full" && ["read", "edit"].contains(member.access ?? "edit")
                         && ["claude", "codex"].contains(member.provider ?? "claude")
                         && member.instructions.en.count <= 4000 && member.instructions.de.count <= 4000
+                        && (member.avatar.map(validAvatar) ?? true)
                 }
+                && (squad.colors ?? []).allSatisfy(validHex) && (squad.colors?.count ?? 2) <= 2
+                && (squad.outcomes?.count ?? 0) <= 4 && (squad.needs?.count ?? 0) <= 6
         }
+    }
+}
+
+extension SquadCatalog {
+    static func validHex(_ hex: String) -> Bool { hex.count == 6 && UInt32(hex, radix: 16) != nil }
+    /// Only well-formed mochi keys; anything else would quietly become a random look.
+    static func validAvatar(_ key: String) -> Bool { MochiLook(key: key).key == key.uppercasedHex }
+}
+
+private extension String {
+    /// "mochi:0.1.2.3:ff6b5e" with its colour in capitals, as MochiLook writes it.
+    var uppercasedHex: String {
+        guard let cut = lastIndex(of: ":") else { return self }
+        return String(self[...cut]) + self[index(after: cut)...].uppercased()
     }
 }
 
@@ -168,6 +237,7 @@ struct SquadCatalog: Codable, Equatable {
             agent.model = provider.models().contains(wanted) ? wanted : provider.defaultModel()
             agent.access = member.access == "read" ? .read : .edit
             agent.group = member.group
+            agent.avatar = squad.avatar(of: member)
             agents.save(agent)
             added.append(member.name)
         }

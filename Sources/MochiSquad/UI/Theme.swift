@@ -244,3 +244,41 @@ struct Donut<Label: View>: View {
         .animation(.easeOut(duration: 0.4), value: parts.map(\.value))
     }
 }
+
+/// A soft entrance: the view fades in and rises a few points, optionally a little after its neighbours.
+/// Plays once when the view first appears; with "Reduce motion" it simply is there.
+private struct Rise: ViewModifier {
+    let delay: Double
+    let distance: CGFloat
+    @State private var shown = false
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown || still ? 1 : 0)
+            .offset(y: shown || still ? 0 : distance)
+            .onAppear {
+                guard !shown, !still else { return }
+                withAnimation(.spring(response: 0.5, dampingFraction: 0.86).delay(delay)) { shown = true }
+            }
+    }
+}
+
+/// Lifts a card a little while the pointer rests on it.
+private struct HoverLift: ViewModifier {
+    @State private var hovered = false
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    func body(content: Content) -> some View {
+        content
+            .offset(y: hovered && !still ? -2 : 0)
+            .shadow(color: .black.opacity(hovered ? 0.3 : 0), radius: hovered ? 14 : 0, y: hovered ? 8 : 0)
+            .animation(.easeOut(duration: 0.18), value: hovered)
+            .onHover { hovered = $0 }
+    }
+}
+
+extension View {
+    func rise(_ delay: Double = 0, distance: CGFloat = 12) -> some View { modifier(Rise(delay: delay, distance: distance)) }
+    func hoverLift() -> some View { modifier(HoverLift()) }
+}
