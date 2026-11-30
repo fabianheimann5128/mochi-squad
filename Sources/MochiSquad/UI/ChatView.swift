@@ -316,17 +316,11 @@ struct TranscriptList<Extras: View>: View {
                     if let issue = transcript.issue { NoticeLine(text: issue) }
                     if transcript.loading && transcript.bubbles.isEmpty { ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.top, 40) }
                     // The client's "too old for this model" error is shown as an update card instead (OutdatedNotice).
+                    // One view per bubble: a lazy stack then only needs the count, not every row's contents.
                     ForEach(transcript.bubbles.filter { !OutdatedNotice.isClientError($0) }) { bubble in
-                        if let day = bubble.day { NoticeLine(text: day).padding(.top, bubble.gap == 0 ? 0 : 22).padding(.bottom, 4) }
-                        BubbleView(bubble: bubble, avatar: bubble.relayedFrom.flatMap { peers[$0] }).equatable()
-                            .messageMenu(bubble.message.isEmpty ? bubble.plain : bubble.message,
-                                         routineAgent: bubble.kind == .user && bubble.relayedFrom == nil ? routineAgent : nil)
-                            .padding(.top, bubble.gap)
-                        if bubble.kind == .user, bubble.relayedFrom == nil, let read = bubble.read { ReadLine(date: read, queued: bubble.queued) }
-                        if let round = transcript.stepsAfter[bubble.id] {
-                            if let session, round.id == transcript.turns.last?.id { LatestSteps(session: session, turn: round) }
-                            else { StepsSummary(turn: round) }
-                        }
+                        BubbleRow(bubble: bubble, avatar: bubble.relayedFrom.flatMap { peers[$0] }, routineAgent: routineAgent,
+                                  steps: transcript.stepsAfter[bubble.id], live: session.flatMap { session in
+                                      transcript.stepsAfter[bubble.id]?.id == transcript.turns.last?.id ? session : nil })
                     }
                     VStack(alignment: .leading, spacing: 12) { extras() }.padding(.top, 14)
                     Color.clear.frame(height: 1).id("end")
@@ -423,6 +417,30 @@ enum SafeLinks {
     static func allowed(_ url: URL) -> Bool {
         guard let scheme = url.scheme?.lowercased(), schemes.contains(scheme) else { return false }
         return scheme == "mailto" || url.host?.isEmpty == false
+    }
+}
+
+/// A bubble with what belongs to it: the day line above, "Read at" and its steps below.
+private struct BubbleRow: View {
+    let bubble: Bubble
+    let avatar: String?
+    let routineAgent: UUID?
+    let steps: WorkTurn?
+    /// The session still working on this bubble's round: its steps show live.
+    let live: AgentSession?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let day = bubble.day { NoticeLine(text: day).padding(.top, bubble.gap == 0 ? 0 : 22).padding(.bottom, 4) }
+            BubbleView(bubble: bubble, avatar: avatar).equatable()
+                .messageMenu(bubble.message.isEmpty ? bubble.plain : bubble.message,
+                             routineAgent: bubble.kind == .user && bubble.relayedFrom == nil ? routineAgent : nil)
+                .padding(.top, bubble.gap)
+            if bubble.kind == .user, bubble.relayedFrom == nil, let read = bubble.read { ReadLine(date: read, queued: bubble.queued) }
+            if let steps {
+                if let live { LatestSteps(session: live, turn: steps) } else { StepsSummary(turn: steps) }
+            }
+        }
     }
 }
 

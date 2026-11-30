@@ -143,3 +143,35 @@ import Testing
         #expect(hub.store(for: nora) == nil && hub.store(for: theo) === b)
     }
 }
+
+@Suite struct FastTimestampTests {
+    @Test func theHandParserAgreesWithTheFormatter() {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        for stamp in ["2026-11-30T08:00:00.123Z", "2024-02-29T23:59:59.5Z", "1999-12-31T00:00:00.000Z"] {
+            #expect(Timestamp.fast(stamp) == formatter.date(from: stamp))
+        }
+        #expect(Timestamp.fast("2026-11-30T08:00:00Z") == ISO8601DateFormatter().date(from: "2026-11-30T08:00:00Z"))
+        #expect(Timestamp.fast("2026-11-30T09:00:00+01:00") == ISO8601DateFormatter().date(from: "2026-11-30T08:00:00Z"))
+        #expect(Timestamp.fast("2026-13-30T08:00:00Z") == nil && Timestamp.fast("gestern") == nil)
+        #expect(Timestamp.date("2026-11-30T08:00:00Z") != nil)
+    }
+}
+
+/// The history helper that stays running answers reads and refuses paths outside the client folders.
+@Suite(.serialized) struct HelperServerTests {
+    @Test func aRunningHelperAnswersAndRefuses() async throws {
+        AppPaths.scriptFolder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("scripts", isDirectory: true)
+        defer { AppPaths.scriptFolder = nil }
+        let server = HelperServer(script: "history")
+        let empty = try #require(await server.request(["thread", "40"]))
+        let page = try JSONDecoder().decode(ChatPage.self, from: empty)
+        #expect(page.messages.isEmpty)
+        // Outside the client folders: an error answer, and the helper keeps running for the next request.
+        let refused = try #require(await server.request(["read", "/etc/hosts.jsonl", "claude", "0", "40"]))
+        #expect(String(decoding: refused, as: UTF8.self) == "null")
+        #expect(await server.request(["thread", "40"]) != nil)
+        #expect(server.starts == 1)
+    }
+}

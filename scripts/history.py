@@ -737,13 +737,39 @@ def checked(path):
     return path
 
 
+def dispatch(argv):
+    """One command of the app: list, read, thread or activity, as JSON-ready data."""
+    if argv[0] == "activity":
+        return activity(checked(argv[1]), argv[2])
+    if argv[0] == "thread":
+        return thread([p for p in argv[2:] if allowed_journal(p)], int(argv[1]))
+    if argv[0] == "list":
+        return list_chats(os.path.realpath(argv[1]))
+    path = checked(argv[1])
+    return read(path, argv[2], int(argv[3]), int(argv[4]), modern=cached_mode(path, argv[2]))
+
+
+def serve(stdin=None, stdout=None):
+    """Stays running for the app and answers one command per line ({"args": [...]}) with one line: "OK <json>" or
+    "ERR <reason>". Starting Python for every read of an open chat took about a tenth of a second each time."""
+    stdin, stdout = stdin or sys.stdin, stdout or sys.stdout
+    for raw in stdin:
+        try:
+            request = json.loads(raw)
+            args = request.get("args") if isinstance(request, dict) else None
+            if not isinstance(args, list) or not args or not all(isinstance(a, str) for a in args) or args[0] == "serve":
+                raise ValueError("bad request")
+            answer = "OK " + json.dumps(dispatch(args))
+        except BaseException as error:  # noqa: BLE001 – one bad request must not end the helper
+            if isinstance(error, KeyboardInterrupt):
+                raise
+            answer = "ERR " + " ".join(str(error).split())[:200]
+        stdout.write(answer + "\n")
+        stdout.flush()
+
+
 if __name__ == "__main__":
-    if sys.argv[1] == "activity":
-        print(json.dumps(activity(checked(sys.argv[2]), sys.argv[3])))
-    elif sys.argv[1] == "thread":
-        print(json.dumps(thread([p for p in sys.argv[3:] if allowed_journal(p)], int(sys.argv[2]))))
-    elif sys.argv[1] == "list":
-        print(json.dumps(list_chats(os.path.realpath(sys.argv[2]))))
+    if sys.argv[1] == "serve":
+        serve()
     else:
-        path = checked(sys.argv[2])
-        print(json.dumps(read(path, sys.argv[3], int(sys.argv[4]), int(sys.argv[5]), modern=cached_mode(path, sys.argv[3]))))
+        print(json.dumps(dispatch(sys.argv[1:])))

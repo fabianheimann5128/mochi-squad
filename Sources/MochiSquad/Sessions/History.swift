@@ -217,16 +217,25 @@ struct ActivityEvent: Decodable, Identifiable, Equatable {
     private var identity: FileIdentity?
     private var generation = UUID()
     private var limit = 40
+    /// Messages of the first page; "earlier messages" adds 60 each time.
+    private let pageSize: Int
     private var busy = false
     /// Whose history this is (the agent of the chat on screen). A read started for another chat is dropped.
     private(set) var owner: UUID?
     /// Lines and bubbles kept in memory beyond the page: older ones go, "earlier messages" brings them back.
     static let keepLines = 1_000
+    /// From this many lines on, a first page is prepared in the background.
+    static let backgroundFrom = 300
+
+    init(pageSize: Int = 40) {
+        self.pageSize = pageSize
+        limit = pageSize
+    }
 
     func reset(owner: UUID? = nil) {
         generation = UUID(); file = nil; identity = nil; position = 0; lines = []; bubbles = []; lineCount = 0; lastLine = nil
         inTeamRound = false; lastShown = nil; turns = []; stepsAfter = [:]; again = false; againMore = false
-        older = false; usage = Usage(); issue = nil; limit = 40; busy = false; loading = false
+        older = false; usage = Usage(); issue = nil; limit = pageSize; busy = false; loading = false
         self.owner = owner
     }
 
@@ -299,8 +308,14 @@ struct ActivityEvent: Decodable, Identifiable, Equatable {
                 // A page that starts in the middle of a round does not tell whose round it is: its answers wait, also
                 // those appended later, until the next message of the user or "earlier messages" brings the question.
                 let own = Self.personal(lines, inTeamRound: Self.startsUnknown(lines, older: older))
+                // A long page is prepared off the main thread (Markdown, dates, file names), so the window stays responsive.
+                let shown = own.shown
+                let made = shown.count > Self.backgroundFrom
+                    ? await Task.detached(priority: .userInitiated) { Bubble.make(from: shown) }.value
+                    : Bubble.make(from: shown)
+                guard generation == token else { return }
                 inTeamRound = own.inTeamRound; lastShown = own.shown.last
-                bubbles = Bubble.make(from: own.shown)
+                bubbles = made
             } else {
                 let own = Self.personal(page.messages, inTeamRound: inTeamRound)
                 bubbles += Bubble.make(from: own.shown, after: lastShown)

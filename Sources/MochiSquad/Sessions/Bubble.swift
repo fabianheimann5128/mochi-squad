@@ -96,6 +96,8 @@ struct TextRow: Equatable, Identifiable {
 
     /// Inline Markdown; code spans get a monospaced face on a quiet background so file names stand out.
     static func rich(_ markdown: String) -> AttributedString {
+        // Plain text without any Markdown mark needs no parser (most lines of a long chat).
+        if !markdown.contains(where: { "*_`[]<>#~\\!&".contains($0) }) { return AttributedString(markdown) }
         var text = (try? AttributedString(markdown: markdown, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
             ?? AttributedString(markdown)
         for run in text.runs where run.inlinePresentationIntent?.contains(.code) == true {
@@ -225,7 +227,51 @@ enum Timestamp {
     }()
     private static let plain = ISO8601DateFormatter()
     static func date(_ stamp: String) -> Date? {
-        stamp.count <= 8 ? nil : fine.date(from: stamp) ?? plain.date(from: stamp)
+        guard stamp.count > 8 else { return nil }
+        // The clients write "2026-11-30T08:00:00.123Z"; read by hand, that is about a hundred times faster than the
+        // formatters (a long chat has thousands). Anything else goes to the formatters.
+        return fast(stamp) ?? fine.date(from: stamp) ?? plain.date(from: stamp)
+    }
+
+    /// "YYYY-MM-DDTHH:MM:SS", optional fraction, then "Z" or "±HH:MM". nil for anything else.
+    static func fast(_ stamp: String) -> Date? {
+        let bytes = Array(stamp.utf8)
+        guard bytes.count >= 20, bytes[4] == 45, bytes[7] == 45, bytes[10] == 84 || bytes[10] == 32, bytes[13] == 58, bytes[16] == 58 else { return nil }
+        func number(_ from: Int, _ count: Int) -> Int? {
+            var value = 0
+            for index in from..<(from + count) {
+                let byte = bytes[index]
+                guard (48...57).contains(byte) else { return nil }
+                value = value * 10 + Int(byte - 48)
+            }
+            return value
+        }
+        guard let year = number(0, 4), let month = number(5, 2), let day = number(8, 2), let hour = number(11, 2),
+              let minute = number(14, 2), let second = number(17, 2), (1...12).contains(month), (1...31).contains(day),
+              hour < 24, minute < 60, second < 61 else { return nil }
+        var at = 19, fraction = 0.0
+        if at < bytes.count, bytes[at] == 46 {
+            at += 1
+            var scale = 0.1
+            while at < bytes.count, (48...57).contains(bytes[at]) { fraction += Double(bytes[at] - 48) * scale; scale /= 10; at += 1 }
+        }
+        guard at < bytes.count else { return nil }
+        var offset = 0
+        if bytes[at] == 90 {
+            guard at + 1 == bytes.count else { return nil }
+        } else if bytes[at] == 43 || bytes[at] == 45, bytes.count == at + 6, bytes[at + 3] == 58,
+                  let hours = number(at + 1, 2), let minutes = number(at + 4, 2) {
+            offset = (hours * 3600 + minutes * 60) * (bytes[at] == 45 ? -1 : 1)
+        } else { return nil }
+        // Days since 1970-01-01 for the proleptic Gregorian calendar (H. Hinnant's days_from_civil).
+        let y = month <= 2 ? year - 1 : year
+        let era = (y >= 0 ? y : y - 399) / 400
+        let yoe = y - era * 400
+        let doy = (153 * (month + (month > 2 ? -3 : 9)) + 2) / 5 + day - 1
+        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+        let days = era * 146_097 + doe - 719_468
+        let seconds = Double(days * 86_400 + hour * 3600 + minute * 60 + second - offset) + fraction
+        return Date(timeIntervalSince1970: seconds)
     }
     static func string(_ date: Date) -> String { plain.string(from: date) }
 }

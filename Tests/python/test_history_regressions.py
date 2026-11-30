@@ -178,3 +178,25 @@ def mock_reports():
         with mock.patch.object(history, "reports_items", side_effect=lambda *a, **k: calls.append(a) or original(*a, **k)):
             yield calls
     return patched()
+
+
+class ServeTests(unittest.TestCase):
+    def test_the_helper_answers_one_line_per_request_and_survives_bad_ones(self):
+        import io
+        with tempfile.TemporaryDirectory() as folder:
+            outside = Path(folder) / "a.jsonl"
+            outside.write_text("")
+            requests = io.StringIO("\n".join([
+                json.dumps({"args": ["read", str(outside), "claude", "0", "40"]}),
+                "kein json",
+                json.dumps({"args": ["serve"]}),
+                json.dumps({"args": ["thread", "40", str(outside)]}),
+            ]) + "\n")
+            answers = io.StringIO()
+            history.serve(requests, answers)
+            lines = answers.getvalue().splitlines()
+        self.assertEqual(len(lines), 4)
+        self.assertTrue(lines[0].startswith("ERR "))  # not a client history
+        self.assertTrue(lines[1].startswith("ERR ") and lines[2].startswith("ERR "))
+        self.assertTrue(lines[3].startswith("OK "))
+        self.assertEqual(json.loads(lines[3][3:])["messages"], [])

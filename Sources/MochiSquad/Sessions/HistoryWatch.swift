@@ -11,7 +11,7 @@ import os
     /// Counts every start and stop: a read scheduled for an earlier file (another chat) never runs after a switch.
     private(set) var generation = 0
     /// Writes come in bursts (one line per block); one read shortly after the first is enough.
-    nonisolated static let settle: Duration = .milliseconds(60)
+    nonisolated static let settle: Duration = .milliseconds(15)
 
     /// Watches `path` (nil stops watching). `changed` runs on the main actor, at most once per burst.
     func watch(_ path: String?, changed: @escaping @MainActor () -> Void) {

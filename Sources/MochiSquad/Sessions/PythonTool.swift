@@ -20,7 +20,14 @@ enum PythonTool {
         try JSONDecoder().decode(type, from: try await output(script, args))
     }
 
+    /// How many helper processes were started (for the benchmarks: idle polling shows here).
+    nonisolated(unsafe) static var calls = 0
+
     static func output(_ script: String, _ args: [String]) async throws -> Data {
+        // History reads of an open chat go to the helper that stays running: no new Python per read.
+        // The chat list (a database query) stays a single run, so it never holds up a read.
+        if script == "history", args.first != "list", let answer = await HelperServer.history.request(args) { return answer }
+        calls += 1
         guard let tool = AppPaths.script(script) else { throw PythonToolError.missingScript(script) }
         let process = Process()
         process.executableURL = AppPaths.python
@@ -44,4 +51,95 @@ enum PythonTool {
             if process.isRunning { process.terminate() }
         }
     }
+}
+
+
+/// A Python helper that stays running and answers one command per line (history.py serve). Starting Python for
+/// each read of an open chat cost about 100 ms; a request to the running helper takes a few. Requests go one after
+/// the other on its own queue. If the helper cannot start, hangs or answers wrongly it is ended, and the caller
+/// falls back to a single run (nil).
+final class HelperServer: @unchecked Sendable {
+    static let history = HelperServer(script: "history")
+    /// Longest wait for one answer before the helper is ended.
+    static let timeout: TimeInterval = 20
+
+    private let script: String
+    private let queue = DispatchQueue(label: "mochi.helper-server", qos: .userInitiated)
+    private var process: Process?
+    private var input: FileHandle?
+    private var output: FileHandle?
+    private var buffer = Data()
+    private var language: String?
+    private var failures = 0
+    /// How many helpers were started (for the benchmarks).
+    private(set) var starts = 0
+
+    init(script: String) { self.script = script }
+
+    func request(_ args: [String]) async -> Data? {
+        await withCheckedContinuation { continuation in
+            queue.async { continuation.resume(returning: self.answer(args)) }
+        }
+    }
+
+    /// On the queue: one request and its answer line.
+    private func answer(_ args: [String]) -> Data? {
+        // After repeated trouble the single runs take over for good.
+        guard failures < 3 else { return nil }
+        let environment = AppPaths.helperEnvironment()
+        if process?.isRunning != true || language != environment["MOCHI_LANG"] { stop(); guard start(environment) else { failures += 1; return nil } }
+        guard let input, let line = try? JSONSerialization.data(withJSONObject: ["args": args]) else { return nil }
+        let watchdog = DispatchWorkItem { [weak process] in process?.terminate() }
+        DispatchQueue.global().asyncAfter(deadline: .now() + Self.timeout, execute: watchdog)
+        defer { watchdog.cancel() }
+        do { try input.write(contentsOf: line + Data([10])) } catch { stop(); failures += 1; return nil }
+        guard let reply = readLine() else { stop(); failures += 1; return nil }
+        if reply.starts(with: Data("OK ".utf8)) { return reply.dropFirst(3) }
+        // "ERR …": the command failed (as a single run would), the helper itself is fine.
+        return Data("null".utf8)
+    }
+
+    private func start(_ environment: [String: String]) -> Bool {
+        guard let tool = AppPaths.script(script) else { return false }
+        // A helper that ended must not take the app down through a write to its pipe (the app sets this at launch too).
+        signal(SIGPIPE, SIG_IGN)
+        let process = Process()
+        process.executableURL = AppPaths.python
+        process.arguments = ["-B", tool.path, "serve"]
+        process.environment = environment
+        let stdin = Pipe(), stdout = Pipe()
+        process.standardInput = stdin
+        process.standardOutput = stdout
+        process.standardError = FileHandle.nullDevice
+        do { try process.run() } catch { return false }
+        self.process = process
+        input = stdin.fileHandleForWriting
+        output = stdout.fileHandleForReading
+        buffer = Data()
+        language = environment["MOCHI_LANG"]
+        starts += 1
+        return true
+    }
+
+    private func readLine() -> Data? {
+        while true {
+            if let end = buffer.firstIndex(of: 10) {
+                let line = buffer[buffer.startIndex..<end]
+                buffer = Data(buffer[buffer.index(after: end)...])
+                return Data(line)
+            }
+            guard let chunk = output?.availableData, !chunk.isEmpty else { return nil }
+            buffer.append(chunk)
+            // An answer is a page of a history, never this large: something is wrong.
+            if buffer.count > 64 * 1024 * 1024 { return nil }
+        }
+    }
+
+    private func stop() {
+        if process?.isRunning == true { process?.terminate() }
+        try? input?.close()
+        process = nil; input = nil; output = nil; buffer = Data()
+    }
+
+    deinit { stop() }
 }
