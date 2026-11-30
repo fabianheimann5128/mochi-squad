@@ -9,11 +9,12 @@ struct BoardItem: Equatable, Identifiable {
     let file: URL
     var id: String { file.path }
 
-    enum Kind: Equatable { case web, markdown, code, look }
+    enum Kind: Equatable { case board, web, markdown, code, look }
 
     /// Web pages and SVG in a locked-down web view, Markdown as formatted text, code as plain text, and everything
     /// else Quick Look can draw (PDF, images, video, audio, Office and iWork documents, tables).
     var kind: Kind {
+        if BoardDoc.isBoard(file) { return .board }
         let ext = file.pathExtension.lowercased()
         if ["html", "htm", "svg"].contains(ext) { return .web }
         if ["md", "markdown"].contains(ext) { return .markdown }
@@ -28,7 +29,7 @@ struct BoardItem: Equatable, Identifiable {
     /// The newest file among those an answer named that is worth the board and was written in the last minutes.
     static func pick(_ files: [URL], now: Date = Date()) -> BoardItem? {
         let fresh = files.filter { file in
-            guard showTypes.contains(file.pathExtension.lowercased()),
+            guard showTypes.contains(file.pathExtension.lowercased()) || BoardDoc.isBoard(file),
                   let changed = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate else { return false }
             return now.timeIntervalSince(changed) < 15 * 60
         }
@@ -50,6 +51,14 @@ struct WhiteboardView: View {
     @State private var missing = false
 
     var body: some View {
+        if item.kind == .board {
+            BoardScreen(item: item, close: close).id(item.file)
+        } else {
+            file
+        }
+    }
+
+    private var file: some View {
         VStack(spacing: 0) {
             header
             Rectangle().fill(Desk.rule).frame(height: 1)
@@ -112,7 +121,7 @@ struct WhiteboardView: View {
         case .web: WebBoard(file: item.file, allowWeb: allowWeb)
         case .markdown: MarkdownBoard(file: item.file)
         case .code: CodeBoard(file: item.file)
-        case .look: LookBoard(file: item.file)
+        case .look, .board: LookBoard(file: item.file)
         }
     }
 

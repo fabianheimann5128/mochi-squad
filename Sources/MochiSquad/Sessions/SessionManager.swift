@@ -30,6 +30,8 @@ import Foundation
     @Published private(set) var watcherProposals = [WatcherProposal]()
     /// A place of the app the coordinator opened for the user (show_in_app); the window opens it and clears this.
     @Published var requestedPlace: AppPlace?
+    /// A whiteboard the coordinator opened (open_whiteboard); the window shows it beside the chat and clears this.
+    @Published var requestedBoard: URL?
 
     func addProposal(_ proposal: WatcherProposal) {
         watcherProposals.removeAll { $0.project == proposal.project && $0.condition == proposal.condition }
@@ -980,14 +982,14 @@ import Foundation
 
     /// `resume`: a message of the phone that arrived before the Mac quit and was never handed on (see PhoneInbox):
     /// the squad chat may already show it, and it goes to the coordinator all the same.
-    func sendToTeam(_ text: String, project: URL, via: String? = nil, id: UUID = UUID(), resume: Bool = false) {
+    func sendToTeam(_ text: String, project: URL, via: String? = nil, id: UUID = UUID(), resume: Bool = false, cue: String = "") {
         let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !body.isEmpty else { return }
         let logged = via == "iPhone" && team.recent(project: project.path, count: 400).contains(where: { $0.id == id })
         guard !logged || resume else { return }
         if !logged { team.append(TeamLine(id: id, kind: .user, text: body, via: via), project: project.path) }
         userSpoke(project: project.path)
-        relay(body, from: nil, project: project, via: via, line: id)
+        relay(body + cue, from: nil, project: project, via: via, line: id)
     }
 
     /// A task the user approved for one agent (a suggestion of the pulse): it goes to that agent only, word for word.
@@ -1429,6 +1431,22 @@ import Foundation
             }
             requestedPlace = place
             return ["opened": place.rawValue, "note": "It is open on the user's Mac now. Explain what they see there."]
+        case "open_whiteboard":
+            // Only in a squad of the app, inside its folder "Whiteboards".
+            guard let project = settings.projects.first(where: { $0.path == (args["project"] ?? lead.project) }) ?? settings.projects.first(where: { $0.path == lead.project }) else {
+                return ["error": "Unknown project. Use a path from list_projects."]
+            }
+            let title = String((args["title"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(120))
+            do {
+                let file = try BoardDoc.create(in: project, title: title.isEmpty ? "Whiteboard" : title)
+                requestedBoard = file
+                return ["file": file.path,
+                        "note": "The board is open beside the chat on the user's Mac. Draw on it now: write the whole board as JSON into this "
+                            + "file (format: section \"Whiteboard\" in \(BoardCue.guide.path)). Read it again before every change and keep "
+                            + "the ids; the user may move or edit cards. Keep your chat answer short."]
+            } catch {
+                return ["error": "The board could not be created: \(error.localizedDescription)"]
+            }
         case "list_models":
             var programs: [[String: Any]] = [["program": Provider.claude.title, "default": ClaudeModels.standard,
                                               "models": ClaudeModels.all.map { ["id": $0.id, "name": $0.label] }]]

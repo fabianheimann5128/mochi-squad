@@ -63,6 +63,8 @@ enum Attachments {
 
     /// Splits a sent message back into text and attached files (paths relative to the project).
     static func split(_ message: String) -> (text: String, files: [String]) {
+        // The whiteboard line is the app's own: never shown.
+        let message = BoardCue.strip(message)
         guard let cut = [marker, legacyMarker].lazy.compactMap({ message.range(of: $0, options: .backwards) }).first else { return (message, []) }
         let rows = message[cut.upperBound...].split(separator: "\n").map(String.init)
         guard !rows.isEmpty, rows.allSatisfy({ $0.hasPrefix("- ") }) else { return (message, []) }

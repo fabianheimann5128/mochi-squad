@@ -198,7 +198,9 @@ struct BoardPlan: Equatable {
         case .chart: return CGSize(width: 340, height: 230)
         case .metric: return CGSize(width: 210, height: 118)
         case .circle:
-            let side = central ? 190.0 : max(120, min(190, 70 + chars * 2.2))
+            // Room for the longest word on one line.
+            let longest = Double(node.text.split(whereSeparator: { $0 == " " || $0 == "\n" }).map(\.count).max() ?? 1)
+            let side = central ? min(300, max(190, longest * 11 + 70)) : max(120, min(220, max(70 + chars * 2.2, longest * 9 + 60)))
             return CGSize(width: side, height: side)
         case .diamond: return CGSize(width: 170, height: 120)
         case .pill: return CGSize(width: max(130, min(260, 40 + chars * 7.5)), height: 46)

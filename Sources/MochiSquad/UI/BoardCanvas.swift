@@ -759,10 +759,22 @@ struct BoardCard: View {
             .animation(.spring(response: 0.3, dampingFraction: 0.8), value: selected)
     }
 
+    /// Text size at which the longest word still fits on one line (no word is ever broken in the middle).
+    private var textSize: CGFloat {
+        let base: CGFloat = central ? 17 : 14
+        let room: CGFloat = switch node.kind {
+        case .circle: size.width * 0.78 - 36
+        case .diamond: size.width * 0.6 - 20
+        default: size.width - 32
+        }
+        let longest = node.text.split(whereSeparator: { $0 == " " || $0 == "\n" }).map(\.count).max() ?? 1
+        return max(9, min(base, room / (CGFloat(longest) * 0.62)))
+    }
+
     private var label: some View {
         VStack(spacing: 4) {
             Text((node.icon.map { $0 + " " } ?? "") + node.text)
-                .font(.system(size: central ? 17 : 14, weight: central ? .bold : .semibold))
+                .font(.system(size: textSize, weight: central ? .bold : .semibold))
             if let detail = node.detail, !detail.isEmpty {
                 Text(detail).font(.system(size: 12)).opacity(0.7)
             }

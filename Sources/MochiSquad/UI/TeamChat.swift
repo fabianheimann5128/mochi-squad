@@ -9,6 +9,7 @@ struct TeamChat: View {
     @EnvironmentObject private var agents: AgentStore
     @EnvironmentObject private var team: TeamLog
     @EnvironmentObject private var manager: SessionManager
+    @EnvironmentObject private var nav: Navigation
     @ObservedObject private var pulse = Pulse.shared
     @State private var draft = ""
     @FocusState private var focused: Bool
@@ -28,7 +29,7 @@ struct TeamChat: View {
                             .font(.system(size: 12)).foregroundStyle(Desk.success).lineLimit(1)
                     }
                 }
-            } trailing: { EmptyView() }
+            } trailing: { WhiteboardButton(project: project) }
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
@@ -145,7 +146,8 @@ struct TeamChat: View {
     }
 
     private func send() {
-        manager.sendToTeam(draft, project: project)
+        // The squad chat keeps what the user wrote; the agents also get the whiteboard line while a board is open.
+        manager.sendToTeam(draft, project: project, cue: WhiteboardMode.cue(for: draft, project: project, nav: nav))
         draft = ""
     }
 }

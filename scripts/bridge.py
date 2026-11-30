@@ -54,6 +54,10 @@ TOOLS = dict([
          "watchers, services, marketplace, running_tasks, glossary or tour. Use it when the user asks where something is or "
          "how to change it; it changes nothing by itself.",
          ("place", "One of: settings, skills, memory, watchers, services, marketplace, running_tasks, glossary, tour.")),
+    tool("open_whiteboard", "Open a new whiteboard beside the chat on the user's Mac and draw on it while you talk: mind maps, "
+         "flows, rings around a centre, step plans, columns, dashboards with numbers and charts. Use it when the user asks for "
+         "a whiteboard or when a picture would explain better than text. Returns the board's file; write it as described in the "
+         "guide's section Whiteboard.", PROJECT, ("title", "A short title for the board.")),
     tool("propose_setting", "Suggest a change of a setting when the user asks for it or it would clearly help. The user sees what "
          "changes (worded by the app) with Apply and No; nothing changes before Apply. App settings: language (en/de), dictation "
          "(en/de), online_dictation (on/off), stay_awake (on/off), when_plan_used_up (ask/auto/off), program_output (on/off). "

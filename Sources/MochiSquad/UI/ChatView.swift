@@ -54,15 +54,16 @@ struct AgentChat: View {
                 if let session {
                     SessionControls(session: session, console: $console, offerConsole: settings.value.showConsole == true) { manager.close(session); console = false }
                 }
+                WhiteboardButton(project: URL(fileURLWithPath: agent.project))
                 Button {
                     withAnimation(.easeInOut(duration: 0.2)) {
                         if showPanel && panelTab == .computer { showPanel = false } else { panelTab = .computer; showPanel = true }
                     }
                 } label: {
-                    Image(systemName: "display").font(.system(size: 14)).foregroundStyle(showPanel ? Desk.text : Desk.dim)
+                    Image(systemName: "cpu").font(.system(size: 14)).foregroundStyle(showPanel ? Desk.text : Desk.dim)
                         .frame(width: 36, height: 36).background(Desk.glass, in: Circle())
                         .overlay { Circle().strokeBorder(Desk.glassStroke) }.contentShape(Circle())
-                }.buttonStyle(.press).help(t("The agent's computer", "Computer des Agenten"))
+                }.buttonStyle(.press).help(t("Under the hood: the agent's computer, routines and load", "Unter der Haube: Computer, Routinen und Auslastung des Agenten"))
             }
             if console, settings.value.showConsole == true, let session {
                 SessionTerminal(session: session).padding(.horizontal, 12).padding(.bottom, 12)
@@ -1071,6 +1072,7 @@ private struct Composer: View {
     let agent: Agent
     @Binding var draft: String
     @EnvironmentObject private var manager: SessionManager
+    @EnvironmentObject private var nav: Navigation
     @State private var hint: String?
     /// Files that go along with the next message.
     @State private var files = [URL]()
@@ -1127,7 +1129,9 @@ private struct Composer: View {
         do {
             let staged = try Attachments.stage(files, in: URL(fileURLWithPath: agent.project))
             // Typed by the user: it may never pass for a header of the app (squad chat, messenger, app cue).
-            text = RelayedMessage.neutral(Attachments.message(draft.trimmingCharacters(in: .whitespacesAndNewlines), files: staged))
+            // With the whiteboard open, the message names it, so the agent draws along.
+            let typed = WhiteboardMode.prepare(draft.trimmingCharacters(in: .whitespacesAndNewlines), project: URL(fileURLWithPath: agent.project), nav: nav)
+            text = RelayedMessage.neutral(Attachments.message(typed, files: staged))
             // From here on the copies are in the project; the text carries the references in case sending has to wait.
             if !files.isEmpty { files = []; draft = text }
         } catch { hint = error.localizedDescription; return }

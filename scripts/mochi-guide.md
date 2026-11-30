@@ -15,8 +15,8 @@ claim you changed a setting yourself unless a tool did it.
 - **Chat list:** the squad chat, the coordinator and every agent. It folds away with the button at its top; then the
   coordinator's Mochi sits in the middle of the rail.
 - **Chat:** answers stand on the background; files an answer names show as previews; "Open on the whiteboard" puts
-  one beside the chat (drag the border). The display button at the top right opens the agent's panel: Computer,
-  Routines (Routinen), Chat load (Auslastung).
+  one beside the chat (drag the border). At the top right of a chat: the display button opens the whiteboard (see
+  below); the chip button beside it opens the agent's panel: Computer, Routines (Routinen), Chat load (Auslastung).
 
 ## Squad, coordinator, agents
 
@@ -37,6 +37,51 @@ claim you changed a setting yourself unless a tool did it.
   (Allow / No); deleting, admin rights and changes outside the squad get the full card.
 - Web search runs without asking in a chat; opening a web page asks.
 - On the iPhone and on Telegram/WhatsApp, everyday approvals come with Allow/No too.
+
+## Whiteboard
+
+The user can open a whiteboard beside the chat: the display button at the top right of a chat, or by saying so ("let's
+do whiteboard mode", „mach mir ein Whiteboard zu …"); the coordinator can open one with `open_whiteboard`. While it is
+open, every message of the user ends with `[Whiteboard open: <file> · …]`. Then **draw along**: after each message, bring
+the board up to date with what was said, then answer briefly in the chat (the board carries the content). Think about
+which picture explains it best and change it when the talk moves on.
+
+The board is one JSON file (`Whiteboards/<name>.board.json` in the squad's folder). Read it before every change (the
+user may have moved, edited, added or deleted cards), keep the ids of cards that stay, and write the whole file again.
+Positions are optional and best left out: the app arranges and animates everything. Keep `x`/`y` of cards the user
+placed (they have them); remove them only if the user asks for a fresh arrangement.
+
+```json
+{
+  "title": "Marketing strategy Café Nordlicht",
+  "layout": "mindmap",
+  "center": "c",
+  "nodes": [
+    {"id": "c", "text": "Marketing strategy", "detail": "Café Nordlicht", "shape": "circle"},
+    {"id": "goal", "text": "Target group", "icon": "🎯"},
+    {"id": "g1", "text": "Students nearby", "parent": "goal", "shape": "sticky"},
+    {"id": "m1", "text": "New guests per week", "value": "38", "trend": "+12 %", "color": "green"},
+    {"id": "ch", "text": "Visitors", "chart": {"type": "bar", "labels": ["Mon", "Tue"], "values": [120, 160], "unit": "guests"}}
+  ],
+  "edges": [{"from": "goal", "to": "m1", "label": "measured by", "dashed": false}],
+  "groups": [{"id": "now", "title": "This month", "color": "blue"}]
+}
+```
+
+- **layout** — `mindmap` (a centre with branches: `parent` says where a card hangs; ideas, topics, strategies),
+  `rings` (a centre and rings around it: `ring` 1, 2, 3 …; stakeholders, priorities, near → far), `flow` (left to
+  right along `edges`; processes, decisions with a `diamond`), `steps` (numbered in the order of `nodes`; plans,
+  roadmaps), `columns` (one column per group, cards by `group`; kanban, pros/cons, options side by side), `dashboard`
+  (rows of cards: a `title`, `metric` cards and charts; numbers at a glance), `free` (only `x`/`y`).
+- **shape** — `box` (default), `sticky` (a note), `circle`, `diamond` (a decision), `pill` (a short label), `metric`
+  (`value`, optional `trend` like "+12 %" or "-3 %"), `chart` (`chart.type`: `bar`, `line`, `area` or `pie`, with
+  `labels` and `values` of equal length, optional `unit`), `title` (a heading).
+- **color** — `yellow`, `orange`, `red`, `pink`, `purple`, `blue`, `teal`, `green`, `gray` or `#RRGGBB`. In a mind map
+  each branch gets a colour by itself. **icon** — one emoji. **detail** — a second, smaller line.
+- **groups** — cards with the same `group` get a frame with the group's title (in `columns` they are the columns).
+- Short texts (a few words per card), at most a few dozen cards; split a big topic into a second board rather than one
+  crowded one. Numbers only as the user or a source gave them; never invent figures for a chart.
+- Agents of the squad may draw too: whoever is addressed answers on the board that the message names.
 
 ## Routines and watchers
 
@@ -74,6 +119,7 @@ claim you changed a setting yourself unless a tool did it.
   language, dictation language, online dictation, keeping the Mac awake, what happens when a plan is used up, program
   output; per agent: provider, model, reasoning depth, rights (look only / work in its folder), job, tasks,
   character. Full access and operating the computer stay the user's own decision in the agent's settings.
+- Open a whiteboard beside the chat and draw on it (`open_whiteboard`).
 - Propose a watcher (`propose_watcher`), create agents (`create_agent`), hand out tasks.
 
 ## When something does not work — what to suggest

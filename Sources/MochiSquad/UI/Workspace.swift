@@ -170,6 +170,11 @@ struct Workspace: View {
         .onChange(of: showProcesses) { _, now in if now { showMarketplace = false } }
         .task(id: current) { await open(current) }
         // The coordinator opened a place of the app while explaining it.
+        .onChange(of: manager.requestedBoard) { _, file in
+            guard let file else { return }
+            manager.requestedBoard = nil
+            WhiteboardMode.show(file, nav: nav)
+        }
         .onChange(of: manager.requestedPlace) { _, place in
             guard let place else { return }
             manager.requestedPlace = nil

@@ -26,6 +26,8 @@ class GuideTests(unittest.TestCase):
             self.assertIn(str(guide), launcher.build_prompt(spec))
             allow = launcher.build_claude_settings(spec, home="/Users/test")["permissions"]["allow"]
             self.assertIn(f"Read(/{guide})", allow)
+            # The whiteboard line in a message is explained in the briefing.
+            self.assertIn("[Whiteboard open:", launcher.build_prompt(spec))
             # A guide that cannot be read is left out, the agent still starts.
             self.assertNotIn("guide", launcher.attach_guide(make_spec(project), shared=shared, source="/nonexistent/guide.md"))
 
