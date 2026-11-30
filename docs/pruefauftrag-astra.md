@@ -20,7 +20,7 @@
 2. **Linke Leiste:**
    - Knöpfe: +, Marketplace, Laufende Aufgaben, Werkzeuge (Dienste, Skills, Memory, Beobachter), Hilfe (Neues, Begriffe kurz erklärt, Tour, Idee, Fehler), Abo-Anzeige, Einstellungen.
    - Ist die Chatliste zugeklappt, sitzt der Koordinator-Mochi mittig in der Leiste. Ein Klick öffnet seinen Chat und klappt die Liste wieder auf. Er darf beim Darüberfahren nicht flackern.
-3. **Einstieg:** Der Chat mit dem Koordinator beginnt mit „Was willst du erledigen?“ und sechs Zielen.
+3. **Einstieg:** Der leere Chat mit dem Koordinator zeigt nur den Mochi, seinen Namen und einen Satz. Die sechs Vorschlagskacheln sind weg.
 4. **Begriffe:**
    - Anbieter „Claude / ChatGPT“.
    - Rechte „Nur anschauen / Im Squad-Ordner arbeiten (empfohlen) / Vollzugriff“.
@@ -55,6 +55,26 @@
     - Er öffnet Stellen der App (`show_in_app`).
     - Er klickt nie im Mochi-Fenster selbst.
 
+### Neu seit dem 30.11. abends (Schwerpunkt)
+
+17. **Whiteboard-Modus:**
+    - Öffnen per Bildschirm-Knopf oben rechts im Agenten- und im Squad-Chat, per Satz („Lass uns Whiteboard-Modus“, „Mach mir ein Whiteboard zu …“, „let's do whiteboard mode“) und durch den Koordinator (`open_whiteboard`).
+    - Beim Öffnen klappt die Chatliste weg, der Koordinator-Mochi gleitet in die linke Leiste, Chat und Tafel teilen sich das Fenster halb und halb. Die Grenze lässt sich ziehen, die Tafel passt sich an (auch an schmale Fenster).
+    - Der Agent zeichnet live in `Whiteboards/*.board.json`. Neue Karten gleiten herein, oben links steht kurz „… zeichnet“. Anordnungen: Mindmap, Ringe, Ablauf, Schritte, Spalten, Dashboard, Frei. Formen: Kasten, Zettel, Kreis, Entscheidung, Etikett, Kennzahl, Diagramm (Balken, Linie, Fläche, Kreis), Überschrift. Dazu Verbindungen mit Beschriftung und Gruppen.
+    - Bedienung: Karten ziehen (die Position wird gespeichert), Doppelklick bearbeitet, Doppelklick ins Leere legt einen Zettel an, ⇧-Klick verbindet, ⌫ löscht, Rechtsklick ändert Farbe oder Form, die Leiste unten wechselt die Anordnung, zoomt, zeigt alles und sichert die Tafel als PNG. Zwei Finger verschieben, Pinch oder ⌘+Scrollen zoomt.
+    - Der Tafel-Kopf zeigt den Titel, eine Liste der anderen Tafeln des Squads und „Neue Tafel“.
+    - Die Zeile „[Whiteboard open: …]“ geht mit jeder Nachricht an den Agenten, darf aber nirgends sichtbar sein: nicht im Chat, nicht in der Chatliste, nicht auf dem iPhone, nicht im Squad-Chat.
+    - Kaputte oder fremde JSON-Dateien dürfen nichts zum Absturz bringen. Dann erscheint „Die Datei ist gerade keine Tafel“.
+18. **Gesprächsmodus:** Mit offenem Whiteboard das Mikrofon einmal drücken und sprechen. Nach jeder Pause (etwa 1,5 s Stille) geht der Satz von selbst raus, das Mikrofon bleibt an. Neben dem Mikrofon steht „Gespräch: sendet nach jeder Pause“. Ohne Whiteboard bleibt das Diktat wie bisher.
+19. **Update-Hinweis:** Über der Abo-Anzeige ein runder Knopf mit „1“, solange eine neue Version wartet. Klick öffnet „Ein neues Update ist da“ mit Version und Neuerungen, „Nein“ und „Ja, aktualisieren“. Danach folgen Ladebalken, „Wird installiert“ und der Neustart. „Nein“ lässt den Knopf stehen.
+    - In der Testkopie: mit `-MochiDemoUpdate` starten. Dann läuft ein Probe-Update ab, das nichts lädt und nichts installiert.
+    - Echte Updates prüft die Testkopie nie (andere Bundle-ID). Der echte Ablauf braucht ein veröffentlichtes Release.
+20. **Mochi-Figuren:**
+    - Neu sind 3 Formen, 8 Kopfteile, 6 Augenarten, 8 Extras und 9 Farben.
+    - Agent bearbeiten › Pinsel öffnet das Studio mit Reitern und Live-Vorschau sowie „Überrasch mich“.
+    - Gespeicherte, alte Mochis müssen genau gleich aussehen.
+21. **Kopfzeile:** Der Knopf für Computer, Routinen und Auslastung hat jetzt das Chip-Symbol. Links daneben sitzt der Whiteboard-Knopf.
+
 ### iPhone und Messenger
 
 14. **iPhone:**
@@ -87,6 +107,8 @@
 - **Vorschläge:**
   - Nichts ändert sich ohne Klick.
   - Rechte und Anbieter lassen sich nicht vom Sperrbildschirm aus ändern.
+- **Whiteboard-Dateien:** nur Daten (höchstens 1 MB, 400 Karten), nichts wird ausgeführt oder aus dem Netz geladen. `open_whiteboard` legt nur in Squads der App an. Der Gesprächsmodus sendet nur bei offenem Whiteboard und eingeschaltetem Mikrofon und endet, sobald die App in den Hintergrund geht.
+- **Updates:** Sparkle prüft weiter die EdDSA-Signatur. Ohne „Ja“ wird nichts geladen.
 - **Logos:** nur reine SVG-Pfade (keine Skripte oder Verweise), nur CC0.
 - **Websuche:** ohne Rückfrage nur im Chat. Routinen ohne Internet bleiben gesperrt.
 

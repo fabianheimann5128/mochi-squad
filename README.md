@@ -29,7 +29,7 @@
 - **Your Mac works while you are away.** From the iPhone app, Telegram or WhatsApp you write, talk or send a photo: "Send me the newest PDF from Downloads", "What does this error on my heating mean?" Voice messages are turned into text on your Mac. The phone shows where the task stands (arrived, working, needs you), approvals come with Allow and No, and a file the answer names comes to your phone with one tap. Agents that operate the screen leave a screenshot as proof.
 - **Watchers.** Say "Tell me when the price of … falls below 200 €": your coordinator proposes a watcher in one sentence, you press Start. It checks at its interval (15 minutes at the shortest), reports only when it happens, once, then rests; at night it stays quiet. All watchers are under Tools › Watchers with their last check, to pause or remove.
 - **Mochi sees what you see.** In the iPhone app, the "+" takes a photo, picks pictures, scans a document into a PDF or picks a file. It travels encrypted to your Mac, lands in the squad's folder and your coordinator works with it.
-- **Whiteboard.** When an agent makes a page, a document, a picture or a table, it opens beside the chat; drag the border to share the room.
+- **Whiteboard.** Say "let's do whiteboard mode" or press the display button: while you talk, the agent draws along beside the chat, as a mind map, rings, a flow, steps, columns or a dashboard with charts. With the board open, the microphone turns into a conversation: each sentence goes out after a pause. Pages, documents, pictures and tables an agent makes open beside the chat too.
 - **Computer view.** Watch live what an agent is working on and which files it touched last.
 - **Operate the computer.** If you allow it, an agent takes over screen, mouse and keyboard: Codex through its computer control, Claude through its desktop control and the Chrome extension.
 - **Mochi Memory.** Agents remember lasting facts about you and your squads and know them from their next start. The notes are plain Markdown in `~/Mochi Memory`; "Connect to Obsidian" moves them into your vault. You correct or delete anything in the app or in Obsidian, and you decide whether restricted agents may read your other notes there (read only).
@@ -62,7 +62,7 @@
 | Mac app from source | Build from source on `main` | 0.3.2, the same as the download, but a copy you build yourself does not update itself. |
 | iPhone app 0.3.2 | Build from source on `main` with Xcode | The iPhone app and its widget. It is not in the App Store; see [Build the iPhone app](#build-the-iphone-app). |
 
-**[Download Mochi Squad](https://github.com/fabianheimann5128/mochi-squad/releases/latest)** (free, macOS 14 or newer, Apple silicon and Intel). Open the disk image, drag Mochi Squad to Applications and start it. The app updates itself; "Check for Updates…" is in the app menu.
+**[Download Mochi Squad](https://github.com/fabianheimann5128/mochi-squad/releases/latest)** (free, macOS 14 or newer, Apple silicon and Intel). Open the disk image, drag Mochi Squad to Applications and start it. The app updates itself: a small button with a "1" in the left rail says when a new version is there, and one "Yes" installs it. "Check for Updates…" is in the app menu too.
 
 On first launch the app checks for Apple's command line tools (its helpers run on their Python) and installs them with one click if they are missing.
 
