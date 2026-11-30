@@ -425,6 +425,8 @@ enum Keychain {
     /// The Mochi app on the user's iPhone.
     let phone: PhoneLink
     private var lastSnapshot: TeamSnapshot?
+    /// File names of answers already checked for the phone, by line: a history sent again does not ask the disk again.
+    private var phoneFiles = [UUID: [String]]()
     private var snapshotTimer: Timer?
     /// The questions the phone was told about last, and when each was first seen.
     private var lastApprovals = [String]()
@@ -500,7 +502,13 @@ enum Keychain {
         case .agent:
             guard manager.isCoordinator(line.agent) else { return nil }
             // Files the answer shows in the app reach the phone as names only ("File on the Mac: reel.mp4").
-            let files = settings.messengerProject.map { FileMentions.files(in: line.text, bases: [$0]).map(\.lastPathComponent) }
+            let files = settings.messengerProject.map { project -> [String] in
+                if let known = phoneFiles[line.id] { return known }
+                let names = FileMentions.files(in: line.text, bases: [project]).map(\.lastPathComponent)
+                if phoneFiles.count > 500 { phoneFiles.removeAll() }
+                phoneFiles[line.id] = names
+                return names
+            }
             return PhoneLine(id: line.id, kind: .coordinator, from: line.from, text: line.text, time: line.date, files: files)
         case .notice: return PhoneLine(id: line.id, kind: .notice, from: "", text: line.text, time: line.date, word: line.word)
         }

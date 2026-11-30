@@ -13,84 +13,218 @@ extension EnvironmentValues {
     }
 }
 
+/// Which file a preview was made for: device and inode of the resolved path. A file renamed and replaced by another
+/// one under the same name has a different identity, so a card drawn earlier never acts on the new content.
+struct FileIdentity: Equatable, Sendable {
+    let device: Int64, inode: UInt64
+
+    init?(_ file: URL) {
+        var info = stat()
+        guard lstat(file.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else { return nil }
+        device = Int64(info.st_dev)
+        inode = UInt64(info.st_ino)
+    }
+}
+
+/// Limits for the automatic previews, so a long history with large or remote media stays light: big files, huge
+/// pictures, files on network volumes and cloud files that are not downloaded get a preview only on request.
+enum PreviewBudget {
+    static let maxImageBytes = 150 * 1024 * 1024
+    static let maxPixels = 120_000_000
+    static let maxThumbnailCost = 96 * 1024 * 1024
+
+    /// Why a file gets no automatic preview, or nil when it may get one.
+    static func automatic(_ file: URL) -> Bool {
+        let keys: Set<URLResourceKey> = [.fileSizeKey, .volumeIsLocalKey, .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]
+        guard let values = try? file.resourceValues(forKeys: keys) else { return false }
+        if values.volumeIsLocal == false { return false }
+        if values.isUbiquitousItem == true, values.ubiquitousItemDownloadingStatus != .current { return false }
+        let kind = FileMentions.kind(of: file)
+        if kind == .image || kind == .pdf, let size = values.fileSize, size > maxImageBytes { return false }
+        if kind == .image, let pixels = pixels(file), pixels > maxPixels { return false }
+        return true
+    }
+
+    /// Width × height of a picture from its header, without decoding it.
+    static func pixels(_ file: URL) -> Int? {
+        guard let source = CGImageSourceCreateWithURL(file as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int, let height = properties[kCGImagePropertyPixelHeight] as? Int
+        else { return nil }
+        return width.multipliedReportingOverflow(by: height).overflow ? .max : width * height
+    }
+}
+
+/// At most a few previews are rendered at the same time (Quick Look thumbnails, video posters, tables).
+actor PreviewGate {
+    static let shared = PreviewGate(width: 3)
+    private let width: Int
+    private var running = 0
+    private var waiting = [CheckedContinuation<Void, Never>]()
+    init(width: Int) { self.width = width }
+
+    func run<T: Sendable>(_ work: @Sendable () async -> T) async -> T {
+        if running >= width { await withCheckedContinuation { waiting.append($0) } } else { running += 1 }
+        defer { if waiting.isEmpty { running -= 1 } else { waiting.removeFirst().resume() } }
+        return await work()
+    }
+}
+
 /// Remembers resolved files and thumbnails, so scrolling a long history neither checks the disk nor renders a
 /// thumbnail twice. A file that is not there yet (an agent names the render it is still writing) is looked up again
-/// after a few seconds.
+/// after a few seconds. Every hit is checked against the file's identity: a renamed or replaced file drops the hit.
 final class PreviewCache: @unchecked Sendable {
     static let shared = PreviewCache()
+    /// Posted when a shown file turned out to be gone or replaced; the lists look their files up again.
+    static let changed = Notification.Name("dev.mochisquad.preview-changed")
+
+    private struct Entry { let files: [URL]; let at: Date; let complete: Bool }
+    private struct Known { let identity: FileIdentity; let bases: [URL] }
     private let lock = NSLock()
-    private var resolved = [String: (files: [URL], at: Date, complete: Bool)]()
+    private var resolved = [String: Entry]()
+    private var known = [String: Known]()
     private let thumbnails = NSCache<NSString, NSImage>()
     private let tables = NSCache<NSString, TableBox>()
     final class TableBox { let value: TablePreview?; init(_ value: TablePreview?) { self.value = value } }
 
     /// How long an answer whose files were not all found is trusted before the disk is asked again.
     static let retry: TimeInterval = 5
+    /// At most this many resolved answers and checked files are remembered; the oldest go first.
+    static let maxEntries = 400, maxKnown = 2_000
 
     init() {
         thumbnails.countLimit = 300
+        thumbnails.totalCostLimit = PreviewBudget.maxThumbnailCost
         tables.countLimit = 60
     }
 
-    func files(_ mentions: [String], bases: [URL]) async -> [URL] {
+    func files(_ mentions: [String], bases: [URL]) async -> [URL] { await lookup(mentions, bases: bases).files }
+
+    /// The files of an answer and whether all it names were found.
+    func lookup(_ mentions: [String], bases: [URL]) async -> (files: [URL], complete: Bool) {
         let key = (bases.map(\.path) + ["|"] + mentions).joined(separator: "\n")
         if let hit = cached(key) { return hit }
-        let found = await Task.detached(priority: .utility) { FileMentions.files(for: mentions, bases: bases) }.value
-        store(key, found, complete: found.count >= min(mentions.count, FileMentions.limit))
-        return found
+        let found = await Task.detached(priority: .utility) { () -> [(URL, FileIdentity)] in
+            FileMentions.files(for: mentions, bases: bases).compactMap { file in FileIdentity(file).map { (file, $0) } }
+        }.value
+        let complete = found.count >= min(mentions.count, FileMentions.limit)
+        store(key, found, bases: bases, complete: complete)
+        return (found.map(\.0), complete)
     }
 
-    private func cached(_ key: String) -> [URL]? {
+    private func cached(_ key: String) -> (files: [URL], complete: Bool)? {
         lock.withLock {
             guard let hit = resolved[key], hit.complete || Date().timeIntervalSince(hit.at) < Self.retry else { return nil }
-            return hit.files
+            // A file renamed, removed or replaced since: the hit is stale and the disk is asked again.
+            guard hit.files.allSatisfy({ file in known[file.path].map { FileIdentity(file) == $0.identity } ?? false }) else {
+                resolved[key] = nil
+                return nil
+            }
+            return (hit.files, hit.complete)
         }
     }
 
-    private func store(_ key: String, _ files: [URL], complete: Bool) {
-        lock.withLock { resolved[key] = (files, Date(), complete) }
+    private func store(_ key: String, _ found: [(URL, FileIdentity)], bases: [URL], complete: Bool) {
+        lock.withLock {
+            for (file, identity) in found { known[file.path] = Known(identity: identity, bases: bases) }
+            resolved[key] = Entry(files: found.map(\.0), at: Date(), complete: complete)
+            if resolved.count > Self.maxEntries {
+                for old in resolved.sorted(by: { $0.value.at < $1.value.at }).prefix(resolved.count - Self.maxEntries) { resolved[old.key] = nil }
+            }
+            if known.count > Self.maxKnown {
+                let used = Set(resolved.values.flatMap { $0.files.map(\.path) })
+                known = known.filter { used.contains($0.key) }
+            }
+        }
+    }
+
+    /// Forgets every resolved answer (the locks changed); the lists look their files up again.
+    func forgetResolved() {
+        lock.withLock { resolved.removeAll() }
+        Task { @MainActor in NotificationCenter.default.post(name: Self.changed, object: nil) }
+    }
+
+    /// Is the file still the one that was checked: the same path resolves to it inside the same folders, it is
+    /// still allowed and it has the same identity? Called before every action and every read of its content. A file
+    /// that fails is forgotten, and the lists are told to look again.
+    func verify(_ file: URL) -> Bool {
+        let record = lock.withLock { known[file.path] }
+        guard let record, FileMentions.resolve(file.path, bases: record.bases) == file, FileIdentity(file) == record.identity else {
+            lock.withLock {
+                known[file.path] = nil
+                resolved = resolved.filter { !$0.value.files.contains(file) }
+            }
+            Task { @MainActor in NotificationCenter.default.post(name: Self.changed, object: nil) }
+            return false
+        }
+        return true
     }
 
     private func key(_ file: URL, _ extra: String) -> NSString {
         let date = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate?.timeIntervalSince1970 ?? 0
-        return "\(file.path)|\(date)|\(extra)" as NSString
+        let identity = FileIdentity(file).map { "\($0.device):\($0.inode)" } ?? "-"
+        return "\(file.path)|\(identity)|\(date)|\(extra)" as NSString
     }
 
     func thumbnail(_ file: URL, size: CGSize) async -> NSImage? {
+        guard verify(file) else { return nil }
         let name = key(file, "\(Int(size.width))x\(Int(size.height))")
         if let image = thumbnails.object(forKey: name) { return image }
         let scale = await MainActor.run { NSScreen.main?.backingScaleFactor ?? 2 }
         let request = QLThumbnailGenerator.Request(fileAt: file, size: size, scale: scale, representationTypes: .thumbnail)
-        guard let image = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).nsImage else { return nil }
-        thumbnails.setObject(image, forKey: name)
+        let image = await PreviewGate.shared.run { try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).nsImage }
+        guard let image else { return nil }
+        let cost = Int(image.size.width * scale) * Int(image.size.height * scale) * 4
+        thumbnails.setObject(image, forKey: name, cost: cost)
         return image
     }
 
     func table(_ file: URL) async -> TablePreview? {
+        guard verify(file) else { return nil }
         let name = key(file, "table")
         if let box = tables.object(forKey: name) { return box.value }
-        let value = await Task.detached(priority: .utility) { TablePreview.load(file) }.value
+        let value = await PreviewGate.shared.run { await Task.detached(priority: .utility) { TablePreview.load(file) }.value }
         tables.setObject(TableBox(value), forKey: name)
         return value
     }
+
+    /// The first lines of a text file, checked like every other read.
+    func text(_ file: URL) async -> String? {
+        guard verify(file) else { return nil }
+        return await Task.detached(priority: .utility) { TextHead.firstLines(of: file) }.value
+    }
 }
 
-/// Previews of the files an agent answer names, under the answer. Only files that exist are shown.
+/// Previews of the files an agent answer names, under the answer. Only files that exist are shown. While some named
+/// files are missing (an agent names a render it is still writing), the list looks again for a while.
 struct FilePreviewList: View {
     let mentions: [String]
     let bases: [URL]
     @State private var files = [URL]()
     @State private var looking: URL?
+    @State private var round = 0
+    /// How long a list keeps looking for files that are not there yet.
+    static let patience: TimeInterval = 120
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(files, id: \.self) { file in
-                FilePreview(file: file) { looking = file }
+                FilePreview(file: file) { if PreviewCache.shared.verify(file) { looking = file } }
             }
         }
         .quickLookPreview($looking, in: files)
-        .task(id: mentions + bases.map(\.path)) {
-            files = await PreviewCache.shared.files(mentions, bases: bases)
+        .task(id: mentions + bases.map(\.path) + [String(round)]) {
+            let started = Date()
+            while !Task.isCancelled {
+                let found = await PreviewCache.shared.lookup(mentions, bases: bases)
+                if found.files != files { files = found.files }
+                guard !found.complete, Date().timeIntervalSince(started) < Self.patience else { return }
+                try? await Task.sleep(for: .seconds(PreviewCache.retry + 0.5))
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: PreviewCache.changed)) { _ in
+            if looking.map({ !PreviewCache.shared.verify($0) }) == true { looking = nil }
+            round += 1
         }
     }
 }
@@ -100,16 +234,24 @@ struct FilePreview: View {
     let file: URL
     let quickLook: () -> Void
     @FocusState private var focused: Bool
+    @State private var allowed: Bool?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            switch FileMentions.kind(of: file) {
-            case .image, .pdf: ThumbnailPreview(file: file, open: quickLook)
-            case .video: VideoPreview(file: file)
-            case .audio: AudioPreview(file: file)
-            case .table: TableFilePreview(file: file)
-            case .text: TextFilePreview(file: file)
-            case .other: EmptyView()
+            if allowed == true {
+                switch FileMentions.kind(of: file) {
+                case .image, .pdf: ThumbnailPreview(file: file, open: quickLook)
+                case .video: VideoPreview(file: file)
+                case .audio: AudioPreview(file: file)
+                case .table: TableFilePreview(file: file, quickLook: quickLook)
+                case .text: TextFilePreview(file: file)
+                case .other: EmptyView()
+                }
+            } else if allowed == false, FileMentions.kind(of: file) != .other {
+                Button(t("Load preview", "Vorschau laden")) { allowed = true }
+                    .buttonStyle(.link).font(.system(size: 12.5))
+                    .help(t("This file is large, on a network volume or not downloaded yet, so it is not previewed on its own.",
+                            "Diese Datei ist groß, liegt auf einem Netzlaufwerk oder ist noch nicht geladen, darum gibt es die Vorschau nur auf Wunsch."))
             }
             FileBar(file: file, quickLook: quickLook)
         }
@@ -118,19 +260,35 @@ struct FilePreview: View {
         .focusEffectDisabled()
         .onKeyPress(.space) { quickLook(); return .handled }
         .contextMenu { FileActions(file: file, quickLook: quickLook) }
+        .task(id: file) {
+            allowed = await Task.detached(priority: .utility) { PreviewBudget.automatic(file) }.value
+        }
     }
 }
 
-/// The actions every preview offers. Files that would run something when opened (apps, scripts, installers) are
-/// not offered "Open": an agent wrote them, and a click must not start them.
+/// What the buttons and the menu do with a file. Every action checks again that the file is still the one shown;
+/// "Open" is offered only for passive documents (FileMentions.mayOpen), never for apps, scripts, links or web pages.
+enum FileAction {
+    @MainActor static func reveal(_ file: URL) {
+        guard PreviewCache.shared.verify(file) else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([file])
+    }
+    @MainActor static func open(_ file: URL) {
+        guard PreviewCache.shared.verify(file), FileMentions.mayOpen(file) else { return }
+        NSWorkspace.shared.open(file)
+    }
+}
+
+/// The actions every preview offers. Files that would run something when opened (apps, scripts, installers, web
+/// pages) are not offered "Open": an agent wrote them, and a click must not start them.
 struct FileActions: View {
     let file: URL
     let quickLook: () -> Void
     var body: some View {
         Button(t("Quick Look", "Übersicht"), action: quickLook)
-        Button(t("Show in Finder", "Im Finder zeigen")) { NSWorkspace.shared.activateFileViewerSelecting([file]) }
+        Button(t("Show in Finder", "Im Finder zeigen")) { FileAction.reveal(file) }
         if FileMentions.mayOpen(file) {
-            Button(t("Open", "Öffnen")) { NSWorkspace.shared.open(file) }
+            Button(t("Open with Default App", "Mit Standard-App öffnen")) { FileAction.open(file) }
         }
     }
 }
@@ -145,12 +303,13 @@ private struct FileBar: View {
         HStack(spacing: 8) {
             Image(nsImage: NSWorkspace.shared.icon(forFile: file.path)).resizable().frame(width: 20, height: 20)
             Text(file.lastPathComponent).font(.system(size: 13)).foregroundStyle(Desk.text).lineLimit(1).truncationMode(.middle)
+                .help(file.path)
             if let size { Text(size).font(.system(size: 12)).foregroundStyle(Desk.faint).monospacedDigit().fixedSize() }
             Spacer(minLength: 6)
             icon("eye", t("Quick Look (space bar)", "Übersicht (Leertaste)"), quickLook)
-            icon("folder", t("Show in Finder", "Im Finder zeigen")) { NSWorkspace.shared.activateFileViewerSelecting([file]) }
+            icon("folder", t("Show in Finder", "Im Finder zeigen")) { FileAction.reveal(file) }
             if FileMentions.mayOpen(file) {
-                icon("arrow.up.forward.square", t("Open", "Öffnen")) { NSWorkspace.shared.open(file) }
+                icon("arrow.up.forward.square", t("Open with default app", "Mit Standard-App öffnen")) { FileAction.open(file) }
             }
         }
         .padding(.horizontal, 10).frame(height: 36).frame(maxWidth: 420)
@@ -189,7 +348,7 @@ private struct ThumbnailPreview: View {
         Button(action: open) {
             if let image {
                 let size = previewFrame(image.size, maxWidth: 360, maxHeight: 300)
-                Image(nsImage: image).resizable().aspectRatio(contentMode: .fit).frame(width: size.width, height: size.height)
+                Image(nsImage: image).resizable().aspectRatio(contentMode: .fit).frame(maxWidth: size.width, maxHeight: size.height)
                     .clipShape(previewShape).overlay { previewShape.strokeBorder(Color.white.opacity(0.12)) }
             } else if !failed {
                 previewShape.fill(Desk.card).frame(width: 240, height: 160).overlay { ProgressView().controlSize(.small) }
@@ -212,12 +371,14 @@ private struct VideoPreview: View {
     @State private var player: AVPlayer?
 
     var body: some View {
+        // The wanted size, but never wider than the column offers: the height follows the aspect ratio.
         let size = previewFrame(natural ?? poster?.size ?? CGSize(width: 16, height: 9))
         ZStack {
             if let player {
-                PlayerView(player: player).frame(width: size.width, height: size.height).clipShape(previewShape)
+                PlayerView(player: player)
             } else {
                 Button {
+                    guard PreviewCache.shared.verify(file) else { return }
                     let fresh = AVPlayer(url: file)
                     player = fresh
                     fresh.play()
@@ -227,15 +388,19 @@ private struct VideoPreview: View {
                         Image(systemName: "play.fill").font(.system(size: 22)).foregroundStyle(.white)
                             .frame(width: 54, height: 54).background(.black.opacity(0.55), in: Circle())
                     }
-                    .frame(width: size.width, height: size.height).clipShape(previewShape)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
                 }
                 .buttonStyle(.press).help(t("Play", "Abspielen")).accessibilityLabel(t("Play video", "Video abspielen"))
             }
         }
+        .aspectRatio(size.width / max(size.height, 1), contentMode: .fit)
+        .frame(maxWidth: size.width)
+        .clipShape(previewShape)
         .overlay { previewShape.strokeBorder(Color.white.opacity(0.12)) }
         .task(id: file) {
+            guard PreviewCache.shared.verify(file) else { return }
             async let image = PreviewCache.shared.thumbnail(file, size: CGSize(width: 880, height: 800))
-            natural = await Self.dimensions(file)
+            natural = await PreviewGate.shared.run { await Self.dimensions(file) }
             poster = await image
         }
         .onDisappear { player?.pause() }
@@ -282,9 +447,9 @@ private struct AudioPreview: View {
                 Color.clear
             }
         }
-        .frame(width: 360, height: 44)
+        .frame(maxWidth: 360).frame(height: 44)
         .background(Desk.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .onAppear { if player == nil { player = AVPlayer(url: file) } }
+        .onAppear { if player == nil, PreviewCache.shared.verify(file) { player = AVPlayer(url: file) } }
         .onDisappear { player?.pause() }
     }
 }
@@ -292,6 +457,7 @@ private struct AudioPreview: View {
 /// CSV, TSV and XLSX: the first rows and columns as a table that scrolls sideways.
 private struct TableFilePreview: View {
     let file: URL
+    let quickLook: () -> Void
     @State private var table: TablePreview?
     @State private var loaded = false
 
@@ -310,8 +476,8 @@ private struct TableFilePreview: View {
             } else if !loaded {
                 ProgressView().controlSize(.small).frame(width: 120, height: 40)
             } else {
-                // Unreadable workbook: the system's thumbnail of the file instead.
-                ThumbnailPreview(file: file) { NSWorkspace.shared.activateFileViewerSelecting([file]) }
+                // Unreadable workbook: the system's thumbnail of the file instead; a click shows it large, like any picture.
+                ThumbnailPreview(file: file, open: quickLook)
             }
         }
         .task(id: file) {
@@ -352,33 +518,48 @@ struct CellGrid: View {
     }
 }
 
-/// Markdown, text and code: the first lines, monospaced.
+/// Markdown, text and code: the first lines, monospaced. The reading task hangs on a view that is always there,
+/// so it also starts while nothing is shown yet; an empty or unreadable file says so.
 private struct TextFilePreview: View {
     let file: URL
     @State private var head: String?
-    static let lines = 12
+    @State private var loaded = false
 
     var body: some View {
-        Group {
+        ZStack(alignment: .leading) {
             if let head, !head.isEmpty {
                 Text(head).font(.system(size: 12, design: .monospaced)).foregroundStyle(Desk.dim).lineSpacing(2)
                     .frame(maxWidth: 560, alignment: .leading).padding(12)
                     .background(Desk.incoming, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .textSelection(.enabled)
+            } else if loaded {
+                Text(head == nil ? t("The text cannot be read.", "Der Text lässt sich nicht lesen.") : t("The file is empty.", "Die Datei ist leer."))
+                    .font(.system(size: 12)).foregroundStyle(Desk.faint).padding(.horizontal, 4)
+            } else {
+                Color.clear.frame(width: 1, height: 1)
             }
         }
         .task(id: file) {
-            head = await Task.detached(priority: .utility) { Self.firstLines(of: file) }.value
+            head = await PreviewCache.shared.text(file)
+            loaded = true
         }
     }
+}
 
-    nonisolated static func firstLines(of file: URL, count: Int = lines) -> String? {
-        guard let handle = try? FileHandle(forReadingFrom: file) else { return nil }
+/// The first lines of a text file: at most 8 KB read, 12 lines of 200 characters. Read from a regular file only,
+/// checked on the opened file itself.
+enum TextHead {
+    static let lines = 12
+    static let bytes = 8192
+
+    static func firstLines(of file: URL, count: Int = lines) -> String? {
+        guard let (handle, _) = AppPaths.openRegular(file.path) else { return nil }
         defer { try? handle.close() }
-        guard let data = try? handle.read(upToCount: 8192) else { return nil }
+        guard let data = try? handle.read(upToCount: bytes) ?? Data() else { return nil }
         let text = String(decoding: data, as: UTF8.self)
-        var shown = text.components(separatedBy: "\n").prefix(count).map { String($0.prefix(200)) }
-        if text.components(separatedBy: "\n").count > count || data.count == 8192 { shown.append("…") }
+        let all = text.components(separatedBy: "\n")
+        var shown = all.prefix(count).map { String($0.prefix(200)) }
+        if all.count > count || data.count == bytes { shown.append("…") }
         return shown.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

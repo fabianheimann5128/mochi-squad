@@ -102,6 +102,53 @@ import Testing
         #expect(fixture.files("`../Squad Reels/cover.png`") == ["Squad Reels/cover.png"])
         // ~ expands to the home given.
         #expect(fixture.files("`~/Squad Reels/cover.png`") == ["Squad Reels/cover.png"])
+        // An absolute path must lie in the squad or the session folder: another file in the home is not shown.
+        #expect(fixture.files(fixture.home.appendingPathComponent("home-note.png").path).isEmpty)
+        #expect(fixture.files("`~/home-note.png`").isEmpty)
+    }
+
+    /// The launcher's dynamic locks hold for previews too: Mochi Memory, the Obsidian vault it lies in and moved
+    /// client folders. A squad inside the vault still shows its own files, never the memory folder.
+    @Test func dynamicLocksAreHonoured() throws {
+        let fixture = try Fixture()
+        defer { fixture.clean() }
+        let memory = fixture.squad.appendingPathComponent("Mochi Memory", isDirectory: true)
+        let client = fixture.squad.appendingPathComponent("client", isDirectory: true)
+        for folder in [memory, client] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+        try Data("x".utf8).write(to: memory.appendingPathComponent("profil.md"))
+        try Data("x".utf8).write(to: client.appendingPathComponent("log.md"))
+        let locks = PreviewLocks.locks(memory: memory, environment: ["CLAUDE_CONFIG_DIR": client.path], home: fixture.home)
+        func files(_ text: String) -> [String] {
+            FileMentions.files(in: text, bases: [fixture.squad], home: fixture.home, locks: locks.always + locks.vaults).map(\.lastPathComponent)
+        }
+        #expect(files("`Mochi Memory/profil.md`").isEmpty)
+        #expect(files("`client/log.md`").isEmpty)
+        #expect(files("cover.png") == ["cover.png"])
+        // The squad lies in the vault: the vault lock does not hide the squad's files, the memory lock still holds.
+        PreviewLocks.set(always: [memory], vaults: [fixture.home])
+        defer { PreviewLocks.set(always: [], vaults: [])  }
+        #expect(FileMentions.files(in: "cover.png `Mochi Memory/profil.md`", bases: [fixture.squad], home: fixture.home).map(\.lastPathComponent) == ["cover.png"])
+        #expect(FileMentions.files(in: fixture.home.appendingPathComponent("home-note.png").path, bases: [fixture.home.appendingPathComponent("elsewhere")], home: fixture.home).isEmpty)
+    }
+
+    /// A card drawn for a file must not act on another file that later appears under the same name.
+    @Test func aReplacedFileIsNoLongerTheCheckedOne() async throws {
+        let fixture = try Fixture()
+        defer { fixture.clean() }
+        let cache = PreviewCache()
+        let found = await cache.files(["cover.png"], bases: [fixture.squad])
+        let cover = try #require(found.first)
+        #expect(cache.verify(cover))
+        let moved = fixture.squad.appendingPathComponent("old-cover.png")
+        try FileManager.default.moveItem(at: cover, to: moved)
+        try Data("other".utf8).write(to: cover)
+        #expect(!cache.verify(cover))
+        // The stale hit is gone: the next lookup checks the new file and remembers its identity.
+        let again = await cache.files(["cover.png"], bases: [fixture.squad])
+        #expect(again == [cover])
+        #expect(cache.verify(cover))
+        // A file never checked is never verified.
+        #expect(!cache.verify(moved))
     }
 
     /// The preview's read lock is the launcher's: SECRET_PATHS in scripts/launcher.py and FileMentions.protectedPaths
@@ -134,6 +181,10 @@ import Testing
         #expect(!FileMentions.mayOpen(URL(fileURLWithPath: "/x/run.command")))
         #expect(!FileMentions.mayOpen(URL(fileURLWithPath: "/x/Tool.app")))
         #expect(FileMentions.mayOpen(URL(fileURLWithPath: "/x/reel.mp4")))
+        // Web pages, SVG and unknown types go to Finder, not to their default app.
+        #expect(!FileMentions.mayOpen(URL(fileURLWithPath: "/x/overview.html")))
+        #expect(!FileMentions.mayOpen(URL(fileURLWithPath: "/x/logo.svg")))
+        #expect(!FileMentions.mayOpen(URL(fileURLWithPath: "/x/archiv.zip")))
     }
 
     @Test func previewFrameKeepsReelsUpright() {
@@ -167,6 +218,11 @@ import Testing
         let table = try #require(TablePreview.load(file))
         #expect(table.rows == [["Reel", "Views"], ["Hook A", "", "1200"], ["Inline", "TRUE"]])
         #expect(TablePreview.column(of: "A1") == 0 && TablePreview.column(of: "AB12") == 27)
+        // Damaged references never overflow: Excel's last column XFD, nothing past it.
+        #expect(TablePreview.column(of: "XFD1") == 16_383)
+        #expect(TablePreview.column(of: "XFE1") == nil)
+        #expect(TablePreview.column(of: String(repeating: "Z", count: 40) + "1") == nil)
+        #expect(TablePreview.column(of: "A") == nil && TablePreview.column(of: "12") == nil && TablePreview.column(of: "A1B") == nil)
         // Not a zip: no table (the preview falls back to the system thumbnail).
         try Data("no zip".utf8).write(to: file)
         #expect(TablePreview.load(file) == nil)

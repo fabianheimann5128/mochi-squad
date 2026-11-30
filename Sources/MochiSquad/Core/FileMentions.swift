@@ -1,8 +1,9 @@
 import Foundation
+import UniformTypeIdentifiers
 
 /// Files an agent names in its answer, so the chat can show them: `![…](path)`, `[…](path)`, `` `path` `` or a plain
 /// path. The text comes from a model and is not trustworthy; a candidate becomes a file only through `resolve`, which
-/// checks that it exists, lies in the user's home and not in a protected folder.
+/// checks that it exists, lies in the squad folder or the session's own folder and not in a protected or locked folder.
 enum FileMentions {
     /// At most this many previews under one message.
     static let limit = 8
@@ -36,8 +37,20 @@ enum FileMentions {
     /// Files that would run code when opened with their default app: these get "Show in Finder" and Quick Look only.
     static let runnableTypes: Set = ["app", "command", "tool", "sh", "zsh", "bash", "py", "rb", "pl", "js", "scpt", "applescript",
                                      "workflow", "terminal", "pkg", "mpkg", "dmg", "jar", "action", "osax", "prefPane", "webloc", "inetloc", "fileloc"]
+    /// The only types "Open" hands to the default app: passive media and documents. Web pages, SVG, scripts, links,
+    /// archives and anything unknown are shown in Finder instead, since their default app may run or load content
+    /// the preview never did.
+    static let passiveTypes: Set = ["png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "tiff", "bmp", "mp4", "mov", "m4v",
+                                    "mp3", "wav", "m4a", "aac", "aiff", "aif", "pdf", "csv", "tsv", "xlsx", "md", "markdown", "txt",
+                                    "log", "json", "yaml", "yml", "toml", "srt", "vtt", "docx", "pptx", "key", "pages", "numbers", "epub"]
     static func mayOpen(_ file: URL) -> Bool {
-        if runnableTypes.contains(file.pathExtension.lowercased()) || runnableTypes.contains(file.pathExtension) { return false }
+        let ext = file.pathExtension.lowercased()
+        guard passiveTypes.contains(ext), !runnableTypes.contains(ext) else { return false }
+        let values = try? file.resourceValues(forKeys: [.isAliasFileKey, .isSymbolicLinkKey, .isRegularFileKey, .contentTypeKey])
+        guard values?.isAliasFile != true, values?.isSymbolicLink != true else { return false }
+        if values?.isRegularFile == false { return false }
+        // The content type the system assigns must agree with the extension (a package or a bundle does not).
+        if let type = values?.contentType, let expected = UTType(filenameExtension: ext), !type.conforms(to: expected) { return false }
         return !FileManager.default.isExecutableFile(atPath: file.path)
     }
 
@@ -125,9 +138,12 @@ enum FileMentions {
 
     /// The file a candidate names, or nil. Relative paths are looked up in `bases` (the squad folder first, then the
     /// session's own folder) and must stay inside the base they were found in; absolute and `~` paths must name the
-    /// file clearly. In every case the file must exist, be a regular file, lie inside `home` after resolving links and
-    /// not inside a protected folder.
-    static func resolve(_ candidate: String, bases: [URL], home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL? {
+    /// file clearly and, after resolving links, lie inside one of the bases too: an answer cannot pull in a file from
+    /// another squad or anywhere else on the Mac. In every case the file must exist, be a regular file and lie
+    /// outside the protected folders and the dynamic locks (`locks`: Mochi Memory, the Obsidian vault, client
+    /// folders the user moved). A squad on an external volume works the same way: the chosen squad is the boundary.
+    static func resolve(_ candidate: String, bases: [URL], home: URL = FileManager.default.homeDirectoryForCurrentUser,
+                        locks: [URL]? = nil) -> URL? {
         var path = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
         if path.lowercased().hasPrefix("file://") {
             guard let url = URL(string: path), url.isFileURL else { return nil }
@@ -139,44 +155,108 @@ enum FileMentions {
         while let last = path.last, ".,;:!?".contains(last) { path.removeLast() }
         guard !path.isEmpty, !path.contains("\0") else { return nil }
         if path == "~" || path.hasPrefix("~/") { path = home.path + path.dropFirst() }
-        var options = [(file: URL, within: URL?)]()
+        var options = [(file: URL, within: [URL])]()
         if path.hasPrefix("/") {
-            options.append((URL(fileURLWithPath: path), nil))
+            options.append((URL(fileURLWithPath: path), bases))
         } else {
-            options = bases.map { ($0.appendingPathComponent(path), $0) }
+            options = bases.map { ($0.appendingPathComponent(path), [$0]) }
         }
+        let locks = locks ?? PreviewLocks.current
         for (file, within) in options {
             let real = file.standardizedFileURL.resolvingSymlinksInPath()
-            if let within, !Attachments.inside(real, within) { continue }
-            guard allowed(real, home: home) else { continue }
-            let values = try? real.resourceValues(forKeys: [.isRegularFileKey])
-            if values?.isRegularFile == true { return real }
+            guard let base = within.first(where: { Attachments.inside(real, $0) }) else { continue }
+            guard allowed(real, home: home, base: base, locks: locks) else { continue }
+            let values = try? real.resourceValues(forKeys: [.isRegularFileKey, .isAliasFileKey])
+            if values?.isRegularFile == true, values?.isAliasFile != true { return real }
         }
         return nil
     }
 
-    /// Inside the home and outside every protected folder (all links already resolved).
-    static func allowed(_ file: URL, home: URL) -> Bool {
-        let base = home.standardizedFileURL.resolvingSymlinksInPath().path
+    /// Outside every protected folder and lock (all links already resolved). `base` is the folder the file was
+    /// found in: protected names count below it, and a lock that holds the base itself (a squad inside the Obsidian
+    /// vault) does not refuse its files, as the launcher gives that squad no vault rule either. Mochi Memory and the
+    /// client folders are refused even then.
+    static func allowed(_ file: URL, home: URL, base: URL? = nil, locks: [URL] = []) -> Bool {
+        let homePath = home.standardizedFileURL.resolvingSymlinksInPath().path
         let path = file.standardizedFileURL.resolvingSymlinksInPath().path
-        guard path.hasPrefix(base + "/") else { return false }
-        let inner = String(path.dropFirst(base.count + 1))
-        if protectedPaths.contains(where: { inner == $0 || inner.hasPrefix($0 + "/") }) { return false }
-        return !inner.split(separator: "/").contains { protectedNames.contains(String($0)) }
+        if path.hasPrefix(homePath + "/") {
+            let inner = String(path.dropFirst(homePath.count + 1))
+            if protectedPaths.contains(where: { inner == $0 || inner.hasPrefix($0 + "/") }) { return false }
+        }
+        let basePath = base.map { $0.standardizedFileURL.resolvingSymlinksInPath().path }
+        let inner = basePath.map { path.hasPrefix($0 + "/") ? String(path.dropFirst($0.count + 1)) : path } ?? path
+        if inner.split(separator: "/").contains(where: { protectedNames.contains(String($0)) }) { return false }
+        for lock in locks {
+            let locked = lock.standardizedFileURL.resolvingSymlinksInPath().path
+            guard path == locked || path.hasPrefix(locked + "/") else { continue }
+            if let basePath, basePath == locked || basePath.hasPrefix(locked + "/"), !PreviewLocks.always(lock) { continue }
+            return false
+        }
+        return true
     }
 
     /// The files of a message, resolved: existing and allowed, without duplicates, at most `limit`.
-    static func files(in text: String, bases: [URL], home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [URL] {
-        files(for: candidates(in: text), bases: bases, home: home)
+    static func files(in text: String, bases: [URL], home: URL = FileManager.default.homeDirectoryForCurrentUser, locks: [URL]? = nil) -> [URL] {
+        files(for: candidates(in: text), bases: bases, home: home, locks: locks)
     }
 
-    static func files(for candidates: [String], bases: [URL], home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [URL] {
+    /// At most this many candidates are checked on disk per message, found or not.
+    static let maxChecks = 40
+
+    static func files(for candidates: [String], bases: [URL], home: URL = FileManager.default.homeDirectoryForCurrentUser,
+                      locks: [URL]? = nil) -> [URL] {
         var seen = Set<String>(), result = [URL]()
-        for candidate in candidates {
-            guard let file = resolve(candidate, bases: bases, home: home), seen.insert(file.path).inserted else { continue }
+        let locks = locks ?? PreviewLocks.current
+        for candidate in candidates.prefix(maxChecks) {
+            guard let file = resolve(candidate, bases: bases, home: home, locks: locks), seen.insert(file.path).inserted else { continue }
             result.append(file)
             if result.count == limit { break }
         }
         return result
     }
+}
+
+/// Folders the launcher locks for restricted agents beyond the fixed list (launcher.locked_paths and vault_rules):
+/// Mochi Memory, the Obsidian vault it lies in and client folders the user moved (CLAUDE_CONFIG_DIR, CODEX_HOME).
+/// File previews honour the same locks; the app sets them at launch and whenever the memory folder changes.
+enum PreviewLocks {
+    private final class Box: @unchecked Sendable {
+        let lock = NSLock()
+        var always = [URL](), vaults = [URL]()
+    }
+    private static let box = Box()
+
+    /// Every locked folder.
+    static var current: [URL] { box.lock.withLock { box.always + box.vaults } }
+
+    /// A lock that holds even for a squad inside it (memory and client folders; not the vault).
+    static func always(_ folder: URL) -> Bool {
+        let path = folder.standardizedFileURL.resolvingSymlinksInPath().path
+        return box.lock.withLock { box.always.contains { $0.standardizedFileURL.resolvingSymlinksInPath().path == path } }
+    }
+
+    /// The locks for a memory folder and an environment, without touching the stored ones.
+    static func locks(memory: URL, environment: [String: String] = ProcessInfo.processInfo.environment,
+                      home: URL = FileManager.default.homeDirectoryForCurrentUser) -> (always: [URL], vaults: [URL]) {
+        var always = [memory, memory.resolvingSymlinksInPath()]
+        let standard = [home.appendingPathComponent(".claude").path, home.appendingPathComponent(".codex").path]
+        for key in ["CLAUDE_CONFIG_DIR", "CODEX_HOME"] {
+            if let value = environment[key], value.hasPrefix("/"), !standard.contains(value) { always.append(URL(fileURLWithPath: value, isDirectory: true)) }
+        }
+        let vaults = Obsidian.vault(containing: memory).map { [$0] } ?? []
+        var seen = Set<String>()
+        return (always.filter { seen.insert($0.path).inserted }, vaults)
+    }
+
+    /// Stores the locks for the memory folder. Off the main thread: finding the vault looks at every parent folder.
+    static func update(memory: URL) {
+        Task.detached(priority: .utility) {
+            let found = locks(memory: memory)
+            box.lock.withLock { box.always = found.always; box.vaults = found.vaults }
+            PreviewCache.shared.forgetResolved()
+        }
+    }
+
+    /// For tests.
+    static func set(always: [URL], vaults: [URL]) { box.lock.withLock { box.always = always; box.vaults = vaults } }
 }

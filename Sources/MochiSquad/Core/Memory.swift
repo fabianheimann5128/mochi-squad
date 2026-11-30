@@ -128,6 +128,7 @@ struct MemoryNote: Identifiable, Equatable {
 
     init(folder: URL) {
         self.folder = folder
+        PreviewLocks.update(memory: folder)
         reload()
     }
 
@@ -139,6 +140,7 @@ struct MemoryNote: Identifiable, Equatable {
 
     func use(_ folder: URL) {
         self.folder = folder
+        PreviewLocks.update(memory: folder)
         reload()
     }
 

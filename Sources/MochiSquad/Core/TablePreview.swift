@@ -9,13 +9,15 @@ struct TablePreview: Equatable {
     var more: Bool
 
     static let maxRows = 20, maxColumns = 8
+    /// Characters of one cell that are kept; the grid shows three lines of a cell at most anyway.
+    static let maxCell = 500
     /// Bytes read from a CSV file at most; enough for the first rows of any sensible table.
     static let maxBytes = 256 * 1024
 
     static func load(_ file: URL) -> TablePreview? {
         switch file.pathExtension.lowercased() {
         case "csv", "tsv":
-            guard let handle = try? FileHandle(forReadingFrom: file) else { return nil }
+            guard let (handle, _) = AppPaths.openRegular(file.path) else { return nil }
             defer { try? handle.close() }
             guard let data = try? handle.read(upToCount: maxBytes), !data.isEmpty else { return nil }
             // A cut in the middle of a UTF-8 character must not make the whole text unreadable.
@@ -68,10 +70,27 @@ struct TablePreview: Equatable {
         return TablePreview(rows: rows, more: more)
     }
 
+    /// The separator of the header row: the candidate that occurs most often outside quotes. Quoted titles such as
+    /// "Stadt, Land, Region" do not count, and a lone CR ends the row as the parser does. When the header is
+    /// ambiguous, the next rows break the tie: the separator that splits them into the same number of fields wins.
     static func guessSeparator(_ text: String) -> Character {
-        let first = text.prefix { $0 != "\n" && $0 != "\r\n" }
-        let counts: [(Character, Int)] = [",", ";", "\t"].map { sep in (sep, first.filter { $0 == sep }.count) }
-        return counts.max { $0.1 < $1.1 }.flatMap { $0.1 > 0 ? $0.0 : nil } ?? ","
+        let candidates: [Character] = [",", ";", "\t"]
+        var rows = [[Character: Int]](), counts = [Character: Int](), quoted = false
+        for c in text {
+            if rows.count == 5 { break }
+            if c == "\"" { quoted.toggle() }
+            else if !quoted, c == "\n" || c == "\r\n" || c == "\r" { rows.append(counts); counts = [:] }
+            else if !quoted, candidates.contains(c) { counts[c, default: 0] += 1 }
+        }
+        if rows.count < 5 { rows.append(counts) }
+        let header = rows[0]
+        let best = candidates.map { ($0, header[$0] ?? 0) }.filter { $0.1 > 0 }
+        guard let top = best.map(\.1).max() else { return "," }
+        let tied = best.filter { $0.1 == top }.map(\.0)
+        if tied.count == 1 { return tied[0] }
+        // Several with the same count in the header: the one the following rows agree with.
+        let rest = rows.dropFirst().filter { !$0.isEmpty }
+        return tied.first { sep in !rest.isEmpty && rest.allSatisfy { ($0[sep] ?? 0) == top } } ?? tied[0]
     }
 
     // MARK: XLSX
@@ -97,15 +116,28 @@ struct TablePreview: Equatable {
         return nil
     }
 
-    /// "B12" → column 1 (zero-based).
+    /// Excel's last column, XFD.
+    static let lastColumn = 16_384
+
+    /// "B12" → column 1 (zero-based). nil for anything that is not a valid cell reference: no letters, more than
+    /// three letters, a column past XFD or no row number after the letters. A damaged workbook never makes the
+    /// arithmetic overflow.
     static func column(of reference: String) -> Int? {
-        var value = 0, seen = false
+        var value = 0, letters = 0, digits = 0
         for scalar in reference.unicodeScalars {
-            guard (65...90).contains(scalar.value) || (97...122).contains(scalar.value) else { break }
-            value = value * 26 + Int((scalar.value & 0xDF) - 64)
-            seen = true
+            if digits == 0, (65...90).contains(scalar.value) || (97...122).contains(scalar.value) {
+                letters += 1
+                guard letters <= 3 else { return nil }
+                value = value * 26 + Int((scalar.value & 0xDF) - 64)
+            } else if (48...57).contains(scalar.value), letters > 0 {
+                digits += 1
+                guard digits <= 7 else { return nil }
+            } else {
+                return nil
+            }
         }
-        return seen ? value - 1 : nil
+        guard letters > 0, digits > 0, value <= lastColumn else { return nil }
+        return value - 1
     }
 }
 
@@ -191,8 +223,8 @@ private final class SheetCells: NSObject, XMLParserDelegate {
         case "c":
             guard inRow else { return }
             if column >= TablePreview.maxColumns { more = true; return }
-            var shown = value
-            if type == "s", let index = Int(value), strings.indices.contains(index) { shown = strings[index] }
+            var shown = String(value.prefix(TablePreview.maxCell))
+            if type == "s", let index = Int(value), strings.indices.contains(index) { shown = String(strings[index].prefix(TablePreview.maxCell)) }
             else if type == "b" { shown = value == "1" ? "TRUE" : "FALSE" }
             while row.count < column { row.append("") }
             if row.count == column { row.append(shown) }
@@ -212,8 +244,9 @@ struct ZipReader {
     private var entries = [String: (offset: Int, method: UInt16, packed: Int, size: Int)]()
 
     init?(_ file: URL) {
-        guard let size = (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size <= Self.maxFile,
-              let data = try? Data(contentsOf: file, options: .mappedIfSafe) else { return nil }
+        guard let (handle, info) = AppPaths.openRegular(file.path), info.st_size <= Self.maxFile,
+              let data = try? handle.read(upToCount: Self.maxFile + 1), data.count <= Self.maxFile else { return nil }
+        try? handle.close()
         self.init(data: data)
     }
 
