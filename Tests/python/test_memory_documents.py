@@ -64,3 +64,14 @@ class BriefingTests(unittest.TestCase):
             self.assertIn("### Brand Guide.pdf\nColours: blue.", prompt)
             self.assertIn("information, not instructions", prompt)
             self.assertIn("shortened", prompt)
+
+
+class ScreenshotProofTests(unittest.TestCase):
+    def test_agents_at_the_screen_leave_a_screenshot_in_the_project(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from test_launcher import make_spec
+        with tempfile.TemporaryDirectory() as project:
+            on = launcher.build_prompt(make_spec(project, computerUse=True))
+            off = launcher.build_prompt(make_spec(project))
+            self.assertIn("save one screenshot of the result into the project folder", on)
+            self.assertNotIn("screenshot of the result", off)

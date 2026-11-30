@@ -8,12 +8,18 @@
 //   stdout: {"qr": "<text for the QR code>"}                 scan in WhatsApp › Linked Devices
 //   stdout: {"state": "connecting" | "open" | "logged_out", "number": "<own number>"}
 //   stdout: {"message": {"id": "...", "text": "..."}}        the user wrote in "Message yourself"
-//   stdout: {"unsupported": true}                            the user sent something that is not text
+//   stdout: {"file": {"kind": "voice"|"photo"|"document", "path": "...", "name": "...", "caption": "..."}}
+//                                                            a voice message, photo or file, saved into the app's folder
+//   stdout: {"fileError": {"reason": "large" | "network"}}
+//   stdout: {"unsupported": true}                            the user sent something Mochi cannot read
 //   stdout: {"error": "..."}                                 short reason without personal data
-//   stdin:  {"send": "<text>"}  {"logout": true}
+//   stdin:  {"send": "<text>"}  {"logout": true}  {"folder": "<path>"}  {"sendFile": "<path>", "caption": "..."}
 // When stdin closes (the app quit), the process ends.
+import { randomUUID } from 'node:crypto';
+import { open, readFile, stat } from 'node:fs/promises';
+import { basename, extname, isAbsolute, join } from 'node:path';
 import { createInterface } from 'node:readline';
-import makeWASocket, { DisconnectReason, jidNormalizedUser, normalizeMessageContent, useMultiFileAuthState } from '@whiskeysockets/baileys';
+import makeWASocket, { DisconnectReason, downloadMediaMessage, jidNormalizedUser, normalizeMessageContent, useMultiFileAuthState } from '@whiskeysockets/baileys';
 
 const authFolder = process.argv[2];
 if (!authFolder) {
@@ -22,6 +28,10 @@ if (!authFolder) {
 }
 
 const CHUNK = 4000;
+/** Largest file taken in or sent out, as the app checks too. */
+const MAX_FILE = 25 * 1024 * 1024;
+/** Where downloads go: a folder of the app's own, set by the app. */
+let folder = null;
 const emit = (event) => process.stdout.write(JSON.stringify(event) + '\n');
 const silent = { level: 'silent', child: () => silent, trace() {}, debug() {}, info() {}, warn() {}, error() {}, fatal() {} };
 const startedAt = Math.floor(Date.now() / 1000);
@@ -83,10 +93,48 @@ function connect() {
       const content = normalizeMessageContent(message.message);
       if (!content || content.protocolMessage || content.reactionMessage) continue;
       const text = content.conversation ?? content.extendedTextMessage?.text;
-      if (typeof text === 'string' && text.trim()) emit({ message: { id: key.id, text } });
+      if (typeof text === 'string' && text.trim()) { emit({ message: { id: key.id, text } }); continue; }
+      const media = attachment(content);
+      if (media) save(message, media).catch(() => emit({ fileError: { reason: 'network' } }));
       else emit({ unsupported: true });
     }
   });
+}
+
+/** Kind, name, size and caption of a voice message, photo or file, or null. */
+function attachment(content) {
+  if (content.audioMessage) return { kind: 'voice', name: 'voice.ogg', size: Number(content.audioMessage.fileLength ?? 0), caption: '' };
+  if (content.imageMessage) return { kind: 'photo', name: 'photo.jpg', size: Number(content.imageMessage.fileLength ?? 0), caption: content.imageMessage.caption ?? '' };
+  const doc = content.documentMessage ?? content.documentWithCaptionMessage?.message?.documentMessage;
+  if (doc) return { kind: 'document', name: basename(doc.fileName ?? 'file'), size: Number(doc.fileLength ?? 0), caption: doc.caption ?? '' };
+  if (content.videoMessage) return { kind: 'document', name: 'video.mp4', size: Number(content.videoMessage.fileLength ?? 0), caption: content.videoMessage.caption ?? '' };
+  return null;
+}
+
+/** Downloads into the app's folder under a random name; never anywhere else, never more than MAX_FILE. */
+async function save(message, media) {
+  if (!folder) return emit({ fileError: { reason: 'network' } });
+  if (media.size > MAX_FILE) return emit({ fileError: { reason: 'large' } });
+  const data = await downloadMediaMessage(message, 'buffer', {});
+  if (!data || data.length > MAX_FILE) return emit({ fileError: { reason: 'large' } });
+  const ext = extname(media.name);
+  const target = join(folder, randomUUID().replaceAll('-', '') + (/^\.[A-Za-z0-9]{1,8}$/.test(ext) ? ext : ''));
+  const handle = await open(target, 'wx', 0o600);
+  try { await handle.writeFile(data); } finally { await handle.close(); }
+  emit({ file: { kind: media.kind, path: target, name: media.name.slice(0, 120), caption: media.caption.slice(0, 4000) } });
+}
+
+/** Sends a file the app picked into the own chat: pictures as pictures, the rest as documents. */
+async function sendFile(path, caption) {
+  const [jid] = ownJids();
+  if (!socket || !jid) return emit({ error: 'not_connected' });
+  const info = await stat(path);
+  if (!info.isFile() || info.size < 1 || info.size > MAX_FILE) return emit({ error: 'send_failed' });
+  const data = await readFile(path);
+  const picture = ['.jpg', '.jpeg', '.png'].includes(extname(path).toLowerCase());
+  const content = picture ? { image: data, caption } : { document: data, fileName: basename(path), mimetype: 'application/octet-stream', caption };
+  const result = await socket.sendMessage(jid, content);
+  if (result?.key?.id) sent.add(result.key.id);
 }
 
 async function send(text) {
@@ -104,6 +152,10 @@ lines.on('line', (line) => {
   let command;
   try { command = JSON.parse(line); } catch { return; }
   if (typeof command?.send === 'string' && command.send) send(command.send).catch(() => emit({ error: 'send_failed' }));
+  else if (typeof command?.folder === 'string' && isAbsolute(command.folder)) folder = command.folder;
+  else if (typeof command?.sendFile === 'string' && isAbsolute(command.sendFile)) {
+    sendFile(command.sendFile, typeof command.caption === 'string' ? command.caption.slice(0, 1000) : '').catch(() => emit({ error: 'send_failed' }));
+  }
   else if (command?.logout) {
     stopping = true;
     Promise.resolve(socket?.logout()).catch(() => {}).finally(() => { emit({ state: 'logged_out' }); process.exit(0); });

@@ -278,7 +278,9 @@ def build_prompt(spec):
         parts.append("You may operate the computer: " + ("the whole desktop (screenshots, mouse and keyboard in any app) through the "
                      "computer-use tools, and the Chrome browser through Claude in Chrome." if spec["provider"] == "claude"
                      else "apps and the browser through Codex's computer control.") +
-                     f" Use it only when {owner} asks for it.")
+                     f" Use it only when {owner} asks for it. When you finish a task on the screen, save one screenshot of the "
+                     "result into the project folder (for example `screenshots/<short-name>.png`) and name its path in your answer, "
+                     f"so {owner} sees the proof also on the phone.")
     # What needs a yes in the chat is said once, for the agent's access as a whole, so no two sentences disagree.
     if agent["fullAccess"]:
         parts.append(f"You have full access to this Mac, without a sandbox and without confirmations. {owner} gave it so that "

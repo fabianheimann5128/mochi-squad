@@ -116,7 +116,13 @@ enum Keychain {
     @Published private(set) var candidate: Candidate?
 
     var onMessage: ((String) -> Void)?
-    private let settings: SettingsStore
+    /// A voice message, photo or file of the paired account, downloaded into the app's folder.
+    var onFile: ((MessengerFile) -> Void)?
+    /// A download failed: "large" or "network".
+    var onFileError: ((String) -> Void)?
+    /// The paired account pressed a button of a message (its data).
+    var onButton: ((String) -> Void)?
+    let settings: SettingsStore
     private var process: LineProcess?
     private static let tokenName = "telegram-bot-token"
 
@@ -176,6 +182,7 @@ enum Keychain {
             }
             state = .ready
             process?.send(["allow": config?.userID.map { NSNumber(value: $0) } ?? NSNull()])
+            if let folder = MessengerFile.folder() { process?.send(["folder": folder.path]) }
         } else if let reason = event["error"] as? String {
             switch reason {
             case "token": state = .failed(t("Telegram does not accept this token. Copy it again from BotFather.", "Telegram akzeptiert diesen Zugangsschlüssel nicht. Kopiere ihn noch einmal aus BotFather."))
@@ -190,8 +197,16 @@ enum Keychain {
         } else if let message = event["message"] as? [String: Any], let user = (message["user"] as? NSNumber)?.int64Value,
                   user == config?.userID, let text = message["text"] as? String {
             onMessage?(text)
+        } else if let file = event["file"] as? [String: Any], let user = (file["user"] as? NSNumber)?.int64Value, user == config?.userID,
+                  let item = MessengerFile(file) {
+            onFile?(item)
+        } else if let failed = event["fileError"] as? [String: Any], let user = (failed["user"] as? NSNumber)?.int64Value, user == config?.userID {
+            onFileError?(failed["reason"] as? String ?? "network")
+        } else if let button = event["button"] as? [String: Any], let user = (button["user"] as? NSNumber)?.int64Value, user == config?.userID,
+                  let data = button["data"] as? String {
+            onButton?(data)
         } else if event["unsupported"] != nil {
-            send(t("I can only read text here so far. Send pictures and files in the app.", "Hier kann ich bisher nur Text lesen. Bilder und Dateien schickst du in der App."))
+            send(MessengerFile.unsupported)
         }
     }
 
@@ -233,6 +248,17 @@ enum Keychain {
         process?.send(["send": text, "to": NSNumber(value: user)])
     }
 
+    /// A message with buttons under it (at most six); a press comes back through `onButton`.
+    func ask(_ text: String, buttons: [(title: String, data: String)]) {
+        guard state == .ready, let user = config?.userID else { return }
+        process?.send(["ask": text, "buttons": buttons.prefix(6).map { ["title": $0.title, "data": $0.data] }, "to": NSNumber(value: user)])
+    }
+
+    func sendFile(_ file: URL, caption: String = "") {
+        guard state == .ready, let user = config?.userID else { return }
+        process?.send(["sendFile": file.path, "caption": caption, "to": NSNumber(value: user)])
+    }
+
     func stop() { process?.stop(); process = nil }
 
     /// Connects again with the stored token, for example after "not connected right now".
@@ -255,7 +281,11 @@ enum Keychain {
 
     @Published private(set) var state = State.off
     var onMessage: ((String) -> Void)?
-    private let settings: SettingsStore
+    /// A voice message, photo or file from the own chat, saved into the app's folder.
+    var onFile: ((MessengerFile) -> Void)?
+    /// A download failed: "large" or "network".
+    var onFileError: ((String) -> Void)?
+    let settings: SettingsStore
     private var process: LineProcess?
     private var installer: Process?
 
@@ -358,6 +388,7 @@ enum Keychain {
                 let number = event["number"] as? String ?? ""
                 settings.messengers.whatsapp = .init(number: number)
                 state = .open(number)
+                if let folder = MessengerFile.folder() { process?.send(["folder": folder.path]) }
             case "logged_out":
                 forget()
             default:
@@ -367,14 +398,23 @@ enum Keychain {
             }
         } else if let message = event["message"] as? [String: Any], let text = message["text"] as? String {
             onMessage?(text)
+        } else if let file = event["file"] as? [String: Any], let item = MessengerFile(file) {
+            onFile?(item)
+        } else if let failed = event["fileError"] as? [String: Any] {
+            onFileError?(failed["reason"] as? String ?? "network")
         } else if event["unsupported"] != nil {
-            send(t("I can only read text here so far. Send pictures and files in the app.", "Hier kann ich bisher nur Text lesen. Bilder und Dateien schickst du in der App."))
+            send(MessengerFile.unsupported)
         }
     }
 
     func send(_ text: String) {
         guard case .open = state else { return }
         process?.send(["send": text])
+    }
+
+    func sendFile(_ file: URL, caption: String = "") {
+        guard case .open = state else { return }
+        process?.send(["sendFile": file.path, "caption": caption])
     }
 
     /// Closes the setup without linking: the helper stops, nothing stays behind.
@@ -413,14 +453,16 @@ enum Keychain {
 @MainActor final class MessengerHub: ObservableObject {
     let telegram: TelegramLink
     let whatsapp: WhatsAppLink
-    private let manager: SessionManager
-    private let settings: SettingsStore
+    let manager: SessionManager
+    let settings: SettingsStore
     /// Routines that a keyword from the phone can start.
     weak var routines: RoutineStore?
-    private let team: TeamLog
+    let team: TeamLog
     /// When the user last wrote through a messenger. Answers follow for a while, then the phone stays quiet again.
-    private var lastHeard = [String: Date]()
-    private static let follow: TimeInterval = 1800
+    var lastHeard = [String: Date]()
+    static let follow: TimeInterval = 1800
+    /// Buttons and numbered answers on the messengers: what a press or a "1" stands for (MessengerExtras).
+    var actions = MessengerActions()
 
     /// The Mochi app on the user's iPhone.
     let phone: PhoneLink
@@ -444,7 +486,12 @@ enum Keychain {
         whatsapp = WhatsAppLink(settings: settings)
         phone = PhoneLink(settings: settings, inbox: phoneInbox)
         telegram.onMessage = { [weak self] text in self?.receive(text, from: "Telegram") }
-        whatsapp.onMessage = { [weak self] text in self?.receive(text, from: "WhatsApp") }
+        whatsapp.onMessage = { [weak self] text in self?.receiveText(text, from: "WhatsApp") }
+        telegram.onFile = { [weak self] file in self?.receiveFile(file, from: "Telegram") }
+        whatsapp.onFile = { [weak self] file in self?.receiveFile(file, from: "WhatsApp") }
+        telegram.onFileError = { [weak self] reason in self?.fileFailed(reason, from: "Telegram") }
+        whatsapp.onFileError = { [weak self] reason in self?.fileFailed(reason, from: "WhatsApp") }
+        telegram.onButton = { [weak self] data in self?.pressed(data, from: "Telegram") }
         // The phone link has noted the message and sent "delivered"; "read" follows once the coordinator takes it up.
         phone.onMessage = { [weak self] line in self?.receiveFromPhone(line) }
         phone.findFile = { [weak self] line, name in self?.fileForPhone(line: line, name: name) }
@@ -603,7 +650,7 @@ enum Keychain {
     }
 
     /// The agents the phone shows: the coordinator first, then the project's team.
-    private func phoneAgents() -> [Agent] {
+    func phoneAgents() -> [Agent] {
         guard let project = settings.messengerProject else { return [] }
         let coordinator = manager.agents.coordinator(in: project)
         return [coordinator].compactMap { $0 } + manager.agents.agents(in: project).filter { !$0.isCoordinator }
@@ -681,6 +728,7 @@ enum Keychain {
         // Also without a phone: the pulse asks how long a question has been waiting.
         for approval in list where approvalSeen[approval.id] == nil { approvalSeen[approval.id] = approval.time }
         approvalSeen = approvalSeen.filter { ids.contains($0.key) }
+        askOnMessengers(list)
         guard phone.paired, ids != lastApprovals || !refusedAnswers.isEmpty else { return }
         lastApprovals = ids
         phone.send(approvals: list, refused: Array(refusedAnswers))
@@ -954,7 +1002,7 @@ enum Keychain {
         send(NoticeWording.text(NoticeWord(key, values), t) ?? "", to: channel)
     }
 
-    private func send(_ text: String, to channel: String) {
+    func send(_ text: String, to channel: String) {
         switch channel {
         case "Telegram": telegram.send(text)
         case "WhatsApp": whatsapp.send(text)
@@ -965,7 +1013,7 @@ enum Keychain {
 
     /// `id` and `squad` come with a message of the iPhone: its line id and the squad it was written to.
     /// `resume`: it arrived before the Mac quit and was not handed on then.
-    private func receive(_ text: String, from channel: String, id: UUID? = nil, squad: String? = nil, resume: Bool = false) {
+    func receive(_ text: String, from channel: String, id: UUID? = nil, squad: String? = nil, resume: Bool = false) {
         guard settings.value.onboarded, let project = settings.messengerProject else {
             if let id { phone.mark(id, .failed) }
             return tell(.notSetUp, to: channel)
@@ -1031,10 +1079,12 @@ enum Keychain {
         guard line.kind != .user else { return }
         // The phone is a conversation with the coordinator: what other agents say in the team chat stays in the app.
         if line.kind == .agent, !manager.isCoordinator(line.agent) { return }
+        let files = line.kind == .agent ? FileMentions.files(in: line.text, bases: [URL(fileURLWithPath: project)]) : []
         for (channel, heard) in lastHeard where Date().timeIntervalSince(heard) < Self.follow {
             // In WhatsApp the answer lands in the user's own chat, so it carries the coordinator's name; a Telegram bot speaks for itself.
             let named = channel == "WhatsApp" ? line.from + ": " + line.text : line.text
             send(line.kind == .agent ? named : "ℹ️ " + line.text, to: channel)
+            if !files.isEmpty { offerFiles(files, on: channel) }
         }
     }
 }
