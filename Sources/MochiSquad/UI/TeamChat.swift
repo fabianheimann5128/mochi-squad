@@ -5,6 +5,7 @@ import SwiftUI
 struct TeamChat: View {
     let project: URL
     @Binding var showRail: Bool
+    @Environment(\.openOnBoard) private var openOnBoard
     @EnvironmentObject private var agents: AgentStore
     @EnvironmentObject private var team: TeamLog
     @EnvironmentObject private var manager: SessionManager
@@ -53,6 +54,10 @@ struct TeamChat: View {
                 }
                 .defaultScrollAnchor(.bottom)
                 .onChange(of: team.lines.count) { _, _ in
+                    // A file a fresh agent message names goes on the whiteboard.
+                    if let last = team.lines.last, last.kind == .agent, Date().timeIntervalSince(last.date) < 15 {
+                        BoardAutoOpen.consider(FileMentions.candidates(in: last.text), bases: [project], opener: openOnBoard)
+                    }
                     Task { @MainActor in
                         try? await Task.sleep(for: .milliseconds(150))
                         proxy.scrollTo("end", anchor: .bottom)
@@ -174,10 +179,11 @@ private struct TeamLineView: View, Equatable {
                 HStack(spacing: 0) {
                     if mine { Spacer(minLength: 120) }
                     RowsView(rows: rows)
-                        .padding(.horizontal, 16).padding(.vertical, 10)
-                        .background(mine ? Desk.bubble : Desk.incoming, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .frame(maxWidth: 620, alignment: mine ? .trailing : .leading)
-                    if !mine { Spacer(minLength: 120) }
+                        // Agents' words stand on the background like a page; own messages stay bubbles.
+                        .padding(.horizontal, mine ? 16 : 2).padding(.vertical, mine ? 10 : 2)
+                        .background(mine ? Desk.bubble : Color.clear, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .frame(maxWidth: mine ? 620 : 720, alignment: mine ? .trailing : .leading)
+                    if !mine { Spacer(minLength: 40) }
                 }
                 if !mine, case let mentions = FileMentions.candidates(in: line.text), !mentions.isEmpty {
                     FilePreviewList(mentions: mentions, bases: [project]).frame(maxWidth: 620, alignment: .leading)

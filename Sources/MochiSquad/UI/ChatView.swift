@@ -314,6 +314,9 @@ struct TranscriptList<Extras: View>: View {
     @ViewBuilder let extras: () -> Extras
     @EnvironmentObject private var transcript: TranscriptStore
     @Environment(\.routineAgent) private var routineAgent
+    @Environment(\.openOnBoard) private var openOnBoard
+    @Environment(\.projectFolder) private var projectFolder
+    @Environment(\.sessionFolder) private var sessionFolder
     /// When each bubble first showed up while this chat was open; only those spring in.
     @State private var born = [String: Date]()
     @State private var known: Set<String>?
@@ -347,6 +350,9 @@ struct TranscriptList<Extras: View>: View {
                 if (1...3).contains(fresh.count), known?.isEmpty == false {
                     let now = Date()
                     for id in fresh { born[id] = now }
+                    // A file the fresh answer names goes on the whiteboard.
+                    let named = transcript.bubbles.filter { fresh.contains($0.id) && $0.kind != .user }.flatMap(\.mentions)
+                    BoardAutoOpen.consider(named, bases: [projectFolder, sessionFolder].compactMap { $0 }, opener: openOnBoard)
                 }
                 known = Set(ids)
             }
@@ -490,8 +496,9 @@ struct BubbleView: View, Equatable {
                     FilePreviewList(mentions: bubble.mentions, bases: [project] + (sessionFolder.map { [$0] } ?? [])).padding(.top, 2)
                 }
             }
-            .frame(maxWidth: 620, alignment: outgoing ? .trailing : .leading)
-            if !outgoing { Spacer(minLength: 120) }
+            // Answers read like a document, a little wider than a bubble; own messages stay bubbles.
+            .frame(maxWidth: outgoing ? 620 : 720, alignment: outgoing ? .trailing : .leading)
+            if !outgoing { Spacer(minLength: 40) }
         }.frame(maxWidth: .infinity, alignment: outgoing ? .trailing : .leading)
     }
 
@@ -506,8 +513,9 @@ struct BubbleView: View, Equatable {
             }
             RowsView(rows: bubble.rows, font: bubble.kind == .code ? .system(size: 13, design: .monospaced) : .system(size: 15))
         }
-        .padding(.horizontal, 16).padding(.vertical, 10)
-        .background(outgoing ? (bubble.relayedFrom == nil ? Desk.bubble : Desk.relayed) : Desk.incoming,
+        // An agent's words stand on the background like a page, without a bubble; code keeps a quiet card.
+        .padding(.horizontal, bubble.kind == .agent ? 2 : 16).padding(.vertical, bubble.kind == .agent ? 4 : 10)
+        .background(outgoing ? (bubble.relayedFrom == nil ? Desk.bubble : Desk.relayed) : (bubble.kind == .agent ? Color.clear : Desk.incoming),
                     in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }

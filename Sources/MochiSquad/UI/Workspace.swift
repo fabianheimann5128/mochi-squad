@@ -26,6 +26,9 @@ enum PanelTab: String, CaseIterable, Identifiable {
     @Published var forwardDraft: ForwardDraft?
     /// The guided tour, while it runs.
     @Published var tour: TourStep?
+    /// The file on the whiteboard beside the chat, and the board's share of the room (the user drags the border).
+    @Published var board: BoardItem?
+    @Published var boardShare: CGFloat = 0.5
 }
 
 /// Main window: icon rail, chat list, chat or processes, right column.
@@ -71,7 +74,8 @@ struct Workspace: View {
     var body: some View {
         GeometryReader { geometry in
             let width = geometry.size.width
-            let list = showRail && width >= Self.listFrom
+            // With the whiteboard open, the chat list folds into the strip of small Mochis to make room.
+            let list = showRail && width >= Self.listFrom && nav.board == nil
             Color.clear.frame(width: 0, height: 0)
                 .onAppear { self.width = width }
                 .onChange(of: width) { _, now in self.width = now }
@@ -106,9 +110,16 @@ struct Workspace: View {
                 }
                 if !showMarketplace {
                     Rectangle().fill(Desk.rule).frame(width: 1)
-                    content(listShown: list || width < Self.listFrom, wide: width >= Self.panelFrom).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    if let item = nav.board, !showProcesses, nav.selection != nil {
+                        BoardSplit(nav: nav, item: item) {
+                            content(listShown: list || width < Self.listFrom, wide: false).frame(maxHeight: .infinity)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        content(listShown: list || width < Self.listFrom, wide: width >= Self.panelFrom).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
                 }
-                if !showMarketplace, showPanel, !showProcesses, let agent = selectedAgent, width >= Self.panelFrom {
+                if !showMarketplace, nav.board == nil, showPanel, !showProcesses, let agent = selectedAgent, width >= Self.panelFrom {
                     Rectangle().fill(Desk.rule).frame(width: 1)
                     AgentPanel(agent: agent, tab: $panelTab, openProcesses: { showProcesses = true },
                                openConnectors: { showConnectors = true },
@@ -118,6 +129,12 @@ struct Workspace: View {
             }
         }
         .background(Desk.canvas)
+        .background(ThinScrollers().frame(width: 0, height: 0))
+        .environment(\.openOnBoard, BoardOpener { item, automatic in
+            // A file an agent just named opens by itself only on windows wide enough for chat and board side by side.
+            if automatic, width < BoardLayout.minChat + BoardLayout.minBoard + IconRail.width + 70 { return }
+            withAnimation(.easeInOut(duration: 0.25)) { nav.board = item }
+        })
         .overlayPreferenceValue(TourAnchors.self) { anchors in
             if let step = nav.tour {
                 TourOverlay(step: step, anchors: anchors, next: { advanceTour(from: step) }, skip: { endTour(start: false) })
@@ -138,6 +155,9 @@ struct Workspace: View {
         // Anything else picked on the rail leads out of the marketplace.
         .onChange(of: showProcesses) { _, now in if now { showMarketplace = false } }
         .task(id: current) { await open(current) }
+        // Another squad: its files are not this board's.
+        .onChange(of: current) { _, _ in nav.board = nil }
+        .animation(.easeInOut(duration: 0.25), value: nav.board)
         .task {
             while !Task.isCancelled {
                 routines.readRuns()

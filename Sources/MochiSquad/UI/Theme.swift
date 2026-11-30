@@ -308,3 +308,37 @@ extension View {
     func rise(_ delay: Double = 0, distance: CGFloat = 12) -> some View { modifier(Rise(delay: delay, distance: distance)) }
     func hoverLift() -> some View { modifier(HoverLift()) }
 }
+
+/// Thin, quiet scroll bars everywhere in the window: the overlay style (only while scrolling), the small size and a
+/// light knob on the dark surface. SwiftUI has no switch for this, so the window's scroll views are adjusted directly.
+struct ThinScrollers: NSViewRepresentable {
+    final class Probe: NSView {
+        private var timer: Timer?
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            timer?.invalidate()
+            guard window != nil else { return }
+            tune()
+            // Chats, sheets' parents and lists appear later: look again now and then (cheap, only flags are set).
+            timer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in self?.tune() }
+        }
+        override func removeFromSuperview() { timer?.invalidate(); super.removeFromSuperview() }
+        private func tune() {
+            guard let root = window?.contentView else { return }
+            var stack = [root]
+            while let view = stack.popLast() {
+                if let scroll = view as? NSScrollView { Self.thin(scroll) }
+                stack += view.subviews
+            }
+        }
+        static func thin(_ scroll: NSScrollView) {
+            if scroll.scrollerStyle != .overlay { scroll.scrollerStyle = .overlay }
+            if scroll.scrollerKnobStyle != .light { scroll.scrollerKnobStyle = .light }
+            for scroller in [scroll.verticalScroller, scroll.horizontalScroller].compactMap({ $0 }) where scroller.controlSize != .small {
+                scroller.controlSize = .small
+            }
+        }
+    }
+    func makeNSView(context: Context) -> Probe { Probe() }
+    func updateNSView(_ view: Probe, context: Context) {}
+}
