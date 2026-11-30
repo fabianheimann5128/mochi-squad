@@ -12,7 +12,7 @@ import Testing
 
     private var catalogFile: URL {
         URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("marketplace/catalog.json")
+            .appendingPathComponent("marketplace/drafts/squads.json")
     }
 
     @Test func theShippedCatalogIsValid() throws {

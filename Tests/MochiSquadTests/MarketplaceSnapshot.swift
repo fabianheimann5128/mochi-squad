@@ -15,7 +15,7 @@ import Testing
         let team = TeamLog(folder: home)
         let nav = Navigation()
         let catalog = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("marketplace/catalog.json")
+            .appendingPathComponent("marketplace/drafts/squads.json")
         let squads = try #require(Marketplace.load(catalog))
         func save<V: View>(_ view: V, _ name: String, _ size: CGSize) {
             let host = NSHostingView(rootView: view.environmentObject(settings).environmentObject(agents).environmentObject(team).environmentObject(nav)
@@ -30,6 +30,9 @@ import Testing
             host.cacheDisplay(in: host.bounds, to: rep)
             try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out).appendingPathComponent(name + ".png"))
         }
+        let empty = home.appendingPathComponent("empty.json")
+        try Data(#"{"version":1,"squads":[]}"#.utf8).write(to: empty)
+        save(MarketplacePreview.home(empty, cache: home.appendingPathComponent("e.json")), "0-bald", CGSize(width: 1280, height: 1000))
         save(MarketplacePreview.home(catalog, cache: home.appendingPathComponent("m.json")), "1-start", CGSize(width: 1280, height: 1500))
         save(MarketplacePreview.page(squads[0]), "2-detail", CGSize(width: 1280, height: 2300))
         save(MarketplacePreview.add(squads[0]).background(Desk.dialog), "3-hinzufuegen", CGSize(width: 520, height: 560))

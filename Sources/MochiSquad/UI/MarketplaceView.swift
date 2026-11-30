@@ -6,6 +6,8 @@ import SwiftUI
 /// team into a folder; every agent stays editable afterwards.
 struct MarketplaceView: View {
     let close: () -> Void
+    /// Opens the wizard for a new agent (offered while the marketplace has no squads yet).
+    var newAgent: (() -> Void)?
 
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var agents: AgentStore
@@ -24,8 +26,9 @@ struct MarketplaceView: View {
         var id: String { squad.id }
     }
 
-    init(close: @escaping () -> Void, market: Marketplace? = nil) {
+    init(close: @escaping () -> Void, newAgent: (() -> Void)? = nil, market: Marketplace? = nil) {
         self.close = close
+        self.newAgent = newAgent
         _market = StateObject(wrappedValue: market ?? Marketplace())
     }
 
@@ -77,7 +80,7 @@ struct MarketplaceView: View {
             Image(systemName: "storefront.fill").font(.system(size: 14, weight: .semibold)).foregroundStyle(Desk.accent)
             Text("Marketplace").font(.system(size: 15, weight: .semibold))
             Spacer(minLength: 16)
-            if detail == nil {
+            if detail == nil, !market.squads.isEmpty {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass").font(.system(size: 12, weight: .medium)).foregroundStyle(Desk.faint)
                     TextField(t("Search squads", "Squads suchen"), text: $query).textFieldStyle(.plain).font(.system(size: 13))
@@ -109,6 +112,12 @@ struct MarketplaceView: View {
     }
 
     private var home: some View {
+        Group {
+            if market.squads.isEmpty { ComingSoon(newAgent: newAgent.map { action in { close(); action() } }) } else { shop }
+        }
+    }
+
+    private var shop: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 30) {
                 if query.isEmpty, category == nil, let star = market.squads.first(where: { $0.featured == true }) ?? market.squads.first {
@@ -167,9 +176,7 @@ struct MarketplaceView: View {
     private var empty: some View {
         VStack(spacing: 10) {
             MochiAvatar(key: MochiLook.coordinator.key, size: 56)
-            Text(market.squads.isEmpty
-                 ? t("No squads yet. Check your internet connection and open the marketplace again.", "Noch keine Squads. Prüfe deine Internetverbindung und öffne den Marketplace noch einmal.")
-                 : t("No squad fits that search.", "Kein Squad passt zu dieser Suche."))
+            Text(t("No squad fits that search.", "Kein Squad passt zu dieser Suche."))
                 .font(.system(size: 13)).foregroundStyle(Desk.dim)
         }.frame(maxWidth: .infinity).padding(.vertical, 50)
     }
@@ -238,7 +245,7 @@ private struct SquadArt: View {
 
 /// The squad's mochis standing side by side on the artwork. `lively` lets them breathe, blink and bob a little.
 private struct MochiTroupe: View {
-    let squad: SquadListing
+    let keys: [String]
     let size: CGFloat
     var lively = false
     @Environment(\.accessibilityReduceMotion) private var still
@@ -246,7 +253,7 @@ private struct MochiTroupe: View {
     @State private var clock = MotionClock()
 
     var body: some View {
-        let looks = squad.members.map { MochiLook(key: squad.avatar(of: $0)) }
+        let looks = keys.map { MochiLook(key: $0) }
         // One view the whole time: the timeline only pauses, so starting and stopping never swaps the drawing.
         TimelineView(.animation(minimumInterval: 1 / 30, paused: !clock.running || still)) { moment in
             row(looks, local: clock.local(moment.date), amp: still ? 0 : clock.amp(moment.date))
@@ -279,6 +286,12 @@ private struct MochiTroupe: View {
                 .scaleEffect(index == looks.count / 2 ? 1.08 : 1, anchor: .bottom)
             }
         }
+    }
+}
+
+extension MochiTroupe {
+    init(squad: SquadListing, size: CGFloat, lively: Bool = false) {
+        self.init(keys: squad.members.map { squad.avatar(of: $0) }, size: size, lively: lively)
     }
 }
 
@@ -349,6 +362,77 @@ private struct CheckedSeal: View {
 }
 
 // MARK: - Home pieces
+
+/// While there are no squads yet: what is coming, with a few mochis waiting for their team.
+private struct ComingSoon: View {
+    let newAgent: (() -> Void)?
+
+    /// The coordinator in the middle, two friends beside it.
+    private static let crew = ["mochi:3.8.1.2:4C8DFF", MochiLook.coordinator.key, "mochi:1.12.5.3:FF7EB6"]
+    private static let colors = SquadListing(id: "soon", version: 1, symbol: "sparkles", folder: "Soon",
+                                             name: .init(en: "", de: ""), tagline: .init(en: "", de: ""), description: .init(en: "", de: ""),
+                                             members: [], colors: ["2A6BFF", "9B5CFF"])
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                ZStack(alignment: .bottom) {
+                    SquadArt(squad: Self.colors)
+                    MochiTroupe(keys: Self.crew, size: 132, lively: true).padding(.bottom, 26)
+                }
+                .frame(height: 280)
+                .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                .overlay { RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(.white.opacity(0.12)) }
+                .shadow(color: .black.opacity(0.35), radius: 24, y: 12)
+                .rise(0, distance: 18)
+
+                VStack(spacing: 12) {
+                    Text(t("Coming soon", "Bald da")).font(.system(size: 11.5, weight: .bold)).textCase(.uppercase).tracking(1)
+                        .foregroundStyle(Desk.accent).padding(.horizontal, 10).frame(height: 24).background(Desk.accent.opacity(0.14), in: Capsule())
+                    Text(t("Ready-made squads", "Fertige Squads")).font(.system(size: 34, weight: .bold))
+                    Text(t("Soon you'll find whole teams here, each made for one job and checked by us. One click, and the team is in your app.",
+                           "Bald findest du hier ganze Teams, jedes für eine Aufgabe gemacht und von uns geprüft. Ein Klick, und das Team ist in deiner App."))
+                        .font(.system(size: 15)).foregroundStyle(Desk.dim).multilineTextAlignment(.center).lineSpacing(3)
+                        .fixedSize(horizontal: false, vertical: true).frame(maxWidth: 480)
+                }
+                .padding(.top, 34)
+                .rise(0.1)
+
+                HStack(spacing: 12) {
+                    point("person.3.fill", t("One team per job", "Ein Team je Aufgabe"))
+                    point("checkmark.seal.fill", t("Checked by us", "Von uns geprüft"))
+                    point("bolt.fill", t("Ready in one click", "Mit einem Klick startklar"))
+                }
+                .padding(.top, 26)
+                .rise(0.18)
+
+                if let newAgent {
+                    VStack(spacing: 10) {
+                        Text(t("Until then, put your squad together yourself.", "Bis dahin stellst du dir deinen Squad selbst zusammen."))
+                            .font(.system(size: 13)).foregroundStyle(Desk.faint)
+                        Button(action: newAgent) {
+                            Label(t("Create an agent", "Agenten anlegen"), systemImage: "plus").font(.system(size: 13.5, weight: .semibold))
+                                .foregroundStyle(Desk.onPrimary).padding(.horizontal, 18).frame(height: 38).background(Desk.primary, in: Capsule())
+                        }.buttonStyle(.press)
+                    }
+                    .padding(.top, 34)
+                    .rise(0.26)
+                }
+            }
+            .padding(.horizontal, 32).padding(.top, 30).padding(.bottom, 48)
+            .frame(maxWidth: 820).frame(maxWidth: .infinity)
+        }
+    }
+
+    private func point(_ symbol: String, _ text: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(Desk.accent)
+            Text(text).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Desk.text)
+        }
+        .padding(.horizontal, 14).frame(height: 36).field(18)
+        .hoverLift()
+    }
+}
 
 private struct FeaturedBanner: View {
     let squad: SquadListing
@@ -840,7 +924,7 @@ private struct ArrivalView: View {
 /// Single pages of the marketplace, for rendering them in tests.
 @MainActor enum MarketplacePreview {
     static func home(_ catalog: URL, cache: URL) -> some View {
-        MarketplaceView(close: {}, market: Marketplace(cache: cache, bundled: catalog))
+        MarketplaceView(close: {}, newAgent: {}, market: Marketplace(cache: cache, bundled: catalog))
     }
     static func page(_ squad: SquadListing) -> some View { SquadPage(squad: squad, add: {}).background(Desk.canvas) }
     static func add(_ squad: SquadListing) -> some View { AddSquadSheet(squad: squad, cancel: {}, install: { _ in nil }) }
