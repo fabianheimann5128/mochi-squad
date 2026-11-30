@@ -4,6 +4,7 @@
   launcher.py status             JSON: installed clients and their sign-in state
   launcher.py login <provider>   opens the client's sign-in (confirm the subscription in the browser)
   launcher.py update <provider>  JSON: updates the client with its own updater (only on the user's click in the app)
+  launcher.py install <provider> installs a missing client with its official installer (only on the user's click)
 
 The app writes the session description (readable by the user only). Every rule that decides an agent's rights or
 task lives in pure functions and is covered in Tests/.
@@ -14,6 +15,7 @@ import os
 import re
 import secrets
 import shlex
+import shutil
 import stat
 import subprocess
 import sys
@@ -886,6 +888,66 @@ def update(provider, run=subprocess.run, euid=os.geteuid, path=None, standard=No
     return report
 
 
+# The official installers. Claude Code's native installer puts the program into ~/.local/bin, without admin rights.
+CLAUDE_INSTALLER = "https://claude.ai/install.sh"
+CODEX_GUIDE = "https://developers.openai.com/codex/cli"
+
+
+def install_plan(provider, brew=_brew, which=shutil.which):
+    """How a missing client is installed as the user: {"how", "command", "instruction"}. `command` is None when the
+    app cannot do it on its own (no Homebrew and no Node.js for Codex); `instruction` then says what to do. Never sudo."""
+    if provider == "claude":
+        # Downloaded over HTTPS to a private temp file first, so a broken download never runs half a script.
+        script = ('set -e; f="$(mktemp)"; trap \'rm -f "$f"\' EXIT; '
+                  'curl -fsSL --proto "=https" --tlsv1.2 "' + CLAUDE_INSTALLER + '" -o "$f"; /bin/bash "$f"')
+        return {"how": "official", "command": ["/bin/bash", "-c", script], "instruction": "curl -fsSL " + CLAUDE_INSTALLER + " | bash"}
+    tool = brew()
+    if tool:
+        return {"how": "brew", "command": [tool, "install", "--cask", "codex"], "instruction": "brew install --cask codex"}
+    npm = which("npm")
+    if npm:
+        return {"how": "npm", "command": [npm, "install", "-g", "@openai/codex"], "instruction": "npm install -g @openai/codex"}
+    return {"how": "manual", "command": None,
+            "instruction": t("Codex needs Homebrew or Node.js to install. Install one of them first, or follow the guide: " + CODEX_GUIDE,
+                             "Codex braucht zum Installieren Homebrew oder Node.js. Installiere zuerst eines davon oder folge der Anleitung: " + CODEX_GUIDE)}
+
+
+def install(provider, run=subprocess.run, euid=os.geteuid, plan=None, find=None):
+    """Installs a missing client in the open terminal window the app shows (output stays visible). Exit code 0 when
+    the program is found afterwards, 2 when it has to be installed by hand, 1 when the installer failed."""
+    find = find or common.find_client
+    label = "Claude Code" if provider == "claude" else "Codex"
+    if euid() == 0:
+        print(t("Mochi Squad does not install programs as root.", "Mochi Squad installiert Programme nicht als root."))
+        return 1
+    if find(provider):
+        print(t(f"{label} is already installed.", f"{label} ist schon installiert."))
+        return 0
+    plan = plan or install_plan(provider)
+    if not plan["command"]:
+        print(plan["instruction"])
+        return 2
+    print(t(f"Installing {label} with the official installer …", f"Installiere {label} mit dem offiziellen Installer …"), flush=True)
+    env = common.client_path_env(common.clean_child_env())
+    for name in ("SUDO_ASKPASS", "SSH_ASKPASS"):
+        env.pop(name, None)
+    env.update(NONINTERACTIVE="1", HOMEBREW_NO_ENV_HINTS="1")
+    try:
+        code = run(plan["command"], env=env, stdin=subprocess.DEVNULL, timeout=900).returncode
+    except subprocess.TimeoutExpired:
+        print(t("The installation took too long and was stopped.", "Die Installation hat zu lange gedauert und wurde abgebrochen."))
+        return 1
+    except OSError as error:
+        print(str(error))
+        return 1
+    if code == 0 and find(provider):
+        print(t(f"{label} is installed. Next: sign in with your subscription.", f"{label} ist installiert. Als Nächstes: mit deinem Abo anmelden."), flush=True)
+        return 0
+    print(t("The installation did not finish. You can try again or follow the guide: ", "Die Installation ist nicht fertig geworden. Du kannst es erneut versuchen oder der Anleitung folgen: ")
+          + plan["instruction"])
+    return 1
+
+
 def status():
     report = {}
     for provider in common.PROVIDERS:
@@ -1014,6 +1076,8 @@ def main(argv):
         print(json.dumps(status()))
     elif len(argv) in (2, 3) and argv[0] == "login" and argv[1] in common.PROVIDERS:
         login(*argv[1:])
+    elif len(argv) == 2 and argv[0] == "install" and argv[1] in common.PROVIDERS:
+        raise SystemExit(install(argv[1]))
     elif len(argv) in (2, 3) and argv[0] == "update" and argv[1] in common.PROVIDERS:
         print(json.dumps(update(argv[1], path=argv[2] if len(argv) == 3 else None)))
     elif len(argv) == 2 and argv[0] == "run":

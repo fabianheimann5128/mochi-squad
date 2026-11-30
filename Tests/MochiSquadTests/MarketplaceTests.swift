@@ -143,4 +143,47 @@ import Testing
         #expect(tool.headline == "Otto wants to use Gmail" && tool.effect == .changes)
         #expect(ApprovalSummary.make(["Something new", "whatever"], agent: "Otto") == nil)
     }
+
+    // MARK: Calm approvals
+
+    @Test func everydayStepsAskInOneQuietLineRiskyOnesKeepTheFullCard() {
+        let before = L10n.language
+        L10n.language = .de
+        defer { L10n.language = before }
+        let options: [ClientPrompt.Option] = [.init(key: "1", label: "Yes"), .init(key: "2", label: "Yes, and don't ask again for ls commands in /Users/a/x"),
+                                              .init(key: "3", label: "No, and tell Claude what to do differently (esc)")]
+        let look = PromptGuide.explain(ClientPrompt(context: ["Bash command", "ls -la ~/Videos"], options: options), name: "Nora")
+        #expect(PromptCard.calm(look))
+        let delete = PromptGuide.explain(ClientPrompt(context: ["Bash command", "rm -rf build"], options: options), name: "Nora")
+        #expect(!PromptCard.calm(delete))
+        let edit = PromptGuide.explain(ClientPrompt(context: ["Edit file", "skript.md", "Do you want to make this edit to skript.md?"], options: options), name: "Nora")
+        #expect(!PromptCard.calm(edit))
+        // A question that is not yes/no never becomes a quiet line.
+        let question = PromptGuide.explain(ClientPrompt(context: ["Which file?"], options: [.init(key: "1", label: "a.txt"), .init(key: "2", label: "b.txt")]), name: "Nora")
+        #expect(!PromptCard.calm(question))
+    }
+
+    // MARK: Install a missing program
+
+    @Test func aMissingProgramOffersInstallInsteadOfOnlyAGuide() {
+        #expect(Provider.claude.guide.absoluteString.contains("claude"))
+        #expect(Provider.codex.guide.absoluteString.contains("codex"))
+        #expect(TourStep.allCases.count == 8)
+    }
+
+    // MARK: Sign-in without a terminal
+
+    @Test func theSignInSheetGoesOnceTheProgramReportsItDone() {
+        let waiting = "MOCHI-SIGN-IN Für diesen Agenten musst du dich einmal bei Claude Code anmelden.\nOpening browser to sign in…"
+        #expect(AgentSession.waitingForSignIn(waiting))
+        #expect(!AgentSession.waitingForSignIn(waiting + "\nPaste code here if prompted > Login successful.\nSecurity notes:"))
+        #expect(!AgentSession.waitingForSignIn("Welcome to Claude Code"))
+    }
+
+    @Test func onlyTheProvidersOwnSignInAddressIsOffered() {
+        let screen = "If the browser didn't open, visit:\nhttps://claude.ai/oauth/authorize?code=abc\nLearn more: https://code.claude.com/docs"
+        #expect(AgentSession.signInLink(screen)?.host == "claude.ai")
+        #expect(AgentSession.signInLink("visit https://evil.example.com/claude.ai/login") == nil)
+        #expect(AgentSession.signInLink("https://auth.openai.com/oauth/authorize?x=1")?.host == "auth.openai.com")
+    }
 }

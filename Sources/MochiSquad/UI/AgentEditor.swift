@@ -90,7 +90,7 @@ struct AgentEditor: View {
                 row(t("Rights", "Rechte"), top: true) {
                     VStack(alignment: .leading, spacing: 8) {
                         PillPicker(selection: $agent.access, options: Agent.Access.allCases.map { ($0, $0.title) })
-                        Text(agent.access.note).font(.system(size: 12)).foregroundStyle(agent.access == .full ? Desk.warning : Desk.dim)
+                        Text((agent.access == .edit ? t("Recommended. ", "Empfohlen. ") : "") + agent.access.note).font(.system(size: 12)).foregroundStyle(agent.access == .full ? Desk.warning : Desk.dim)
                             .lineSpacing(2).fixedSize(horizontal: false, vertical: true)
                     }
                 }

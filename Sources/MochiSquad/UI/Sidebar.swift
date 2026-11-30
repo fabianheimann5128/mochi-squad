@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// Narrow bar on the far left with round buttons. Top: new agent, processes, open requests (only when there are
-/// some), connectors, skills, memory.
-/// Bottom: plan usage, what's new, suggest a feature, report a bug, and the user's initial for the settings.
+/// Narrow bar on the far left with round buttons. Top: new agent, marketplace, processes, open requests (only when
+/// there are some), tools (connectors, skills, memory).
+/// Bottom: plan usage, help (what's new, tour, idea, bug), and the user's initial for the settings.
 /// It holds functions only; while the chat list is hidden, the agents get a strip of their own beside it (AgentStrip).
 struct IconRail: View {
     static let width: CGFloat = 76
@@ -23,6 +23,12 @@ struct IconRail: View {
     @EnvironmentObject private var manager: SessionManager
     @State private var showNews = false
     @State private var showRequests = false
+    @State private var showTools = false
+    @State private var showHelp = false
+    @State private var showGlossary = false
+    @EnvironmentObject private var nav: Navigation
+
+    private func startTour() { nav.tour = .coordinator }
 
     var body: some View {
         VStack(spacing: 10) {
@@ -57,24 +63,42 @@ struct IconRail: View {
                         .offset(x: 3, y: -3).allowsHitTesting(false)
                 }
             }
-            RailButton(label: t("Connected services your agents may use", "Verbundene Dienste, die deine Agenten nutzen dürfen"), action: openConnectors) {
-                Image(systemName: "puzzlepiece.extension")
-            }.tourAnchor(.connectors)
-            RailButton(label: t("Skills: what your agents know how to do", "Skills: was deine Agenten können"), action: openSkills) {
-                Image(systemName: "graduationcap")
-            }.tourAnchor(.skills)
-            RailButton(label: t("Mochi Memory: what your agents remember", "Mochi Memory: was deine Agenten wissen"), action: openMemory) {
-                Image(systemName: "brain")
-            }.tourAnchor(.memory)
+            // What is needed only later is gathered behind one button each, so a newcomer sees few choices.
+            RailButton(label: t("Tools: services, skills and memory of your agents", "Werkzeuge: Dienste, Skills und Gedächtnis deiner Agenten"),
+                       active: showTools, action: { showTools = true }) {
+                Image(systemName: "square.grid.2x2")
+            }
+            .tourAnchor(.tools)
+            .popover(isPresented: $showTools, arrowEdge: .trailing) {
+                RailMenu(items: [
+                    .init(symbol: "puzzlepiece.extension", title: t("Connected services", "Verbundene Dienste"),
+                          text: t("Calendar, e-mail and more that your agents may use", "Kalender, E-Mail und mehr, was deine Agenten nutzen dürfen")) { showTools = false; openConnectors() },
+                    .init(symbol: "graduationcap", title: "Skills",
+                          text: t("What your agents know how to do", "Was deine Agenten können")) { showTools = false; openSkills() },
+                    .init(symbol: "brain", title: "Mochi Memory",
+                          text: t("What your agents remember about you", "Was deine Agenten sich über dich merken")) { showTools = false; openMemory() },
+                ])
+            }
             Spacer(minLength: 0)
             UsageGauge().tourAnchor(.usage)
-            RailButton(label: t("What's new?", "Was ist neu?"), action: { showNews = true }) { RocketGlyph().frame(width: 17, height: 17) }
-            RailButton(label: t("Suggest a feature", "Funktion vorschlagen"), action: { NSWorkspace.shared.open(Feedback.url(.idea)) }) {
-                Image(systemName: "lightbulb")
-            }.tourAnchor(.idea)
-            RailButton(label: t("Report a bug", "Fehler melden"), action: { NSWorkspace.shared.open(Feedback.url(.bug)) }) {
-                Image(systemName: "ladybug")
-            }.tourAnchor(.bug)
+            RailButton(label: t("Help and feedback", "Hilfe und Feedback"), active: showHelp, action: { showHelp = true }) {
+                Image(systemName: "questionmark")
+            }
+            .tourAnchor(.help)
+            .popover(isPresented: $showHelp, arrowEdge: .trailing) {
+                RailMenu(items: [
+                    .init(symbol: "sparkles", title: t("What's new?", "Was ist neu?"),
+                          text: t("The latest changes in Mochi Squad", "Die neuesten Änderungen in Mochi Squad")) { showHelp = false; showNews = true },
+                    .init(symbol: "book.closed", title: t("Words in brief", "Begriffe kurz erklärt"),
+                          text: t("Squad, coordinator, approval … in one sentence each", "Squad, Koordinator, Freigabe … je in einem Satz")) { showHelp = false; showGlossary = true },
+                    .init(symbol: "figure.walk", title: t("Show the tour again", "Tour noch einmal zeigen"),
+                          text: t("A short walk through the window", "Ein kurzer Rundgang durchs Fenster")) { showHelp = false; startTour() },
+                    .init(symbol: "lightbulb", title: t("Suggest a feature", "Funktion vorschlagen"),
+                          text: t("Every idea is read", "Jede Idee wird gelesen")) { showHelp = false; NSWorkspace.shared.open(Feedback.url(.idea)) },
+                    .init(symbol: "ladybug", title: t("Report a bug", "Fehler melden"),
+                          text: t("Opens a short form on GitHub", "Öffnet ein kurzes Formular auf GitHub")) { showHelp = false; NSWorkspace.shared.open(Feedback.url(.bug)) },
+                ])
+            }
             RailButton(label: t("Settings: language, subscriptions, messengers", "Einstellungen: Sprache, Abos, Messenger"), action: openSettings) {
                 Text(String(settings.value.owner.prefix(1)).uppercased()).font(.system(size: 14, weight: .semibold)).foregroundStyle(Desk.text)
             }.tourAnchor(.settings)
@@ -83,6 +107,7 @@ struct IconRail: View {
         .padding(.top, 52).padding(.bottom, 14)
         .frame(width: Self.width).frame(maxHeight: .infinity).background(Desk.canvas)
         .sheet(isPresented: $showNews) { WhatsNew().dialogStyle() }
+        .sheet(isPresented: $showGlossary) { Glossary().dialogStyle() }
         .sheet(isPresented: $showRequests) { AccessRequestsView().dialogStyle() }
     }
 }
@@ -128,6 +153,44 @@ struct AgentStrip: View {
 }
 
 /// Round button of the icon rail.
+/// A small menu beside the rail: each entry with its icon, a title and one line saying what it is for.
+private struct RailMenu: View {
+    struct Item: Identifiable {
+        let symbol: String
+        let title: String
+        let text: String
+        let action: () -> Void
+        var id: String { title }
+    }
+    let items: [Item]
+    @State private var hovered: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(items) { item in
+                Button(action: item.action) {
+                    HStack(spacing: 12) {
+                        Image(systemName: item.symbol).font(.system(size: 14, weight: .medium)).foregroundStyle(Desk.accent)
+                            .frame(width: 32, height: 32).background(Desk.accent.opacity(0.13), in: Circle())
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(item.title).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Desk.text)
+                            Text(item.text).font(.system(size: 12)).foregroundStyle(Desk.faint)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 10).padding(.vertical, 8)
+                    .background(hovered == item.id ? Desk.hover : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.press)
+                .onHover { inside in hovered = inside ? item.id : (hovered == item.id ? nil : hovered) }
+                .animation(.easeOut(duration: 0.12), value: hovered)
+            }
+        }
+        .padding(8).frame(width: 320).preferredColorScheme(.dark)
+    }
+}
+
 private struct RailButton<Glyph: View>: View {
     let label: String
     var active = false

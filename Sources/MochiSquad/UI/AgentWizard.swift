@@ -168,7 +168,7 @@ struct AgentWizard: View {
         VStack(spacing: 16) {
             question(t("What may \(shownName) do?", "Was darf \(shownName)?"), t("You can change this at any time later.", "Das kannst du später jederzeit umstellen."))
             PillPicker(selection: $agent.access, options: Agent.Access.allCases.map { ($0, $0.title) })
-            Text(agent.access.note).font(.system(size: 12.5)).foregroundStyle(agent.access == .full ? Desk.warning : Desk.dim)
+            Text((agent.access == .edit ? t("Recommended. ", "Empfohlen. ") : "") + agent.access.note).font(.system(size: 12.5)).foregroundStyle(agent.access == .full ? Desk.warning : Desk.dim)
                 .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             Toggle(Self.computerUseLabel(agent.provider),
                    isOn: Binding(get: { agent.computerUse == true }, set: { agent.computerUse = $0 ? true : nil }))

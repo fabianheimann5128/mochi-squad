@@ -37,5 +37,8 @@ import Testing
         save(MarketplacePreview.page(squads[0]), "2-detail", CGSize(width: 1280, height: 2300))
         save(MarketplacePreview.add(squads[0]).background(Desk.dialog), "3-hinzufuegen", CGSize(width: 520, height: 560))
         save(MarketplacePreview.page(squads[2]), "4-detail-recherche", CGSize(width: 900, height: 2400))
+        save(VStack(spacing: 40) { GoalPicker(compact: false) { _ in }; GoalPicker(compact: true) { _ in } }.padding(30).background(Desk.canvas),
+             "5-ziele", CGSize(width: 760, height: 620))
+        save(Glossary().background(Desk.dialog), "6-begriffe", CGSize(width: 520, height: 620))
     }
 }
