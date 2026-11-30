@@ -47,7 +47,8 @@ class VersionTests(unittest.TestCase):
             binary = stub(folder, "claude", 'echo "2.1.131 (Claude Code)"\n')
             with mock.patch.object(launcher.common, "find_client", side_effect=lambda p: binary if p == "claude" else None), \
                  mock.patch.object(launcher.common, "extra_homes", return_value=[]), \
-                 mock.patch.object(launcher, "login_state", return_value=(True, "")):
+                 mock.patch.object(launcher, "login_state", return_value=(True, "")), \
+                 mock.patch.object(launcher, "standard_install", return_value=True):
                 report = launcher.status()
         self.assertEqual(report["claude"]["version"], "2.1.131")
         self.assertEqual(report["claude"]["update"], {"how": "self", "automatic": True, "instruction": "claude update"})
@@ -59,6 +60,12 @@ class UpdatePlanTests(unittest.TestCase):
     def plan(self, provider, real, writable=True, brew="/opt/homebrew/bin/brew"):
         return launcher.update_plan(provider, "/some/bin/" + provider, realpath=lambda _: real,
                                     writable=lambda _: writable, brew=lambda: brew)
+
+    def test_an_unknown_claude_wrapper_is_updated_by_hand(self):
+        plan = self.plan("claude", "/Users/me/company/bin/claude-wrapper")
+        self.assertEqual((plan["how"], plan["command"]), ("unknown", None))
+        self.assertIn("claude-wrapper", plan["instruction"])
+        self.assertEqual(self.plan("claude", "/Users/me/.npm-global/lib/node_modules/@anthropic-ai/claude-code/cli.js")["how"], "self")
 
     def test_claude_uses_its_own_updater(self):
         plan = self.plan("claude", "/Users/me/.local/share/claude/versions/2.1.131")
@@ -108,7 +115,7 @@ class UpdateTests(unittest.TestCase):
                 calls.append(options)
                 return subprocess.run(command, **options)
             with mock.patch.object(launcher.common, "find_client", return_value=binary):
-                report = launcher.update("claude", run=run, euid=lambda: 501)
+                report = launcher.update("claude", run=run, euid=lambda: 501, standard=lambda *_: True)
         self.assertTrue(report["ok"])
         self.assertEqual((report["before"], report["version"]), ("2.1.131", "2.1.290"))
         self.assertTrue(calls[0]["start_new_session"])
@@ -119,7 +126,7 @@ class UpdateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             binary = stub(folder, "claude", 'if [ "$1" = update ]; then echo "permission denied" >&2; exit 1; fi\necho "2.1.131"\n')
             with mock.patch.object(launcher.common, "find_client", return_value=binary):
-                report = launcher.update("claude", euid=lambda: 501)
+                report = launcher.update("claude", euid=lambda: 501, standard=lambda *_: True)
         self.assertFalse(report["ok"])
         self.assertEqual(report["version"], "2.1.131")
         self.assertIn("permission denied", report["output"])
@@ -139,7 +146,7 @@ class UpdateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             binary = stub(folder, "claude", 'if [ "$1" = update ]; then echo "already up to date"; exit 0; fi\necho "2.1.131"\n')
             with mock.patch.object(launcher.common, "find_client", return_value=binary):
-                report = launcher.update("claude", euid=lambda: 501)
+                report = launcher.update("claude", euid=lambda: 501, standard=lambda *_: True)
         self.assertFalse(report["ok"])
         self.assertTrue(report["unchanged"])
         self.assertEqual(report["version"], "2.1.131")
@@ -150,7 +157,7 @@ class UpdateTests(unittest.TestCase):
             shown = stub(folder, "claude", 'echo "2.1.131"\n')
             other = stub(folder, "other-claude", 'echo "2.1.131"\n')
             with mock.patch.object(launcher.common, "find_client", return_value=other):
-                report = launcher.update("claude", run=run, euid=lambda: 501, path=shown)
+                report = launcher.update("claude", run=run, euid=lambda: 501, path=shown, standard=lambda *_: True)
         run.assert_not_called()
         self.assertFalse(report["ok"])
         self.assertTrue(report["changed"])

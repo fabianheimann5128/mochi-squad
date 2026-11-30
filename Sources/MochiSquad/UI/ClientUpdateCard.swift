@@ -119,7 +119,13 @@ struct ClientUpdateCard: View {
             reinstall
         case .idle:
             if byHand, let route {
-                CopyLine(text: route.instruction)
+                if route.how == "unknown" {
+                    // Not a standard install (a wrapper, a copy of one's own): the app does not run it as an updater.
+                    Text(route.instruction).font(.system(size: 12.5)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+                    reinstall
+                } else {
+                    CopyLine(text: route.instruction)
+                }
                 HStack(spacing: 10) {
                     Button(t("Check again", "Erneut prüfen")) { Task { await updater.checkAgain(outdated.provider) } }.buttonStyle(.pill)
                     modelMenu

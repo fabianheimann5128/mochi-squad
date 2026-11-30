@@ -545,7 +545,43 @@ class StepWindow:
         return steps
 
 
-def read(path, provider, offset, count):
+# Where the command line keeps the detected Codex format per file, so a growing history is not scanned again on
+# every small update. Outside the app data; holds only paths, inode, size and one flag.
+MODE_CACHE = Path.home() / "Library" / "Caches" / "dev.mochisquad.app" / "history-modes.json"
+MODE_LIMIT = 1024 * 1024
+
+
+def cached_mode(path, provider, cache=None):
+    """reports_items for `path`, remembered per path, inode and size. A True stays true while the same file grows;
+    a False stays false once the first MODE_LIMIT bytes were all there, or while the size is unchanged."""
+    if provider == "claude":
+        return False
+    cache = Path(cache or MODE_CACHE)
+    try:
+        info = os.stat(path)
+    except OSError:
+        return None
+    known = common.read_json(cache, {}) or {}
+    entry = known.get(path) if isinstance(known, dict) else None
+    if isinstance(entry, list) and len(entry) == 3 and entry[0] == info.st_ino:
+        inode, size, modern = entry
+        if info.st_size >= size and (modern or size >= MODE_LIMIT or info.st_size == size):
+            return bool(modern)
+    with open_history(path) as f:
+        modern = reports_items(f, provider, os.fstat(f.fileno()).st_size, MODE_LIMIT)
+    known = known if isinstance(known, dict) else {}
+    if len(known) > 400:
+        known = {}
+    known[path] = [info.st_ino, info.st_size, modern]
+    try:
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        common.write_private(cache, json.dumps(known))
+    except OSError:
+        pass
+    return modern
+
+
+def read(path, provider, offset, count, modern=None):
     """Messages from `offset` on, at most the last `count`. A first read (offset 0) of a long file starts near
     its end instead of parsing everything for one page; `older` then says that more exists.
 
@@ -555,7 +591,8 @@ def read(path, provider, offset, count):
     total, stats, steps = 0, {}, StepWindow()
     with open_history(path) as f:
         size = os.fstat(f.fileno()).st_size
-        modern = reports_items(f, provider, size)
+        if modern is None:
+            modern = reports_items(f, provider, size)
         skipped = offset == 0 and size > TAIL_BYTES and count * 40_000 <= TAIL_BYTES
         f.seek(size - TAIL_BYTES if skipped else offset)
         if skipped:
@@ -708,4 +745,5 @@ if __name__ == "__main__":
     elif sys.argv[1] == "list":
         print(json.dumps(list_chats(os.path.realpath(sys.argv[2]))))
     else:
-        print(json.dumps(read(checked(sys.argv[2]), sys.argv[3], int(sys.argv[4]), int(sys.argv[5]))))
+        path = checked(sys.argv[2])
+        print(json.dumps(read(path, sys.argv[3], int(sys.argv[4]), int(sys.argv[5]), modern=cached_mode(path, sys.argv[3]))))

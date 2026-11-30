@@ -178,6 +178,17 @@ struct ActivityEvent: Decodable, Identifiable, Equatable {
     }
 }
 
+/// Which chat's history is on screen, for the side panel (its usage numbers). Each chat view owns its TranscriptStore;
+/// this only points at the one shown, by agent.
+@MainActor final class TranscriptHub: ObservableObject {
+    @Published private(set) var shown: (agent: UUID, store: TranscriptStore)?
+    func show(_ store: TranscriptStore, for agent: UUID) {
+        if shown?.agent != agent || shown?.store !== store { shown = (agent, store) }
+    }
+    /// The store of this agent's chat, if it is the one on screen.
+    func store(for agent: UUID) -> TranscriptStore? { shown?.agent == agent ? shown?.store : nil }
+}
+
 /// History of the open chat. New lines are read incrementally and prepared as bubbles once.
 @MainActor final class TranscriptStore: ObservableObject {
     @Published private(set) var bubbles = [Bubble]()

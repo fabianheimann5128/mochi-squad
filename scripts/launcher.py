@@ -786,11 +786,25 @@ def _brew():
     return next((path for path in ("/opt/homebrew/bin/brew", "/usr/local/bin/brew") if os.access(path, os.X_OK)), None)
 
 
-def update_plan(provider, binary, realpath=os.path.realpath, writable=lambda path: os.access(path, os.W_OK), brew=_brew):
+# Where the real program of a standard install lies (links resolved): the native Claude installer, npm, Homebrew.
+STANDARD_CLAUDE = ("/.local/share/claude/", "/node_modules/@anthropic-ai/claude-code/", "/Caskroom/", "/Cellar/")
+
+
+def standard_install(provider, real):
+    """True for a client that an official installer put there. Anything else (a company wrapper, a script of one's
+    own, a copy in a project) is updated by hand: the app does not run an unknown program as an updater."""
+    if provider == "claude":
+        return any(part in real for part in STANDARD_CLAUDE)
+    return True
+
+
+def update_plan(provider, binary, realpath=os.path.realpath, writable=lambda path: os.access(path, os.W_OK), brew=_brew,
+                standard=None):
     """How the client at `binary` is updated: {"how", "command", "instruction"}. `command` is None when the app cannot
     do it safely as the user (it would need admin rights, or the client belongs to another app); then `instruction`
     is the one line to follow. The updater of the client's own install route is used, so nothing ends up twice."""
     real = realpath(binary)
+    standard = standard or standard_install
     name = "claude-code" if provider == "claude" else "codex"
     if "/Caskroom/" in real or "/Cellar/" in real:
         cask = "/Caskroom/" in real
@@ -798,6 +812,10 @@ def update_plan(provider, binary, realpath=os.path.realpath, writable=lambda pat
         tool = brew()
         return {"how": "brew", "command": [tool, "upgrade", *(["--cask"] if cask else []), name] if tool else None, "instruction": line}
     if provider == "claude":
+        if not standard(provider, real):
+            return {"how": "unknown", "command": None,
+                    "instruction": t("This Claude Code is not a standard installation (" + real + "). Update it the way it was installed, or install Claude Code afresh.",
+                                     "Dieses Claude Code ist keine Standardinstallation (" + real + "). Aktualisiere es so, wie es installiert wurde, oder installiere Claude Code neu.")}
         # Claude Code's own updater knows the native install and an npm install alike.
         return {"how": "self", "command": [binary, "update"], "instruction": "claude update"}
     if ".app/Contents/" in real:
@@ -816,7 +834,7 @@ def update_plan(provider, binary, realpath=os.path.realpath, writable=lambda pat
     return {"how": "manual", "command": None, "instruction": CODEX_NPM}
 
 
-def update(provider, run=subprocess.run, euid=os.geteuid, path=None):
+def update(provider, run=subprocess.run, euid=os.geteuid, path=None, standard=None):
     """Runs the client's own updater as the user: no sudo, no terminal to ask for a password, outside every agent
     sandbox (the app calls this itself, only after the user clicked). Always a JSON report, also when it fails.
 
@@ -842,7 +860,7 @@ def update(provider, run=subprocess.run, euid=os.geteuid, path=None):
         env.pop(name, None)
     env.update(NONINTERACTIVE="1", HOMEBREW_NO_ENV_HINTS="1")
     report["before"] = report["version"] = client_version(binary, env=env)
-    plan = update_plan(provider, binary)
+    plan = update_plan(provider, binary, standard=standard)
     report["how"], report["instruction"] = plan["how"], plan["instruction"]
     if not plan["command"]:
         report["manual"] = True

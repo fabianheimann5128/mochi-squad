@@ -146,3 +146,35 @@ class JournalRootTests(unittest.TestCase):
             self.assertFalse(history.allowed_journal(str(outside), roots))
             self.assertFalse(history.allowed_journal(str(link), roots))
             self.assertFalse(history.allowed_journal(str(root / "p" / "notes.txt"), roots))
+
+
+class ModeCacheTests(unittest.TestCase):
+    def test_the_codex_format_is_remembered_per_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            journal = Path(folder) / "rollout-a.jsonl"
+            cache = Path(folder) / "modes.json"
+            done = {"type": "event_msg", "payload": {"type": "item_completed", "item": {"type": "AgentMessage", "content": []}}}
+            write_rows(journal, [done])
+            self.assertTrue(history.cached_mode(str(journal), "codex", cache))
+            with mock_reports() as calls:
+                with journal.open("a") as f:
+                    f.write("{}\n")
+                self.assertTrue(history.cached_mode(str(journal), "codex", cache))
+                self.assertEqual(calls, [])
+            # A new file under the same name is checked again.
+            journal.unlink()
+            write_rows(journal, [{"type": "event_msg", "payload": {"type": "user_message", "message": "hi"}}])
+            self.assertFalse(history.cached_mode(str(journal), "codex", cache))
+
+
+def mock_reports():
+    import contextlib
+    from unittest import mock
+
+    @contextlib.contextmanager
+    def patched():
+        calls = []
+        original = history.reports_items
+        with mock.patch.object(history, "reports_items", side_effect=lambda *a, **k: calls.append(a) or original(*a, **k)):
+            yield calls
+    return patched()

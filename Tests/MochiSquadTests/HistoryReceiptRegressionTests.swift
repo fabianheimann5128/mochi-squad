@@ -130,3 +130,16 @@ import Testing
         #expect(store.path == nil && store.owner == shown && store.bubbles.isEmpty)
     }
 }
+
+/// Each chat view owns its history store; the panel finds only the one on screen.
+@MainActor @Suite struct TranscriptHubTests {
+    @Test func thePanelSeesOnlyTheChatOnScreen() {
+        let hub = TranscriptHub()
+        let a = TranscriptStore(), b = TranscriptStore()
+        let nora = UUID(), theo = UUID()
+        hub.show(a, for: nora)
+        #expect(hub.store(for: nora) === a && hub.store(for: theo) == nil)
+        hub.show(b, for: theo)
+        #expect(hub.store(for: nora) == nil && hub.store(for: theo) === b)
+    }
+}

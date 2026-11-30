@@ -292,7 +292,20 @@ private struct ContextView: View {
     let agent: Agent
     let session: AgentSession?
     let openConnectors: () -> Void
-    @EnvironmentObject private var transcript: TranscriptStore
+    @EnvironmentObject private var hub: TranscriptHub
+
+    var body: some View {
+        // The numbers of this agent's chat on screen; none when another chat is open.
+        Numbers(agent: agent, session: session, openConnectors: openConnectors, transcript: hub.store(for: agent.id) ?? Self.empty)
+    }
+    private static let empty = TranscriptStore()
+}
+
+private struct Numbers: View {
+    let agent: Agent
+    let session: AgentSession?
+    let openConnectors: () -> Void
+    @ObservedObject var transcript: TranscriptStore
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {

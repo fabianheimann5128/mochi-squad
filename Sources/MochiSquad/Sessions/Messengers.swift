@@ -453,7 +453,7 @@ enum Keychain {
         // In the session (or a routine starts): never handed on by itself again, also not after a restart (I08).
         manager.onPassed = { [weak self] id in self?.phone.mark(id, .passed) }
         phone.onStartRoutine = { [weak self] id in self?.startFromPhone(id) }
-        phone.history = { [weak self] in self?.phoneHistory() ?? [] }
+        phone.history = { [weak self] in await self?.phoneHistory() ?? [] }
         phone.snapshot = { [weak self] in self?.teamSnapshot() }
         phone.approvals = { [weak self] in self?.waitingApprovals() ?? [] }
         phone.onAnswer = { [weak self] id, option in self?.answerFromPhone(id, option: option) }
@@ -490,10 +490,41 @@ enum Keychain {
 
     // MARK: iPhone
 
-    /// The conversation as the phone shows it: the user's lines, the coordinator's answers and notices.
-    private func phoneHistory() -> [PhoneLine] {
-        guard let project = settings.messengerProject?.path else { return [] }
-        return team.recent(project: project).compactMap(chatLine)
+    /// The conversation as the phone shows it: the user's lines, the coordinator's answers and notices. The file
+    /// names of the answers are looked up off the main thread (FileMentions checks the disk for every name).
+    private func phoneHistory() async -> [PhoneLine] {
+        guard let project = settings.messengerProject else { return [] }
+        let lines = team.recent(project: project.path)
+        await lookUpFiles(lines.filter { $0.kind == .agent && manager.isCoordinator($0.agent) }, project: project)
+        return lines.compactMap(chatLine)
+    }
+
+    /// Resolves the file names of coordinator answers not seen yet, in the background, into `phoneFiles`.
+    private func lookUpFiles(_ lines: [TeamLine], project: URL) async {
+        let open = lines.filter { phoneFiles[$0.id] == nil }.map { ($0.id, $0.text) }
+        guard !open.isEmpty else { return }
+        let found = await Task.detached(priority: .utility) { () -> [UUID: [String]] in
+            var names = [UUID: [String]]()
+            for (id, text) in open { names[id] = FileMentions.files(in: text, bases: [project]).map(\.lastPathComponent) }
+            return names
+        }.value
+        if phoneFiles.count + found.count > 500 { phoneFiles.removeAll() }
+        phoneFiles.merge(found) { $1 }
+    }
+
+    /// Lines for the phone go out one after the other, each once its file names are known.
+    private var phoneQueue: Task<Void, Never>?
+
+    private func sendToPhone(_ line: TeamLine) {
+        let previous = phoneQueue
+        phoneQueue = Task { @MainActor [weak self] in
+            await previous?.value
+            guard let self else { return }
+            if line.kind == .agent, self.manager.isCoordinator(line.agent), let project = self.settings.messengerProject {
+                await self.lookUpFiles([line], project: project)
+            }
+            if let chat = self.chatLine(line) { self.phone.send(chat) }
+        }
     }
 
     private func chatLine(_ line: TeamLine) -> PhoneLine? {
@@ -501,14 +532,9 @@ enum Keychain {
         case .user: return PhoneLine(id: line.id, kind: .user, from: settings.value.owner, text: line.text, time: line.date)
         case .agent:
             guard manager.isCoordinator(line.agent) else { return nil }
-            // Files the answer shows in the app reach the phone as names only ("File on the Mac: reel.mp4").
-            let files = settings.messengerProject.map { project -> [String] in
-                if let known = phoneFiles[line.id] { return known }
-                let names = FileMentions.files(in: line.text, bases: [project]).map(\.lastPathComponent)
-                if phoneFiles.count > 500 { phoneFiles.removeAll() }
-                phoneFiles[line.id] = names
-                return names
-            }
+            // Files the answer shows in the app reach the phone as names only ("File on the Mac: reel.mp4"); looked
+            // up beforehand (lookUpFiles), never here on the main thread.
+            let files = settings.messengerProject == nil ? nil : (phoneFiles[line.id] ?? [])
             return PhoneLine(id: line.id, kind: .coordinator, from: line.from, text: line.text, time: line.date, files: files)
         case .notice: return PhoneLine(id: line.id, kind: .notice, from: "", text: line.text, time: line.date, word: line.word)
         }
@@ -932,7 +958,7 @@ enum Keychain {
         guard project == settings.messengerProject?.path else { return }
         // The phone app shows the whole conversation, also what was written in the app or another messenger;
         // only its own lines it has already.
-        if phone.paired, line.via != "iPhone", let chat = chatLine(line) { phone.send(chat) }
+        if phone.paired, line.via != "iPhone" { sendToPhone(line) }
         guard line.kind != .user else { return }
         // The phone is a conversation with the coordinator: what other agents say in the team chat stays in the app.
         if line.kind == .agent, !manager.isCoordinator(line.agent) { return }

@@ -18,7 +18,9 @@ struct AgentChat: View {
     let edit: () -> Void
 
     @EnvironmentObject private var agents: AgentStore
-    @EnvironmentObject private var transcript: TranscriptStore
+    /// This chat's own history: every chat view has its store, so a late read of another chat cannot reach it.
+    @StateObject private var transcript = TranscriptStore()
+    @EnvironmentObject private var hub: TranscriptHub
     @EnvironmentObject private var manager: SessionManager
     @EnvironmentObject private var nav: Navigation
     @EnvironmentObject private var settings: SettingsStore
@@ -104,8 +106,10 @@ struct AgentChat: View {
         .environment(\.projectFolder, URL(fileURLWithPath: agent.project, isDirectory: true))
         .environment(\.sessionFolder, session?.outboxFolder)
         .environment(\.routineAgent, agent.id)
+        .environmentObject(transcript)
         .task(id: session?.id) { await follow() }
         .onAppear {
+            hub.show(transcript, for: agent.id)
             if draft.isEmpty { draft = ComposerDrafts.texts[agent.id] ?? "" }
             takeForward()
         }
@@ -212,7 +216,7 @@ struct AgentChat: View {
 struct ArchiveChat: View {
     let entry: ChatEntry
     @Binding var showRail: Bool
-    @EnvironmentObject private var transcript: TranscriptStore
+    @StateObject private var transcript = TranscriptStore()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -228,6 +232,7 @@ struct ArchiveChat: View {
                 .font(.system(size: 12.5)).foregroundStyle(Desk.dim).padding(.bottom, 18)
         }
         .background(Desk.canvas)
+        .environmentObject(transcript)
         .task {
             transcript.reset(owner: owner)
             await load()

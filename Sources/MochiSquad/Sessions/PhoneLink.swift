@@ -30,7 +30,8 @@ typealias PhoneLine = MochiLink.ChatLine
     /// Questions that wait for the user, filled in by the hub.
     var approvals: () -> [Approval] = { [] }
     /// History and team for the phone, filled in by the hub.
-    var history: () -> [PhoneLine] = { [] }
+    /// The conversation for the phone; async so the hub can check file names off the main thread.
+    var history: () async -> [PhoneLine] = { [] }
     var snapshot: () -> TeamSnapshot? = { nil }
 
     private let settings: SettingsStore
@@ -189,10 +190,18 @@ typealias PhoneLine = MochiLink.ChatLine
 
     /// The conversation and the team, as the phone shows them.
     func sendState() {
-        send(.history(history()))
-        if let team = snapshot() { send(.snapshot(team)) }
-        send(.approvals(approvals()))
+        let previous = stateTask
+        stateTask = Task { @MainActor [weak self] in
+            await previous?.value
+            guard let self else { return }
+            let lines = await self.history()
+            self.send(.history(lines))
+            if let team = self.snapshot() { self.send(.snapshot(team)) }
+            self.send(.approvals(self.approvals()))
+        }
     }
+    /// The last state sent, so two in a row keep their order.
+    private var stateTask: Task<Void, Never>?
 
     /// The waiting questions, sent whenever they change.
     func send(approvals list: [Approval]) { send(.approvals(list)) }

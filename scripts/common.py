@@ -167,24 +167,27 @@ def claude_journal(project, session_id):
     return claude_home() / "projects" / project_key(project) / (session_id.lower() + ".jsonl")
 
 
-def find_client(provider):
-    """Path of the installed client or None. Also looks where graphical apps do not know PATH."""
-    command = PROVIDERS.get(provider)
-    if not command:
-        return None
-    found = shutil.which(command)
-    if found:
-        return found
+def client_locations(command):
+    """The places the official installers put a client, in that order."""
     candidates = [HOME / ".local/bin", Path("/opt/homebrew/bin"), Path("/usr/local/bin"), HOME / ".npm-global/bin",
                   HOME / ".volta/bin", HOME / ".bun/bin"]
     candidates += sorted((HOME / ".nvm/versions/node").glob("*/bin"), reverse=True)
     if command == "codex":
         candidates.append(Path("/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS"))
-    for folder in candidates:
+    return candidates
+
+
+def find_client(provider):
+    """Path of the installed client or None. The installers' own places come first, so a wrapper earlier on the PATH
+    of whatever started the app does not win; the PATH is the fallback for an install elsewhere."""
+    command = PROVIDERS.get(provider)
+    if not command:
+        return None
+    for folder in client_locations(command):
         path = folder / command
         if path.is_file() and os.access(path, os.X_OK):
             return str(path)
-    return None
+    return shutil.which(command)
 
 
 def client_path_env(env=None):
