@@ -338,11 +338,11 @@ struct Onboarding: View {
                 MochiAvatar(key: MochiLook.coordinator.key, size: 96, working: true)
                 // In a ZStack the old and the new step cross over in one place instead of stacking.
                 ZStack { Group {
+                    // Two screens (01.12.2026): who you are with the squad's folder, then the subscription. The coordinator
+                    // keeps its name "Mochi" (Settings can change it), the phone comes later in the settings.
                     switch step {
                     case 0: welcome
-                    case 1: projectStep
-                    case 2: clients
-                    default: phoneStep
+                    default: clients
                     }
                 }
                 .frame(width: 460)
@@ -353,7 +353,7 @@ struct Onboarding: View {
             .animation(.spring(response: 0.42, dampingFraction: 0.86), value: step)
             Spacer()
             HStack(spacing: 6) {
-                ForEach(0..<4, id: \.self) { index in
+                ForEach(0..<2, id: \.self) { index in
                     Capsule().fill(index == step ? Desk.text : Desk.edge).frame(width: index == step ? 18 : 6, height: 6)
                 }
             }
@@ -384,54 +384,35 @@ struct Onboarding: View {
             // The language comes first; switching rebuilds the window, so what was typed is kept in the settings.
             PillPicker(selection: Binding(get: { settings.language }, set: { chosen in
                 settings.value.ownerName = name.trimmingCharacters(in: .whitespaces)
-                settings.value.coordinatorName = coordinatorName
                 settings.value.language = chosen
             }), options: Language.allCases.map { ($0, $0.title) })
-            title(t("Welcome to Mochi Squad", "Willkommen bei Mochi Squad"),
-                  t("Your squad of AI agents on the Mac. You will be ready in a minute.", "Dein Squad aus KI-Agenten auf dem Mac. In einer Minute bist du startklar."))
+            title(t("Welcome to Mochi Squad", "Willkommen bei Mochi Squad"), t("Your AI team on the Mac.", "Dein KI-Team auf dem Mac."))
             if toolsMissing { toolsCard }
             field(t("What is your name?", "Wie heißt du?"), t("Your first name", "Dein Vorname"), $name)
-            field(t("What should your coordinator be called?", "Wie soll dein Koordinator heißen?"), "Mochi", $coordinator)
-            // The coordinator is called with @name in the squad chat: the same rules as for every agent's name.
-            if !agents.coordinatorNameUsable(coordinatorName) {
-                Text(coordinatorNameRule).font(.system(size: 12.5)).foregroundStyle(Desk.warning).fixedSize(horizontal: false, vertical: true)
-            }
-            Button(t("Continue", "Weiter")) { step = 1 }.buttonStyle(.primaryPill).keyboardShortcut(.defaultAction)
-                .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || toolsMissing || !agents.coordinatorNameUsable(coordinatorName))
-        }
-    }
-
-    private var projectStep: some View {
-        VStack(spacing: 14) {
-            title(t("Your first squad", "Dein erster Squad"),
-                  t("Every squad works in a folder: code, a collection of texts, whatever you like. Take the suggestion or choose your own folder. You can add more squads later.",
-                    "Jeder Squad arbeitet in einem Ordner: Code, eine Textsammlung, was du willst. Nimm den Vorschlag oder wähle einen eigenen Ordner. Weitere Squads kannst du später hinzufügen."))
+            // The squad's folder as one quiet line: the suggestion fits almost everyone.
             Button(action: pickFolder) {
-                HStack {
-                    Image(systemName: "folder").foregroundStyle(Desk.dim)
-                    Text(folder?.path.replacingOccurrences(of: NSHomeDirectory(), with: "~") ?? t("Choose folder …", "Ordner wählen …")).lineLimit(1).truncationMode(.head)
-                    Spacer()
-                    Text(folder.map { FileManager.default.fileExists(atPath: $0.path) } == false ? t("will be created", "wird angelegt") : t("Change", "Ändern")).foregroundStyle(Desk.faint)
-                }.font(.system(size: 13.5)).padding(.horizontal, 14).frame(height: 40).field(12).contentShape(Rectangle())
-            }.buttonStyle(.press)
+                HStack(spacing: 6) {
+                    Image(systemName: "folder").font(.system(size: 11.5))
+                    Text(folder?.path.replacingOccurrences(of: NSHomeDirectory(), with: "~") ?? t("Choose folder …", "Ordner wählen …"))
+                        .lineLimit(1).truncationMode(.head)
+                    Text("·")
+                    Text(t("Change", "Ändern")).underline()
+                }.font(.system(size: 12.5)).foregroundStyle(Desk.dim).contentShape(Rectangle())
+            }.buttonStyle(.press).help(t("The folder your first squad works in", "Der Ordner, in dem dein erster Squad arbeitet"))
             if let folderProblem { note(folderProblem, Desk.warning) }
-            else if folderAllowed { note(t("Agents may read in this folder. Only those you allow may write.", "Agenten dürfen in diesem Ordner lesen. Schreiben dürfen nur die, denen du es erlaubst."), Desk.dim) }
-            else { note(SettingsStore.refusedProject, Desk.warning) }
-            HStack(spacing: 10) {
-                Button(t("Back", "Zurück")) { step = 0 }.buttonStyle(.pill)
-                Button(t("Continue", "Weiter")) {
-                    folderProblem = folder.flatMap(Self.folderProblem)
-                    if folderProblem == nil { step = 2 }
-                }.buttonStyle(.primaryPill).keyboardShortcut(.defaultAction).disabled(!folderAllowed)
-            }
+            else if !folderAllowed { note(SettingsStore.refusedProject, Desk.warning) }
+            Button(t("Continue", "Weiter")) {
+                folderProblem = folder.flatMap(Self.folderProblem)
+                if folderProblem == nil { step = 1 }
+            }.buttonStyle(.primaryPill).keyboardShortcut(.defaultAction)
+                .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || toolsMissing || !folderAllowed)
         }
     }
 
     private var clients: some View {
         VStack(spacing: 14) {
             title(t("Sign in with your subscription", "Mit deinem Abo anmelden"),
-                  t("Mochi Squad uses Claude Code and Codex with your existing Claude or ChatGPT subscription.\n\nOne of the two is enough; every agent, the coordinator included, can run on either.",
-                    "Mochi Squad nutzt Claude Code und Codex mit deinem bestehenden Claude- oder ChatGPT-Abo.\n\nEines von beiden genügt; jeder Agent, auch der Koordinator, kann mit beiden laufen."))
+                  t("Your Claude or ChatGPT subscription; one is enough.", "Dein Claude- oder ChatGPT-Abo; eines genügt."))
             ForEach(Provider.allCases) { provider in
                 // The first agent gets the default model: offer the update before it starts.
                 ClientRow(provider: provider, entry: status?.entry(provider), models: provider == .claude ? [ClaudeModels.standard] : [],
@@ -445,10 +426,9 @@ struct Onboarding: View {
             if status.map({ !$0.claude.installed && !$0.codex.installed }) == true {
                 note(t("Click “Install” next to one of the two. If you're unsure, take Claude Code.", "Klick bei einem der beiden auf „Installieren“. Wenn du unsicher bist, nimm Claude Code."), Desk.dim)
             }
-            Toggle(t("Keep Mochi Squad in the Dock", "Mochi Squad im Dock behalten"), isOn: $keepInDock).toggleStyle(.checkbox).font(.system(size: 13.5))
             HStack(spacing: 10) {
-                Button(t("Back", "Zurück")) { step = 1 }.buttonStyle(.pill)
-                Button(t("Continue", "Weiter")) { step = 3 }.buttonStyle(.primaryPill).keyboardShortcut(.defaultAction)
+                Button(t("Back", "Zurück")) { step = 0 }.buttonStyle(.pill)
+                Button(t("Let's go", "Los geht's"), action: complete).buttonStyle(.primaryPill).keyboardShortcut(.defaultAction)
             }
         }
         .task {
@@ -467,20 +447,6 @@ struct Onboarding: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             guard login == nil, status?.allReady != true else { return }
             Task { if let fresh = await ClientStatus.load() { status = fresh } }
-        }
-    }
-
-    /// Last step: talk to Mochi from the phone. Everything here can be done later in the settings too.
-    private var phoneStep: some View {
-        VStack(spacing: 14) {
-            title(t("Mochi on your phone", "Mochi auf deinem Handy"),
-                  t("Write to your coordinator from anywhere: with the Mochi app for iPhone, or in Telegram or WhatsApp. You can also do this later in the settings.",
-                    "Schreib deinem Koordinator von überall: mit der Mochi-App fürs iPhone, in Telegram oder in WhatsApp. Das geht auch später in den Einstellungen."))
-            MessengerSection()
-            HStack(spacing: 10) {
-                Button(t("Back", "Zurück")) { step = 2 }.buttonStyle(.pill)
-                Button(t("Let's go", "Los geht's"), action: complete).buttonStyle(.primaryPill).keyboardShortcut(.defaultAction)
-            }
         }
     }
 
@@ -528,13 +494,13 @@ struct Onboarding: View {
     }
 
     private func complete() {
-        guard let folder, folderAllowed else { step = 1; return }
+        guard let folder, folderAllowed else { step = 0; return }
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         } catch {
             // Back to the folder, with the reason, instead of a button that seems to do nothing.
             folderProblem = Self.folderProblem(folder) ?? error.localizedDescription
-            step = 1
+            step = 0
             return
         }
         settings.value.ownerName = name.trimmingCharacters(in: .whitespaces)

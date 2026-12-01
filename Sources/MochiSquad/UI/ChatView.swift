@@ -1127,6 +1127,8 @@ private struct Composer: View {
     @Binding var draft: String
     @EnvironmentObject private var manager: SessionManager
     @EnvironmentObject private var nav: Navigation
+    @EnvironmentObject private var settings: SettingsStore
+    @EnvironmentObject private var agents: AgentStore
     @State private var hint: String?
     /// Files that go along with the next message.
     @State private var files = [URL]()
@@ -1189,7 +1191,7 @@ private struct Composer: View {
         guard !empty else { return }
         hint = nil
         // "I'll show you", "watch me": the start card of "Show me" instead of a message.
-        if files.isEmpty, DemoCenter.isCue(draft), DemoCenter.shared.canStart(agent.id) { draft = ""; DemoCenter.shared.request(agent); return }
+        if files.isEmpty, DemoCenter.isCue(draft), DemoCenter.shared.canStart(agent.id) { draft = ""; DemoCenter.shared.begin(agent, settings: settings, agents: agents); return }
         let text: String
         do {
             let staged = try Attachments.stage(files, in: URL(fileURLWithPath: agent.project))

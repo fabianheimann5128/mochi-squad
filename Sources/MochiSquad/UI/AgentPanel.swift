@@ -13,14 +13,10 @@ struct AgentPanel: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 4) {
-                ForEach(PanelTab.allCases) { item in
-                    Button { tab = item } label: {
-                        Text(item.title).font(.system(size: 12.5, weight: tab == item ? .semibold : .regular))
-                            .foregroundStyle(tab == item ? Desk.text : Desk.dim)
-                            .padding(.horizontal, 11).frame(height: 28)
-                            .background { if tab == item { Capsule().fill(Desk.selected) } }
-                            .contentShape(Capsule())
-                    }.buttonStyle(.press)
+                // The words while they fit; in a narrow column the signs, the words as help.
+                ViewThatFits(in: .horizontal) {
+                    tabs(words: true)
+                    tabs(words: false)
                 }
                 Spacer(minLength: 4)
                 Button(action: close) {
@@ -32,12 +28,32 @@ struct AgentPanel: View {
                 Group {
                     switch tab {
                     case .computer: ComputerView(agent: agent, session: manager.latestSession(for: agent.id), openProcesses: openProcesses)
+                    case .library: LibraryView(agent: agent, session: manager.latestSession(for: agent.id))
                     case .routines: RoutinePanel(agent: agent)
                     case .context: ContextView(agent: agent, session: manager.latestSession(for: agent.id), openConnectors: openConnectors)
                     }
                 }.padding(.horizontal, 16).padding(.bottom, 20)
             }
         }.frame(maxHeight: .infinity, alignment: .top).background(Desk.canvas)
+    }
+
+    private func tabs(words: Bool) -> some View {
+        HStack(spacing: 4) {
+            ForEach(PanelTab.allCases) { item in
+                Button { tab = item } label: {
+                    Group {
+                        // Narrow: the chosen tab keeps its word, the others show their sign.
+                        if words || tab == item { Text(item.title).lineLimit(1).fixedSize() } else { Image(systemName: item.symbol) }
+                    }
+                    .font(.system(size: 12.5, weight: tab == item ? .semibold : .regular))
+                    .foregroundStyle(tab == item ? Desk.text : Desk.dim)
+                    .padding(.horizontal, words ? 11 : 10).frame(height: 28)
+                    .background { if tab == item { Capsule().fill(Desk.selected) } }
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.press).help(item.title).accessibilityLabel(item.title)
+            }
+        }
     }
 }
 
@@ -743,5 +759,61 @@ private struct RoutinePanel: View {
             return t("Another routine already uses \(word).", "\(word) nutzt schon eine andere Routine.")
         }
         return nil
+    }
+}
+
+
+// MARK: Library
+
+/// Everything the agent made: the files it created or changed in the squad's folder, newest first. A click opens one,
+/// the menu shows it in the Finder. Read again whenever the agent finishes a step.
+private struct LibraryView: View {
+    let agent: Agent
+    let session: AgentSession?
+    @State private var items: [AgentLibrary.Item]?
+
+    private var project: URL { URL(fileURLWithPath: agent.project) }
+    private var histories: [String] { agent.journals + (agent.routineJournals ?? []) + (agent.archivedJournals ?? []) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let items, items.isEmpty {
+                VStack(spacing: 8) {
+                    Image(systemName: "books.vertical").font(.system(size: 22, weight: .light)).foregroundStyle(Desk.faint)
+                    Text(t("Files \(agent.name) creates or changes show up here.", "Dateien, die \(agent.name) anlegt oder ändert, erscheinen hier."))
+                        .font(.system(size: 12.5)).foregroundStyle(Desk.dim).multilineTextAlignment(.center)
+                }.frame(maxWidth: .infinity).padding(.top, 40)
+            } else if let items {
+                ForEach(items) { item in row(item) }
+            } else {
+                ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.top, 40)
+            }
+        }
+        .task(id: [agent.id.uuidString, String(histories.count), String(describing: session?.working)]) {
+            let histories = histories, project = project
+            items = await Task.detached(priority: .utility) { AgentLibrary.items(histories: histories, project: project) }.value
+        }
+    }
+
+    private func row(_ item: AgentLibrary.Item) -> some View {
+        let folder = item.url.deletingLastPathComponent().path.replacingOccurrences(of: project.path, with: "").trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        return Button { NSWorkspace.shared.open(item.url) } label: {
+            HStack(spacing: 10) {
+                Image(nsImage: NSWorkspace.shared.icon(forFile: item.url.path)).resizable().frame(width: 28, height: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.url.lastPathComponent).font(.system(size: 13, weight: .medium)).foregroundStyle(Desk.text).lineLimit(1).truncationMode(.middle)
+                    Text((folder.isEmpty ? "" : folder + " · ") + item.modified.formatted(.relative(presentation: .named)))
+                        .font(.system(size: 11.5)).foregroundStyle(Desk.faint).lineLimit(1).truncationMode(.head)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 8).padding(.vertical, 6).contentShape(Rectangle())
+        }
+        .buttonStyle(.press)
+        .help(item.url.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
+        .contextMenu {
+            Button(t("Open", "Öffnen")) { NSWorkspace.shared.open(item.url) }
+            Button(t("Show in Finder", "Im Finder zeigen")) { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
+        }
     }
 }

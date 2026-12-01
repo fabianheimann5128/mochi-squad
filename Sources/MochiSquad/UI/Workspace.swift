@@ -3,13 +3,23 @@ import SwiftUI
 
 enum Selection: Hashable { case agent(UUID), team, archive(ChatEntry) }
 enum PanelTab: String, CaseIterable, Identifiable {
-    case computer, routines, context
+    case computer, library, routines, context
     var id: String { rawValue }
     var title: String {
         switch self {
         case .computer: return "Computer"
+        case .library: return t("Library", "Bibliothek")
         case .routines: return t("Routines", "Routinen")
         case .context: return t("Chat load", "Auslastung")
+        }
+    }
+    /// The tab's sign, used when the column is too narrow for the words.
+    var symbol: String {
+        switch self {
+        case .computer: return "desktopcomputer"
+        case .library: return "books.vertical"
+        case .routines: return "clock.arrow.circlepath"
+        case .context: return "gauge.with.dots.needle.50percent"
         }
     }
 }
@@ -197,11 +207,6 @@ struct Workspace: View {
         // "Show me": its start card and its preview belong to the window, whichever chat is shown at that moment.
         .sheet(isPresented: Binding(get: { if case .ready = demo.phase { return true }; return false }, set: { if !$0 { demo.dismissStart() } })) {
             if case .ready(let id) = demo.phase, let agent = agents.agent(id) { DemoStartSheet(center: demo, agent: agent) }
-        }
-        .sheet(isPresented: Binding(get: { if case .preview = demo.phase { return true }; return false }, set: { _ in })) {
-            if case .preview(let id) = demo.phase, let agent = agents.agent(id), let session = demo.recorder?.session {
-                DemoPreviewSheet(center: demo, session: session, agent: agent)
-            }
         }
         // A board that opens folds the list again, whatever was chosen for the previous one.
         .onChange(of: nav.board?.file) { _, _ in listBesideBoard = false }

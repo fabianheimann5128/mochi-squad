@@ -56,7 +56,7 @@ struct IconRail: View {
                 }
             }
             .animation(.spring(response: 0.35, dampingFraction: 0.65), value: manager.runningCount)
-            .tourAnchor(.processes)
+
             // Only while a coordinator waits for the user's word on full access; no request gets lost behind a notice.
             if !manager.accessRequests.isEmpty {
                 RailButton(label: t("Requests: full access your coordinator asked for", "Anfragen: Vollzugriff, den dein Koordinator angefragt hat"),
@@ -109,11 +109,11 @@ struct IconRail: View {
             if updates.waiting {
                 UpdateBadge().transition(.scale(scale: 0.4).combined(with: .opacity))
             }
-            UsageGauge().tourAnchor(.usage)
+            UsageGauge()
             RailButton(label: t("Help and feedback", "Hilfe und Feedback"), active: showHelp, action: { showHelp = true }) {
                 Image(systemName: "questionmark.bubble")
             }
-            .tourAnchor(.help)
+
             .popover(isPresented: $showHelp, arrowEdge: .trailing) {
                 RailMenu(items: [
                     .init(symbol: "sparkles", title: t("What's new?", "Was ist neu?"),
@@ -336,7 +336,6 @@ struct Sidebar: View {
     @EnvironmentObject private var chats: ChatIndex
     @EnvironmentObject private var manager: SessionManager
     @State private var search = ""
-    @State private var searching = false
     @State private var showArchive = false
     @State private var hovered: UUID?
     @State private var confirmRemoval = false
@@ -368,16 +367,8 @@ struct Sidebar: View {
             HStack(spacing: 2) {
                 projectMenu
                 Spacer(minLength: 6)
-                tool("magnifyingglass", t("Search", "Suchen"), active: searching) { searching.toggle(); if !searching { search = "" } }
-                tool("archivebox", t("Archive: agents you put away", "Archiv: abgelegte Agenten"), active: archiveOpen) { archiveOpen.toggle() }
                 tool("sidebar.left", t("Hide chat list", "Chatliste ausblenden"), action: hide)
             }.padding(.leading, 16).padding(.trailing, 10).frame(height: 52)
-            if searching {
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass").font(.system(size: 12.5)).foregroundStyle(Desk.dim)
-                    TextField(t("Search", "Suchen"), text: $search).textFieldStyle(.plain).font(.system(size: 13.5))
-                }.padding(.horizontal, 11).frame(height: 34).field().padding(.horizontal, 12).padding(.bottom, 8)
-            }
             ScrollView {
                 if archiveOpen { archiveList } else {
                 LazyVStack(alignment: .leading, spacing: 2) {
@@ -398,6 +389,16 @@ struct Sidebar: View {
                                 ForEach(inside) { agent in agentButton(agent).padding(.leading, 10) }
                             }
                         }
+                    }
+                    // Agents put away: one quiet line at the end, only when there are any (the header has no archive button).
+                    let stored = agents.archived(in: project).count
+                    if stored > 0 {
+                        Button { withAnimation(.easeOut(duration: 0.18)) { archiveOpen = true } } label: {
+                            HStack(spacing: 6) {
+                                Text(t("Put away (\(stored))", "Abgelegte Agenten (\(stored))")).font(.system(size: 12.5, weight: .medium))
+                                Image(systemName: "chevron.right").font(.system(size: 9.5, weight: .semibold))
+                            }.foregroundStyle(Desk.dim).contentShape(Rectangle())
+                        }.buttonStyle(.press).padding(.horizontal, 10).padding(.top, 16).padding(.bottom, 2)
                     }
                     if !archive.isEmpty {
                         Button { showArchive.toggle() } label: {
@@ -550,8 +551,12 @@ struct Sidebar: View {
         let all = agents.archived(in: project)
         let stored = all.filter { matches($0.name + " " + $0.jobTitle) }
         return LazyVStack(alignment: .leading, spacing: 2) {
-            Text(t("Archive", "Archiv")).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Desk.dim)
-                .padding(.horizontal, 10).padding(.top, 6).padding(.bottom, 4)
+            Button { withAnimation(.easeOut(duration: 0.18)) { archiveOpen = false } } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.left").font(.system(size: 10, weight: .semibold))
+                    Text(t("Put away", "Abgelegte Agenten")).font(.system(size: 12.5, weight: .medium))
+                }.foregroundStyle(Desk.dim).contentShape(Rectangle())
+            }.buttonStyle(.press).padding(.horizontal, 10).padding(.top, 6).padding(.bottom, 4)
             if stored.isEmpty, !all.isEmpty {
                 // A search without a hit is not an empty archive.
                 Text(t("No archived agent matches “\(search)”.", "Kein archivierter Agent passt zu „\(search)“."))

@@ -1,6 +1,7 @@
 import AVFoundation
 import Speech
 import SwiftUI
+import os
 
 /// What dictation writes into the input field, kept apart in two parts so nothing is ever written twice:
 /// `committed` is the text that was in the field when dictation began plus every finished segment, appended exactly
@@ -158,6 +159,12 @@ enum DictationSetup {
 
     /// Whether the user allowed Apple's servers for dictation (Settings).
     private var serverAllowed = false
+    /// Why a recording ended, in the system log (Console, category "dictation"): no words, only the reason.
+    static let log = Logger(subsystem: "dev.mochisquad.app", category: "dictation")
+    /// The speech analyzer ended on its own before hearing anything: this app run uses the older recogniser instead.
+    private var analyzerFailed = false
+    /// What dictation itself wrote last: an empty field that dictation wrote is no "sent".
+    func wroteItself(_ field: String) -> Bool { listening && field == written }
 
     func toggle(text: Binding<String>, locale: Locale, vocabulary: [String], serverAllowed: Bool = false) {
         if listening || starting || wanted != nil { stop() } else {
@@ -207,7 +214,7 @@ enum DictationSetup {
         round += 1
         let current = round
         #if compiler(>=6.2)
-        if #available(macOS 26, *), let run = await AnalyzerRun.prepare(locale: locale, hints: hints, note: { [weak self] in self?.note = $0 }) {
+        if #available(macOS 26, *), !analyzerFailed, let run = await AnalyzerRun.prepare(locale: locale, hints: hints, note: { [weak self] in self?.note = $0 }) {
             note = nil
             // Stopped while the model was prepared: the prepared analyzer is ended too.
             guard round == current else { run.cancel(); return }
@@ -217,15 +224,29 @@ enum DictationSetup {
             modern = run
             feed.set(sink: run.feed)
             listening = true
+            Self.log.info("dictation started (analyzer)")
+            var heard = false
+            let began = Date()
             run.results { [weak self] spoken, final in
                 guard let self, self.round == current, self.listening else { return }
+                heard = true
                 if text.wrappedValue != self.written { self.dictation.edited(text.wrappedValue, restart: false) }
                 if final { self.dictation.final(spoken) } else { self.dictation.volatile(spoken) }
                 self.write(into: text)
             } ended: { [weak self] in
-                // An error or the end of the results, however it came: the microphone goes off with it.
                 guard let self, self.round == current else { return }
-                self.stop()
+                // Ended right away without a word: the analyzer does not work here (a missing or broken language
+                // model, for example). Instead of switching the microphone off under the user's finger, the older
+                // recogniser takes over at once, for the rest of this app run.
+                if !heard, Date().timeIntervalSince(began) < 8 {
+                    Self.log.error("analyzer ended without results; switching to the older recogniser")
+                    self.analyzerFailed = true
+                    self.halt(reason: "analyzer fallback")
+                    Task { await self.begin(text, locale: locale) }
+                    return
+                }
+                // An error or the end of the results after a while: the microphone goes off with it.
+                self.halt(reason: "analyzer ended")
             }
             return
         }
@@ -245,6 +266,7 @@ enum DictationSetup {
         written = text.wrappedValue
         guard startEngine() else { return }
         listening = true
+        Self.log.info("dictation started (recogniser, \(self.legacyMode == .server ? "server" : "on device", privacy: .public))")
         recognize(into: text)
     }
 
@@ -313,7 +335,10 @@ enum DictationSetup {
                     if !spoken.isEmpty { self.dictation.legacy(spoken) }
                     self.dictation.keepLive()
                     self.write(into: text)
-                    if heardNothing { self.stop() } else { self.recognize(into: text) }
+                    if heardNothing {
+                        Self.log.error("recogniser segment failed before any word: \(String(describing: error), privacy: .public)")
+                        self.halt(reason: "nothing heard")
+                    } else { self.recognize(into: text) }
                 } else if !spoken.isEmpty {
                     self.dictation.legacy(spoken)
                     self.write(into: text)
@@ -324,7 +349,11 @@ enum DictationSetup {
 
     /// Ends the recording, or cancels a start that still waits for permission. The text in the field stays,
     /// later results of the recognition are no longer taken over.
-    func stop() {
+    func stop() { halt(reason: "user or view") }
+
+    /// Ends the recording and notes why in the log.
+    func halt(reason: String) {
+        if listening { Self.log.info("dictation stopped: \(reason, privacy: .public)") }
         wanted = nil
         round += 1
         note = nil
@@ -559,7 +588,9 @@ struct MicControl: View {
         }
         // When the field is emptied (sent), the recording ends; otherwise the text would come right back. In a
         // conversation it goes on: the recogniser starts afresh from the empty field.
-        .onChange(of: draft) { _, text in if text.isEmpty && !conversation { speech.stop() } }
+        // Only a field the user emptied (by sending) counts: recognition taking back a provisional word can leave
+        // the field empty for a moment, and that used to end the recording under the user's finger.
+        .onChange(of: draft) { _, text in if text.isEmpty && !conversation && !speech.wroteItself(text) { speech.halt(reason: "sent") } }
         // Conversation: once the words have stood still for a moment and it is quiet, the sentence goes out.
         // The wait restarts when the conversation ends (the whiteboard gave way to a file), so it never sends then;
         // the sentence stays in the field.
@@ -575,10 +606,10 @@ struct MicControl: View {
                 try? await Task.sleep(for: .milliseconds(250))
             }
         }
-        .onDisappear { speech.stop() }
+        .onDisappear { speech.halt(reason: "view gone") }
         // The microphone never stays open when the app is hidden or goes to the background.
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in speech.stop() }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didHideNotification)) { _ in speech.stop() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in speech.halt(reason: "app in background") }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didHideNotification)) { _ in speech.halt(reason: "app hidden") }
     }
 }
 

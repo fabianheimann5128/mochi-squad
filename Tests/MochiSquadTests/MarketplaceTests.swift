@@ -185,7 +185,7 @@ import Testing
     @Test func aMissingProgramOffersInstallInsteadOfOnlyAGuide() {
         #expect(Provider.claude.guide.absoluteString.contains("claude"))
         #expect(Provider.codex.guide.absoluteString.contains("codex"))
-        #expect(TourStep.allCases.count == 8)
+        #expect(TourStep.allCases.count == 5)
     }
 
     // MARK: Sign-in without a terminal

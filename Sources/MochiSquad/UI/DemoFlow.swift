@@ -99,6 +99,17 @@ import SwiftUI
 
     func dismissStart() { if case .ready = phase { phase = .idle } }
 
+    /// The eye or the spoken cue: with the permissions there, no window first, the watching starts at once (the capsule
+    /// says the rest). The start card appears only while macOS still has to ask for them.
+    func begin(_ agent: Agent, settings: SettingsStore, agents: AgentStore) {
+        request(agent)
+        guard DemoPermissions.ready else { return }
+        start(agent, locale: DictationSetup.locale(settings.value.dictation, interface: settings.language),
+              vocabulary: DictationSetup.vocabulary(agents: agents.agents, project: agent.project, squads: settings.value.projects,
+                                                    coordinator: settings.value.coordinatorName),
+              serverAllowed: settings.value.serverDictation == true)
+    }
+
     /// From the start card: permissions first (macOS asks once), then the recording begins.
     func start(_ agent: Agent, locale: Locale, vocabulary: [String], serverAllowed: Bool) {
         guard case .ready(let id) = phase, id == agent.id else { return }
@@ -171,6 +182,8 @@ import SwiftUI
         recorder.session.finish()
         DemoOverlay.shared.hide()
         phase = .preview(id)
+        // The review is part of the agent's chat (no window of its own): that chat comes to the front.
+        AppState.shared.navigation.selection = .agent(id)
         comeBack()
     }
 
@@ -468,7 +481,8 @@ struct DemoWatcher: View {
         private var note: String {
             if session.remaining < DemoLimits.warning { return t("About a minute left", "Noch etwa eine Minute") }
             if paused { return t("Nothing is recorded while paused.", "Solange pausiert ist, wird nichts aufgenommen.") }
-            return recorder.latest ?? t("Do the task as you always do.", "Mach die Aufgabe wie immer.")
+            // Before the first step: what happens and what never does, instead of a window before the start.
+            return recorder.latest ?? t("Do it as always; passwords stay private.", "Mach es wie immer; Passwörter bleiben privat.")
         }
 
         /// The Mochi in a recording ring that breathes; it leans towards the pointer and hops at each step.
@@ -678,6 +692,8 @@ struct DemoPreviewSheet: View {
     @ObservedObject var center: DemoCenter
     @ObservedObject var session: DemoSession
     let agent: Agent
+    /// In the agent's chat instead of a window: as wide as the chat, without a surface of its own.
+    var inline = false
     @EnvironmentObject private var manager: SessionManager
     @EnvironmentObject private var settings: SettingsStore
 
@@ -772,7 +788,19 @@ struct DemoPreviewSheet: View {
             }
             .padding(.horizontal, 26).padding(.vertical, 16)
         }
-        .frame(width: 660).demoSurface(tint).preferredColorScheme(.dark).foregroundStyle(Desk.text)
+        .modifier(PreviewFrame(inline: inline, tint: tint))
+    }
+
+    private struct PreviewFrame: ViewModifier {
+        let inline: Bool
+        let tint: Color
+        func body(content: Content) -> some View {
+            if inline {
+                content.frame(maxWidth: 760, alignment: .leading).padding(.horizontal, -26).foregroundStyle(Desk.text)
+            } else {
+                content.frame(width: 660).demoSurface(tint).preferredColorScheme(.dark).foregroundStyle(Desk.text)
+            }
+        }
     }
 
     private func tile(_ number: Int, _ event: DemoEvent) -> some View {
@@ -823,6 +851,10 @@ struct DemoCards: View {
     private var tint: Color { DemoTint.of(agent.avatar) }
 
     var body: some View {
+        // Right after "Done": the pictures to look through, here in the chat instead of a window over it.
+        if case .preview(let id) = center.phase, id == agent.id, let session = center.recorder?.session {
+            DemoPreviewSheet(center: center, session: session, agent: agent, inline: true).rise(0, distance: 10)
+        }
         if let waiting = center.pending[agent.id] { reading(waiting) }
         if let proposal = center.proposals[agent.id] { card(proposal).rise(0, distance: 10) }
     }
@@ -1025,9 +1057,11 @@ struct DemoCards: View {
 struct ShowMeButton: View {
     let agent: Agent
     @ObservedObject private var center = DemoCenter.shared
+    @EnvironmentObject private var settings: SettingsStore
+    @EnvironmentObject private var agents: AgentStore
 
     var body: some View {
-        Button { center.request(agent) } label: {
+        Button { center.begin(agent, settings: settings, agents: agents) } label: {
             Image(systemName: "eye").font(.system(size: 14)).foregroundStyle(center.canStart(agent.id) ? Desk.dim : Desk.faint)
                 .frame(width: 36, height: 36).background(Desk.glass, in: Circle())
                 .overlay { Circle().strokeBorder(Desk.glassStroke) }.contentShape(Circle())

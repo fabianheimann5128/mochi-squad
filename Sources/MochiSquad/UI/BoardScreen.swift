@@ -9,6 +9,8 @@ struct BoardScreen: View {
     @EnvironmentObject private var agents: AgentStore
     @EnvironmentObject private var settings: SettingsStore
     @Environment(\.accessibilityReduceMotion) private var still
+    @State private var deleting = false
+    @State private var deleteFailed = false
 
     init(item: BoardItem, close: @escaping () -> Void) {
         self.item = item
@@ -54,6 +56,7 @@ struct BoardScreen: View {
                 }
                 if !boards.isEmpty { Divider() }
                 Button { WhiteboardMode.open(in: project, nav: nav, fresh: true) } label: { Label(t("New board", "Neue Tafel"), systemImage: "plus") }
+                Button(role: .destructive) { deleting = true } label: { Label(t("Delete this board …", "Diese Tafel löschen …"), systemImage: "trash") }
             } label: {
                 HStack(spacing: 5) {
                     Text(model.doc.title?.isEmpty == false ? model.doc.title! : "Whiteboard")
@@ -63,6 +66,13 @@ struct BoardScreen: View {
             }
             // A long title gives way (shortened) before the buttons do.
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize(horizontal: false, vertical: true).layoutPriority(-1)
+            .confirmationDialog(t("Delete “\(boardTitle)”?", "„\(boardTitle)“ löschen?"), isPresented: $deleting) {
+                Button(t("Move to Trash", "In den Papierkorb"), role: .destructive) { deleteBoard() }
+                Button(t("Cancel", "Abbrechen"), role: .cancel) {}
+            } message: {
+                Text(t("The board goes to the Trash; you can put it back from there.", "Die Tafel kommt in den Papierkorb; von dort kannst du sie zurückholen."))
+            }
+            .alert(t("The board could not be deleted.", "Die Tafel ließ sich nicht löschen."), isPresented: $deleteFailed) { Button("OK") {} }
             .help(t("Switch board or start a new one", "Tafel wechseln oder neu anfangen"))
             Spacer(minLength: 4)
             tool("plus.rectangle.on.rectangle", t("New board", "Neue Tafel")) { WhiteboardMode.open(in: project, nav: nav, fresh: true) }
@@ -70,6 +80,21 @@ struct BoardScreen: View {
             tool("xmark", t("Close the whiteboard", "Whiteboard schließen"), action: close)
         }
         .padding(.horizontal, 14).frame(height: 54)
+    }
+
+    private var boardTitle: String { model.doc.title?.isEmpty == false ? model.doc.title! : "Whiteboard" }
+
+    /// To the Trash (never deleted for good), then on to the squad's next board, or closed when none is left.
+    private func deleteBoard() {
+        let file = item.file
+        guard Attachments.inside(file, project), (try? FileManager.default.trashItem(at: file, resultingItemURL: nil)) != nil else {
+            deleteFailed = true; return
+        }
+        if let next = BoardDoc.all(in: project).first(where: { $0 != file }) {
+            withAnimation(BoardMotion.animation(.easeInOut(duration: 0.25), still: still)) { nav.board = BoardItem(file: next) }
+        } else {
+            close()
+        }
     }
 
     private func tool(_ symbol: String, _ help: String, action: @escaping () -> Void) -> some View {

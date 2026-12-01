@@ -3,17 +3,15 @@ import SwiftUI
 /// The guided tour after setup: one part of the window after the other is lit, with a short note beside it,
 /// "Next" and "Skip tour". It ends where the work begins: Mochi asks what the user is working on.
 enum TourStep: Int, CaseIterable, Hashable {
-    case coordinator, newAgent, processes, tools, usage, help, settings, start
+    // Five steps (01.12.2026: "viel zu viel Zeug"): running tasks, the plan's gauge and help explain themselves.
+    case coordinator, newAgent, tools, settings, start
 
     /// `name` is what the user called the coordinator.
     func title(_ name: String = "Mochi") -> String {
         switch self {
         case .coordinator: return t("This is \(name), your coordinator", "Das ist \(name), dein Koordinator")
         case .newAgent: return t("New agents", "Neue Agenten")
-        case .processes: return t("Running tasks", "Laufende Aufgaben")
         case .tools: return t("Your agents' tools", "Werkzeuge deiner Agenten")
-        case .usage: return t("Your plan", "Dein Abo")
-        case .help: return t("Help and feedback", "Hilfe und Feedback")
         case .settings: return t("Settings", "Einstellungen")
         case .start: return t("Let's hire your first agent", "Lass uns deinen ersten Agenten anstellen")
         }
@@ -27,18 +25,9 @@ enum TourStep: Int, CaseIterable, Hashable {
         case .newAgent:
             return t("Here you hire an agent yourself. Or simply ask \(name) to do it.",
                      "Hier stellst du selbst einen Agenten an. Oder du bittest einfach \(name) darum.")
-        case .processes:
-            return t("Here you see what your squad is working on right now.",
-                     "Hier siehst du, woran dein Squad gerade arbeitet.")
         case .tools:
-            return t("Services like your calendar or e-mail, skills, and what your agents remember. You only need this when you want more.",
-                     "Dienste wie Kalender oder E-Mail, Skills und das, was deine Agenten sich merken. Brauchst du erst, wenn du mehr willst.")
-        case .usage:
-            return t("How much of your plan is used. You get a warning at 80 % and 95 %.",
-                     "Wie viel von deinem Abo verbraucht ist. Bei 80 % und 95 % bekommst du einen Hinweis.")
-        case .help:
-            return t("What's new, the tour again, an idea or a bug report. Every message is read.",
-                     "Neuigkeiten, die Tour noch einmal, eine Idee oder ein Fehler. Jede Nachricht wird gelesen.")
+            return t("Calendar, e-mail, skills and memory: for when you want more.",
+                     "Kalender, E-Mail, Skills und Gedächtnis: für später, wenn du mehr willst.")
         case .settings:
             return t("Your iPhone, messengers, more plans and this tour, any time.",
                      "Dein iPhone, Messenger, weitere Abos und diese Tour, jederzeit.")
@@ -138,10 +127,7 @@ struct TourOverlay: View {
         switch step {
         case .coordinator, .start: return nil
         case .newAgent: return "plus"
-        case .processes: return "waveform.path.ecg"
         case .tools: return "square.grid.2x2"
-        case .usage: return "gauge.with.dots.needle.50percent"
-        case .help: return "questionmark.bubble"
         case .settings: return "gearshape"
         }
     }

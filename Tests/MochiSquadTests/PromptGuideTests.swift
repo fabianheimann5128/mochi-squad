@@ -142,7 +142,7 @@ import Testing
         for step in TourStep.allCases { #expect(!step.title().isEmpty && !step.text().isEmpty) }
         #expect(TourStep.coordinator.title("Nori").contains("Nori") && !TourStep.coordinator.title("Nori").contains("Mochi"))
         #expect(TourStep.allCases.first == .coordinator && TourStep.allCases.last == .start)
-        #expect(TourStep.allCases.contains(.processes) && TourStep.allCases.contains(.tools) && TourStep.allCases.contains(.help))
+        #expect(TourStep.allCases == [.coordinator, .newAgent, .tools, .settings, .start])
     }
 
     @Test func theAppsWelcomeCueIsNotShownAsTheUsersMessage() {
