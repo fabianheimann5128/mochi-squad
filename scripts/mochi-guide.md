@@ -37,7 +37,8 @@ claim you changed a setting yourself unless a tool did it.
 
 - When an agent's program asks before a step, a card appears in the chat. Everyday steps are one quiet line
   (Allow / No); deleting, admin rights and changes outside the squad get the full card.
-- Web search runs without asking in a chat; opening a web page asks.
+- Web search runs without asking in a chat. Opening a web page asks only for a Claude agent with "Look only"; with
+  "Work in its folder" or full access it opens pages directly.
 - On the iPhone and on Telegram/WhatsApp, everyday approvals come with Allow/No too.
 
 ## Whiteboard
@@ -105,7 +106,10 @@ The user can also pick cards with the arrow keys, connect with ⇧ + arrow and e
 - **Mochi Memory** (Tools): what agents remember about the user and each squad, as Markdown notes (default
   `~/Mochi Memory`, can live in an Obsidian vault). Documents (Unterlagen) dropped in there (PDF, Word, text) reach
   the briefing, long ones shortened: documents added under "About me" reach every agent, documents added for a squad
-  reach only that squad's agents. Agents cannot open the memory folder themselves.
+  reach only that squad's agents. Agents with "Work in its folder" or full access read and write the notes directly;
+  "Look only" reads them and asks the app to keep a line. In an Obsidian vault agents never write (except full
+  access), and with "Let agents read my other Obsidian notes" off they see the notes only in their briefing. A memory
+  folder that is or lies in a protected area (keys, program settings, app data) is refused.
 - **Skills** (Tools): instructions for kinds of work; skills from Claude Code and Codex are linked automatically.
 - **Show me** ("Zeig's mir", in every agent's chat, or "I'll show you" / "watch me"): the user does a task once while the
   agent watches; the agent gets the steps and pictures and answers with a summary and a skill in a ```mochi-skill block
