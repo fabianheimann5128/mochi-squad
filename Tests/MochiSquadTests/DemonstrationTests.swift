@@ -96,6 +96,18 @@ import Testing
         #expect(!session.add(DemoEvent(time: 0, kind: .click, app: "Mail", label: "danach")))
     }
 
+    @Test func doneTakesAPictureOfTheResultEvenRightAfterAnother() throws {
+        let root = try home()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let session = try DemoSession(agent: UUID(), root: root)
+        session.add(DemoEvent(time: 0, kind: .click, app: "Numbers", label: "B14"), image: picture(400, 300))
+        // Within the gap between two pictures: the result still gets its own.
+        #expect(session.add(DemoEvent(time: 0, kind: .result, app: "Numbers"), image: picture(400, 300), force: true))
+        #expect(session.log.shots.count == 2)
+        #expect(DemoBrief.steps(session.log).contains("Pressed Done. This is how Numbers looked at the end (the result) — picture shot-002.jpg"))
+        #expect(DemoRecorder.short(session.log.events[1]) == t("The result in Numbers", "Das Ergebnis in Numbers"))
+    }
+
     @Test func fifteenMinutesAndPausesDoNotCount() throws {
         let root = try home()
         defer { try? FileManager.default.removeItem(at: root) }

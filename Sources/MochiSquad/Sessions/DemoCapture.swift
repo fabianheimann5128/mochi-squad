@@ -145,21 +145,70 @@ import ScreenCaptureKit
         let label = Self.label(of: element)
         guard !DemoPrivacy.isSecureField(role: role, subrole: subrole, label: label) else { return }
         let initial = Self.string(element, kAXValueAttribute) ?? ""
+        // A label that is only the app's name says nothing about the field.
+        let named = label == app?.localizedName ? nil : label
         focus = (element, DemoEvent(time: 0, kind: .field, app: app?.localizedName ?? "?", window: Self.windowTitle(of: element),
-                                    role: role, label: label, value: initial), initial)
+                                    role: role, label: named, value: initial), initial)
+        follow(element, pid: pid)
+    }
+
+    /// macOS tells about every change of the field's text at once: what was typed right before the field closed (a
+    /// file name in Finder, confirmed with Return) is not lost between two looks.
+    private var observer: AXObserver?
+
+    private func follow(_ element: AXUIElement, pid: pid_t) {
+        unfollow()
+        var created: AXObserver?
+        let callback: AXObserverCallback = { _, element, _, info in
+            guard let info else { return }
+            let recorder = Unmanaged<DemoRecorder>.fromOpaque(info).takeUnretainedValue()
+            let value = DemoRecorder.string(element, kAXValueAttribute)
+            MainActor.assumeIsolated { recorder.fieldChanged(element, to: value) }
+        }
+        guard AXObserverCreate(pid, callback, &created) == .success, let made = created else { return }
+        guard AXObserverAddNotification(made, element, kAXValueChangedNotification as CFString, Unmanaged.passUnretained(self).toOpaque()) == .success else { return }
+        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(made), .defaultMode)
+        observer = made
+    }
+
+    private func unfollow() {
+        if let observer { CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .defaultMode) }
+        observer = nil
+    }
+
+    private func fieldChanged(_ element: AXUIElement, to value: String?) {
+        guard let current = focus?.element, CFEqual(current, element), !IsSecureEventInputEnabled() else { return }
+        focus?.event.value = value
     }
 
     /// The field the user left: what it holds now, if they changed it.
     private func leaveField() {
-        guard let focus else { return }
+        unfollow()
+        guard var focus else { return }
         self.focus = nil
+        // Read once more as the user leaves: what was typed since the last look (a fast typist) is in it too.
+        if !IsSecureEventInputEnabled(), let last = Self.string(focus.element, kAXValueAttribute) { focus.event.value = last }
         guard session.active, let value = focus.event.value, value != focus.initial, !value.isEmpty else { return }
         var pid: pid_t = 0
         AXUIElementGetPid(focus.element, &pid)
         capture(focus.event, pid: pid, around: nil)
     }
 
+    /// The app the user worked in last (not Mochi Squad): its window is the result when they press Done.
+    private var lastApp: (pid: pid_t, name: String)?
+
+    /// "Done": a last picture of the window the user worked in, so the result is in the recording too (what was typed
+    /// into a table or a canvas, which the Mac's accessibility does not report as a field).
+    func closing() async {
+        leaveField()
+        guard session.active, let last = lastApp, !DemoPrivacy.isPrivateApp(NSRunningApplication(processIdentifier: last.pid)?.bundleIdentifier),
+              !IsSecureEventInputEnabled() else { return }
+        let image = await Self.picture(pid: last.pid, around: nil)
+        if session.add(DemoEvent(time: 0, kind: .result, app: last.name), image: image, force: true) { beat += 1 }
+    }
+
     private func capture(_ event: DemoEvent, pid: pid_t, around point: CGPoint?) {
+        if pid != own, event.kind != .hidden, event.kind != .file { lastApp = (pid, event.app) }
         guard session.wantsShot() else { note(event); return }
         Task {
             let image = await Self.picture(pid: pid, around: point)
@@ -277,7 +326,11 @@ import ScreenCaptureKit
     /// screen, and never a window of Mochi Squad.
     static func picture(pid: pid_t, around point: CGPoint?) async -> CGImage? {
         guard let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true) else { return nil }
-        let windows = content.windows.filter { $0.owningApplication?.processID == pid && $0.windowLayer == 0 && $0.frame.width > 80 && $0.frame.height > 60 }
+        let candidates = content.windows.filter { $0.owningApplication?.processID == pid && $0.windowLayer == 0 && $0.frame.width > 80 && $0.frame.height > 60 }
+        // Front to back, as the Mac stacks them: the window in front (under the click) is the one the user worked in.
+        let order = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? [])
+            .compactMap { $0[kCGWindowNumber as String] as? CGWindowID }
+        let windows = candidates.sorted { (order.firstIndex(of: $0.windowID) ?? .max) < (order.firstIndex(of: $1.windowID) ?? .max) }
         guard let window = windows.first(where: { point.map($0.frame.contains) ?? false }) ?? windows.first else { return nil }
         let configuration = SCStreamConfiguration()
         let scale = min(1, DemoLimits.pixels / max(window.frame.width, window.frame.height)) * 2
@@ -296,6 +349,7 @@ import ScreenCaptureKit
         case .file: return t("New file: \(URL(fileURLWithPath: event.path ?? "").lastPathComponent)", "Neue Datei: \(URL(fileURLWithPath: event.path ?? "").lastPathComponent)")
         case .page: return t("Opened a page", "Seite geöffnet")
         case .hidden: return t("Private, not recorded", "Privat, nicht aufgenommen")
+        case .result: return t("The result in \(event.app)", "Das Ergebnis in \(event.app)")
         }
     }
 }

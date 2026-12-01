@@ -114,7 +114,19 @@ import SwiftUI
 
     /// "Done": the watching ends and the pictures are shown before anything leaves the Mac.
     func finish() {
-        guard case .recording(let id) = phase, let recorder else { return }
+        guard case .recording(let id) = phase, let recorder, !finishing else { return }
+        finishing = true
+        Task { @MainActor in
+            await recorder.closing()
+            self.finishing = false
+            self.wrapUp(id, recorder)
+        }
+    }
+
+    private var finishing = false
+
+    private func wrapUp(_ id: UUID, _ recorder: DemoRecorder) {
+        guard case .recording = phase else { return }
         speech.stop()
         recorder.stop()
         recorder.session.finish()

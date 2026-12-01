@@ -7,7 +7,7 @@ import Foundation
 
 /// One thing that happened while the user showed a task.
 struct DemoEvent: Codable, Equatable, Identifiable {
-    enum Kind: String, Codable { case click, app, field, file, page, hidden }
+    enum Kind: String, Codable { case click, app, field, file, page, hidden, result }
     var id = UUID()
     /// Seconds since the recording began (pauses not counted).
     var time: Double
@@ -185,7 +185,7 @@ enum DemoLimits {
 
     /// Notes an event; with `image`, its picture is kept (made smaller first). Private moments are counted, not kept.
     @discardableResult
-    func add(_ event: DemoEvent, image: CGImage? = nil) -> Bool {
+    func add(_ event: DemoEvent, image: CGImage? = nil, force: Bool = false) -> Bool {
         guard state == .recording else { return false }
         guard log.events.count < DemoLimits.events else { state = .full(t("The recording has as many steps as it can take.", "Die Aufnahme hat so viele Schritte, wie sie fassen kann.")); return false }
         var event = event
@@ -199,7 +199,7 @@ enum DemoLimits {
             event.label = DemoPrivacy.clean(event.label, limit: 120)
             event.window = DemoPrivacy.clean(event.window, limit: 120)
             event.url = DemoPrivacy.cleanURL(event.url)
-            if let image, wantsShot(), let name = keep(image) { event.shot = name; lastShot = log.duration }
+            if let image, force ? shotCount < DemoLimits.shots : wantsShot(), let name = keep(image) { event.shot = name; lastShot = log.duration }
         }
         // Two clicks on the same thing in a row say nothing new.
         if let last = log.events.last, last.kind == event.kind, last.kind == .click, last.label == event.label, last.app == event.app,
@@ -287,6 +287,7 @@ enum DemoLimits {
             case .file: line += "A file appeared: \(event.path ?? "?")"
             case .page: line += "Opened the page \(event.url ?? "?") in \(event.app)"
             case .hidden: line += "(Something private here was left out of the recording on purpose.)"
+            case .result: line += "Pressed Done. This is how \(event.app) looked at the end (the result)"
             }
             if let window = event.window, event.kind != .hidden { line += " — window \"\(window)\"" }
             if let url = event.url, event.kind != .page { line += " — page \(url)" }
