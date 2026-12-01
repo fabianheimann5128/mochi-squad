@@ -96,7 +96,9 @@ import SwiftUI
             Task { @MainActor in
                 for _ in 0..<40 where self.narrate && !self.speech.listening && self.speech.issue == nil { try? await Task.sleep(for: .milliseconds(100)) }
                 guard case .recording = self.phase else { return }
-                NSApp.mainWindow?.miniaturize(nil)
+                // The app's own windows go to the Dock (the main window is not "main" any more once another app is in
+                // front); the watching Mochi is a panel and stays.
+                self.stepAside()
                 NSApp.deactivate()
             }
         } catch {
@@ -118,8 +120,7 @@ import SwiftUI
         recorder.session.finish()
         DemoOverlay.shared.hide()
         phase = .preview(id)
-        NSApp.activate(ignoringOtherApps: true)
-        NSApp.windows.first { $0.isMiniaturized }?.deminiaturize(nil)
+        comeBack()
     }
 
     /// Ends without keeping anything.
@@ -130,8 +131,20 @@ import SwiftUI
         recorder = nil
         DemoOverlay.shared.hide()
         phase = .idle
+        comeBack()
+    }
+
+    private var aside = [NSWindow]()
+
+    private func stepAside() {
+        aside = NSApp.windows.filter { $0.isVisible && !($0 is NSPanel) && $0.styleMask.contains(.titled) && !$0.isMiniaturized }
+        aside.forEach { $0.miniaturize(nil) }
+    }
+
+    private func comeBack() {
         NSApp.activate(ignoringOtherApps: true)
-        NSApp.windows.first { $0.isMiniaturized }?.deminiaturize(nil)
+        aside.forEach { $0.deminiaturize(nil) }
+        aside = []
     }
 
     // MARK: To the agent and back

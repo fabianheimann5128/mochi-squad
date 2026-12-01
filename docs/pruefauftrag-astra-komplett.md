@@ -38,7 +38,9 @@ mkdir -p "$A/app" "$A/home"
 ./install.sh "$A/app/Mochi Squad Test.app"
 /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier dev.mochisquad.test" "$A/app/Mochi Squad Test.app/Contents/Info.plist"
 codesign --force --deep -s - "$A/app/Mochi Squad Test.app"
-HOME="$A/home" "$A/app/Mochi Squad Test.app/Contents/MacOS/MochiSquad" -MochiDemoUpdate
+# HOME alone is not enough: Foundation reads the home folder from the account, so the copy would use the real
+# app data. CFFIXED_USER_HOME moves it for the app, HOME for its helpers.
+CFFIXED_USER_HOME="$A/home" HOME="$A/home" "$A/app/Mochi Squad Test.app/Contents/MacOS/MochiSquad" -MochiDemoUpdate
 ```
 
 - Eine zweite Testkopie ohne `-MochiDemoUpdate` prüft, dass dann kein Update-Knopf erscheint.
