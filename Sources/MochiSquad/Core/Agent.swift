@@ -228,8 +228,8 @@ struct Agent: Codable, Identifiable, Hashable {
         }
         var note: String {
             switch self {
-            case .read: return t("Looks at the files in the squad's folder but changes nothing. Asks you in the chat when it needs more.",
-                                 "Schaut sich die Dateien im Squad-Ordner an, ändert aber nichts. Fragt dich im Chat, wenn mehr nötig ist.")
+            case .read: return t("Reads files, but never in protected areas, and changes nothing. A good start for an agent that only looks things up.",
+                                 "Liest Dateien, aber nie in geschützten Bereichen, und ändert nichts. Ein guter Start für einen Agenten, der nur nachschaut.")
             case .edit: return t("Creates and changes files in the squad's folder, reads your Downloads, Documents and Desktop and uses the web without asking. Everything else on your Mac stays protected.",
                                  "Legt Dateien im Squad-Ordner an und ändert sie, liest ohne Rückfrage Downloads, Dokumente und Schreibtisch und nutzt das Web. Alles andere auf deinem Mac bleibt geschützt.")
             case .full: return t("No protected work area and no confirmations: the agent can read, change and delete every file and app on this Mac. Only for agents you trust completely.",
