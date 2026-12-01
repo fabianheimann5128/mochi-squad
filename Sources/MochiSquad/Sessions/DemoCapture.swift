@@ -27,7 +27,8 @@ import ScreenCaptureKit
 /// Watches the Mac while the user shows a task and feeds what it sees into a `DemoSession`: clicks (what was clicked,
 /// as the Mac's accessibility names it), app and page changes, what a field holds when the user leaves it, files that
 /// appear, and a picture of the window at such moments. Never key strokes, never a secure field, never a password app,
-/// never Mochi Squad itself.
+/// never Mochi Squad itself. Every picture, the final one included, goes through `shoot`, which checks the whole
+/// screen context first (DemoPrivacy.shotBlock) and leaves the picture out when it is private or cannot be told.
 @MainActor final class DemoRecorder: ObservableObject {
     let session: DemoSession
     /// The latest step, in a few words, for the watching Mochi ("Clicked Save").
@@ -210,35 +211,67 @@ import ScreenCaptureKit
     private var lastApp: (pid: pid_t, name: String)?
 
     /// "Done": a last picture of the window the user worked in, so the result is in the recording too (what was typed
-    /// into a table or a canvas, which the Mac's accessibility does not report as a field).
+    /// into a table or a canvas, which the Mac's accessibility does not report as a field). The same check as for
+    /// every other picture, with the page of a browser read again: left out, it says so.
     func closing() async {
         leaveField()
-        guard session.active, let last = lastApp, !DemoPrivacy.isPrivateApp(NSRunningApplication(processIdentifier: last.pid)?.bundleIdentifier),
-              !IsSecureEventInputEnabled() else { return }
-        let image = await Self.picture(pid: last.pid, around: nil)
-        let jpeg = await Task.detached(priority: .userInitiated) { image.flatMap { DemoSession.jpeg($0) } }.value
-        if session.add(DemoEvent(time: 0, kind: .result, app: last.name), jpeg: jpeg, force: true) { beat += 1 }
+        guard session.active, let last = lastApp else { return }
+        let (jpeg, skip) = await Self.shoot(pid: last.pid, around: nil, front: frontApp(),
+                                            target: NSRunningApplication(processIdentifier: last.pid)?.bundleIdentifier)
+        let event = Self.marked(DemoEvent(time: 0, kind: .result, app: last.name), skip)
+        if session.add(event, jpeg: jpeg, force: true) {
+            beat += 1
+            if let skip { latest = skip.label }
+        }
     }
 
     private func capture(_ event: DemoEvent, pid: pid_t, around point: CGPoint?) {
         if pid != own, event.kind != .hidden, event.kind != .file { lastApp = (pid, event.app) }
         // The moment of the step, before its picture is made: steps keep the order they happened in.
         let at = session.log.duration
-        guard session.wantsShot(), !shooting else { note(event, at: at); return }
+        guard event.kind != .hidden, session.wantsShot(), !shooting else { note(event, at: at); return }
         shooting = true
+        let front = frontApp(), target = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier
         Task {
-            let image = await Self.picture(pid: pid, around: point)
-            // Made smaller off the main thread: the window stays smooth while the user works.
-            let jpeg = await Task.detached(priority: .userInitiated) { image.flatMap { DemoSession.jpeg($0) } }.value
+            let (jpeg, skip) = await Self.shoot(pid: pid, around: point, front: front, target: target)
             self.shooting = false
-            self.note(event, jpeg: jpeg, at: at)
+            self.note(Self.marked(event, skip), jpeg: jpeg, at: at)
         }
+    }
+
+    /// The app in front, unless it is Mochi Squad itself (its capsule is pressed without becoming the app in front,
+    /// but a click on its Dock icon would make every picture count as one of a private app).
+    private func frontApp() -> String? {
+        guard let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != own else { return nil }
+        return app.bundleIdentifier
+    }
+
+    /// The only way to a picture: the screen is checked first, and when the check says no (or cannot tell), there is
+    /// no picture, only the reason. Checked once more right after the picture: secure input that switched on in
+    /// between makes the picture go.
+    static func shoot(pid: pid_t, around point: CGPoint?, front: String?, target: String?) async -> (jpeg: Data?, skipped: DemoShotSkip?) {
+        let context = await Task.detached(priority: .userInitiated) { DemoScreenCheck.context(pid: pid, front: front, target: target) }.value
+        if let skip = DemoPrivacy.shotBlock(context) { return (nil, skip) }
+        let image = await picture(pid: pid, around: point)
+        if IsSecureEventInputEnabled() { return (nil, .secureInput) }
+        // Made smaller off the main thread: the window stays smooth while the user works.
+        let jpeg = await Task.detached(priority: .userInitiated) { image.flatMap { DemoSession.jpeg($0) } }.value
+        return (jpeg, nil)
+    }
+
+    /// A step whose picture was left out: it says why; a private moment keeps nothing but that.
+    nonisolated static func marked(_ event: DemoEvent, _ skip: DemoShotSkip?) -> DemoEvent {
+        guard let skip else { return event }
+        if skip.hidesStep { return DemoEvent(time: event.time, kind: .hidden, app: "", skipped: skip) }
+        var event = event
+        event.skipped = skip
+        return event
     }
 
     private func note(_ event: DemoEvent, jpeg: Data? = nil, at: Double? = nil) {
         guard session.add(event, jpeg: jpeg, at: at) else { return }
         beat += 1
-        latest = Self.short(event)
+        latest = event.skipped?.label ?? Self.short(event)
     }
 
     // MARK: Files
@@ -289,7 +322,7 @@ import ScreenCaptureKit
         return CGPoint(x: point.x, y: height - point.y)
     }
 
-    static func string(_ element: AXUIElement, _ attribute: String) -> String? {
+    nonisolated static func string(_ element: AXUIElement, _ attribute: String) -> String? {
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else { return nil }
         if let text = value as? String { return text.isEmpty ? nil : text }
@@ -297,7 +330,7 @@ import ScreenCaptureKit
         return nil
     }
 
-    static func linked(_ element: AXUIElement, _ attribute: String) -> AXUIElement? {
+    nonisolated static func linked(_ element: AXUIElement, _ attribute: String) -> AXUIElement? {
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success, let value,
               CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
@@ -305,7 +338,7 @@ import ScreenCaptureKit
     }
 
     /// What the user would call the thing: its title, description, help, the text it shows, or its parent's title.
-    static func label(of element: AXUIElement) -> String? {
+    nonisolated static func label(of element: AXUIElement) -> String? {
         for attribute in [kAXTitleAttribute, kAXDescriptionAttribute, "AXHelp", kAXPlaceholderValueAttribute] {
             if let text = string(element, attribute) { return text }
         }
@@ -317,20 +350,20 @@ import ScreenCaptureKit
         return nil
     }
 
-    static func windowTitle(of element: AXUIElement) -> String? {
+    nonisolated static func windowTitle(of element: AXUIElement) -> String? {
         linked(element, kAXWindowAttribute).flatMap { string($0, kAXTitleAttribute) }
     }
 
     /// Apps whose text areas are terminals or code: never read.
-    static let codeApps = ["com.apple.Terminal", "com.googlecode.iterm2", "dev.warp", "com.mitchellh.ghostty", "net.kovidgoyal.kitty",
+    nonisolated static let codeApps = ["com.apple.Terminal", "com.googlecode.iterm2", "dev.warp", "com.mitchellh.ghostty", "net.kovidgoyal.kitty",
                            "com.microsoft.VSCode", "com.todesktop", "com.apple.dt.Xcode", "com.jetbrains", "com.sublimetext", "com.panic.Nova",
                            "dev.zed.Zed", "co.zeit.hyper", "org.alacritty"]
 
-    static let browsers: Set<String> = ["com.apple.Safari", "com.google.Chrome", "company.thebrowser.Browser", "com.microsoft.edgemac",
+    nonisolated static let browsers: Set<String> = ["com.apple.Safari", "com.google.Chrome", "company.thebrowser.Browser", "com.microsoft.edgemac",
                                         "com.brave.Browser", "org.mozilla.firefox", "com.operasoftware.Opera", "com.vivaldi.Vivaldi"]
 
     /// The page in a browser's front window, from its web area (no AppleScript, so no extra question to the user).
-    static func browserURL(pid: pid_t, bundle: String?) -> String? {
+    nonisolated static func browserURL(pid: pid_t, bundle: String?) -> String? {
         guard let bundle, browsers.contains(bundle) else { return nil }
         let app = AXUIElementCreateApplication(pid)
         guard let window = linked(app, kAXFocusedWindowAttribute) else { return nil }
@@ -376,6 +409,61 @@ import ScreenCaptureKit
         case .hidden: return t("Private, not recorded", "Privat, nicht aufgenommen")
         case .result: return t("The result in \(event.app)", "Das Ergebnis in \(event.app)")
         }
+    }
+}
+
+/// Reads what the screen shows before a picture: secure input, the focused element, every window of the app (a
+/// password field anywhere in them, a browser's private-window mark) and the browser's page. Runs off the main thread,
+/// within a limit of elements and time; whatever it could not look through counts as unknown, so no picture.
+enum DemoScreenCheck {
+    static let budget = 2500
+    static let seconds = 0.6
+
+    static func context(pid: pid_t, front: String?, target: String?) -> DemoShotContext {
+        var context = DemoShotContext()
+        context.secureInput = IsSecureEventInputEnabled()
+        context.frontApp = front
+        context.targetApp = target
+        context.browser = target.map { DemoRecorder.browsers.contains($0) } ?? false
+        if let focused = DemoRecorder.linked(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute) {
+            context.focusedSecure = DemoPrivacy.isSecureField(role: DemoRecorder.string(focused, kAXRoleAttribute),
+                                                              subrole: DemoRecorder.string(focused, kAXSubroleAttribute),
+                                                              label: DemoRecorder.label(of: focused))
+        }
+        let app = AXUIElementCreateApplication(pid)
+        var windows = [AXUIElement]()
+        var value: CFTypeRef?
+        if AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success, let list = value as? [AXUIElement] { windows = list }
+        if windows.isEmpty, let window = DemoRecorder.linked(app, kAXFocusedWindowAttribute) { windows = [window] }
+        context.windows = windows.count
+        let found = scan(windows, browser: context.browser)
+        context.secureVisible = found.secure
+        context.privateMark = found.privateMark
+        context.complete = found.complete
+        if context.browser { context.url = DemoRecorder.browserURL(pid: pid, bundle: target) }
+        return context
+    }
+
+    /// Looks through the windows, breadth first: stops at the first password field or private-window mark.
+    static func scan(_ windows: [AXUIElement], browser: Bool) -> (secure: Bool, privateMark: Bool, complete: Bool) {
+        var queue = windows, index = 0
+        let deadline = Date().addingTimeInterval(seconds)
+        while index < queue.count {
+            guard index < budget, Date() < deadline else { return (false, false, false) }
+            let node = queue[index]
+            index += 1
+            let role = DemoRecorder.string(node, kAXRoleAttribute), subrole = DemoRecorder.string(node, kAXSubroleAttribute)
+            if role == "AXSecureTextField" || subrole == "AXSecureTextField" { return (true, false, true) }
+            if browser, role != "AXStaticText",
+               [kAXTitleAttribute, kAXDescriptionAttribute].contains(where: { DemoPrivacy.isPrivateWindowMark(DemoRecorder.string(node, $0)) }) {
+                return (false, true, true)
+            }
+            var children: CFTypeRef?
+            if AXUIElementCopyAttributeValue(node, kAXChildrenAttribute as CFString, &children) == .success, let list = children as? [AXUIElement] {
+                queue.append(contentsOf: list)
+            }
+        }
+        return (false, false, true)
     }
 }
 

@@ -26,6 +26,53 @@ struct DemoEvent: Codable, Equatable, Identifiable {
     var path: String?
     /// The picture taken at this moment, by file name in the recording's folder.
     var shot: String?
+    /// No picture of this moment on purpose: why (the check before every picture said no).
+    var skipped: DemoShotSkip?
+}
+
+/// Why a picture was left out: the check before every picture found something private on the screen, or could not
+/// tell for sure. Leaving a picture out is always preferred to taking one that might show a secret.
+enum DemoShotSkip: String, Codable, Equatable {
+    case secureInput, passwordField, passwordApp, privateWindow, privatePage, unknown
+
+    /// The whole moment is private (not only its picture): the step is kept as a private moment, without anything of it.
+    var hidesStep: Bool { [.secureInput, .passwordApp, .privateWindow, .privatePage].contains(self) }
+
+    var reason: String {
+        switch self {
+        case .secureInput: return t("secure input is on", "sichere Eingabe ist aktiv")
+        case .passwordField: return t("a password field is visible", "ein Passwortfeld ist zu sehen")
+        case .passwordApp: return t("a password app is in front", "eine Passwort-App ist vorne")
+        case .privateWindow: return t("private browsing window", "privates Browserfenster")
+        case .privatePage: return t("private page", "private Seite")
+        case .unknown: return t("the window could not be checked safely", "das Fenster ließ sich nicht sicher prüfen")
+        }
+    }
+
+    /// As the recording shows it: "Picture left out: a password field is visible".
+    var label: String { t("Picture left out: ", "Bild ausgelassen: ") + reason }
+}
+
+/// What the screen showed right before a picture, as far as it matters for privacy (read in DemoCapture).
+struct DemoShotContext: Equatable {
+    /// macOS's secure keyboard input is on (a password is being typed somewhere).
+    var secureInput = false
+    /// The app in front and the app whose window would be pictured, by bundle id.
+    var frontApp: String?
+    var targetApp: String?
+    /// The element with the keyboard focus is a password or code field.
+    var focusedSecure = false
+    /// Windows of the app that were looked through; none means nothing could be checked.
+    var windows = 1
+    /// A password field anywhere in those windows (visible or scrolled away: either way, no picture).
+    var secureVisible = false
+    /// A browser window marked as private ("Private Browsing", "Incognito", "InPrivate" …).
+    var privateMark = false
+    /// Every element of the windows was looked at (in time and within the limit).
+    var complete = true
+    var browser = false
+    /// The page in the browser's front window; nil when it could not be read.
+    var url: String?
 }
 
 /// What was said while showing, with the time it was said.
@@ -46,6 +93,8 @@ struct DemoLog: Codable, Equatable {
     var hiddenMoments = 0
 
     var shots: [String] { events.compactMap(\.shot) }
+    /// Pictures left out on purpose by the check before every picture.
+    var skippedShots: Int { events.filter { $0.skipped != nil }.count }
     /// Steps the user would count: clicks, typed fields, files, app and page changes.
     var steps: Int { events.filter { $0.kind != .hidden }.count }
 }
@@ -53,7 +102,7 @@ struct DemoLog: Codable, Equatable {
 /// What a recording never keeps, and what it hides before anything leaves the Mac.
 @MainActor enum DemoPrivacy {
     /// Apps whose windows are never pictured or described: password managers, the keychain, Mochi Squad itself.
-    static let privateApps: Set<String> = [
+    nonisolated static let privateApps: Set<String> = [
         "com.apple.keychainaccess", "com.apple.Passwords", "com.apple.systempreferences.passwords",
         "com.1password.1password", "com.agilebits.onepassword7", "com.agilebits.onepassword-osx",
         "com.bitwarden.desktop", "com.dashlane.dashlanephonefinal", "com.lastpass.LastPass", "com.lastpass.lastpassmacdesktop",
@@ -63,14 +112,14 @@ struct DemoLog: Codable, Equatable {
         // Authenticators and the app that shows codes sent by text message.
         "com.authy.authy-mac", "com.yubico.yubioath", "com.yubico.authenticator", "com.apple.MobileSMS", "com.2fas.2fas-auth"]
 
-    static func isPrivateApp(_ bundle: String?) -> Bool {
+    nonisolated static func isPrivateApp(_ bundle: String?) -> Bool {
         guard let bundle else { return false }
         return privateApps.contains(bundle) || privateApps.contains(bundle.lowercased())
     }
 
     /// A field whose content is never read: secure text fields, and fields named like a password or code (whole words,
     /// so "Standard" or "Shipping" are not taken for a TAN or a PIN).
-    static func isSecureField(role: String?, subrole: String?, label: String?) -> Bool {
+    nonisolated static func isSecureField(role: String?, subrole: String?, label: String?) -> Bool {
         if subrole == "AXSecureTextField" || role == "AXSecureTextField" { return true }
         guard let label = label?.lowercased() else { return false }
         let words = ["password", "passwort", "kennwort", "passcode", "passphrase", "pin", "tan", "otp", "2fa", "mfa", "cvc", "cvv", "cvv2",
@@ -83,12 +132,31 @@ struct DemoLog: Codable, Equatable {
     }
 
     /// A browser page that shows saved passwords or sign-in codes: the whole moment is left out.
-    static func isPrivatePage(_ url: String?) -> Bool {
+    nonisolated static func isPrivatePage(_ url: String?) -> Bool {
         guard let url = url?.lowercased() else { return false }
         if url.hasPrefix("chrome://") || url.hasPrefix("about:") || url.hasPrefix("edge://") || url.hasPrefix("brave://")
             || url.hasPrefix("arc://") || url.hasPrefix("opera://") || url.hasPrefix("vivaldi://") { return true }
         return ["passwords.google.com", "/password-manager", "myaccount.google.com/signinoptions", "account.apple.com/account/manage/section/security",
                 "1password.com", "bitwarden.com", "vault."].contains { url.contains($0) }
+    }
+
+    /// A browser's own mark of a private window, in a window title or a toolbar label.
+    nonisolated static func isPrivateWindowMark(_ text: String?) -> Bool {
+        guard let text = text?.lowercased(), !text.isEmpty else { return false }
+        return ["private browsing", "privates surfen", "privater modus", "private window", "privates fenster", "incognito", "inkognito",
+                "inprivate", "privates browsen", "private mode", "privatmodus"].contains { text.contains($0) }
+    }
+
+    /// The one decision before every picture, the final one included: nil when the window may be pictured, otherwise
+    /// why not. Whatever cannot be told for sure counts as private: leaving a picture out beats showing a secret.
+    nonisolated static func shotBlock(_ context: DemoShotContext) -> DemoShotSkip? {
+        if context.secureInput { return .secureInput }
+        if isPrivateApp(context.frontApp) || isPrivateApp(context.targetApp) { return .passwordApp }
+        if context.focusedSecure || context.secureVisible { return .passwordField }
+        if context.browser, context.privateMark { return .privateWindow }
+        if context.browser, isPrivatePage(context.url) { return .privatePage }
+        if context.windows == 0 || !context.complete || (context.browser && context.url == nil) { return .unknown }
+        return nil
     }
 
     /// The text that may be kept of what the user typed or the app showed: secrets make it go entirely (nil), card
@@ -238,8 +306,8 @@ enum DemoLimits {
         if event.kind != .hidden, DemoPrivacy.looksLikeCode(event.value, label: event.label), event.kind == .field { event.value = nil }
         if event.kind == .hidden {
             log.hiddenMoments += 1
-            // One line says something was left out; nothing of it is kept.
-            event = DemoEvent(time: event.time, kind: .hidden, app: "")
+            // One line says something was left out (and, for a picture, why); nothing of it is kept.
+            event = DemoEvent(time: event.time, kind: .hidden, app: "", skipped: event.skipped)
         } else {
             event.value = DemoPrivacy.clean(event.value)
             event.label = DemoPrivacy.clean(event.label, limit: 120)
@@ -247,7 +315,8 @@ enum DemoLimits {
             event.url = DemoPrivacy.cleanURL(event.url)
             event.path = DemoPrivacy.clean(event.path, limit: 300)
             event.app = DemoPrivacy.flat(event.app)
-            if let jpeg, force ? shotCount < DemoLimits.shots : wantsShot(), let name = keep(jpeg) { event.shot = name; lastShot = log.duration }
+            // A moment whose picture the check refused keeps no picture, whatever came along.
+            if let jpeg, event.skipped == nil, force ? shotCount < DemoLimits.shots : wantsShot(), let name = keep(jpeg) { event.shot = name; lastShot = log.duration }
         }
         // Two clicks on the same thing in a row say nothing new.
         if let last = log.events.last, last.kind == event.kind, last.kind == .click, last.label == event.label, last.app == event.app,
@@ -348,6 +417,7 @@ enum DemoLimits {
             if let window = event.window, event.kind != .hidden { line += " — window \"\(window)\"" }
             if let url = event.url, event.kind != .page { line += " — page \(url)" }
             if let shot = event.shot { line += " — picture \(shot)" }
+            if event.skipped != nil, event.kind != .hidden { line += " — no picture (left out for privacy)" }
             lines.append(line)
         }
         for rest in said { lines.append("    (said at \(clock(rest.time))): \"\(rest.text)\"") }
@@ -450,11 +520,26 @@ enum DemoLimits {
         return nil
     }
 
+    /// Marks the task of a trial run. The launcher (scripts/launcher.py, TRIAL_MARK) starts a session whose task holds
+    /// it with approvals the client enforces: it asks before every change, command and sending action, whatever rights
+    /// the agent has otherwise. The mark only ever takes rights away, so text that merely contains it costs nothing.
+    nonisolated static let trialGuard = "[mochi-trial-run]"
+
+    /// What the trial run's approvals cover, said on the card before it starts: honest about what the program can enforce.
+    static func trialGuardNote(agent: String, provider: Provider) -> String {
+        provider == .codex
+            ? t("The trial run asks you before every change and every command, whatever \(agent) may do otherwise. Codex cannot stop for approval before screen actions, so \(agent) does not operate the screen in the trial run; those steps stay with you.",
+                "Der Probelauf fragt dich vor jeder Änderung und jedem Befehl, egal was \(agent) sonst darf. Codex kann vor Bildschirmaktionen nicht auf eine Freigabe warten, darum bedient \(agent) im Probelauf den Bildschirm nicht; diese Schritte bleiben bei dir.")
+            : t("The trial run asks you before every change, every command, every page it opens and every screen action, whatever \(agent) may do otherwise.",
+                "Der Probelauf fragt dich vor jeder Änderung, jedem Befehl, jeder Seite, die er öffnet, und jeder Bildschirmaktion, egal was \(agent) sonst darf.")
+    }
+
     /// The trial run asked for: a cue of the app (the chat shows the agent's answer and the card its state, not this).
     static func trialCue(skill: String, owner: String) -> String {
-        RelayedMessage.appPrefix + "\(owner) pressed \"Do it once, I'll watch\" for your skill \"\(skill)\". Do it once now, visibly, while \(owner) "
+        RelayedMessage.appPrefix + trialGuard + " \(owner) pressed \"Do it once, I'll watch\" for your skill \"\(skill)\". Do it once now, visibly, while \(owner) "
             + "watches. Before you start, tell \(owner) in one or two short sentences which parts you can do alone and where you need "
-            + "\(owner). Ask before you pay, send, publish or delete anything. Answer in \(owner)'s language. At the very end, write one "
+            + "\(owner). Ask before you pay, send, publish or delete anything; this session also asks \(owner) to approve every change and command. "
+            + "Do not send a new or changed skill in this answer. Answer in \(owner)'s language. At the very end, write one "
             + "line on its own: \"\(trialMark) done\" if everything worked, or \"\(trialMark) stuck: \" and in a few words where it got stuck."
     }
 
@@ -567,27 +652,88 @@ enum DemoLimits {
 
 /// Moving a recording to the agent and clearing it away again.
 @MainActor enum DemoHandOff {
-    /// Copies the log (as text) and the pictures into the squad's attachments, where the agent can read them.
-    /// Returns the relative paths, in the order of the steps.
-    static func stage(_ session: DemoSession, project: URL, owner: String) throws -> [String] {
+    /// A hand-over on its way into the squad. Written down (DemoCenter's journal, in the app data) before anything is
+    /// created in the squad, so that a quit or a crash before the hand-over is stored never leaves pictures behind:
+    /// the next launch removes every folder of the journal that no stored hand-over holds.
+    struct Entry: Codable, Equatable {
+        let id: UUID
+        let project: URL
+        /// The hand-over's own folder in the squad's attachments, relative to the project.
+        let folder: String
+        let since: Date
+    }
+
+    static let prefix = "show-me-"
+
+    static func folder(for id: UUID) -> String { Attachments.folder + "/" + prefix + id.uuidString.lowercased() }
+
+    /// Copies the log (as text) and the pictures into a folder of their own in the squad's attachments, where the agent
+    /// can read them. `scratch`: a private folder in the app data where the text is written first. `register` is called
+    /// before anything is created in the squad; if it fails, nothing is. Returns the relative paths, in the order of
+    /// the steps. If a copy fails, the hand-over's folder goes again.
+    static func stage(_ session: DemoSession, project: URL, owner: String, id: UUID = UUID(),
+                      scratch: URL = AppPaths.folder("demo-staging"), register: (Entry) throws -> Void = { _ in }) throws -> [String] {
         let fm = FileManager.default
-        let scratch = fm.temporaryDirectory.appendingPathComponent("mochi-demo-" + UUID().uuidString, isDirectory: true)
         try fm.createDirectory(at: scratch, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        defer { try? fm.removeItem(at: scratch) }
-        let steps = scratch.appendingPathComponent("demonstration-steps.txt")
+        _ = chmod(scratch.path, 0o700)
+        let work = scratch.appendingPathComponent(id.uuidString, isDirectory: true)
+        try fm.createDirectory(at: work, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        defer { try? fm.removeItem(at: work) }
+        let steps = work.appendingPathComponent("demonstration-steps.txt")
         try DemoBrief.steps(session.log).write(to: steps, atomically: true, encoding: .utf8)
         let pictures = session.log.shots.map { session.folder.appendingPathComponent($0) }.filter { fm.fileExists(atPath: $0.path) }
-        let staged = try Attachments.stage([steps] + pictures, in: project)
-        // Readable by the user (and the agents, who run as the user) only, like the recording itself.
-        for relative in staged { if let file = Attachments.resolve(relative, in: project) { try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path) } }
+        let relative = folder(for: id)
+        try register(Entry(id: id, project: project, folder: relative, since: Date()))
+        let target = try makeFolder(relative, in: project)
+        var staged = [String]()
+        do {
+            for file in [steps] + pictures {
+                let values = try? file.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+                guard values?.isRegularFile == true else { throw Attachments.Failure.unreadable(file.lastPathComponent) }
+                guard (values?.fileSize ?? 0) <= Attachments.maxBytes else { throw Attachments.Failure.tooLarge(file.lastPathComponent) }
+                let copy = target.appendingPathComponent(file.lastPathComponent)
+                do { try fm.copyItem(at: file, to: copy) } catch { throw Attachments.Failure.unreadable(file.lastPathComponent) }
+                // Readable by the user (and the agents, who run as the user) only, like the recording itself.
+                _ = chmod(copy.path, 0o600)
+                staged.append(relative + "/" + file.lastPathComponent)
+            }
+        } catch {
+            try? fm.removeItem(at: target)
+            throw error
+        }
         return staged
     }
 
-    /// Removes the staged copies (only inside the squad's attachments) and, unless kept, the recording itself.
+    /// The hand-over's folder in the squad, created only where the attachments really lie inside the project.
+    private static func makeFolder(_ relative: String, in project: URL) throws -> URL {
+        let fm = FileManager.default
+        let attachments = project.appendingPathComponent(Attachments.folder, isDirectory: true)
+        // An agent could have replaced the folder or its parent with a link; check before creating anything through it.
+        let parent = attachments.deletingLastPathComponent()
+        if fm.fileExists(atPath: parent.path), !Attachments.inside(parent, project) { throw Attachments.Failure.unsafeFolder }
+        do { try fm.createDirectory(at: attachments, withIntermediateDirectories: true) } catch { throw Attachments.Failure.readOnly }
+        guard Attachments.inside(attachments, project) else { throw Attachments.Failure.unsafeFolder }
+        let target = project.appendingPathComponent(relative, isDirectory: true)
+        do { try fm.createDirectory(at: target, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700]) } catch { throw Attachments.Failure.readOnly }
+        guard Attachments.inside(target, attachments) else { try? fm.removeItem(at: target); throw Attachments.Failure.unsafeFolder }
+        return target
+    }
+
+    /// Removes a hand-over's folder in the squad (only a "show-me-" folder that really lies in the attachments).
+    static func removeFolder(_ relative: String, in project: URL) {
+        let name = (relative as NSString).lastPathComponent
+        guard relative == Attachments.folder + "/" + name, name.hasPrefix(prefix), !relative.contains(".."),
+              let probe = Attachments.resolve(relative + "/x", in: project) else { return }
+        try? FileManager.default.removeItem(at: probe.deletingLastPathComponent())
+    }
+
+    /// Removes the staged copies (only inside the squad's attachments), their hand-over folder and, unless kept, the
+    /// recording itself.
     static func clear(staged: [String], project: URL, recording: URL?, keep: Bool) {
         for relative in staged {
             if let file = Attachments.resolve(relative, in: project) { try? FileManager.default.removeItem(at: file) }
         }
+        for folder in Set(staged.map { ($0 as NSString).deletingLastPathComponent }) { removeFolder(folder, in: project) }
         if !keep, let recording { try? FileManager.default.removeItem(at: recording) }
     }
 }

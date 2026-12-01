@@ -137,6 +137,7 @@ struct AgentChat: View {
             guard let line, line.role != "user" else { return }
             Latency.mark("answer", agent.id)
             // An answer to "Show me" carries the skill the agent wrote; it may stand in an earlier line of the same answer.
+            // DemoCenter takes a skill only for the request it answers (the hand-over, a correction the user asked for).
             if transcript.owner == agent.id, demo.pending[agent.id] != nil || demo.proposals[agent.id] != nil {
                 for answer in transcript.recentAnswers() { demo.consider(answer.text, written: Timestamp.date(answer.timestamp), agent: agent.id, skills: skills) }
             }
