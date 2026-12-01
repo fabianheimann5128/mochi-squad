@@ -356,9 +356,28 @@ struct MemoryNote: Identifiable, Equatable {
     // MARK: Files
 
     /// The Markdown files directly in a folder; the folder itself may be a link (to a vault elsewhere).
+    /// Every note of the vault, in subfolders too (like memory.vault_notes): not in hidden folders nor in the archive,
+    /// links not followed, at most VaultFile.maxFiles.
     static func markdown(in folder: URL) -> [URL] {
-        ((try? FileManager.default.contentsOfDirectory(at: folder.resolvingSymlinksInPath(), includingPropertiesForKeys: nil)) ?? [])
-            .filter { $0.pathExtension == "md" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+        let root = folder.resolvingSymlinksInPath()
+        var found = [URL]()
+        func walk(_ url: URL, top: Bool) {
+            let names = ((try? FileManager.default.contentsOfDirectory(atPath: url.path)) ?? []).sorted()
+            for name in names where !name.hasPrefix(".") {
+                guard found.count < VaultFile.maxFiles else { return }
+                let item = url.appendingPathComponent(name)
+                var info = stat()
+                guard lstat(item.path, &info) == 0 else { continue }
+                if (info.st_mode & S_IFMT) == S_IFDIR {
+                    if top, VaultLayout.archive.contains(name) { continue }
+                    walk(item, top: false)
+                } else if (info.st_mode & S_IFMT) == S_IFREG, item.pathExtension == "md" {
+                    found.append(item)
+                }
+            }
+        }
+        walk(root, top: true)
+        return found
     }
 
     static func data(of url: URL) throws -> Data {
@@ -377,6 +396,29 @@ struct MemoryNote: Identifiable, Equatable {
     }
 
     /// The note about the user, so a freshly connected vault opens on something.
+    /// The vault's layout for these squads: its folders, an overview note per squad in "02 Squads/<Squad>", and squad
+    /// notes of earlier versions (on the top level) moved into their folder. Nothing is overwritten; a note whose place is
+    /// taken stays where it is.
+    func arrange(projects: [URL]) {
+        let fm = FileManager.default
+        guard (try? fm.createDirectory(at: folder, withIntermediateDirectories: true)) != nil else { return }
+        for name in VaultLayout.folders { try? fm.createDirectory(at: folder.appendingPathComponent(name, isDirectory: true), withIntermediateDirectories: true) }
+        reload()
+        for note in notes where note.kind == .project && note.url.deletingLastPathComponent().standardizedFileURL == folder.resolvingSymlinksInPath().standardizedFileURL {
+            guard let project = note.project else { continue }
+            let name = Self.fileName(URL(fileURLWithPath: project).lastPathComponent)
+            let home = folder.appendingPathComponent(VaultLayout.squads).appendingPathComponent(name, isDirectory: true)
+            let target = home.appendingPathComponent(name + ".md")
+            guard !fm.fileExists(atPath: target.path) else { continue }
+            try? fm.createDirectory(at: home, withIntermediateDirectories: true)
+            try? fm.moveItem(at: note.url, to: target)
+        }
+        reload()
+        for project in projects { _ = try? ensureNote(project: project.path) }
+        _ = try? ensureNote(project: nil)
+        reload()
+    }
+
     func ensureProfile() throws {
         _ = try ensureNote(project: nil)
         reload()
@@ -386,12 +428,15 @@ struct MemoryNote: Identifiable, Equatable {
     private func ensureNote(project: String?) throws -> URL {
         if let project, let note = note(for: project) { return note.url }
         if project == nil, let profile { return profile.url }
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let title = project.map { URL(fileURLWithPath: $0).lastPathComponent } ?? Self.profileTitle
-        var url = folder.appendingPathComponent(Self.fileName(title) + ".md")
+        // A squad's note is its overview note, in its own folder under "02 Squads"; the note about the user stays on top.
+        let home = project == nil ? folder : folder.appendingPathComponent(VaultLayout.squads, isDirectory: true)
+            .appendingPathComponent(Self.fileName(title), isDirectory: true)
+        try? FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        var url = home.appendingPathComponent(Self.fileName(title) + ".md")
         var number = 2
         while FileManager.default.fileExists(atPath: url.path) {
-            url = folder.appendingPathComponent(Self.fileName(title) + " \(number).md"); number += 1
+            url = home.appendingPathComponent(Self.fileName(title) + " \(number).md"); number += 1
         }
         let head = project.map { "---\nmochi: project\nproject: \(Self.quoted($0))\n---\n# \(Self.fileName(title))\n\n\(Self.projectIntro)\n\n" }
             ?? "---\nmochi: profile\n---\n# \(Self.profileTitle)\n\n\(Self.profileIntro)\n\n"

@@ -18,6 +18,7 @@ struct MemoryPage: View {
     @State private var problem: String?
     @State private var showSettings = false
     @State private var dropTarget: String?
+    @ObservedObject private var keeper = MemoryKeeper.shared
 
     enum Mode: String, CaseIterable { case files, graph }
 
@@ -30,12 +31,24 @@ struct MemoryPage: View {
         VStack(spacing: 0) {
             header
             Rectangle().fill(Desk.rule).frame(height: 1)
+            // A line that looked like a password or key was taken out of a note lately: said once, quietly.
+            if let notice = keeper.removed.first, notice.date > Date().addingTimeInterval(-3600) {
+                HStack(spacing: 8) {
+                    Image(systemName: "lock.shield").foregroundStyle(Desk.success)
+                    Text(t("Mochi took a line that looked like a password or key out of “\(notice.note)”. The version before is under Earlier versions.",
+                           "Mochi hat aus „\(notice.note)“ eine Zeile entfernt, die wie ein Passwort oder Schlüssel aussah. Die Version davor liegt unter Frühere Versionen."))
+                        .foregroundStyle(Desk.dim).lineLimit(2)
+                    Spacer(minLength: 0)
+                }
+                .font(.system(size: 12)).padding(.horizontal, 18).padding(.vertical, 8)
+                Rectangle().fill(Desk.rule).frame(height: 1)
+            }
             switch mode {
             case .files:
                 HStack(spacing: 0) {
                     sidebar.frame(width: 270)
                     Rectangle().fill(Desk.rule).frame(width: 1)
-                    if let current, vault.scan.notes[current] != nil {
+                    if let current, vault.scan.notes[current] != nil || ((try? vault.url(for: current)).map { FileManager.default.fileExists(atPath: $0.path) } ?? false) {
                         NoteEditor(vault: vault, path: current, open: open,
                                    back: history.isEmpty ? nil : goBack, forward: ahead.isEmpty ? nil : goForward)
                             .id(current)
@@ -75,6 +88,10 @@ struct MemoryPage: View {
             PillPicker(selection: $mode, options: [(Mode.files, t("Files", "Dateien")), (Mode.graph, t("Net", "Netz"))])
                 .fixedSize()
             Spacer(minLength: 10)
+            Button(action: openToday) {
+                Label(t("Today", "Heute"), systemImage: "calendar").font(.system(size: 12.5, weight: .medium))
+                    .padding(.horizontal, 11).frame(height: 30).background(Desk.card, in: Capsule()).overlay { Capsule().strokeBorder(Desk.edge) }
+            }.buttonStyle(.press).help(t("Today's daily note: what you and your agents did today", "Die Tagesnotiz von heute: was du und deine Agenten heute gemacht habt"))
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(Desk.faint)
                 TextField(t("Search notes", "Notizen durchsuchen"), text: $query).textFieldStyle(.plain).font(.system(size: 13))
@@ -257,6 +274,22 @@ struct MemoryPage: View {
     private func reveal(_ path: String) {
         var parts = path.split(separator: "/").map(String.init).dropLast()
         while !parts.isEmpty { expanded.insert(parts.joined(separator: "/")); parts.removeLast() }
+    }
+
+    /// Today's daily note, made from the template if it is not there yet.
+    private func openToday() {
+        let path = VaultLayout.dailyPath()
+        do {
+            if vault.scan.notes[path] == nil, !FileManager.default.fileExists(atPath: try vault.url(for: path).path) {
+                let folder = (path as NSString).deletingLastPathComponent
+                try FileManager.default.createDirectory(at: try vault.url(for: folder), withIntermediateDirectories: true)
+                try vault.save(VaultLayout.dailyTemplate(), to: path)
+                Task { await vault.refresh() }
+            }
+            mode = .files
+            open(path)
+            problem = nil
+        } catch { problem = error.localizedDescription }
     }
 
     private func newNote(in folder: String) {

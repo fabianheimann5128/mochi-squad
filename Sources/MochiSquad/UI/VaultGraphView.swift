@@ -370,9 +370,12 @@ struct VaultGraphView: View {
 
     // MARK: Names and colours
 
+    /// The group a note is coloured by: its top folder, and inside "02 Squads" the squad itself.
     nonisolated static func folder(of id: String) -> String {
         if id.hasPrefix("?") { return "" }
-        return String(id.split(separator: "/").dropLast().first ?? "")
+        let folders = id.split(separator: "/").dropLast().map(String.init)
+        if folders.first == VaultLayout.squads, folders.count > 1 { return folders[1] }
+        return folders.first ?? ""
     }
 
     nonisolated static func name(of id: String) -> String {

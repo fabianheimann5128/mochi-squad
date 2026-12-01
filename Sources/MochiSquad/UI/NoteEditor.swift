@@ -274,8 +274,29 @@ struct NoteEditor: View {
             if saved != compose() {
                 Text(t("Saving …", "Speichert …")).font(.system(size: 11.5)).foregroundStyle(Desk.faint)
             }
+            history
         }
         .padding(.horizontal, 16).frame(height: 40)
+    }
+
+    /// Earlier versions of the note (kept before every change, by agents too): one click puts one back.
+    private var history: some View {
+        let url = try? vault.url(for: path)
+        let versions = url.map { MemoryKeeper.shared.versions(of: $0) } ?? []
+        return Menu {
+            if versions.isEmpty { Text(t("No earlier versions yet", "Noch keine früheren Versionen")) }
+            ForEach(versions.prefix(30)) { version in
+                Button(version.date.formatted(.dateTime.day().month(.abbreviated).hour().minute())) {
+                    guard let url else { return }
+                    saveNow()
+                    do { try MemoryKeeper.shared.restore(version, to: url); load() } catch { problem = error.localizedDescription }
+                }
+            }
+        } label: {
+            Image(systemName: "clock.arrow.circlepath").font(.system(size: 12.5, weight: .medium)).foregroundStyle(Desk.dim).frame(width: 26, height: 26)
+        }
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .help(t("Earlier versions", "Frühere Versionen"))
     }
 
     private func navButton(_ symbol: String, _ help: String, _ action: (() -> Void)?) -> some View {

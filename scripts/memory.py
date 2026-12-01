@@ -252,13 +252,38 @@ def read_note(path):
         return None
 
 
+# The vault's layout (the app's VaultLayout writes the same names): what each folder is for.
+DAILY = "01 Tagesnotizen"
+SQUADS = "02 Squads"
+PROCESSES = "03 Abläufe"
+ARCHIVE = ("09 Archiv", "09 Archive")
+MAX_NOTES = 5000
+
+
+def vault_notes(root):
+    """Every note in the vault, in subfolders too: not in hidden folders (.obsidian, .trash) nor in the archive, links
+    not followed, at most MAX_NOTES."""
+    root = Path(root)
+    found = []
+    if not root.is_dir():
+        return found
+    for folder, dirs, files in os.walk(root, followlinks=False):
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and not (Path(folder) == root and d in ARCHIVE))
+        for name in sorted(files):
+            if name.endswith(".md") and not name.startswith("."):
+                found.append(Path(folder) / name)
+                if len(found) >= MAX_NOTES:
+                    return found
+    return found
+
+
 def notes(root):
-    """(profile entries, {project path: entries}) of all notes in the folder."""
+    """(profile entries, {project path: entries}) of all notes in the vault."""
     profile, projects = [], {}
     root = Path(root)
     if not root.is_dir():
         return profile, projects
-    for note in sorted(root.glob("*.md")):
+    for note in vault_notes(root):
         text = read_note(note)
         if text is None:
             continue
@@ -352,6 +377,44 @@ def documents_for(project, settings=None, home=None):
         key = str(project)
     own = projects.get(str(project)) or projects.get(key) or []
     return clip_documents(profile + own)
+
+
+def vault_paths(project, settings=None, home=None, today=None):
+    """Where an agent of `project` finds its way in the vault, relative to the vault: the note about the user, the squad's
+    overview note (its project note, wherever it lies; else where the app will put it), today's daily note and the
+    folder of processes."""
+    import datetime
+    root = folder(settings, home)
+    profile, overview = None, None
+    try:
+        key = str(Path(project).resolve())
+    except OSError:
+        key = str(project)
+    for note in vault_notes(root):
+        text = read_note(note)
+        if text is None:
+            continue
+        props = properties(text)
+        relative = str(note.relative_to(root))
+        if props.get("mochi") == "profile" and profile is None:
+            profile = relative
+        elif props.get("mochi") == "project" and props.get("project") in (str(project), key) and overview is None:
+            overview = relative
+    name = Path(project).name or "Squad"
+    day = today or datetime.date.today()
+    return {
+        "root": str(root),
+        "profile": profile,
+        "overview": overview or f"{SQUADS}/{name}/{name}.md",
+        "daily": f"{DAILY}/{day:%Y-%m}/{day:%Y-%m-%d}.md",
+        "processes": PROCESSES,
+    }
+
+
+def inside_locked_vault(settings=None, home=None):
+    """True when the memory lies in an Obsidian vault whose other notes agents may not read: a rule that locks the vault
+    would lock the memory too (deny rules win), so agents keep the old way through the app there."""
+    return bool(connected_vault(settings, home)) and not readable_vault(settings, home)
 
 
 def for_project(project, settings=None, home=None, reach="", render=plain):

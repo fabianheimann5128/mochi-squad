@@ -231,6 +231,11 @@ struct Workspace: View {
         }
         // Anything else picked on the rail leads out of the marketplace.
         .onChange(of: showProcesses) { _, now in if now { showMarketplace = false; showMemory = false } }
+        // The memory vault's layout: its folders and an overview note per squad (and old squad notes moved in).
+        .task(id: settings.projects) { memory.arrange(projects: settings.projects) }
+        .onChange(of: memory.folder) { _, _ in memory.arrange(projects: settings.projects) }
+        // Agents write the vault directly: versions are kept and secrets taken out, whether the page is open or not.
+        .task(id: memory.folder) { MemoryKeeper.shared.watch(memory.folder) }
         // Choosing a chat leaves the memory page.
         .onChange(of: nav.selection) { _, _ in if showMemory { withAnimation(.easeOut(duration: 0.2)) { showMemory = false } } }
         .task(id: current) { await open(current) }
