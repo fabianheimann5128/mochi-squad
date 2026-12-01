@@ -493,13 +493,14 @@ struct BoardCanvas: View {
             }
             ForEach(model.plan.implied) { edge in
                 if let from = frames[edge.from], let to = frames[edge.to] {
-                    EdgeShape(from: moved(from), to: moved(to), arrow: model.doc.arrangement == .steps, curved: true)
+                    EdgeShape(from: moved(from), to: moved(to), arrow: model.doc.arrangement == .steps, curved: true,
+                              fromRound: round(edge.from), toRound: round(edge.to))
                         .stroke(tint(edge.to).opacity(0.55), style: StrokeStyle(lineWidth: model.doc.arrangement == .mindmap ? 2.5 : 2, lineCap: .round))
                 }
             }
             ForEach(model.doc.edges ?? []) { edge in
                 if let from = frames[edge.from], let to = frames[edge.to] {
-                    EdgeShape(from: moved(from), to: moved(to), arrow: true, curved: true)
+                    EdgeShape(from: moved(from), to: moved(to), arrow: true, curved: true, fromRound: round(edge.from), toRound: round(edge.to))
                         .stroke(Color(white: 0.85).opacity(0.6), style: StrokeStyle(lineWidth: 1.8, lineCap: .round, dash: edge.dashed == true ? [6, 5] : []))
                     if let label = edge.label, !label.isEmpty {
                         let middle = CGPoint(x: (moved(from).midX + moved(to).midX) / 2, y: (moved(from).midY + moved(to).midY) / 2)
@@ -528,6 +529,8 @@ struct BoardCanvas: View {
         return frames
     }
 
+    private func round(_ id: String) -> Bool { model.doc.nodes.first { $0.id == id }?.kind == .circle }
+
     private func tint(_ id: String) -> Color {
         let node = model.doc.nodes.first { $0.id == id }
         return BoardColor.named(node?.color ?? model.tints[id]) ?? Color(white: 0.75)
@@ -539,11 +542,19 @@ struct BoardCanvas: View {
                          central: central, number: model.plan.numbers[node.id], selected: selected == node.id)
             .overlay {
                 if editing == node.id {
+                    // Written right on the card: its own colour and corners, the text where it stands, a caret to type.
+                    let paper = node.kind == .sticky ? (BoardColor.named(node.color ?? model.tints[node.id]) ?? BoardColor.named("yellow")!) : Color(white: 0.155)
+                    let corner = RoundedRectangle(cornerRadius: BoardCard.corner(node.kind, central: central), style: .continuous)
                     TextField("", text: $draft, axis: .vertical)
-                        .textFieldStyle(.plain).font(.system(size: 14, weight: .medium)).multilineTextAlignment(.center)
+                        .textFieldStyle(.plain).font(.system(size: 14, weight: .semibold)).multilineTextAlignment(.center)
                         .foregroundStyle(node.kind == .sticky ? Color.black.opacity(0.85) : Desk.text)
-                        .padding(12).frame(width: frame.width, height: frame.height)
-                        .background((node.kind == .sticky ? Color.white : Desk.dialog).opacity(0.94), in: RoundedRectangle(cornerRadius: 12))
+                        .tint(node.kind == .sticky ? Color.black.opacity(0.7) : Desk.accent)
+                        .padding(14).frame(width: frame.width, height: frame.height)
+                        .background {
+                            corner.fill(paper)
+                                .overlay { if node.kind == .sticky { corner.fill(Color.white.opacity(0.18)) } }
+                        }
+                        .clipShape(node.kind == .circle ? AnyShape(Circle()) : AnyShape(corner))
                         .focused($fieldFocused).onSubmit(finishEditing)
                         .onAppear { fieldFocused = true }
                 }
@@ -931,12 +942,17 @@ private struct DotGrid: View {
     }
 }
 
-/// A line from one card to another that glides along when they move.
+/// A line from one card to another that glides along when they move. It leaves and meets each card in the middle of
+/// the side that faces the other card, at a right angle, and touches the card's own outline (a circle, a diamond, a
+/// note): it never stops in the air beside a round card nor runs into the middle of a square one.
 struct EdgeShape: Shape {
     var from: CGRect
     var to: CGRect
     var arrow: Bool
     var curved: Bool
+    /// A round card (a circle): lines meet it on its rim, spread around it, each pointing at its other end.
+    var fromRound = false
+    var toRound = false
 
     var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>, AnimatablePair<CGFloat, CGFloat>> {
         get { AnimatablePair(AnimatablePair(from.midX, from.midY), AnimatablePair(to.midX, to.midY)) }
@@ -946,7 +962,20 @@ struct EdgeShape: Shape {
         }
     }
 
-    /// Where the line from the middle towards `point` leaves the rectangle.
+    /// Which sides face each other: left and right when the cards lie more beside than above each other.
+    static func sides(_ from: CGRect, _ to: CGRect) -> (start: CGPoint, end: CGPoint, horizontal: Bool) {
+        let gapX = max(to.minX - from.maxX, from.minX - to.maxX)
+        let gapY = max(to.minY - from.maxY, from.minY - to.maxY)
+        let horizontal = gapX >= gapY
+        if horizontal {
+            let rightward = to.midX >= from.midX
+            return (CGPoint(x: rightward ? from.maxX : from.minX, y: from.midY), CGPoint(x: rightward ? to.minX : to.maxX, y: to.midY), true)
+        }
+        let downward = to.midY >= from.midY
+        return (CGPoint(x: from.midX, y: downward ? from.maxY : from.minY), CGPoint(x: to.midX, y: downward ? to.minY : to.maxY), false)
+    }
+
+    /// Kept for callers that need the point where a line towards `point` leaves a rectangle.
     static func border(_ rect: CGRect, toward point: CGPoint, gap: CGFloat) -> CGPoint {
         let center = CGPoint(x: rect.midX, y: rect.midY)
         let dx = point.x - center.x, dy = point.y - center.y
@@ -957,17 +986,26 @@ struct EdgeShape: Shape {
         return CGPoint(x: center.x + dx * s, y: center.y + dy * s)
     }
 
+    /// The point on a circle's rim that faces `point`.
+    static func rim(_ rect: CGRect, toward point: CGPoint) -> CGPoint {
+        let center = CGPoint(x: rect.midX, y: rect.midY), radius = min(rect.width, rect.height) / 2
+        let dx = point.x - center.x, dy = point.y - center.y, length = max(0.001, hypot(dx, dy))
+        return CGPoint(x: center.x + dx / length * radius, y: center.y + dy / length * radius)
+    }
+
     func path(in _: CGRect) -> Path {
-        let a = CGPoint(x: from.midX, y: from.midY), b = CGPoint(x: to.midX, y: to.midY)
-        let start = Self.border(from, toward: b, gap: 4)
-        let end = Self.border(to, toward: a, gap: arrow ? 7 : 4)
+        var (start, end, horizontal) = Self.sides(from, to)
+        if fromRound { start = Self.rim(from, toward: end) }
+        if toRound { end = Self.rim(to, toward: start) }
         var path = Path()
         path.move(to: start)
         let direction: CGPoint
         if curved {
-            let horizontal = abs(end.x - start.x) > abs(end.y - start.y)
-            let c1 = horizontal ? CGPoint(x: (start.x + end.x) / 2, y: start.y) : CGPoint(x: start.x, y: (start.y + end.y) / 2)
-            let c2 = horizontal ? CGPoint(x: (start.x + end.x) / 2, y: end.y) : CGPoint(x: end.x, y: (start.y + end.y) / 2)
+            // A smooth S: it leaves and arrives square to the side, like a drawn mind map.
+            let reach = horizontal ? abs(end.x - start.x) * 0.5 : abs(end.y - start.y) * 0.5
+            let sx: CGFloat = end.x >= start.x ? 1 : -1, sy: CGFloat = end.y >= start.y ? 1 : -1
+            let c1 = horizontal ? CGPoint(x: start.x + sx * reach, y: start.y) : CGPoint(x: start.x, y: start.y + sy * reach)
+            let c2 = horizontal ? CGPoint(x: end.x - sx * reach, y: end.y) : CGPoint(x: end.x, y: end.y - sy * reach)
             path.addCurve(to: end, control1: c1, control2: c2)
             direction = CGPoint(x: end.x - c2.x, y: end.y - c2.y)
         } else {
@@ -978,9 +1016,9 @@ struct EdgeShape: Shape {
             let length = max(0.001, hypot(direction.x, direction.y))
             let ux = direction.x / length, uy = direction.y / length
             let size: CGFloat = 9
-            path.move(to: CGPoint(x: end.x - ux * size - uy * size * 0.6, y: end.y - uy * size + ux * size * 0.6))
+            path.move(to: CGPoint(x: end.x - ux * size - uy * size * 0.55, y: end.y - uy * size + ux * size * 0.55))
             path.addLine(to: end)
-            path.addLine(to: CGPoint(x: end.x - ux * size + uy * size * 0.6, y: end.y - uy * size - ux * size * 0.6))
+            path.addLine(to: CGPoint(x: end.x - ux * size + uy * size * 0.55, y: end.y - uy * size - ux * size * 0.55))
         }
         return path
     }
@@ -1040,12 +1078,41 @@ struct BoardCard: View {
                 }
             }
             .overlay {
-                if selected {
-                    RoundedRectangle(cornerRadius: node.kind == .circle ? size.width / 2 : 16)
-                        .strokeBorder(Desk.accent, lineWidth: 2).padding(-5)
-                }
+                // The selection follows the card's own outline at an even distance: round for a circle, a diamond for a
+                // diamond, the card's corners plus the gap for the rest.
+                if selected { selection.allowsHitTesting(false) }
             }
             .animation(BoardMotion.animation(.spring(response: 0.3, dampingFraction: 0.8), still: still), value: selected)
+    }
+
+    /// The card's corner radius, which the selection follows.
+    static func corner(_ kind: BoardDoc.Shape, central: Bool) -> CGFloat {
+        switch kind {
+        case .sticky: return 6
+        case .metric, .chart: return 16
+        case .box: return central ? 18 : 14
+        case .title: return 8
+        default: return 14
+        }
+    }
+
+    @ViewBuilder private var selection: some View {
+        let gap: CGFloat = 5, line: CGFloat = 2
+        switch node.kind {
+        case .circle:
+            Circle().strokeBorder(Desk.accent, lineWidth: line).padding(-gap)
+                .shadow(color: Desk.accent.opacity(0.45), radius: 8)
+        case .diamond:
+            Diamond().stroke(Desk.accent, lineWidth: line).padding(-gap * 1.6)
+                .shadow(color: Desk.accent.opacity(0.45), radius: 8)
+        case .pill:
+            Capsule().strokeBorder(Desk.accent, lineWidth: line).padding(-gap)
+                .shadow(color: Desk.accent.opacity(0.45), radius: 8)
+        default:
+            RoundedRectangle(cornerRadius: Self.corner(node.kind, central: central) + gap, style: .continuous)
+                .strokeBorder(Desk.accent, lineWidth: line).padding(-gap)
+                .shadow(color: Desk.accent.opacity(0.45), radius: 8)
+        }
     }
 
     /// Text size at which the longest word still fits on one line (no word is ever broken in the middle).
@@ -1076,13 +1143,16 @@ struct BoardCard: View {
         switch node.kind {
         case .sticky:
             let paper = tint ?? BoardColor.named("yellow")!
+            // A clean, straight note: paper colour with a soft light from above, a fine edge and a quiet shadow.
+            let corner = RoundedRectangle(cornerRadius: Self.corner(.sticky, central: false), style: .continuous)
             label.foregroundStyle(Color.black.opacity(0.82)).padding(14)
                 .frame(width: size.width, height: size.height)
-                // A touch of white over the colour: paper, not paint.
-                .background { ZStack { RoundedRectangle(cornerRadius: 4).fill(paper); RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.22)) } }
-                .overlay(alignment: .top) { Rectangle().fill(Color.black.opacity(0.06)).frame(height: 16) }
-                .shadow(color: .black.opacity(0.35), radius: 8, y: 5)
-                .rotationEffect(.degrees(Double(node.id.unicodeScalars.reduce(0) { $0 + Int($1.value) } % 5 - 2) * 0.6))
+                .background {
+                    corner.fill(paper)
+                        .overlay { corner.fill(LinearGradient(colors: [Color.white.opacity(0.16), Color.white.opacity(0.0)], startPoint: .top, endPoint: .bottom)) }
+                }
+                .overlay { corner.strokeBorder(Color.black.opacity(0.08), lineWidth: 1) }
+                .shadow(color: .black.opacity(0.28), radius: 10, y: 4)
         case .circle:
             label.foregroundStyle(Desk.text).padding(18)
                 .frame(width: size.width, height: size.height)
@@ -1095,10 +1165,12 @@ struct BoardCard: View {
                 .background(colour.opacity(0.18), in: Diamond())
                 .overlay { Diamond().stroke(colour.opacity(0.7), lineWidth: 1.5) }
         case .pill:
+            // One shape for fill and edge, drawn inside the card's frame, so the ends stay clean round curves.
+            let pill = RoundedRectangle(cornerRadius: size.height / 2, style: .continuous)
             label.foregroundStyle(Desk.text).padding(.horizontal, 16)
                 .frame(width: size.width, height: size.height)
-                .background(colour.opacity(0.2), in: Capsule())
-                .overlay { Capsule().strokeBorder(colour.opacity(0.6), lineWidth: 1.2) }
+                .background { pill.fill(colour.opacity(0.2)) }
+                .overlay { pill.inset(by: 0.6).stroke(colour.opacity(0.6), lineWidth: 1.2) }
         case .title:
             Text(node.text).font(.system(size: 28, weight: .bold)).foregroundStyle(Desk.text).lineLimit(2)
                 .minimumScaleFactor(0.6).frame(width: size.width, height: size.height, alignment: .leading)

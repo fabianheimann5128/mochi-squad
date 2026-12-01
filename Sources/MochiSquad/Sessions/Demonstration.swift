@@ -450,6 +450,14 @@ enum DemoLimits {
         return nil
     }
 
+    /// The trial run asked for: a cue of the app (the chat shows the agent's answer and the card its state, not this).
+    static func trialCue(skill: String, owner: String) -> String {
+        RelayedMessage.appPrefix + "\(owner) pressed \"Do it once, I'll watch\" for your skill \"\(skill)\". Do it once now, visibly, while \(owner) "
+            + "watches. Before you start, tell \(owner) in one or two short sentences which parts you can do alone and where you need "
+            + "\(owner). Ask before you pay, send, publish or delete anything. Answer in \(owner)'s language. At the very end, write one "
+            + "line on its own: \"\(trialMark) done\" if everything worked, or \"\(trialMark) stuck: \" and in a few words where it got stuck."
+    }
+
     /// The trial run asked for in the chat (shown as the user's message).
     static func trialRequest(skill: String) -> String {
         t("Please do “\(skill)” once now, while I watch. Before you start, tell me for each step whether you can do it alone or need me. Ask me before you pay, send, publish or delete anything. At the very end, write one line on its own: “\(trialMark) done” if everything worked, or “\(trialMark) stuck: ” and in a few words where it got stuck.",

@@ -296,6 +296,8 @@ enum RelayedMessage {
         guard text.hasPrefix(appPrefix) else { return nil }
         if text.contains("finished the tour") { return t("\(agent) greets you", "\(agent) begrüßt dich") }
         if text.contains(" passes on what ") { return t("\(agent) takes over a colleague's knowledge", "\(agent) übernimmt das Wissen eines Kollegen") }
+        if text.contains(" just showed you a task once") { return t("\(agent) learns what you showed", "\(agent) lernt, was du gezeigt hast") }
+        if text.contains("Do it once, I'll watch") { return t("\(agent) tries what you showed", "\(agent) probiert aus, was du gezeigt hast") }
         return t("A note from Mochi Squad for \(agent)", "Hinweis von Mochi Squad an \(agent)")
     }
     static let teamContext = "\n\n[Recent team chat]"

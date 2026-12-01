@@ -283,7 +283,8 @@ import SwiftUI
     /// "Do it once, I'll watch": a message of the user, so it shows in the chat like one.
     func tryOnce(_ agent: Agent, manager: SessionManager) {
         guard var proposal = proposals[agent.id] else { return }
-        if case .failed(let reason) = manager.hand(RelayedMessage.neutral(DemoBrief.trialRequest(skill: proposal.skill.name)), to: agent) { problem = reason; return }
+        let owner = AppState.shared.settings.value.owner
+        if case .failed(let reason) = manager.hand(DemoBrief.trialCue(skill: proposal.skill.name, owner: owner), to: agent) { problem = reason; return }
         proposal.trialAsked = true
         proposal.trialSent = Date()
         proposal.trial = nil
