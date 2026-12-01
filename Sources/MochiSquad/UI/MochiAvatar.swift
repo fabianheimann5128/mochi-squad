@@ -233,13 +233,19 @@ struct MochiAvatar: View {
     var round = false
     @Environment(\.accessibilityReduceMotion) private var still
     /// The window is in the background (another app in front, the screen locked): the Mochi holds still then.
+    #if os(macOS)
     @Environment(\.controlActiveState) private var active
+    private var inactive: Bool { active == .inactive }
+    #else
+    @Environment(\.scenePhase) private var phase
+    private var inactive: Bool { phase != .active }
+    #endif
 
     var body: some View {
         let look = MochiLook(key: key)
         Group {
             if working && !still {
-                TimelineView(.animation(minimumInterval: 1 / 20, paused: active == .inactive)) { moment in
+                TimelineView(.animation(minimumInterval: 1 / 20, paused: inactive)) { moment in
                     let t = moment.date.timeIntervalSinceReferenceDate
                     let phase = t.truncatingRemainder(dividingBy: 3.6)
                     MochiCanvas(look: look, breathe: (1 - cos(t * 2 * .pi / 2.2)) / 2, blink: phase < 0.16 ? sin(phase / 0.16 * .pi) : 0, round: round)
