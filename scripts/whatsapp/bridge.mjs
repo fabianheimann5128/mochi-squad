@@ -8,15 +8,15 @@
 //   stdout: {"qr": "<text for the QR code>"}                 scan in WhatsApp › Linked Devices
 //   stdout: {"state": "connecting" | "open" | "logged_out", "number": "<own number>"}
 //   stdout: {"message": {"id": "...", "text": "..."}}        the user wrote in "Message yourself"
-//   stdout: {"file": {"kind": "voice"|"photo"|"document", "path": "...", "name": "...", "caption": "..."}}
+//   stdout: {"file": {"id": "...", "kind": "voice"|"photo"|"document", "path": "...", "name": "...", "caption": "..."}}
 //                                                            a voice message, photo or file, saved into the app's folder
-//   stdout: {"fileError": {"reason": "large" | "network"}}
+//   stdout: {"fileError": {"reason": "large" | "network"}}   "large": more than MAX_FILE (25 MiB)
 //   stdout: {"unsupported": true}                            the user sent something Mochi cannot read
 //   stdout: {"error": "..."}                                 short reason without personal data
 //   stdin:  {"send": "<text>"}  {"logout": true}  {"folder": "<path>"}  {"sendFile": "<path>", "caption": "..."}
 // When stdin closes (the app quit), the process ends.
 import { randomUUID } from 'node:crypto';
-import { open, readFile, stat } from 'node:fs/promises';
+import { open, readFile, stat, unlink } from 'node:fs/promises';
 import { basename, extname, isAbsolute, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import makeWASocket, { DisconnectReason, downloadMediaMessage, jidNormalizedUser, normalizeMessageContent, useMultiFileAuthState } from '@whiskeysockets/baileys';
@@ -30,6 +30,14 @@ if (!authFolder) {
 const CHUNK = 4000;
 /** Largest file taken in or sent out, as the app checks too. */
 const MAX_FILE = 25 * 1024 * 1024;
+/** Downloads at the same time, and how many more may wait. */
+const DOWNLOADS = 2;
+const WAITING = 8;
+let active = 0;
+const queue = [];
+/** Ids of incoming messages already handled in this run: a message delivered again is taken once (the app keeps
+ * them across restarts too). */
+const taken = new Set();
 /** Where downloads go: a folder of the app's own, set by the app. */
 let folder = null;
 const emit = (event) => process.stdout.write(JSON.stringify(event) + '\n');
@@ -90,6 +98,9 @@ function connect() {
       if (!ownJids().includes(jidNormalizedUser(key.remoteJid ?? ''))) continue;
       // Nothing from before this start: old messages would otherwise be answered again.
       if (Number(message.messageTimestamp ?? 0) < startedAt - 30) continue;
+      if (taken.has(key.id)) continue;
+      taken.add(key.id);
+      if (taken.size > 2000) taken.delete(taken.values().next().value);
       const content = normalizeMessageContent(message.message);
       if (!content || content.protocolMessage || content.reactionMessage) continue;
       const text = content.conversation ?? content.extendedTextMessage?.text;
@@ -111,17 +122,53 @@ function attachment(content) {
   return null;
 }
 
-/** Downloads into the app's folder under a random name; never anywhere else, never more than MAX_FILE. */
+/** Downloads into the app's folder under a random name; never anywhere else, never more than MAX_FILE. The file is
+ * streamed to disk and the download stops as soon as it grows past MAX_FILE, also when WhatsApp gave no size; at most
+ * DOWNLOADS run at once, and at most WAITING more wait for their turn. */
 async function save(message, media) {
   if (!folder) return emit({ fileError: { reason: 'network' } });
   if (media.size > MAX_FILE) return emit({ fileError: { reason: 'large' } });
-  const data = await downloadMediaMessage(message, 'buffer', {});
-  if (!data || data.length > MAX_FILE) return emit({ fileError: { reason: 'large' } });
-  const ext = extname(media.name);
-  const target = join(folder, randomUUID().replaceAll('-', '') + (/^\.[A-Za-z0-9]{1,8}$/.test(ext) ? ext : ''));
+  if (active >= DOWNLOADS && queue.length >= WAITING) return emit({ fileError: { reason: 'network' } });
+  await turn();
+  try {
+    const stream = await downloadMediaMessage(message, 'stream', {});
+    const ext = extname(media.name);
+    const target = join(folder, randomUUID().replaceAll('-', '') + (/^\.[A-Za-z0-9]{1,8}$/.test(ext) ? ext : ''));
+    const written = await capped(stream, target, MAX_FILE);
+    if (written === null) return emit({ fileError: { reason: 'large' } });
+    emit({ file: { id: message.key.id, kind: media.kind, path: target, name: media.name.slice(0, 120), caption: media.caption.slice(0, 4000) } });
+  } finally {
+    active -= 1;
+    queue.shift()?.();
+  }
+}
+
+/** Waits until fewer than DOWNLOADS run. */
+function turn() {
+  if (active < DOWNLOADS) { active += 1; return Promise.resolve(); }
+  return new Promise((resolve) => queue.push(() => { active += 1; resolve(); }));
+}
+
+/** Writes the stream into a new private file; the byte count, or null (and no file) once it passes `limit`. */
+async function capped(stream, target, limit) {
   const handle = await open(target, 'wx', 0o600);
-  try { await handle.writeFile(data); } finally { await handle.close(); }
-  emit({ file: { kind: media.kind, path: target, name: media.name.slice(0, 120), caption: media.caption.slice(0, 4000) } });
+  let size = 0;
+  let ok = false;
+  try {
+    for await (const chunk of stream) {
+      size += chunk.length;
+      if (size > limit) break;
+      await handle.write(chunk);
+    }
+    ok = size <= limit;
+  } finally {
+    await handle.close();
+    if (!ok) {
+      stream.destroy?.();
+      await unlink(target).catch(() => {});
+    }
+  }
+  return ok ? size : null;
 }
 
 /** Sends a file the app picked into the own chat: pictures as pictures, the rest as documents. */

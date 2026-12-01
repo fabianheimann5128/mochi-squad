@@ -323,25 +323,32 @@ enum Keychain {
         guard let node = Self.find("node"), let npm = Self.find("npm") else { state = .needsNode; return }
         guard let source = Bundle.main.resourceURL?.appendingPathComponent("whatsapp"),
               let package = try? Data(contentsOf: source.appendingPathComponent("package.json")),
+              let lock = try? Data(contentsOf: source.appendingPathComponent("package-lock.json")),
               let bridge = try? Data(contentsOf: source.appendingPathComponent("bridge.mjs")) else {
             state = .failed(t("Parts of the app are missing.", "Der App fehlen Bestandteile.")); return
         }
         let fm = FileManager.default
         try? fm.createDirectory(at: auth, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        // Installed means: exactly the shipped manifest and lockfile (every package, also the indirect ones, pinned
+        // with its checksum), installed from them.
         let installed = (try? Data(contentsOf: home.appendingPathComponent("package.json"))) == package
+            && (try? Data(contentsOf: home.appendingPathComponent("package-lock.json"))) == lock
             && fm.fileExists(atPath: home.appendingPathComponent("node_modules/@whiskeysockets/baileys").path)
         do {
             try bridge.write(to: home.appendingPathComponent("bridge.mjs"), options: .atomic)
             if installed { return run(node) }
             try package.write(to: home.appendingPathComponent("package.json"), options: .atomic)
+            try lock.write(to: home.appendingPathComponent("package-lock.json"), options: .atomic)
         } catch {
             state = .failed(t("The WhatsApp helper could not be set up.", "Der WhatsApp-Helfer konnte nicht eingerichtet werden.")); return
         }
-        // The library is fetched once from the npm registry, without running install scripts of its packages.
+        // The library is fetched once from the npm registry, without running install scripts of its packages. "npm ci"
+        // installs exactly the tree of the shipped lockfile and checks each package's checksum; it fails rather than
+        // resolve a version anew (B50).
         state = .installing
         let install = Process()
         install.executableURL = npm
-        install.arguments = ["install", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund", "--loglevel=error"]
+        install.arguments = Self.installArguments
         install.currentDirectoryURL = home
         install.environment = environment
         install.standardOutput = FileHandle.nullDevice
@@ -352,6 +359,7 @@ enum Keychain {
                 self.installer = nil
                 if done.terminationStatus == 0 { self.run(node) } else {
                     try? FileManager.default.removeItem(at: self.home.appendingPathComponent("package.json"))
+                    try? FileManager.default.removeItem(at: self.home.appendingPathComponent("package-lock.json"))
                     self.state = .failed(t("The WhatsApp library could not be downloaded. Check your internet connection and try again.",
                                            "Die WhatsApp-Bibliothek konnte nicht geladen werden. Prüfe deine Internetverbindung und versuch es erneut."))
                 }
@@ -361,6 +369,8 @@ enum Keychain {
             state = .failed(t("npm could not be started.", "npm konnte nicht gestartet werden."))
         }
     }
+
+    static let installArguments = ["ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund", "--loglevel=error"]
 
     private func run(_ node: URL) {
         state = .connecting
