@@ -12,6 +12,8 @@ struct MemoryPage: View {
     @State private var history = [String]()
     @State private var ahead = [String]()
     @State private var query = ""
+    /// The full-text hits and the search they belong to (worked out off the main thread, a moment after typing).
+    @State private var found: (query: String, hits: [(path: String, line: String?)])?
     @State private var expanded = Set<String>()
     @State private var renaming: String?
     @State private var newName = ""
@@ -30,7 +32,7 @@ struct MemoryPage: View {
 
     init(folder: URL, close: @escaping () -> Void) {
         self.close = close
-        _vault = StateObject(wrappedValue: Vault(root: folder))
+        _vault = StateObject(wrappedValue: Vault(root: folder, keeper: MemoryKeeper.shared))
     }
 
     var body: some View {
@@ -41,8 +43,11 @@ struct MemoryPage: View {
             if let notice = keeper.removed.first, notice.date > Date().addingTimeInterval(-3600) {
                 HStack(spacing: 8) {
                     Image(systemName: "lock.shield").foregroundStyle(Desk.success)
-                    Text(t("Mochi took a line that looked like a password or key out of “\(notice.note)”. The version before is under Earlier versions.",
-                           "Mochi hat aus „\(notice.note)“ eine Zeile entfernt, die wie ein Passwort oder Schlüssel aussah. Die Version davor liegt unter Frühere Versionen."))
+                    Text(notice.new
+                         ? t("Mochi took a line that looked like a password or key out of the new note “\(notice.note)”.",
+                             "Mochi hat aus der neuen Notiz „\(notice.note)“ eine Zeile entfernt, die wie ein Passwort oder Schlüssel aussah.")
+                         : t("Mochi took a line that looked like a password or key out of “\(notice.note)”. The version before is under Earlier versions.",
+                             "Mochi hat aus „\(notice.note)“ eine Zeile entfernt, die wie ein Passwort oder Schlüssel aussah. Die Version davor liegt unter Frühere Versionen."))
                         .foregroundStyle(Desk.dim).lineLimit(2)
                     Spacer(minLength: 0)
                 }
@@ -77,13 +82,16 @@ struct MemoryPage: View {
                 Button("") { newNote(in: currentFolder) }.keyboardShortcut("n", modifiers: [.command, .shift])
             }.opacity(0).allowsHitTesting(false).accessibilityHidden(true)
         }
+        // The vault is kept fresh by this task: it ends when the page closes, also when that happens during the first scan.
         .task {
             await vault.refresh()
-            vault.watch()
+            guard !Task.isCancelled else { return }
             if current == nil { current = start }
             if let current { reveal(current) }
+            await vault.keepFresh()
         }
-        .onDisappear { vault.stopWatching() }
+        // The search runs a moment after the last letter typed, off the main thread; a newer one cancels it.
+        .task(id: SearchKey(query: query, generation: vault.generation)) { await search() }
         .onChange(of: memory.folder) { _, folder in vault.use(root: folder); current = nil; history = []; ahead = [] }
         .sheet(isPresented: $showSettings) { MemoryView().dialogStyle() }
     }
@@ -229,10 +237,24 @@ struct MemoryPage: View {
         }
     }
 
+    private struct SearchKey: Equatable { let query: String; let generation: Int }
+
+    private func search() async {
+        let query = query.trimmingCharacters(in: .whitespaces)
+        guard !query.isEmpty else { found = nil; return }
+        try? await Task.sleep(for: .milliseconds(150))
+        guard !Task.isCancelled else { return }
+        let notes = vault.scan.notes
+        let work = Task.detached(priority: .userInitiated) { Vault.search(query, in: notes) }
+        let hits = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
+        guard !Task.isCancelled else { return }
+        found = (query, hits)
+    }
+
     private var results: some View {
-        let hits = Vault.search(query, in: vault.scan.notes)
+        let hits = found?.hits ?? []
         return Group {
-            if hits.isEmpty {
+            if hits.isEmpty, found?.query == query.trimmingCharacters(in: .whitespaces) {
                 Text(t("Nothing found.", "Nichts gefunden.")).font(.system(size: 12.5)).foregroundStyle(Desk.faint).padding(10)
             }
             ForEach(hits, id: \.path) { hit in
@@ -363,7 +385,7 @@ struct MemoryPage: View {
             if vault.scan.notes[path] == nil, !FileManager.default.fileExists(atPath: try vault.url(for: path).path) {
                 let folder = (path as NSString).deletingLastPathComponent
                 try FileManager.default.createDirectory(at: try vault.url(for: folder), withIntermediateDirectories: true)
-                try vault.save(VaultLayout.dailyTemplate(), to: path)
+                try vault.create(VaultLayout.dailyTemplate(), at: path)
                 Task { await vault.refresh() }
             }
             mode = .files
