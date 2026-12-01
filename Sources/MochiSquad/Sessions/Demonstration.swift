@@ -363,7 +363,63 @@ enum DemoLimits {
     /// An answer as the chat shows it: the skill block goes, the card stands in for it.
     nonisolated static func withoutSkill(_ answer: String) -> String {
         answer.replacingOccurrences(of: "```" + fence + "[ \\t]*\\n[\\s\\S]*?\\n```", with: "", options: .regularExpression)
+            .replacingOccurrences(of: "(?im)^[ \\t]*" + trialMark + ".*$", with: "", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// How a trial run ends: the agent's last line says whether it worked ("mochi-trial: done") or where it got stuck
+    /// ("mochi-trial: stuck: <why>"). The line is for the app; the chat leaves it out.
+    nonisolated static let trialMark = "mochi-trial:"
+    enum Trial: Equatable { case passed, stuck(String) }
+
+    nonisolated static func trial(in answer: String) -> Trial? {
+        let lines = answer.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+        guard let line = lines.last(where: { $0.lowercased().hasPrefix(trialMark) }) else { return nil }
+        let rest = line.dropFirst(trialMark.count).trimmingCharacters(in: .whitespaces)
+        if rest.lowercased().hasPrefix("done") { return .passed }
+        if rest.lowercased().hasPrefix("stuck") {
+            let why = rest.dropFirst("stuck".count).trimmingCharacters(in: CharacterSet(charactersIn: " :–-"))
+            return .stuck(String(why.prefix(300)))
+        }
+        return nil
+    }
+
+    /// The trial run asked for in the chat (shown as the user's message).
+    static func trialRequest(skill: String) -> String {
+        t("Please do “\(skill)” once now, while I watch. Before you start, tell me for each step whether you can do it alone or need me. Ask me before you pay, send, publish or delete anything. At the very end, write one line on its own: “\(trialMark) done” if everything worked, or “\(trialMark) stuck: ” and in a few words where it got stuck.",
+          "Mach „\(skill)“ bitte jetzt einmal, während ich zuschaue. Sag mir vorher bei jedem Schritt, ob du ihn allein schaffst oder mich brauchst. Frag mich, bevor du etwas bezahlst, abschickst, veröffentlichst oder löschst. Schreib ganz am Ende eine eigene Zeile: „\(trialMark) done“, wenn alles geklappt hat, oder „\(trialMark) stuck: “ und in wenigen Worten, woran es hing.")
+    }
+
+    /// The routine made of a learned skill: what it does each time, and what the user should know before choosing when.
+    /// Routines never operate the screen (SECURITY.md): steps that need it stay with the user, and the routine says so.
+    static func routine(skill: String, text: String) -> (task: String, note: String) {
+        let steps = skillSteps(text)
+        let screen = steps.enumerated().filter { $0.element.mark == "screen" }.map { "\($0.offset + 1)" }
+        let trigger = section("Trigger", in: text)
+        var task = t("Do “\(skill)” as you learned it (your skill of that name). Ask me before you pay, send, publish or delete anything.",
+                     "Erledige „\(skill)“ so, wie du es gelernt hast (dein Skill mit diesem Namen). Frag mich, bevor du etwas bezahlst, abschickst, veröffentlichst oder löschst.")
+        var notes = [t("Learned by watching you. Choose when it should run.", "Gelernt, indem du es vorgemacht hast. Wähl, wann es laufen soll.")]
+        if let trigger { notes.append(t("When, as the agent understood it: \(trigger)", "Wann, wie der Agent es verstanden hat: \(trigger)")) }
+        if !screen.isEmpty {
+            let list = screen.joined(separator: ", ")
+            task += " " + t("Routines do not operate the screen: do every other step, and for step \(list) tell me what is left for me to do.",
+                            "Routinen bedienen nicht den Bildschirm: Erledige alle anderen Schritte und sag mir bei Schritt \(list), was für mich übrig bleibt.")
+            notes.append(t("Step \(list) needs the screen. Routines never operate it, so that part stays with you: the agent tells you what is left.",
+                           "Schritt \(list) braucht den Bildschirm. Routinen bedienen ihn nie, darum bleibt dieser Teil bei dir: Der Agent sagt dir, was übrig ist."))
+        }
+        return (task, notes.joined(separator: " "))
+    }
+
+    /// The text of a "## Name" section of a skill, in one line.
+    nonisolated static func section(_ name: String, in text: String) -> String? {
+        var inside = false, lines = [String]()
+        for line in text.components(separatedBy: "\n") {
+            let bare = line.trimmingCharacters(in: .whitespaces)
+            if bare.hasPrefix("## ") { if inside { break }; inside = bare.dropFirst(3).lowercased() == name.lowercased(); continue }
+            if inside, !bare.isEmpty { lines.append(bare.hasPrefix("- ") ? String(bare.dropFirst(2)) : bare) }
+        }
+        let joined = lines.joined(separator: " ")
+        return joined.isEmpty ? nil : String(joined.prefix(240))
     }
 
     /// The steps of a skill, for the card: the numbered lines under "## Steps", with their marks.

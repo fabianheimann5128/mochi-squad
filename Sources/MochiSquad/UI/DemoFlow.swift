@@ -38,6 +38,9 @@ import SwiftUI
         var skill: Skill
         var text: String
         var trialAsked = false
+        /// When the trial run was asked for; its answer comes after.
+        var trialSent: Date?
+        var trial: DemoBrief.Trial?
         /// The user said "not quite": the next skill in this agent's answers replaces this one.
         var correcting = false
     }
@@ -156,6 +159,12 @@ import SwiftUI
 
     /// An answer of the agent: a skill in it becomes the card (and a skill in the library, for this agent).
     func consider(_ answer: String, written: Date?, agent: UUID, skills: SkillStore) {
+        // The end of a trial run: worked, or where it got stuck.
+        if var proposal = proposals[agent], let sent = proposal.trialSent, let result = DemoBrief.trial(in: answer),
+           written.map({ $0 >= sent.addingTimeInterval(-5) }) ?? true {
+            proposal.trial = result
+            proposals[agent] = proposal
+        }
         let waiting = pending[agent]
         let correcting = proposals[agent]?.correcting == true
         guard waiting != nil || correcting, let found = DemoBrief.skill(in: answer) else { return }
@@ -185,11 +194,19 @@ import SwiftUI
     /// "Do it once, I'll watch": a message of the user, so it shows in the chat like one.
     func tryOnce(_ agent: Agent, manager: SessionManager) {
         guard var proposal = proposals[agent.id] else { return }
-        let text = t("Please do “\(proposal.skill.name)” once now, while I watch. Before you start, tell me for each step whether you can do it alone or need me. Ask me before you pay, send, publish or delete anything.",
-                     "Mach „\(proposal.skill.name)“ bitte jetzt einmal, während ich zuschaue. Sag mir vorher bei jedem Schritt, ob du ihn allein schaffst oder mich brauchst. Frag mich, bevor du etwas bezahlst, abschickst, veröffentlichst oder löschst.")
-        if case .failed(let reason) = manager.hand(RelayedMessage.neutral(text), to: agent) { problem = reason; return }
+        if case .failed(let reason) = manager.hand(RelayedMessage.neutral(DemoBrief.trialRequest(skill: proposal.skill.name)), to: agent) { problem = reason; return }
         proposal.trialAsked = true
+        proposal.trialSent = Date()
+        proposal.trial = nil
         proposals[agent.id] = proposal
+    }
+
+    /// "From now on, regularly": the routine form of this agent opens with the task filled in; only after a trial
+    /// run that worked.
+    func makeRoutine(_ agent: Agent, nav: Navigation) {
+        guard let proposal = proposals[agent.id], proposal.trial == .passed else { return }
+        let routine = DemoBrief.routine(skill: proposal.skill.name, text: proposal.text)
+        nav.routineDraft = RoutineDraft(agent: agent.id, task: routine.task, note: routine.note)
     }
 
     /// "Not quite": the user says what to change; the agent's corrected skill replaces this one.
@@ -509,22 +526,48 @@ struct DemoCards: View {
                 }
                 .padding(10).background(Desk.canvas.opacity(0.55), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
-            Text(t("Saved as a skill of \(agent.name). You find it under Skills.", "Als Skill von \(agent.name) gespeichert. Du findest ihn unter Skills."))
-                .font(.system(size: 11.5)).foregroundStyle(Desk.faint)
+            if steps.contains(where: { $0.mark == "screen" }), agent.computerUse != true {
+                Label(t("A step needs the screen, and \(agent.name) may not operate it. In the trial run \(agent.name) asks you to do that step, or you switch on “Operate the computer” for \(agent.name).",
+                        "Ein Schritt braucht den Bildschirm, und \(agent.name) darf ihn nicht bedienen. Im Probelauf bittet \(agent.name) dich um diesen Schritt, oder du schaltest „Computer bedienen“ für \(agent.name) ein."),
+                      systemImage: "hand.raised").font(.system(size: 12)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+            }
+            trialLine(proposal)
             HStack(spacing: 8) {
                 Button(t("Not quite", "Stimmt nicht ganz")) { center.correct(agent, nav: nav) }.buttonStyle(.pill)
-                Button(t("From now on, regularly", "Ab jetzt regelmäßig")) {}.buttonStyle(.pill).disabled(true)
-                    .help(t("After a trial run that worked", "Nach einem gelungenen Probelauf"))
+                Button(t("From now on, regularly", "Ab jetzt regelmäßig")) { center.makeRoutine(agent, nav: nav) }
+                    .buttonStyle(proposal.trial == .passed ? .primaryPill : .pill).disabled(proposal.trial != .passed)
+                    .opacity(proposal.trial == .passed ? 1 : 0.45)
+                    .help(proposal.trial == .passed ? t("Choose when it should run", "Wähl, wann es laufen soll")
+                          : t("First a trial run that works", "Erst ein Probelauf, der klappt"))
                 Spacer(minLength: 8)
-                Button(proposal.trialAsked ? t("Do it again", "Nochmal machen") : t("Do it once, I'll watch", "Mach's einmal, ich schaue zu")) {
+                Button(proposal.trialAsked ? t("Try again", "Nochmal probieren") : t("Do it once, I'll watch", "Mach's einmal, ich schaue zu")) {
                     center.tryOnce(agent, manager: manager)
-                }.buttonStyle(.primaryPill)
+                }.buttonStyle(proposal.trial == .passed ? .pill : .primaryPill)
             }
         }
         .padding(16)
         .background(Desk.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Desk.accent.opacity(0.3)) }
         .frame(maxWidth: 720, alignment: .leading)
+    }
+
+    /// Where the trial run stands: not yet, running, worked, or where it got stuck.
+    @ViewBuilder private func trialLine(_ proposal: DemoCenter.Proposal) -> some View {
+        switch proposal.trial {
+        case .passed?:
+            Label(t("The trial run worked. Now it can run regularly.", "Der Probelauf hat geklappt. Jetzt kann es regelmäßig laufen."), systemImage: "checkmark.circle.fill")
+                .font(.system(size: 12.5, weight: .medium)).foregroundStyle(Desk.success)
+        case .stuck(let why)?:
+            Label(t("The trial run got stuck", "Der Probelauf hing") + (why.isEmpty ? "." : ": " + why), systemImage: "exclamationmark.triangle.fill")
+                .font(.system(size: 12.5)).foregroundStyle(Desk.warning).fixedSize(horizontal: false, vertical: true)
+        case nil where proposal.trialAsked:
+            Label(t("Trial run: \(agent.name) is on it, you see every step above.", "Probelauf: \(agent.name) ist dran, jeden Schritt siehst du oben."), systemImage: "play.circle")
+                .font(.system(size: 12)).foregroundStyle(Desk.dim)
+        case nil:
+            Text(t("Saved as a skill of \(agent.name) (under Skills). Next: one trial run while you watch.",
+                   "Als Skill von \(agent.name) gespeichert (unter Skills). Als Nächstes: ein Probelauf, während du zuschaust."))
+                .font(.system(size: 11.5)).foregroundStyle(Desk.faint)
+        }
     }
 
     private func badge(_ mark: String) -> some View {

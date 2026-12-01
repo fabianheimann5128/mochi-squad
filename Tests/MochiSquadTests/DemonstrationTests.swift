@@ -276,6 +276,59 @@ import Testing
         #expect(store.skills.isEmpty && center.proposals.isEmpty)
     }
 
+    // MARK: Trial run and routine
+
+    @Test func theTrialRunsEndIsReadAndLeftOutOfTheChat() {
+        #expect(DemoBrief.trial(in: "Alles erledigt: Datei liegt im Ordner.\nmochi-trial: done") == .passed)
+        #expect(DemoBrief.trial(in: "Schritt 4 ging nicht.\n  Mochi-Trial: stuck: Numbers war nicht geöffnet") == .stuck("Numbers war nicht geöffnet"))
+        #expect(DemoBrief.trial(in: "Ich fange jetzt an.") == nil)
+        // The last word counts.
+        #expect(DemoBrief.trial(in: "mochi-trial: stuck: erst\nnochmal versucht\nmochi-trial: done") == .passed)
+        #expect(DemoBrief.withoutSkill("Fertig.\nmochi-trial: done") == "Fertig.")
+        let request = DemoBrief.trialRequest(skill: "Telekom-Rechnung ablegen")
+        #expect(request.contains("mochi-trial: done") && request.contains("Telekom-Rechnung ablegen"))
+    }
+
+    @Test func aRoutineComesOnlyAfterATrialThatWorkedAndLeavesScreenStepsToTheUser() throws {
+        let found = try #require(DemoBrief.skill(in: Self.answer))
+        let routine = DemoBrief.routine(skill: found.name, text: found.text)
+        #expect(routine.task.contains("Telekom-Rechnung ablegen"))
+        // Step 4 needs the screen: the routine does the rest and says what is left; the note says why.
+        #expect(routine.task.contains("4") && (routine.task.contains("screen") || routine.task.contains("Bildschirm")))
+        #expect(routine.note.contains("Eine neue Mail der Telekom") && (routine.note.contains("never") || routine.note.contains("nie")))
+        #expect(DemoBrief.section("Done when", in: found.text) == "Die Datei liegt im Ordner und der Betrag steht in der Tabelle.")
+        #expect(DemoBrief.section("Inputs that change each time", in: found.text) == "Monat (aus dem Rechnungsdatum) Betrag (aus der PDF)")
+        // Without a screen step, no word about it.
+        let calm = DemoBrief.routine(skill: "x", text: "---\nname: x\n---\n## Steps\n1. [alone] Datei verschieben.\n")
+        #expect(!calm.task.contains("Bildschirm") && !calm.task.contains("screen"))
+
+        let center = DemoCenter(), nav = Navigation()
+        var agent = Agent(name: "Mochi", job: "", project: "/tmp/squad", isCoordinator: true)
+        agent.avatar = "mochi:0.2.1.2:FFFFFF"
+        center.proposals[agent.id] = .init(agent: agent.id, skill: Skill(id: "s", name: found.name, description: found.description), text: found.text)
+        center.makeRoutine(agent, nav: nav)
+        #expect(nav.routineDraft == nil)
+        // The trial run's answer: stuck, then worked.
+        center.proposals[agent.id]?.trialAsked = true
+        center.proposals[agent.id]?.trialSent = Date()
+        let root = try home()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = SkillStore(index: root.appendingPathComponent("skills.json"), library: root.appendingPathComponent("library"),
+                               mirror: root.appendingPathComponent("mirror"), hidden: root.appendingPathComponent("hidden.json"))
+        // An answer from before the trial run says nothing about it.
+        center.consider("mochi-trial: done", written: Date().addingTimeInterval(-600), agent: agent.id, skills: store)
+        #expect(center.proposals[agent.id]?.trial == nil)
+        center.consider("Numbers fehlte.\nmochi-trial: stuck: Numbers war zu", written: Date(), agent: agent.id, skills: store)
+        #expect(center.proposals[agent.id]?.trial == .stuck("Numbers war zu"))
+        center.makeRoutine(agent, nav: nav)
+        #expect(nav.routineDraft == nil)
+        center.consider("Erledigt.\nmochi-trial: done", written: Date(), agent: agent.id, skills: store)
+        #expect(center.proposals[agent.id]?.trial == .passed)
+        center.makeRoutine(agent, nav: nav)
+        #expect(nav.routineDraft?.agent == agent.id && nav.routineDraft?.task == routine.task && nav.routineDraft?.note == routine.note)
+        #expect(store.skills.isEmpty)
+    }
+
     // MARK: Narration and the chat cue
 
     @Test func eachSentenceKeepsTheMomentItWasSaid() {
