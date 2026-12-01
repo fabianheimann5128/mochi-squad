@@ -253,6 +253,11 @@ struct MemoryNote: Identifiable, Equatable {
             use(target)
             return Move(switched: true, stayed: [])
         }
+        // The documents must be able to follow before anything moves: a file called "Unterlagen" (or a topic name
+        // taken by a file) in the target would leave them behind while the memory already used the new folder.
+        guard MemoryDocuments.canMove(from: folder, to: target) else {
+            return Move(switched: false, stayed: [MemoryDocuments.folderName])
+        }
         struct Planned { var url: URL; var data: Data; var original: Data?; var note: MemoryNote }
         var targets = Self.markdown(in: target).compactMap { url -> Planned? in
             guard let data = AppPaths.readSmallFile(url, limit: Self.maxNote), let note = Self.note(from: data, at: url) else { return nil }

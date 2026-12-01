@@ -117,7 +117,9 @@ enum MemoryDocuments {
             guard let data = AppPaths.readSmallFile(url, limit: MemoryStore.maxNote), let text = String(data: data, encoding: .utf8) else { return nil }
             let head = properties(text)
             guard head["mochi"] == "document" else { return nil }
-            if let project, head["project"] != project { return nil }
+            // The scope stored in the note decides, not the folder: a squad whose folder is called "About me" shares
+            // the profile's folder, and its documents never show (or get removed) as the user's own.
+            if head["project"] != project { return nil }
             let body = text.components(separatedBy: "\n---\n").dropFirst().joined(separator: "\n---\n")
             return MemoryDocument(url: url, source: head["source"] ?? url.deletingPathExtension().lastPathComponent,
                                   characters: body.count, added: head["added"] ?? "")
@@ -149,6 +151,28 @@ enum MemoryDocuments {
         }
         if ((try? fm.contentsOfDirectory(atPath: source.path)) ?? ["x"]).isEmpty { try? fm.removeItem(at: source) }
         return stayed
+    }
+
+    /// Whether the documents of `old` can move to `new`: the target's documents folder and every topic folder that
+    /// is needed are folders (or can be made there), never a file or a link in the way.
+    static func canMove(from old: URL, to new: URL) -> Bool {
+        let fm = FileManager.default
+        let source = old.appendingPathComponent(folderName, isDirectory: true)
+        let topics = ((try? fm.contentsOfDirectory(at: source, includingPropertiesForKeys: nil)) ?? []).filter {
+            $0.hasDirectoryPath && ((try? fm.contentsOfDirectory(atPath: $0.path)) ?? []).contains { $0.hasSuffix(".md") }
+        }
+        guard !topics.isEmpty else { return true }
+        func usable(_ url: URL) -> Bool {
+            guard let values = try? url.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey]) else {
+                // Not there yet: it is made inside a folder that can be written.
+                return fm.isWritableFile(atPath: url.deletingLastPathComponent().path)
+            }
+            return values.isSymbolicLink != true && values.isDirectory == true && fm.isWritableFile(atPath: url.path)
+        }
+        let target = new.appendingPathComponent(folderName, isDirectory: true)
+        guard usable(target) else { return false }
+        guard fm.fileExists(atPath: target.path) else { return true }
+        return topics.allSatisfy { usable(target.appendingPathComponent($0.lastPathComponent, isDirectory: true)) }
     }
 
     static func remove(_ document: MemoryDocument) throws {
