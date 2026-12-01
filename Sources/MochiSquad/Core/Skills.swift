@@ -451,11 +451,13 @@ struct Skill: Codable, Identifiable, Equatable {
     }
 
     /// A skill an agent wrote after the user showed it a task: kept like an added one, for that agent only, with the
-    /// day it was shown. `replacing`: the skill this same "Show me" made before (a correction); nothing else is ever
-    /// replaced. A name another skill has already (another agent's, a linked one) gets a number, so no skill is taken over.
+    /// day it was shown. `replacing`: the skill this same "Show me" made before (a correction the user took); only a
+    /// skill this agent was shown and that is the user's own is ever replaced. A name another skill has already
+    /// (another agent's, a linked one) gets a number, so no skill is taken over.
     @discardableResult
     func adoptDemonstrated(_ text: String, agent: UUID, replacing previous: Skill? = nil, on day: Date = Date()) throws -> Skill {
-        if let previous, skills.contains(where: { $0.id == previous.id }), previous.source == nil {
+        if let previous, let stored = skills.first(where: { $0.id == previous.id }), stored.source == nil, stored.demonstrated != nil,
+           stored.agents?.contains(agent) == true {
             var named = text
             if let head = Self.parse(text), head.name.caseInsensitiveCompare(previous.name) != .orderedSame,
                skills.contains(where: { $0.id != previous.id && $0.name.caseInsensitiveCompare(head.name) == .orderedSame }) {

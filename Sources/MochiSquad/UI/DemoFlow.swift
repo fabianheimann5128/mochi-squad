@@ -46,29 +46,57 @@ import SwiftUI
         /// When the trial run was asked for; its answer comes after.
         var trialSent: Date?
         var trial: DemoBrief.Trial?
-        /// The user said "not quite" or the agent offered to improve the skill: a newer skill of this agent replaces it.
-        var correcting = false
+        /// The user asked for a corrected skill ("Not quite", a point to change) at this moment: the first skill the
+        /// agent writes after it comes back as a draft. Without such a request no answer changes the skill.
+        var revision: Date?
+        /// A changed version the agent sent on request: the learned skill stays as it is until the user takes it.
+        var draft: Draft?
+        /// The session the trial run started (with approvals the client enforces); it ends once the run is over.
+        var trialSession: UUID?
+    }
+
+    /// A changed skill waiting for the user's yes.
+    struct Draft: Equatable {
+        let text: String
+        let name: String
+        let description: String
     }
     @Published var proposals = [UUID: Proposal]()
 
     let speech = SpeechInput()
-    private var heard = ""
+    /// What dictation heard so far in this recording; kept across a pause, so "Go on" continues it.
+    var heard = ""
+    /// How dictation was started for this recording, to start it again after a pause; nil when it is off.
+    struct Dictation { let locale: Locale; let vocabulary: [String]; let serverAllowed: Bool }
+    var dictation: Dictation?
+    /// Starts dictation into the text (the microphone; replaced in tests).
+    var dictate: ((Binding<String>, Dictation) -> Void)?
     private var owner: Agent?
     private var project: URL?
     /// Answers already used (by time and text), so an answer read again later never counts twice.
     private var used = Set<String>()
     private let store: URL
     private let demos: URL
+    /// Hand-overs on their way into a squad, written down before anything is created there (DemoHandOff.Entry).
+    private let journal: URL
+    /// Private scratch folder in the app data (0700) where a hand-over's text is written before it is copied.
+    let staging: URL
+    /// Whether the last write of `pending` reached the disk.
+    private var pendingStored = true
 
-    init(store: URL = AppPaths.file("demo-pending.json"), demos: URL = AppPaths.folder("demos")) {
+    /// `journal` and `staging` lie next to `store` and `demos` unless given: a test's own folders stay its own.
+    init(store: URL = AppPaths.file("demo-pending.json"), demos: URL = AppPaths.folder("demos"), journal: URL? = nil, staging: URL? = nil) {
         self.store = store
         self.demos = demos
+        self.journal = journal ?? store.deletingLastPathComponent().appendingPathComponent("demo-handoffs.json")
+        self.staging = staging ?? demos.deletingLastPathComponent().appendingPathComponent("demo-staging", isDirectory: true)
         pending = Dictionary((JSONFile.load([Pending].self, from: store) ?? []).map { ($0.agent, $0) }, uniquingKeysWith: { a, _ in a })
         tidy()
     }
 
     /// At launch: a recording that was neither sent nor kept (the app quit or crashed while recording or before the
-    /// preview was answered) is deleted; a hand-off older than a day is given up, with its copies in the squad.
+    /// preview was answered) is deleted; a hand-off older than a day is given up, with its copies in the squad; a
+    /// hand-over that was interrupted before it was stored leaves nothing in the squad; old scratch folders go.
     private func tidy(now: Date = Date()) {
         for (agent, waiting) in pending where now.timeIntervalSince(waiting.since) > 86_400 {
             DemoHandOff.clear(staged: waiting.staged, project: waiting.project, recording: waiting.recording, keep: keepPictures)
@@ -79,11 +107,37 @@ import SwiftUI
         where !kept.contains(folder.standardizedFileURL.path) && !keepPictures {
             try? FileManager.default.removeItem(at: folder)
         }
+        // Nothing hands over while the app starts: every hand-over in the journal that no stored one holds was cut off.
+        for entry in registered() where !pending.values.contains(where: { held($0, entry) }) {
+            DemoHandOff.removeFolder(entry.folder, in: entry.project)
+        }
+        try? FileManager.default.removeItem(at: journal)
+        for folder in (try? FileManager.default.contentsOfDirectory(at: staging, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] {
+            let changed = (try? folder.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+            if now.timeIntervalSince(changed) > 60 { try? FileManager.default.removeItem(at: folder) }
+        }
+    }
+
+    private func held(_ waiting: Pending, _ entry: DemoHandOff.Entry) -> Bool {
+        waiting.project.standardizedFileURL == entry.project.standardizedFileURL && waiting.staged.contains { $0.hasPrefix(entry.folder + "/") }
+    }
+
+    private func registered() -> [DemoHandOff.Entry] { JSONFile.load([DemoHandOff.Entry].self, from: journal) ?? [] }
+
+    /// Written down before the hand-over creates anything in the squad; if this fails, nothing is created.
+    private func register(_ entry: DemoHandOff.Entry) throws {
+        try JSONFile.save(registered().filter { $0.id != entry.id } + [entry], to: journal)
+    }
+
+    private func unregister(_ id: UUID) {
+        let rest = registered().filter { $0.id != id }
+        if rest.isEmpty { try? FileManager.default.removeItem(at: journal) } else { try? JSONFile.save(rest, to: journal) }
     }
 
     private func storePending() {
         let list = Array(pending.values)
-        if list.isEmpty { try? FileManager.default.removeItem(at: store) } else { try? JSONFile.save(list, to: store) }
+        if list.isEmpty { try? FileManager.default.removeItem(at: store); pendingStored = true; return }
+        do { try JSONFile.save(list, to: store); pendingStored = true } catch { pendingStored = false }
     }
 
     // MARK: Recording
@@ -132,12 +186,11 @@ import SwiftUI
             explained = true
             phase = .recording(agent.id)
             DemoOverlay.shared.show(center: self, agent: agent)
+            heard = ""
+            dictation = nil
             if narrate {
-                heard = ""
-                speech.toggle(text: Binding(get: { [weak self] in self?.heard ?? "" }, set: { [weak self] text in
-                    self?.heard = text
-                    self?.recorder?.heard(text)
-                }), locale: locale, vocabulary: vocabulary, serverAllowed: serverAllowed)
+                dictation = Dictation(locale: locale, vocabulary: vocabulary, serverAllowed: serverAllowed)
+                listen()
             }
             recorder.start()
             // The task happens in other apps: Mochi Squad steps aside, the watching Mochi stays. Dictation starts only
@@ -155,11 +208,40 @@ import SwiftUI
         }
     }
 
-    /// Pause stops the clock and the pictures, and the microphone too: nothing said in a pause is heard.
+    /// Pause stops the clock and the pictures, and the microphone too: nothing said in a pause is heard. "Go on"
+    /// starts dictation again where it was: what was heard before the pause stays, the new words follow it.
     func togglePause() {
         guard let session = recorder?.session else { return }
-        if session.state == .paused { session.resume() } else { session.pause(); speech.stop() }
+        if session.state == .paused {
+            session.resume()
+            if dictation != nil, session.state == .recording { listen() }
+        } else {
+            session.pause()
+            speech.stop()
+        }
         objectWillChange.send()
+    }
+
+    /// Dictation into this recording's text: what is heard goes to the watcher with the time it was said.
+    private func listen() {
+        guard let dictation else { return }
+        let text = Binding(get: { [weak self] in self?.heard ?? "" }, set: { [weak self] text in
+            self?.heard = text
+            self?.recorder?.heard(text)
+        })
+        if let dictate { dictate(text, dictation); return }
+        guard !speech.listening else { return }
+        // Dictation starts only while the app is in front: after a pause it comes forward for a moment (its windows
+        // stay in the Dock) and steps aside again once the microphone is on, as at the start.
+        let away = !NSApp.isActive
+        if away { NSApp.activate(ignoringOtherApps: true) }
+        speech.toggle(text: text, locale: dictation.locale, vocabulary: dictation.vocabulary, serverAllowed: dictation.serverAllowed)
+        guard away else { return }
+        Task { @MainActor in
+            for _ in 0..<40 where !self.speech.listening && self.speech.issue == nil { try? await Task.sleep(for: .milliseconds(100)) }
+            guard case .recording = self.phase else { return }
+            NSApp.deactivate()
+        }
     }
 
     /// "Done": the watching ends and the pictures are shown before anything leaves the Mac.
@@ -177,6 +259,7 @@ import SwiftUI
 
     private func wrapUp(_ id: UUID, _ recorder: DemoRecorder) {
         guard case .recording = phase else { return }
+        dictation = nil
         speech.stop()
         recorder.stop()
         recorder.session.finish()
@@ -189,6 +272,7 @@ import SwiftUI
 
     /// Ends without keeping anything.
     func cancel() {
+        dictation = nil
         speech.stop()
         recorder?.stop()
         recorder?.session.cancel()
@@ -214,22 +298,44 @@ import SwiftUI
     // MARK: To the agent and back
 
     /// Sends the recording to the agent, which answers with its summary and the skill.
+    /// The pictures go into the squad only now, into a folder of the hand-over's own that is written down first: a
+    /// failure clears it at once, a quit or a crash before the hand-over is stored clears it at the next launch.
     func send(manager: SessionManager, owner name: String) {
         guard case .preview(let id) = phase, let recorder, let agent = owner, agent.id == id, let project else { return }
-        let session = recorder.session
+        let hand = { (message: String) -> String? in
+            if case .failed(let reason) = manager.hand(message, to: agent) { return reason }
+            return nil
+        }
+        handOver(recorder.session, agent: agent.id, project: project, owner: name, hand: hand)
+    }
+
+    /// The hand-over itself, with the sending passed in (tests pass their own).
+    func handOver(_ session: DemoSession, agent: UUID, project: URL, owner name: String, hand: (String) -> String?) {
+        let id = UUID()
+        var entry: DemoHandOff.Entry?
         do {
-            let staged = try DemoHandOff.stage(session, project: project, owner: name)
+            let staged = try DemoHandOff.stage(session, project: project, owner: name, id: id, scratch: staging) { made in
+                try register(made)
+                entry = made
+            }
             let message = DemoBrief.message(session.log, owner: name, files: staged, language: L10n.language)
-            if case .failed(let reason) = manager.hand(message, to: agent) {
+            if let reason = hand(message) {
                 DemoHandOff.clear(staged: staged, project: project, recording: nil, keep: true)
+                unregister(id)
                 problem = reason
                 return
             }
-            pending[agent.id] = Pending(agent: agent.id, project: project, staged: staged, recording: session.folder, since: Date(),
-                                        steps: session.log.steps, pictures: session.log.shots.count, message: message)
+            pending[agent] = Pending(agent: agent, project: project, staged: staged, recording: session.folder, since: Date(),
+                                     steps: session.log.steps, pictures: session.log.shots.count, message: message)
+            // Only once the hand-over is on disk does the journal let go of it (otherwise the next launch clears it).
+            if pendingStored { unregister(id) }
             self.recorder = nil
             phase = .idle
         } catch {
+            if let entry {
+                DemoHandOff.removeFolder(entry.folder, in: project)
+                unregister(entry.id)
+            }
             problem = error.localizedDescription
         }
     }
@@ -243,8 +349,12 @@ import SwiftUI
         pending[agent.id] = waiting
     }
 
-    /// Answers of the agent: a skill in one of them becomes the card (and a skill in the library, for this agent), the
-    /// end of a trial run its result. Each answer counts once, and only one written after the step it answers.
+    /// Answers of the agent, each bound to the request it answers and counted once:
+    /// - a skill written after the hand-over of a recording becomes the card and a new skill of this agent;
+    /// - a skill written after the user asked for a correction becomes a draft on the card: the learned skill changes
+    ///   only when the user takes it;
+    /// - the end of a trial run becomes its result.
+    /// A skill in any other answer (a later chat, a trial run) changes nothing. Each request takes one skill only.
     func consider(_ answer: String, written: Date?, agent: UUID, skills: SkillStore) {
         let key = "\(written?.timeIntervalSince1970 ?? 0)|\(answer.hashValue)"
         guard !used.contains(key) else { return }
@@ -255,28 +365,58 @@ import SwiftUI
             proposal.trial = result
             proposals[agent] = proposal
         }
-        let waiting = pending[agent]
-        let proposal = proposals[agent]
-        let since = waiting?.since ?? proposal?.trialSent ?? .distantPast
-        guard waiting != nil || proposal != nil, written.map({ $0 >= since.addingTimeInterval(-5) }) ?? (waiting != nil) else { return }
         guard answer.contains("```" + DemoBrief.fence) else { return }
-        used.insert(key)
-        guard let found = DemoBrief.skill(in: answer) else {
-            // A block the app cannot read: said on the card, with the way to ask again.
-            if var waiting { waiting.unreadable = true; pending[agent] = waiting }
-            return
-        }
-        do {
-            let skill = try skills.adoptDemonstrated(found.text, agent: agent, replacing: proposal?.skill)
-            proposals[agent] = Proposal(agent: agent, skill: skill, text: found.text)
-            if let waiting {
+        if let waiting = pending[agent] {
+            // The hand-over: one skill, written after it.
+            guard written.map({ $0 >= waiting.since.addingTimeInterval(-5) }) ?? true else { return }
+            used.insert(key)
+            guard let found = DemoBrief.skill(in: answer) else {
+                // A block the app cannot read: said on the card, with the way to ask again.
+                var unreadable = waiting
+                unreadable.unreadable = true
+                pending[agent] = unreadable
+                return
+            }
+            do {
+                // Always a skill of its own: a new "Show me" never replaces what an earlier one taught.
+                let skill = try skills.adoptDemonstrated(found.text, agent: agent)
+                proposals[agent] = Proposal(agent: agent, skill: skill, text: found.text)
                 DemoHandOff.clear(staged: waiting.staged, project: waiting.project, recording: waiting.recording, keep: keepPictures)
                 pending[agent] = nil
+            } catch {
+                problem = error.localizedDescription
             }
+            return
+        }
+        // A correction the user asked for: one draft, written after the request.
+        guard var proposal = proposals[agent], let asked = proposal.revision, let written, written >= asked.addingTimeInterval(-5) else { return }
+        used.insert(key)
+        guard let found = DemoBrief.skill(in: answer) else { return }
+        proposal.revision = nil
+        proposal.draft = Draft(text: found.text, name: found.name, description: found.description)
+        proposals[agent] = proposal
+    }
+
+    /// "Use the new version": the draft becomes the learned skill (the same skill, changed); an earlier trial run tried
+    /// the old way and counts no more.
+    func acceptDraft(_ agent: UUID, skills: SkillStore) {
+        guard var proposal = proposals[agent], let draft = proposal.draft else { return }
+        do {
+            let skill = try skills.adoptDemonstrated(draft.text, agent: agent, replacing: proposal.skill)
+            proposal.skill = skill
+            proposal.text = draft.text
+            proposal.draft = nil
+            proposal.trial = nil
+            proposal.trialSent = nil
+            proposal.trialAsked = false
+            proposals[agent] = proposal
         } catch {
             problem = error.localizedDescription
         }
     }
+
+    /// "Keep the current one": the draft goes, the learned skill stays as it was.
+    func declineDraft(_ agent: UUID) { proposals[agent]?.draft = nil }
 
     /// Stops waiting for the agent's skill; the copies in the squad and (unless kept) the recording go.
     func abandon(_ agent: UUID) {
@@ -293,16 +433,38 @@ import SwiftUI
         proposals[agent] = nil
     }
 
-    /// "Do it once, I'll watch": a message of the user, so it shows in the chat like one.
+    /// "Do it once, I'll watch": the trial run starts in a session of its own whose approvals the client enforces
+    /// (scripts/launcher.py, TRIAL_MARK): it asks before every change, command and sending action, whatever rights the
+    /// agent has otherwise. A running session of the agent hands over to it; once the run is over, it ends, and the
+    /// next message starts the agent with its usual rights again.
     func tryOnce(_ agent: Agent, manager: SessionManager) {
         guard var proposal = proposals[agent.id] else { return }
         let owner = AppState.shared.settings.value.owner
-        if case .failed(let reason) = manager.hand(DemoBrief.trialCue(skill: proposal.skill.name, owner: owner), to: agent) { problem = reason; return }
+        let cue = DemoBrief.trialCue(skill: proposal.skill.name, owner: owner)
+        let session: AgentSession
+        if let live = manager.liveSession(for: agent.id), live.task.contains(DemoBrief.trialGuard) {
+            // Already a trial session: it takes the next run as it is.
+            guard live.send(cue) else { problem = t("The trial run could not be started.", "Der Probelauf ließ sich nicht starten."); return }
+            session = live
+        } else {
+            if let live = manager.liveSession(for: agent.id) { manager.close(live, keepWaiting: true) }
+            do { session = try manager.launch(agent, task: cue, parentChat: manager.resumableChat(for: agent)) } catch {
+                problem = error.localizedDescription
+                return
+            }
+        }
         proposal.trialAsked = true
         proposal.trialSent = Date()
         proposal.trial = nil
-        proposal.correcting = true
+        proposal.trialSession = session.id
         proposals[agent.id] = proposal
+    }
+
+    /// The trial run is over: its session (with the trial's approvals) ends.
+    func endTrial(_ agent: UUID, manager: SessionManager) {
+        guard let id = proposals[agent]?.trialSession else { return }
+        proposals[agent]?.trialSession = nil
+        if let session = manager.sessions.first(where: { $0.id == id }), session.isRunning { manager.close(session, keepWaiting: true) }
     }
 
     /// "From now on, regularly": the routine form of this agent opens with the task filled in; only after a trial
@@ -330,8 +492,7 @@ import SwiftUI
     /// "Not quite", or a point to change: the user says it in the chat; the agent's corrected skill replaces this one.
     func correct(_ agent: Agent, nav: Navigation, about point: String? = nil) {
         guard var proposal = proposals[agent.id] else { return }
-        proposal.correcting = true
-        proposal.trialSent = proposal.trialSent ?? Date()
+        proposal.revision = Date()
         proposals[agent.id] = proposal
         let text = point.map { t("Please change “\($0)” in the skill like this, then send me the corrected skill again: ",
                                  "Ändere im Skill bitte „\($0)“ so, und schick mir dann den korrigierten Skill nochmal: ") }
@@ -708,6 +869,7 @@ struct DemoPreviewSheet: View {
         if let value = event.value, event.kind == .field { text += ": „" + value + "“" }
         if let path = event.path, event.kind == .file { text = t("New file: ", "Neue Datei: ") + path }
         if let url = event.url { text += " · " + url }
+        if let skipped = event.skipped { text += " · " + skipped.label }
         return text
     }
 
@@ -740,6 +902,9 @@ struct DemoPreviewSheet: View {
                 if session.log.hiddenMoments > 0 {
                     FactChip(icon: "lock.fill", text: session.log.hiddenMoments == 1 ? t("1 private moment left out", "1 privater Moment ausgelassen")
                              : t("\(session.log.hiddenMoments) private moments left out", "\(session.log.hiddenMoments) private Momente ausgelassen"), tint: Desk.success)
+                }
+                if session.log.skippedShots > 0 {
+                    FactChip(icon: "eye.slash", text: DemoWords.skipped(session.log.skippedShots), tint: Desk.success)
                 }
             }
             .padding(.horizontal, 26).padding(.top, 14)
@@ -952,7 +1117,12 @@ struct DemoCards: View {
                         "Ein Teil braucht den Bildschirm. \(agent.name) überlässt ihn dir, oder du lässt \(agent.name) den Computer bedienen."),
                       systemImage: "hand.raised").font(.system(size: 12)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
             }
+            if let draft = proposal.draft { draftBox(draft) }
             trialLine(proposal)
+            if proposal.trial != .passed {
+                Label(DemoBrief.trialGuardNote(agent: agent.name, provider: agent.provider), systemImage: "checkmark.shield")
+                    .font(.system(size: 12)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+            }
             if case .stuck? = proposal.trial, agent.access == .read {
                 Label(t("\(agent.name) may only look in this squad. To file things away, let \(agent.name) change files (Edit agent › Rights).",
                         "\(agent.name) darf in diesem Squad nur anschauen. Damit \(agent.name) Dateien ablegen kann, erlaube Bearbeiten (Agent bearbeiten › Rechte)."),
@@ -978,6 +1148,36 @@ struct DemoCards: View {
         .padding(18).demoSurface(tint, radius: 20)
         .frame(maxWidth: 680, alignment: .leading)
         .sheet(item: $reading) { SkillReader(skill: $0).environmentObject(skills) }
+        // The trial run is over: its session with the trial's approvals ends.
+        .onChange(of: proposal.trial) { _, result in if result != nil { center.endTrial(agent.id, manager: manager) } }
+    }
+
+    /// A changed version the agent sent after "Not quite": shown, and taken only on the user's yes.
+    private func draftBox(_ draft: DemoCenter.Draft) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(t("\(agent.name) suggests a changed version", "\(agent.name) schlägt eine geänderte Fassung vor"))
+                .font(.system(size: 13, weight: .semibold))
+            if draft.name != center.proposals[agent.id]?.skill.name {
+                Text(DemoBrief.plain(draft.name)).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Desk.dim)
+            }
+            ForEach(Array(DemoBrief.shortPoints(draft.text).enumerated()), id: \.offset) { _, point in
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Circle().fill(tint.opacity(0.8)).frame(width: 5, height: 5).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 4 }
+                    Text(point.text).font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 6)
+                    if let mark = point.mark { badge(mark) }
+                }
+            }
+            Text(t("Your skill stays as it is until you take the new version.", "Dein Skill bleibt, wie er ist, bis du die neue Fassung übernimmst."))
+                .font(.system(size: 12)).foregroundStyle(Desk.faint).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                Spacer(minLength: 8)
+                Button(t("Keep the current one", "Aktuelle behalten")) { center.declineDraft(agent.id) }.buttonStyle(.pill)
+                Button(t("Use the new version", "Neue Fassung übernehmen")) { center.acceptDraft(agent.id, skills: skills) }.buttonStyle(.primaryPill)
+            }
+        }
+        .padding(14)
+        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     /// One step: its number, its text, what it needs; changed or taken out right here.
@@ -1154,4 +1354,5 @@ struct DemoProgress: Equatable {
 enum DemoWords {
     static func steps(_ count: Int) -> String { count == 1 ? t("1 step", "1 Schritt") : t("\(count) steps", "\(count) Schritte") }
     static func pictures(_ count: Int) -> String { count == 1 ? t("1 picture", "1 Bild") : t("\(count) pictures", "\(count) Bilder") }
+    static func skipped(_ count: Int) -> String { count == 1 ? t("1 picture left out", "1 Bild ausgelassen") : t("\(count) pictures left out", "\(count) Bilder ausgelassen") }
 }

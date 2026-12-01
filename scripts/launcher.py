@@ -45,6 +45,13 @@ COMPUTER_APP = "/Applications/ChatGPT.app"
 COMPUTER_TEAM = "2DC432GLL2"
 # Claude Code's built-in server for desktop control.
 COMPUTER_TOOLS = "computer-use"
+# Marks the task of a "Show me" trial run (DemoBrief.trialGuard in the app). Such a session gets approvals the client
+# enforces, whatever the agent's rights: it asks before every change, command and sending action. The mark only ever
+# takes rights away, so text that merely contains it costs nothing.
+TRIAL_MARK = "[mochi-trial-run]"
+# Claude Code asks before each of these in a trial run, even where a rule would allow it otherwise.
+TRIAL_ASK = ["Edit", "Write", "MultiEdit", "NotebookEdit", "Bash", "WebFetch", "WebSearch",
+             "mcp__" + COMPUTER_TOOLS, "mcp__claude-in-chrome"]
 # Name of the coordinator's own tool server in both clients.
 TOOL_SERVER = "mochi"
 TOKEN_VARIABLE = "MOCHI_TOKEN"
@@ -137,6 +144,13 @@ def validate_spec(spec):
     if spec["unattended"]:
         spec["agent"]["fullAccess"] = False
         spec["agent"]["computerUse"] = False
+    # A trial run of a learned skill: in the sandbox and with the client's own approvals, never with full access.
+    # Codex cannot hold screen actions for approval, so it does not operate the screen in a trial run.
+    spec["trial"] = not spec["unattended"] and TRIAL_MARK in str(spec["task"])
+    if spec["trial"]:
+        spec["agent"]["fullAccess"] = False
+        if spec.get("provider") != "claude":
+            spec["agent"]["computerUse"] = False
     spec["postEnabled"] = spec.get("postEnabled") is True
     account = str(spec.get("account") or "")
     if account and not common.ACCOUNT_ID.fullmatch(account):
@@ -605,7 +619,10 @@ def build_claude_settings(spec, home=None):
 def claude_args(spec, interactive=True):
     agent = spec["agent"]
     # Computer use means for Claude Code: its desktop control (switched on per project, see computer.py) and Chrome.
-    args = ["--session-id", spec["sessionId"], "--settings", json.dumps(build_claude_settings(spec)),
+    settings = build_claude_settings(spec)
+    if spec.get("trial"):
+        settings = trial_claude_settings(settings)
+    args = ["--session-id", spec["sessionId"], "--settings", json.dumps(settings),
             "--chrome" if agent["computerUse"] else "--no-chrome"]
     if not interactive:
         # Without a user there is no trust question: a routine loads neither the project's settings (hooks) nor its
@@ -623,6 +640,22 @@ def claude_args(spec, interactive=True):
     if agent["effort"] in {"low", "medium", "high", "xhigh", "max"}:
         args += ["--effort", agent["effort"]]
     return args
+
+
+def trial_claude_settings(settings):
+    """A trial run ("Show me"): Claude Code asks before every change, command, web request and screen action.
+
+    Only reading stays allowed without a question; every other rule that allowed something goes, the listed tools
+    are asked for even where something else would allow them, and sandboxed commands are no longer let through on
+    their own. The sandbox and every deny rule stay as they were."""
+    settings = json.loads(json.dumps(settings))
+    permissions = settings.setdefault("permissions", {})
+    permissions["allow"] = [rule for rule in permissions.get("allow", []) if rule.startswith("Read(")]
+    permissions["ask"] = list(TRIAL_ASK)
+    if isinstance(settings.get("sandbox"), dict):
+        settings["sandbox"]["autoAllowBashIfSandboxed"] = False
+    settings.pop("skipDangerousModePermissionPrompt", None)
+    return settings
 
 
 def _toml(value):
@@ -807,7 +840,8 @@ def codex_args(spec, interactive=True, servers=()):
                  "-c", f"mcp_servers.{TOOL_SERVER}.bearer_token_env_var=" + json.dumps(TOKEN_VARIABLE),
                  "-c", f"mcp_servers.{TOOL_SERVER}.enabled=true"]
     if interactive:
-        args += ["--ask-for-approval", "never" if agent["fullAccess"] else "on-request"]
+        # A trial run asks before every command and every change ("untrusted"), whatever the agent may do otherwise.
+        args += ["--ask-for-approval", "untrusted" if spec.get("trial") else "never" if agent["fullAccess"] else "on-request"]
     if agent["model"]:
         args += ["--model", agent["model"]]
     if EFFORT.fullmatch(agent["effort"]):

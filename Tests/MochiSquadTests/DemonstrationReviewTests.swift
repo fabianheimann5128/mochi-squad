@@ -95,7 +95,7 @@ import Testing
         let center = DemoCenter(store: store, demos: demos)
         let kept = try DemoSession(agent: UUID(), root: demos)
         let orphan = try DemoSession(agent: UUID(), root: demos)
-        let staged = try DemoHandOff.stage(kept, project: project, owner: "Alex")
+        let staged = try DemoHandOff.stage(kept, project: project, owner: "Alex", scratch: root.appendingPathComponent("staging"))
         do {
             center.pending[agent] = .init(agent: agent, project: project, staged: staged, recording: kept.folder, since: Date(), steps: 1, pictures: 0, message: "m")
         }
@@ -129,9 +129,15 @@ import Testing
         // Read again (the chat reopened): nothing happens twice.
         center.consider(DemonstrationTests.answer, written: now, agent: agent, skills: store)
         #expect(store.skills.count == 1)
-        // A later, improved skill of the same agent replaces its own skill.
+        // A later skill of the same agent nobody asked for changes nothing (C15); asked for, it is a draft first.
         let better = DemonstrationTests.answer.replacingOccurrences(of: "Nachfragen statt raten.", with: "Immer erst fragen.")
         center.consider(better, written: now.addingTimeInterval(30), agent: agent, skills: store)
+        #expect(store.skills.count == 1 && store.text(of: store.skills[0])?.contains("Immer erst fragen.") == false)
+        #expect(center.proposals[agent]?.draft == nil)
+        center.proposals[agent]?.revision = now.addingTimeInterval(40)
+        center.consider(better + " ", written: now.addingTimeInterval(50), agent: agent, skills: store)
+        #expect(center.proposals[agent]?.draft != nil && store.text(of: store.skills[0])?.contains("Immer erst fragen.") == false)
+        center.acceptDraft(agent, skills: store)
         #expect(store.skills.count == 1 && store.text(of: store.skills[0])?.contains("Immer erst fragen.") == true)
     }
 

@@ -141,7 +141,7 @@ import Testing
         let session = try Self.invoice(root: root, image: picture())
         session.removeShot("shot-002.jpg")
         #expect(!FileManager.default.fileExists(atPath: session.folder.appendingPathComponent("shot-002.jpg").path))
-        let staged = try DemoHandOff.stage(session, project: project, owner: "Alex")
+        let staged = try DemoHandOff.stage(session, project: project, owner: "Alex", scratch: root.appendingPathComponent("staging"))
         #expect(staged.count == 1 + session.log.shots.count)
         #expect(staged.allSatisfy { $0.hasPrefix(Attachments.folder + "/") })
         #expect(staged.allSatisfy { Attachments.resolve($0, in: project).map { FileManager.default.fileExists(atPath: $0.path) } == true })
