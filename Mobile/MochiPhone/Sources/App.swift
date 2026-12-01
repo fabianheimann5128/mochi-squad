@@ -14,6 +14,12 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         application.registerForRemoteNotifications()
         let center = UNUserNotificationCenter.current()
         center.delegate = self
+        // The categories and the clean-up of old notifications wait until the first screen is up (finding B32).
+        DispatchQueue.main.async { Self.setUpNotifications(center) }
+        return true
+    }
+
+    private static func setUpNotifications(_ center: UNUserNotificationCenter) {
         // Allowing needs the unlocked phone; nobody can approve something from a locked screen in passing.
         let allow = UNNotificationAction(identifier: "allow", title: t("Allow", "Erlauben"), options: [.authenticationRequired])
         let deny = UNNotificationAction(identifier: "deny", title: t("Deny", "Ablehnen"), options: [.destructive, .authenticationRequired])
@@ -28,7 +34,6 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                 || $0.request.identifier.hasPrefix("approval-idea-") }.map(\.request.identifier)
             if !ideas.isEmpty { center.removeDeliveredNotifications(withIdentifiers: ideas) }
         }
-        return true
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
