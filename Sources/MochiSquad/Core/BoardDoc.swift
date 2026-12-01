@@ -190,12 +190,24 @@ struct BoardDoc: Codable, Equatable {
         func keyed<V: Equatable>(_ b: [V], _ m: [V], _ t: [V], id: (V) -> String, item: (V?, V?, V?) -> V?) -> [V] {
             let bs = Dictionary(b.map { (id($0), $0) }) { a, _ in a }, ms = Dictionary(m.map { (id($0), $0) }) { a, _ in a }
             let ts = Dictionary(t.map { (id($0), $0) }) { a, _ in a }
-            var seen = Set<String>()
-            return (t + m).compactMap { value in
+            var seen = Set<String>(), out = [(key: String, value: V)]()
+            for value in t {
                 let key = id(value)
-                guard seen.insert(key).inserted else { return nil }
-                return item(bs[key], ms[key], ts[key])
+                guard seen.insert(key).inserted, let kept = item(bs[key], ms[key], ts[key]) else { continue }
+                out.append((key, kept))
             }
+            // What only the user's side has (added, or brought back by ⌘Z) goes right after the card it follows there,
+            // so a card taken back into a list keeps its place instead of moving to the end.
+            var after: String?
+            for value in m {
+                let key = id(value)
+                if seen.insert(key).inserted, let kept = item(bs[key], ms[key], ts[key]) {
+                    let at = after.flatMap { previous in out.firstIndex { $0.key == previous } }.map { $0 + 1 } ?? (after == nil ? 0 : out.count)
+                    out.insert((key, kept), at: at)
+                }
+                if out.contains(where: { $0.key == key }) { after = key }
+            }
+            return out.map(\.value)
         }
         func node(_ b: Node?, _ m: Node?, _ t: Node?) -> Node? {
             guard let b, let m, let t, m != b, t != b else { return pick(b, m, t) }
@@ -242,6 +254,115 @@ struct BoardDoc: Codable, Equatable {
         }
         edges = edges?.filter { seen.contains($0.from) && seen.contains($0.to) && $0.from != $0.to }.prefix(800).map { $0 }
         title = title.map { String($0.prefix(120)) }
+    }
+
+    /// One step of the user's, as only what it touched: for every card, link and group it changed, added or removed,
+    /// how that one looked before and after (nil where it did not exist). Taking the step back (or bringing it again)
+    /// puts those values onto the board as it is now, so whatever the agent drew meanwhile stays.
+    struct Step {
+        struct Change<V: Equatable> {
+            var id: String
+            var before: V?
+            var after: V?
+            /// Where it stood in the list, so a card brought back lands in its old place (and keeps its order).
+            var beforeIndex: Int
+            var afterIndex: Int
+        }
+        var nodes = [Change<Node>]()
+        var edges = [Change<Edge>]()
+        var groups = [Change<Group>]()
+        var title: Change<String?>?
+        var layout: Change<String?>?
+        var center: Change<String?>?
+
+        var isEmpty: Bool { nodes.isEmpty && edges.isEmpty && groups.isEmpty && title == nil && layout == nil && center == nil }
+
+        init(from old: BoardDoc, to new: BoardDoc) {
+            func changes<V: Equatable>(_ a: [V], _ b: [V], id: (V) -> String) -> [Change<V>] {
+                var before = [String: (V, Int)](), after = [String: (V, Int)]()
+                for (i, v) in a.enumerated() where before[id(v)] == nil { before[id(v)] = (v, i) }
+                for (i, v) in b.enumerated() where after[id(v)] == nil { after[id(v)] = (v, i) }
+                var seen = Set<String>(), out = [Change<V>]()
+                for v in a + b {
+                    let key = id(v)
+                    guard seen.insert(key).inserted else { continue }
+                    let x = before[key], y = after[key]
+                    guard x?.0 != y?.0 else { continue }
+                    out.append(Change(id: key, before: x?.0, after: y?.0, beforeIndex: x?.1 ?? Int.max, afterIndex: y?.1 ?? Int.max))
+                }
+                return out
+            }
+            func scalar(_ a: String?, _ b: String?) -> Change<String?>? {
+                a == b ? nil : Change(id: "", before: .some(a), after: .some(b), beforeIndex: 0, afterIndex: 0)
+            }
+            nodes = changes(old.nodes, new.nodes, id: \.id)
+            edges = changes(old.edges ?? [], new.edges ?? [], id: \.id)
+            groups = changes(old.groups ?? [], new.groups ?? [], id: \.id)
+            title = scalar(old.title, new.title)
+            layout = scalar(old.layout, new.layout)
+            center = scalar(old.center, new.center)
+        }
+    }
+
+    /// Takes a step back (`undo`) or brings it again, onto the board as it is now. Only what the step touched is put
+    /// back, and only where the board still shows the step's own result: what the agent changed meanwhile is kept.
+    /// - A card both changed: field by field, the agent's fields stay, the user's are taken back.
+    /// - A card the user added and the agent changed since: taking the step back keeps it (removing it would throw
+    ///   the agent's work away without anyone seeing why).
+    /// - A card the user deleted that the agent drew again under the same id: the agent's card stays.
+    /// - A card the user changed that the agent deleted since: stays deleted (the agent's decision is newer).
+    mutating func apply(_ step: Step, undo: Bool) {
+        func put<V: Equatable>(_ list: [V], _ changes: [Step.Change<V>], id: (V) -> String, blend: (V, V, V) -> V) -> [V] {
+            var list = list
+            var inserts = [(index: Int, value: V)]()
+            for change in changes {
+                let expected = undo ? change.after : change.before
+                let target = undo ? change.before : change.after
+                let at = list.firstIndex { id($0) == change.id }
+                let current = at.map { list[$0] }
+                if current == expected {
+                    switch (at, target) {
+                    case let (at?, target?): list[at] = target
+                    case let (at?, nil): list.remove(at: at)
+                    case let (nil, target?): inserts.append((undo ? change.beforeIndex : change.afterIndex, target))
+                    case (nil, nil): break
+                    }
+                } else if let at, let current, let expected, let target {
+                    // Both changed the same item: the agent's part stays, the user's step is taken back or redone.
+                    list[at] = blend(current, expected, target)
+                }
+                // Otherwise the agent added, removed or replaced it since: its version is kept.
+            }
+            for insert in inserts.sorted(by: { $0.index < $1.index }) {
+                list.insert(insert.value, at: min(insert.index, list.count))
+            }
+            return list
+        }
+        func whole<V>(_ current: V, _ expected: V, _ target: V) -> V { current }
+        func node(_ current: Node, _ expected: Node, _ target: Node) -> Node {
+            var n = current
+            func field<V: Equatable>(_ key: WritableKeyPath<Node, V>) {
+                if current[keyPath: key] == expected[keyPath: key] { n[keyPath: key] = target[keyPath: key] }
+            }
+            field(\.text); field(\.detail); field(\.shape); field(\.color); field(\.group); field(\.parent); field(\.ring)
+            field(\.value); field(\.trend); field(\.chart); field(\.icon); field(\.x); field(\.y); field(\.w); field(\.h)
+            return n
+        }
+        func scalar(_ value: inout String?, _ change: Step.Change<String?>?) {
+            guard let change, let expected = undo ? change.after : change.before, let target = undo ? change.before : change.after,
+                  value == expected else { return }
+            value = target
+        }
+        nodes = put(nodes, step.nodes, id: \.id, blend: node)
+        if !step.edges.isEmpty {
+            let list = put(edges ?? [], step.edges, id: \.id, blend: whole)
+            edges = list.isEmpty && edges == nil ? nil : list
+        }
+        if !step.groups.isEmpty {
+            let list = put(groups ?? [], step.groups, id: \.id, blend: whole)
+            groups = list.isEmpty && groups == nil ? nil : list
+        }
+        scalar(&title, step.title); scalar(&layout, step.layout); scalar(&center, step.center)
     }
 
     /// A new, empty board in the squad's folder "Whiteboards", named after its title and the day.

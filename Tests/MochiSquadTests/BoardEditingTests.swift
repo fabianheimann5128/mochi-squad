@@ -101,4 +101,138 @@ import Testing
         await model.settle()
         #expect(node(model, "a")?.text == "Changed" && manager.canUndo)
     }
+
+    // MARK: Undo takes back only the user's own step (C03)
+
+    /// The agent writes the file (as it would, between two of the user's steps), and the board reads it.
+    private func agent(_ model: BoardModel, _ edit: (inout BoardDoc) -> Void) async throws {
+        await model.settle()
+        var disk = try #require(BoardDoc.read(model.file))
+        edit(&disk)
+        try JSONEncoder().encode(disk).write(to: model.file)
+        model.poll()
+    }
+
+    private func disk(_ model: BoardModel) -> BoardDoc? { BoardDoc.read(model.file) }
+
+    @Test func undoAfterTheAgentAddedACardKeepsThatCard() async throws {
+        let (model, root) = try board([.init(id: "a", text: "A", x: 0, y: 0)])
+        defer { try? FileManager.default.removeItem(at: root) }
+        model.move("a", to: CGPoint(x: 200, y: 100))
+        try await agent(model) { $0.nodes.append(.init(id: "b", text: "Added by the agent", x: 600, y: 0)) }
+        #expect(node(model, "b") != nil)
+        model.undo()
+        await model.settle()
+        #expect(node(model, "a")?.x == 0 && node(model, "a")?.y == 0)
+        #expect(node(model, "b")?.text == "Added by the agent")
+        let file = try #require(disk(model))
+        #expect(file.nodes.map(\.id) == ["a", "b"] && file.nodes[0].x == 0)
+    }
+
+    @Test func undoOfAMoveKeepsTheAgentsEditOfAnotherCard() async throws {
+        let (model, root) = try board([.init(id: "a", text: "A", x: 0, y: 0), .init(id: "c", text: "C", x: 400, y: 0)])
+        defer { try? FileManager.default.removeItem(at: root) }
+        model.move("a", to: CGPoint(x: 50, y: 50))
+        try await agent(model) { doc in doc.nodes[1].text = "C, written again by the agent"; doc.nodes[1].x = 420 }
+        #expect(node(model, "c")?.x == 420)
+        model.undo()
+        await model.settle()
+        #expect(node(model, "a")?.x == 0)
+        #expect(node(model, "c")?.text == "C, written again by the agent" && node(model, "c")?.x == 420)
+        #expect(disk(model)?.nodes.first { $0.id == "c" }?.x == 420)
+    }
+
+    @Test func undoOfADeleteBringsTheCardAndItsLinksBackBesideTheAgentsWork() async throws {
+        let (model, root) = try board([.init(id: "a", text: "A", x: 0, y: 0), .init(id: "b", text: "B", x: 300, y: 0), .init(id: "c", text: "C", x: 600, y: 0)],
+                                      edges: [.init(from: "a", to: "b"), .init(from: "b", to: "c")])
+        defer { try? FileManager.default.removeItem(at: root) }
+        model.change { doc in doc.nodes.removeAll { $0.id == "b" } }
+        await model.settle()
+        #expect(node(model, "b") == nil && (model.doc.edges ?? []).isEmpty)
+        try await agent(model) { doc in
+            doc.nodes.append(.init(id: "d", text: "D", x: 900, y: 0))
+            doc.edges = [.init(from: "c", to: "d")]
+        }
+        model.undo()
+        await model.settle()
+        // Back in its old place, with both its links; the agent's card and link stay.
+        #expect(model.doc.nodes.map(\.id) == ["a", "b", "c", "d"], "\(model.doc.nodes.map(\.id)) disk \(disk(model)?.nodes.map(\.id) ?? [])")
+        #expect(Set((model.doc.edges ?? []).map(\.id)) == ["a→b", "b→c", "c→d"])
+        #expect(Set((disk(model)?.edges ?? []).map(\.id)) == ["a→b", "b→c", "c→d"])
+    }
+
+    @Test func redoAfterAnAgentChangeKeepsTheAgentsChange() async throws {
+        let (model, root) = try board([.init(id: "a", text: "A", x: 0, y: 0), .init(id: "c", text: "C", x: 400, y: 0)])
+        defer { try? FileManager.default.removeItem(at: root) }
+        model.change { $0.nodes[0].text = "A, renamed" }
+        model.undo()
+        await model.settle()
+        #expect(node(model, "a")?.text == "A")
+        try await agent(model) { doc in
+            doc.nodes[1].text = "C by the agent"
+            doc.nodes.append(.init(id: "e", text: "E", x: 0, y: 300))
+        }
+        model.redo()
+        await model.settle()
+        #expect(node(model, "a")?.text == "A, renamed")
+        #expect(node(model, "c")?.text == "C by the agent" && node(model, "e") != nil)
+        #expect(disk(model)?.nodes.count == 3)
+    }
+
+    @Test func undoOfASeveralCardMoveLeavesTheAgentsCardsAlone() async throws {
+        let (model, root) = try board([.init(id: "a", text: "A", x: 0, y: 0), .init(id: "b", text: "B", x: 300, y: 0), .init(id: "c", text: "C", x: 600, y: 0)])
+        defer { try? FileManager.default.removeItem(at: root) }
+        model.move(["a", "b"], by: CGSize(width: 40, height: 100))
+        // The agent adds a card and moves one the user did not touch; it also moves "b" a little further.
+        try await agent(model) { doc in
+            doc.nodes.append(.init(id: "n", text: "New", x: 0, y: 500))
+            doc.nodes[2].y = 77
+            doc.nodes[1].text = "B, renamed by the agent"
+        }
+        model.undo()
+        await model.settle()
+        #expect(node(model, "a")?.x == 0 && node(model, "a")?.y == 0)
+        // Field by field: the user's move of "b" is taken back, the agent's new text stays.
+        #expect(node(model, "b")?.x == 300 && node(model, "b")?.y == 0 && node(model, "b")?.text == "B, renamed by the agent")
+        #expect(node(model, "c")?.y == 77 && node(model, "n") != nil)
+    }
+
+    @Test func undoOfADuplicateRemovesOnlyTheCopies() async throws {
+        let (model, root) = try board([.init(id: "a", text: "A", x: 0, y: 0), .init(id: "b", text: "B", x: 0, y: 200)],
+                                      edges: [.init(from: "a", to: "b")])
+        defer { try? FileManager.default.removeItem(at: root) }
+        let copies = model.duplicate(["a", "b"])
+        #expect(copies.count == 2)
+        try await agent(model) { $0.nodes.append(.init(id: "z", text: "Z", x: 900, y: 900)) }
+        model.undo()
+        await model.settle()
+        #expect(Set(model.doc.nodes.map(\.id)) == ["a", "b", "z"])
+        #expect((model.doc.edges ?? []).map(\.id) == ["a→b"])
+        #expect(Set(disk(model)?.nodes.map(\.id) ?? []) == ["a", "b", "z"])
+        // Brought again: the same copies, beside the agent's card.
+        model.redo()
+        await model.settle()
+        #expect(Set(model.doc.nodes.map(\.id)) == Set(["a", "b", "z"]).union(copies))
+    }
+
+    @Test func undoOfAnAddKeepsACardTheAgentChangedSince() async throws {
+        let (model, root) = try board([.init(id: "a", text: "A", x: 0, y: 0)])
+        defer { try? FileManager.default.removeItem(at: root) }
+        model.change { $0.nodes.append(.init(id: "s", text: "Sticky", x: 300, y: 0)) }
+        try await agent(model) { doc in doc.nodes[1].text = "Sticky, answered by the agent" }
+        model.undo()
+        await model.settle()
+        #expect(node(model, "s")?.text == "Sticky, answered by the agent")
+    }
+
+    @Test func theUndoListKeepsAHundredSteps() async throws {
+        let (model, root) = try board([.init(id: "a", text: "A", x: 0, y: 0)])
+        defer { try? FileManager.default.removeItem(at: root) }
+        for i in 1...105 { model.move("a", to: CGPoint(x: Double(i), y: 0)) }
+        await model.settle()
+        #expect(model.undoable.count == 100)
+        for _ in 0..<100 { model.undo() }
+        await model.settle()
+        #expect(node(model, "a")?.x == 5 && model.undoable.isEmpty)
+    }
 }
