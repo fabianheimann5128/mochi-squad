@@ -168,7 +168,7 @@ struct BoardFileTests {
 
     @Test func theMergeKnowsEveryFieldOfACard() {
         // A new field of Node must be merged field by field too (BoardDoc.merge, `field(…)`): this count says so.
-        #expect(Mirror(reflecting: BoardDoc.Node(id: "a", text: "A")).children.count == 14)
+        #expect(Mirror(reflecting: BoardDoc.Node(id: "a", text: "A")).children.count == 16)
     }
 
     /// The auditor's case: 400 cards that fit compactly but not formatted.

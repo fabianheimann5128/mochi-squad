@@ -108,8 +108,108 @@ import UniformTypeIdentifiers
         edit(&next)
         next.clean()
         guard next != doc else { return }
+        remember()
         set(next, animated: true)
         save()
+    }
+
+    // MARK: Undo
+
+    /// The user's own changes, to take back (⌘Z) and bring again (⇧⌘Z). What the agent draws is not on the list: taking
+    /// back goes to the board as it was before the user's step, with the agent's later changes merged in on saving.
+    @Published private(set) var undoable = [BoardDoc]()
+    @Published private(set) var redoable = [BoardDoc]()
+
+    /// The window's own list, so Edit ▸ Undo and ⌘Z take back a board step instead of the last typing elsewhere.
+    weak var undoManager: UndoManager?
+
+    private func remember() {
+        undoable.append(doc)
+        if undoable.count > 100 { undoable.removeFirst() }
+        redoable = []
+        register(redo: false)
+    }
+
+    /// Tells the window's list about the step, so the menu offers it; the board keeps the boards themselves.
+    private func register(redo: Bool) {
+        guard let undoManager else { return }
+        undoManager.registerUndo(withTarget: self) { model in
+            if redo { model.redo() } else { model.undo() }
+        }
+        undoManager.setActionName(t("Whiteboard change", "Whiteboard-Änderung"))
+    }
+
+    func undo() {
+        guard editable, let previous = undoable.popLast() else { return }
+        redoable.append(doc)
+        set(previous, animated: true)
+        save()
+        // Registered while undoing, it lands on the window's redo list.
+        register(redo: true)
+    }
+
+    func redo() {
+        guard editable, let next = redoable.popLast() else { return }
+        undoable.append(doc)
+        set(next, animated: true)
+        save()
+        register(redo: false)
+    }
+
+    /// Several cards moved together (a selection of more than one), by the same distance.
+    func move(_ ids: Set<String>, by offset: CGSize) {
+        guard editable, offset != .zero else { return }
+        change { doc in
+            for i in doc.nodes.indices where ids.contains(doc.nodes[i].id) {
+                let frame = plan.frames[doc.nodes[i].id] ?? .zero
+                doc.nodes[i].x = ((frame.minX + offset.width) * 10).rounded() / 10
+                doc.nodes[i].y = ((frame.minY + offset.height) * 10).rounded() / 10
+            }
+        }
+    }
+
+    /// Copies of cards with the connections between them: the copies' ids, to select them. Without an offset the copies
+    /// stand right beside the originals, a small gap apart, so neither hides the other.
+    @discardableResult
+    func duplicate(_ ids: Set<String>, offset given: CGFloat? = nil) -> Set<String> {
+        guard editable, !ids.isEmpty else { return [] }
+        var made = [String: String]()
+        let all = ids.compactMap { plan.frames[$0] }.reduce(CGRect.null) { $0.union($1) }
+        let shift = given.map { CGSize(width: $0, height: $0) } ?? CGSize(width: all.isNull ? 28 : all.width + 24, height: 0)
+        change { doc in
+            for node in doc.nodes where ids.contains(node.id) {
+                var copy = node
+                copy.id = freeID(node.id.split(separator: "-").first.map(String.init) ?? "card", taken: Set(doc.nodes.map(\.id)).union(made.values))
+                let frame = plan.frames[node.id] ?? .zero
+                copy.x = Double(frame.minX + shift.width); copy.y = Double(frame.minY + shift.height)
+                copy.parent = node.parent.flatMap { ids.contains($0) ? nil : $0 }
+                made[node.id] = copy.id
+                doc.nodes.append(copy)
+            }
+            for edge in doc.edges ?? [] where ids.contains(edge.from) && ids.contains(edge.to) {
+                if let from = made[edge.from], let to = made[edge.to] { doc.edges?.append(.init(from: from, to: to, label: edge.label, dashed: edge.dashed)) }
+            }
+        }
+        return Set(made.values)
+    }
+
+    /// A card resized by its corner: its own width and height from now on.
+    func resize(_ id: String, to size: CGSize) {
+        change { doc in
+            guard let i = doc.nodes.firstIndex(where: { $0.id == id }) else { return }
+            let frame = plan.frames[id] ?? .zero
+            doc.nodes[i].x = Double(frame.minX); doc.nodes[i].y = Double(frame.minY)
+            doc.nodes[i].w = (Double(size.width)).rounded()
+            doc.nodes[i].h = (Double(size.height)).rounded()
+        }
+    }
+
+    /// A card without its own size again: the size its text calls for.
+    func naturalSize(_ id: String) {
+        change { doc in
+            guard let i = doc.nodes.firstIndex(where: { $0.id == id }) else { return }
+            doc.nodes[i].w = nil; doc.nodes[i].h = nil
+        }
     }
 
     /// A card dropped by the user: on the main thread only that card moves (its frame and its group's), so letting
@@ -124,6 +224,7 @@ import UniformTypeIdentifiers
         var next = doc
         next.nodes[index].x = x
         next.nodes[index].y = y
+        remember()
         var quick = plan
         let size = quick.frames[id]?.size ?? BoardPlan.size(of: next.nodes[index])
         quick.frames[id] = CGRect(x: x, y: y, width: size.width, height: size.height)
@@ -196,9 +297,9 @@ import UniformTypeIdentifiers
 
     func report(_ error: Error) { unsaved = error.localizedDescription }
 
-    func freeID(_ base: String) -> String {
-        let taken = Set(doc.nodes.map(\.id))
-        var counter = doc.nodes.count + 1
+    func freeID(_ base: String, taken extra: Set<String> = []) -> String {
+        let taken = Set(doc.nodes.map(\.id)).union(extra)
+        var counter = doc.nodes.count + extra.count + 1
         while taken.contains("\(base)\(counter)") { counter += 1 }
         return "\(base)\(counter)"
     }
@@ -373,11 +474,28 @@ struct BoardCanvas: View {
     @State private var draft = ""
     @State private var drag: (id: String, by: CGSize)?
     @State private var panStart: CGSize?
+    /// More cards chosen besides `selected` (with the frame or ⇧-click): moved, coloured, copied and deleted together.
+    @State private var group = Set<String>()
+    /// A card being resized by its corner, with the size it has under the pointer.
+    @State private var resizing: (id: String, size: CGSize)?
+    /// A connection being drawn from a card's edge point, to where the pointer is (board coordinates).
+    @State private var linking: (from: String, to: CGPoint)?
+    /// The frame drawn with ⇧ and the pointer on the empty board (screen coordinates).
+    @State private var marquee: (start: CGPoint, end: CGPoint)?
+    /// Lines that show a dragged card is aligned with another one.
+    @State private var guides = [BoardGuide]()
+    /// Cards copied with ⌘C, pasted with ⌘V.
+    @State private var clipboard = Set<String>()
+    @State private var hovered: String?
     @FocusState private var focused: Bool
     @FocusState private var fieldFocused: Bool
     /// Why the last picture could not be saved.
     @State private var exportProblem: String?
     @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.undoManager) private var undoManager
+
+    /// Every chosen card.
+    private var chosen: Set<String> { var all = group; if let selected { all.insert(selected) }; return all }
 
     var body: some View {
         GeometryReader { area in
@@ -391,6 +509,23 @@ struct BoardCanvas: View {
                     .scaleEffect(camera.scale, anchor: .topLeading)
                     .offset(x: camera.pan.width + model.plan.bounds.minX * camera.scale,
                             y: camera.pan.height + model.plan.bounds.minY * camera.scale)
+                // The frame being drawn around cards.
+                if let marquee {
+                    let rect = CGRect(x: min(marquee.start.x, marquee.end.x), y: min(marquee.start.y, marquee.end.y),
+                                      width: abs(marquee.end.x - marquee.start.x), height: abs(marquee.end.y - marquee.start.y))
+                    RoundedRectangle(cornerRadius: 4).fill(Desk.accent.opacity(0.08))
+                        .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(Desk.accent.opacity(0.7), lineWidth: 1) }
+                        .frame(width: rect.width, height: rect.height).offset(x: rect.minX, y: rect.minY)
+                        .allowsHitTesting(false)
+                }
+                // The tools for what is chosen, floating above it.
+                if model.editable, editing == nil, drag == nil, resizing == nil, linking == nil, let box = chosenBox {
+                    selectionBar
+                        .fixedSize()
+                        // Clear of the card and of its dots on top.
+                        .position(x: min(max(box.midX, 190), area.size.width - 190), y: max(box.minY - 44, 70))
+                        .transition(still ? .opacity : .opacity.combined(with: .scale(scale: 0.96)))
+                }
                 if model.doc.nodes.isEmpty {
                     Group { if model.editable || model.missing { empty } else { broken } }.frame(width: area.size.width, height: area.size.height)
                 }
@@ -430,15 +565,30 @@ struct BoardCanvas: View {
         .focusable()
         .focused($focused)
         .focusEffectDisabled()
+        .onAppear { model.undoManager = undoManager }
+        .onChange(of: undoManager) { _, manager in model.undoManager = manager }
+        .onDisappear { undoManager?.removeAllActions(withTarget: model) }
         .onKeyPress(keys: [.delete, .deleteForward]) { _ in
-            guard editing == nil, let id = selected else { return .ignored }
-            remove(id)
+            guard editing == nil, !chosen.isEmpty else { return .ignored }
+            removeChosen()
             return .handled
         }
         .onKeyPress(.escape) {
             if editing != nil { editing = nil; return .handled }
-            if selected != nil { selected = nil; return .handled }
+            if !chosen.isEmpty { selected = nil; group = []; return .handled }
             return .ignored
+        }
+        // ⌘Z, ⇧⌘Z, ⌘D, ⌘A, ⌘C, ⌘V: the usual commands, on the board itself.
+        .onKeyPress(phases: .down) { press in
+            guard editing == nil, press.modifiers.contains(.command) else { return .ignored }
+            switch press.characters.lowercased() {
+            case "z": if press.modifiers.contains(.shift) { model.redo() } else { model.undo() }; group = []; return .handled
+            case "d": choose(model.duplicate(chosen)); return .handled
+            case "a": choose(Set(model.doc.nodes.map(\.id))); return .handled
+            case "c": guard !chosen.isEmpty else { return .ignored }; clipboard = chosen; return .handled
+            case "v": guard !clipboard.isEmpty else { return .ignored }; choose(model.duplicate(clipboard.filter { id in model.doc.nodes.contains { $0.id == id } }, offset: 40)); return .handled
+            default: return .ignored
+            }
         }
         // Without a pointer: arrows choose a card, ⇧ with an arrow connects the chosen card to the next, ↩ edits it.
         .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow]) { press in
@@ -483,6 +633,7 @@ struct BoardCanvas: View {
                     .overlay { Circle().strokeBorder(Color(white: 0.96).opacity(0.12), style: StrokeStyle(lineWidth: 1.5, dash: [6, 7])) }
                     .frame(width: radius * 2, height: radius * 2)
                     .position(x: shift.width, y: shift.height)
+                    .allowsHitTesting(false)
             }
             ForEach(model.doc.groups ?? []) { group in
                 if let frame = model.plan.groups[group.id] {
@@ -496,12 +647,14 @@ struct BoardCanvas: View {
                     EdgeShape(from: moved(from), to: moved(to), arrow: model.doc.arrangement == .steps, curved: true,
                               fromRound: round(edge.from), toRound: round(edge.to))
                         .stroke(tint(edge.to).opacity(0.55), style: StrokeStyle(lineWidth: model.doc.arrangement == .mindmap ? 2.5 : 2, lineCap: .round))
+                        .allowsHitTesting(false)
                 }
             }
             ForEach(model.doc.edges ?? []) { edge in
                 if let from = frames[edge.from], let to = frames[edge.to] {
                     EdgeShape(from: moved(from), to: moved(to), arrow: true, curved: true, fromRound: round(edge.from), toRound: round(edge.to))
                         .stroke(Color(white: 0.85).opacity(0.6), style: StrokeStyle(lineWidth: 1.8, lineCap: .round, dash: edge.dashed == true ? [6, 5] : []))
+                        .allowsHitTesting(false)
                     if let label = edge.label, !label.isEmpty {
                         let middle = CGPoint(x: (moved(from).midX + moved(to).midX) / 2, y: (moved(from).midY + moved(to).midY) / 2)
                         Text(label).font(.system(size: 12, weight: .medium)).foregroundStyle(Desk.text).lineLimit(2)
@@ -518,15 +671,222 @@ struct BoardCanvas: View {
                         .transition(still ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
                 }
             }
+            // Alignment lines while dragging.
+            ForEach(guides, id: \.self) { guide in
+                Path { path in
+                    if guide.vertical {
+                        path.move(to: CGPoint(x: guide.at + shift.width, y: guide.from + shift.height))
+                        path.addLine(to: CGPoint(x: guide.at + shift.width, y: guide.to + shift.height))
+                    } else {
+                        path.move(to: CGPoint(x: guide.from + shift.width, y: guide.at + shift.height))
+                        path.addLine(to: CGPoint(x: guide.to + shift.width, y: guide.at + shift.height))
+                    }
+                }
+                .stroke(Color(red: 1, green: 0.35, blue: 0.55), style: StrokeStyle(lineWidth: 1 / max(camera.scale, 0.1), dash: [4 / max(camera.scale, 0.1), 3 / max(camera.scale, 0.1)]))
+                .allowsHitTesting(false)
+            }
+            // A connection being drawn: from the card's edge to the pointer.
+            if let linking, let from = frames[linking.from] {
+                let target = card(at: linking.to, except: linking.from).flatMap { frames[$0] }
+                EdgeShape(from: moved(from), to: target.map(moved) ?? CGRect(x: linking.to.x + shift.width, y: linking.to.y + shift.height, width: 0, height: 0),
+                          arrow: true, curved: true, fromRound: round(linking.from))
+                    .stroke(Desk.accent, style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: target == nil ? [6, 5] : []))
+                    .allowsHitTesting(false)
+            }
+            // The handles of the card under the pointer or the one chosen: four dots to connect, a corner to resize.
+            if model.editable, editing == nil, drag == nil, let id = handleCard, let frame = frames[id] {
+                // Above every card (a chosen card is lifted itself), so its own dots and corner can be grabbed.
+                handles(id, frame: moved(frame)).zIndex(10)
+            }
         }
+        .coordinateSpace(name: "board")
         .frame(width: max(bounds.width, 1), height: max(bounds.height, 1), alignment: .topLeading)
     }
 
     /// Frames with the card being dragged where the pointer is.
     private var liveFrames: [String: CGRect] {
         var frames = model.plan.frames
-        if let drag, let frame = frames[drag.id] { frames[drag.id] = frame.offsetBy(dx: drag.by.width, dy: drag.by.height) }
+        if let drag {
+            // A chosen group moves as one; otherwise only the dragged card.
+            let moving = chosen.count > 1 && chosen.contains(drag.id) ? chosen : [drag.id]
+            for id in moving { if let frame = frames[id] { frames[id] = frame.offsetBy(dx: drag.by.width, dy: drag.by.height) } }
+        }
+        if let resizing, let frame = frames[resizing.id] { frames[resizing.id] = CGRect(origin: frame.origin, size: resizing.size) }
         return frames
+    }
+
+    /// Which card shows its handles: the one being linked or resized, else the single chosen one, else the one hovered.
+    private var handleCard: String? {
+        if let linking { return linking.from }
+        if let resizing { return resizing.id }
+        if chosen.count == 1, let selected { return selected }
+        return chosen.isEmpty ? hovered : nil
+    }
+
+    @ViewBuilder private func handles(_ id: String, frame: CGRect) -> some View {
+        let unit = 1 / max(camera.scale, 0.1)
+        let shift = CGSize(width: -model.plan.bounds.minX, height: -model.plan.bounds.minY)
+        let points = [CGPoint(x: frame.midX, y: frame.minY), CGPoint(x: frame.maxX, y: frame.midY),
+                      CGPoint(x: frame.midX, y: frame.maxY), CGPoint(x: frame.minX, y: frame.midY)]
+        ForEach(Array(points.enumerated()), id: \.offset) { _, point in
+            Circle().fill(Desk.canvas).frame(width: 12 * unit, height: 12 * unit)
+                .overlay { Circle().strokeBorder(Desk.accent, lineWidth: 2 * unit) }
+                .frame(width: 26 * unit, height: 26 * unit).contentShape(Circle())
+                .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .named("board"))
+                    .onChanged { value in
+                        camera.moved = true
+                        linking = (id, CGPoint(x: value.location.x - shift.width, y: value.location.y - shift.height))
+                    }
+                    .onEnded { value in
+                        let point = CGPoint(x: value.location.x - shift.width, y: value.location.y - shift.height)
+                        if let target = card(at: point, except: id) { link(id, to: target); selected = target; group = [] }
+                        linking = nil
+                    })
+                .help(t("Drag to another card to connect", "Auf eine andere Karte ziehen, um zu verbinden"))
+                .position(point)
+                .accessibilityHidden(true)
+        }
+        if chosen.contains(id) || resizing?.id == id {
+            // The corner to make the card larger or smaller.
+            let knob = CGPoint(x: frame.maxX, y: frame.maxY)
+            RoundedRectangle(cornerRadius: 3 * unit).fill(Desk.accent).frame(width: 11 * unit, height: 11 * unit)
+                .overlay { RoundedRectangle(cornerRadius: 3 * unit).strokeBorder(Desk.canvas, lineWidth: 1.5 * unit) }
+                .frame(width: 24 * unit, height: 24 * unit).contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .named("board"))
+                    .onChanged { value in
+                        camera.moved = true
+                        guard let start = model.plan.frames[id] else { return }
+                        let width = max(80, start.width + value.translation.width), height = max(44, start.height + value.translation.height)
+                        let round = model.doc.nodes.first { $0.id == id }?.kind == .circle
+                        resizing = (id, round ? CGSize(width: max(width, height), height: max(width, height)) : CGSize(width: width, height: height))
+                    }
+                    .onEnded { _ in
+                        if let resizing { model.resize(resizing.id, to: resizing.size) }
+                        resizing = nil
+                    })
+                .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
+                .help(t("Drag to resize", "Ziehen, um die Größe zu ändern"))
+                .position(knob)
+                .accessibilityHidden(true)
+        }
+    }
+
+    /// The chosen cards' outline on screen, for the floating tools.
+    private var chosenBox: CGRect? {
+        let frames = chosen.compactMap { model.plan.frames[$0] }
+        guard let first = frames.first else { return nil }
+        let box = frames.dropFirst().reduce(first) { $0.union($1) }
+        return CGRect(x: camera.pan.width + box.minX * camera.scale, y: camera.pan.height + box.minY * camera.scale,
+                      width: box.width * camera.scale, height: box.height * camera.scale)
+    }
+
+    /// Above the chosen cards: colour, shape, copy and delete, one click each.
+    private var selectionBar: some View {
+        let ids = chosen
+        let single = ids.count == 1 ? model.doc.nodes.first { $0.id == ids.first } : nil
+        return HStack(spacing: 6) {
+            ForEach(["yellow", "orange", "pink", "purple", "blue", "teal", "green", "gray"], id: \.self) { colour in
+                let current = ids.allSatisfy { id in model.doc.nodes.first { $0.id == id }?.color == colour }
+                Button { recolour(ids, colour) } label: {
+                    Circle().fill(BoardColor.named(colour) ?? .gray).frame(width: 16, height: 16)
+                        .overlay { Circle().strokeBorder(Color.white.opacity(current ? 0.95 : 0.15), lineWidth: current ? 2 : 1) }
+                        .padding(3).contentShape(Circle())
+                }
+                .buttonStyle(.press).help(BoardColor.title(colour)).accessibilityLabel(BoardColor.title(colour))
+            }
+            Rectangle().fill(Color.white.opacity(0.12)).frame(width: 1, height: 18).padding(.horizontal, 2)
+            if let single {
+                Menu {
+                    ForEach([("box", t("Box", "Kasten"), "rectangle"), ("sticky", t("Sticky note", "Zettel"), "note"),
+                             ("circle", t("Circle", "Kreis"), "circle"), ("diamond", t("Decision", "Entscheidung"), "diamond"),
+                             ("pill", t("Label", "Etikett"), "capsule")], id: \.0) { shape in
+                        Button { model.change { doc in if let i = doc.nodes.firstIndex(where: { $0.id == single.id }) { doc.nodes[i].shape = shape.0 } } } label: {
+                            Label(shape.1, systemImage: shape.2)
+                        }
+                    }
+                } label: { barIcon(BoardCard.symbol(single.kind)) }
+                .menuStyle(.button).buttonStyle(.press).menuIndicator(.hidden).fixedSize()
+                .help(t("Shape", "Form")).accessibilityLabel(t("Shape", "Form"))
+                Button { startEditing(single) } label: { barIcon("character.cursor.ibeam") }
+                    .buttonStyle(.press).help(t("Edit text (↩)", "Text bearbeiten (↩)")).accessibilityLabel(t("Edit text", "Text bearbeiten"))
+            }
+            Button { let copies = model.duplicate(ids); choose(copies) } label: { barIcon("plus.square.on.square") }
+                .buttonStyle(.press).help(t("Duplicate (⌘D)", "Duplizieren (⌘D)")).accessibilityLabel(t("Duplicate", "Duplizieren"))
+            Button { removeChosen() } label: { barIcon("trash", tint: Desk.danger) }
+                .buttonStyle(.press).help(t("Delete (⌫)", "Löschen (⌫)")).accessibilityLabel(t("Delete", "Löschen"))
+        }
+        .padding(.horizontal, 8).frame(height: 40)
+        .background(.ultraThinMaterial, in: Capsule())
+        .background(Desk.dialog.opacity(0.7), in: Capsule())
+        .overlay { Capsule().strokeBorder(Color.white.opacity(0.12)) }
+        .shadow(color: .black.opacity(0.4), radius: 14, y: 6)
+        .environment(\.colorScheme, .dark)
+    }
+
+    private func barIcon(_ name: String, tint: Color = Desk.text) -> some View {
+        Image(systemName: name).font(.system(size: 13, weight: .medium)).foregroundStyle(tint)
+            .frame(width: 30, height: 30).contentShape(Rectangle())
+    }
+
+    private func recolour(_ ids: Set<String>, _ colour: String) {
+        model.change { doc in for i in doc.nodes.indices where ids.contains(doc.nodes[i].id) { doc.nodes[i].color = colour } }
+    }
+
+    /// Makes these cards the chosen ones.
+    private func choose(_ ids: Set<String>) {
+        if !ids.isEmpty { camera.moved = true }
+        selected = ids.sorted().first
+        group = ids.subtracting(selected.map { [$0] } ?? [])
+    }
+
+    private func removeChosen() {
+        let ids = chosen
+        guard !ids.isEmpty else { return }
+        camera.moved = true
+        selected = nil
+        group = []
+        model.change { doc in
+            doc.nodes.removeAll { ids.contains($0.id) }
+            doc.edges?.removeAll { ids.contains($0.from) || ids.contains($0.to) }
+            for i in doc.nodes.indices where doc.nodes[i].parent.map(ids.contains) == true { doc.nodes[i].parent = nil }
+        }
+    }
+
+    /// While a card is dragged: if one of its edges or its middle comes within a few points of another card's, it
+    /// snaps there and a fine line shows the alignment.
+    private func snapped(_ id: String, by raw: CGSize) -> (by: CGSize, guides: [BoardGuide]) {
+        guard let frame = model.plan.frames[id] else { return (raw, []) }
+        let moving = frame.offsetBy(dx: raw.width, dy: raw.height)
+        let others = model.plan.frames.filter { !chosen.contains($0.key) && $0.key != id }.map(\.value)
+        let reach = 6 / max(camera.scale, 0.1)
+        var best: (dx: CGFloat, at: CGFloat, other: CGRect)?, bestY: (dy: CGFloat, at: CGFloat, other: CGRect)?
+        for other in others {
+            for (mine, theirs) in [(moving.minX, other.minX), (moving.midX, other.midX), (moving.maxX, other.maxX), (moving.minX, other.maxX), (moving.maxX, other.minX)] {
+                let delta = theirs - mine
+                if abs(delta) <= reach, abs(delta) < abs(best?.dx ?? .infinity) { best = (delta, theirs, other) }
+            }
+            for (mine, theirs) in [(moving.minY, other.minY), (moving.midY, other.midY), (moving.maxY, other.maxY), (moving.minY, other.maxY), (moving.maxY, other.minY)] {
+                let delta = theirs - mine
+                if abs(delta) <= reach, abs(delta) < abs(bestY?.dy ?? .infinity) { bestY = (delta, theirs, other) }
+            }
+        }
+        var by = raw, lines = [BoardGuide]()
+        if let best {
+            by.width += best.dx
+            let placed = moving.offsetBy(dx: best.dx, dy: 0)
+            lines.append(BoardGuide(vertical: true, at: best.at, from: min(placed.minY, best.other.minY) - 12, to: max(placed.maxY, best.other.maxY) + 12))
+        }
+        if let bestY {
+            by.height += bestY.dy
+            let placed = moving.offsetBy(dx: 0, dy: bestY.dy)
+            lines.append(BoardGuide(vertical: false, at: bestY.at, from: min(placed.minX, bestY.other.minX) - 12, to: max(placed.maxX, bestY.other.maxX) + 12))
+        }
+        return (by, lines)
+    }
+
+    /// The card under a point of the board, the topmost first.
+    private func card(at point: CGPoint, except id: String? = nil) -> String? {
+        model.doc.nodes.reversed().first { node in node.id != id && (model.plan.frames[node.id]?.insetBy(dx: -6, dy: -6).contains(point) ?? false) }?.id
     }
 
     private func round(_ id: String) -> Bool { model.doc.nodes.first { $0.id == id }?.kind == .circle }
@@ -539,7 +899,7 @@ struct BoardCanvas: View {
     private func card(_ node: BoardDoc.Node, frame: CGRect) -> some View {
         let central = node.id == (model.doc.center ?? model.doc.nodes.first?.id) && [.mindmap, .rings].contains(model.doc.arrangement)
         return BoardCard(node: node, size: frame.size, tint: BoardColor.named(node.color ?? model.tints[node.id]),
-                         central: central, number: model.plan.numbers[node.id], selected: selected == node.id)
+                         central: central, number: model.plan.numbers[node.id], selected: chosen.contains(node.id))
             .overlay {
                 if editing == node.id {
                     // Written right on the card: its own colour and corners, the text where it stands, a caret to type.
@@ -559,25 +919,40 @@ struct BoardCanvas: View {
                         .onAppear { fieldFocused = true }
                 }
             }
-            .zIndex(drag?.id == node.id ? 2 : selected == node.id ? 1 : 0)
+            .zIndex(drag?.id == node.id ? 2 : chosen.contains(node.id) ? 1 : 0)
             .scaleEffect(drag?.id == node.id ? 1.04 : 1)
             .shadow(color: .black.opacity(drag?.id == node.id ? 0.45 : 0), radius: 18, y: 10)
             .onTapGesture(count: 2) { startEditing(node) }
             .onTapGesture { tapped(node.id) }
-            .gesture(DragGesture(minimumDistance: 3)
+            // Measured on the screen (global), then turned into board units once by the zoom: the card stays under the
+            // pointer at every zoom. Measured inside the zoomed board and divided again, it ran ahead of the pointer.
+            .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .global)
                 .onChanged { value in
-                    if selected != node.id { selected = node.id }
-                    drag = (node.id, CGSize(width: value.translation.width / camera.scale, height: value.translation.height / camera.scale))
+                    // Dragging a card that is not chosen chooses it alone; a chosen group moves as one. From now on the
+                    // view stays where it is: fitting the board again after the drop made the card seem to jump away.
+                    camera.moved = true
+                    if !chosen.contains(node.id) { selected = node.id; group = [] }
+                    let raw = CGSize(width: value.translation.width / max(camera.scale, 0.01), height: value.translation.height / max(camera.scale, 0.01))
+                    if chosen.count > 1 { drag = (node.id, raw); guides = [] } else {
+                        let snap = snapped(node.id, by: raw)
+                        drag = (node.id, snap.by)
+                        guides = snap.guides
+                    }
                 }
-                .onEnded { value in
-                    let by = CGSize(width: value.translation.width / camera.scale, height: value.translation.height / camera.scale)
-                    let place = frame.offsetBy(dx: by.width, dy: by.height).origin
+                .onEnded { _ in
+                    guard let by = drag?.by else { return }
                     drag = nil
-                    model.move(node.id, to: place)
+                    guides = []
+                    // From where the card was before the drag: `frame` is the shown frame, already moved by the drag, and
+                    // adding the drag to it once more sent the card twice as far as the pointer went.
+                    let start = model.plan.frames[node.id] ?? frame
+                    if chosen.count > 1, chosen.contains(node.id) { model.move(chosen, by: by) }
+                    else { model.move(node.id, to: start.offsetBy(dx: by.width, dy: by.height).origin) }
                 })
+            .onHover { inside in if inside { hovered = node.id } else if hovered == node.id { hovered = nil } }
             .contextMenu { if model.editable { menu(for: node) } }
-            .help(t("Double-click or ↩ to edit · ⇧-click another card (or ⇧ with an arrow key) to connect · ⌫ deletes",
-                    "Doppelklick oder ↩ bearbeitet · ⇧-Klick auf eine andere Karte (oder ⇧ mit Pfeiltaste) verbindet · ⌫ löscht"))
+            .help(t("Double-click or ↩ to edit · drag a dot on its edge to another card to connect · ⇧-click chooses several · ⌫ deletes",
+                    "Doppelklick oder ↩ bearbeitet · einen Punkt am Rand auf eine andere Karte ziehen verbindet · ⇧-Klick wählt mehrere · ⌫ löscht"))
             // VoiceOver: each card is one element with its own actions.
             .accessibilityElement(children: editing == node.id ? .contain : .combine)
             .accessibilityAddTraits(selected == node.id ? [.isButton, .isSelected] : .isButton)
@@ -617,8 +992,13 @@ struct BoardCanvas: View {
     private func tapped(_ id: String) {
         focused = true
         finishEditing()
-        // ⇧-click: a connection from the chosen card to this one.
-        if NSEvent.modifierFlags.contains(.shift), let from = selected { link(from, to: id) }
+        // ⇧-click adds a card to the chosen ones (or takes it out again); a plain click chooses it alone.
+        if NSEvent.modifierFlags.contains(.shift) {
+            if chosen.contains(id) { if selected == id { selected = group.first; group.remove(group.first ?? "") } else { group.remove(id) } }
+            else if selected == nil { selected = id } else { group.insert(id) }
+            return
+        }
+        group = []
         selected = id
     }
 
@@ -638,6 +1018,7 @@ struct BoardCanvas: View {
     }
 
     private func remove(_ id: String) {
+        camera.moved = true
         selected = nil
         model.change { doc in
             doc.nodes.removeAll { $0.id == id }
@@ -663,15 +1044,29 @@ struct BoardCanvas: View {
 
     // MARK: Around the board
 
+    /// Dragging the empty board moves it; with ⇧ it draws a frame that chooses every card it touches.
     private var panning: some Gesture {
         DragGesture(minimumDistance: 2)
             .onChanged { value in
+                if marquee != nil || (panStart == nil && NSEvent.modifierFlags.contains(.shift)) {
+                    marquee = (value.startLocation, value.location)
+                    return
+                }
                 let start = panStart ?? camera.pan
                 if panStart == nil { panStart = camera.pan }
                 camera.pan = CGSize(width: start.width + value.translation.width, height: start.height + value.translation.height)
                 camera.moved = true
             }
-            .onEnded { _ in panStart = nil }
+            .onEnded { value in
+                if let marquee {
+                    let a = camera.board(marquee.start), b = camera.board(value.location)
+                    let area = CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(b.x - a.x), height: abs(b.y - a.y))
+                    choose(Set(model.plan.frames.filter { $0.value.intersects(area) }.map(\.key)))
+                    self.marquee = nil
+                    focused = true
+                }
+                panStart = nil
+            }
     }
 
     @ViewBuilder private var status: some View {
@@ -1277,6 +1672,27 @@ extension BoardPlan.Direction {
         case .leftArrow: self = .left
         case .rightArrow: self = .right
         default: return nil
+        }
+    }
+}
+
+/// A fine line that shows a dragged card is aligned with another (board coordinates).
+struct BoardGuide: Equatable, Hashable {
+    let vertical: Bool
+    let at: CGFloat
+    let from: CGFloat
+    let to: CGFloat
+}
+
+extension BoardCard {
+    /// The symbol of a card's shape, for the shape button above it.
+    static func symbol(_ kind: BoardDoc.Shape) -> String {
+        switch kind {
+        case .sticky: return "note"
+        case .circle: return "circle"
+        case .diamond: return "diamond"
+        case .pill: return "capsule"
+        default: return "rectangle"
         }
     }
 }

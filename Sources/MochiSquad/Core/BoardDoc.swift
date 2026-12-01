@@ -39,6 +39,9 @@ struct BoardDoc: Codable, Equatable {
         /// Where the user (or the agent) put it; then the arrangement leaves it there.
         var x: Double?
         var y: Double?
+        /// A size the user gave the card by dragging its corner; nil: the size its kind and text call for.
+        var w: Double?
+        var h: Double?
 
         init(id: String, text: String, shape: String? = nil, color: String? = nil, group: String? = nil, parent: String? = nil,
              x: Double? = nil, y: Double? = nil) {
@@ -200,7 +203,7 @@ struct BoardDoc: Codable, Equatable {
             var n = t
             func field<V: Equatable>(_ key: WritableKeyPath<Node, V>) { n[keyPath: key] = pick(b[keyPath: key], m[keyPath: key], t[keyPath: key]) }
             field(\.text); field(\.detail); field(\.shape); field(\.color); field(\.group); field(\.parent); field(\.ring)
-            field(\.value); field(\.trend); field(\.chart); field(\.icon); field(\.x); field(\.y)
+            field(\.value); field(\.trend); field(\.chart); field(\.icon); field(\.x); field(\.y); field(\.w); field(\.h)
             return n
         }
         var doc = theirs
@@ -226,6 +229,8 @@ struct BoardDoc: Codable, Equatable {
             node.icon = node.icon.map { String($0.prefix(2)) }
             if let x = node.x, !x.isFinite || abs(x) > 100_000 { node.x = nil }
             if let y = node.y, !y.isFinite || abs(y) > 100_000 { node.y = nil }
+            if let w = node.w { node.w = w.isFinite ? min(max(w, 60), 1_200) : nil }
+            if let h = node.h { node.h = h.isFinite ? min(max(h, 40), 1_200) : nil }
             if var chart = node.chart {
                 let count = min(chart.values.count, 40)
                 chart.values = Array(chart.values.prefix(count)).map { $0.isFinite ? $0 : 0 }
@@ -460,6 +465,14 @@ struct BoardPlan: Equatable {
 
     /// The size a card needs for its text and kind.
     static func size(of node: BoardDoc.Node, central: Bool = false) -> CGSize {
+        let natural = naturalSize(of: node, central: central)
+        guard node.w != nil || node.h != nil else { return natural }
+        // A circle stays round whichever side the user pulled.
+        if node.kind == .circle { let side = CGFloat(max(node.w ?? 0, node.h ?? 0)); return CGSize(width: side, height: side) }
+        return CGSize(width: node.w.map { CGFloat($0) } ?? natural.width, height: node.h.map { CGFloat($0) } ?? natural.height)
+    }
+
+    static func naturalSize(of node: BoardDoc.Node, central: Bool = false) -> CGSize {
         let chars = Double(node.text.count) + Double(node.detail?.count ?? 0) * 0.8
         switch node.kind {
         case .title: return CGSize(width: max(320, min(760, chars * 17 + 20)), height: 64)
