@@ -38,17 +38,18 @@ enum VaultFile {
         }
     }
 
-    /// The text with code spans and fenced code blocks blanked out (same length, so positions stay valid).
+    /// The text with code spans and fenced code blocks blanked out. Same length in UTF-16 (what NSRange counts), so a
+    /// position found in it fits the text too, even after an emoji in code.
     static func withoutCode(_ text: String) -> String {
         var out = "", fence = false
         for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") { fence.toggle(); out += String(repeating: " ", count: line.count) + "\n"; continue }
-            if fence { out += String(repeating: " ", count: line.count) + "\n"; continue }
+            if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") { fence.toggle(); out += String(repeating: " ", count: line.utf16.count) + "\n"; continue }
+            if fence { out += String(repeating: " ", count: line.utf16.count) + "\n"; continue }
             var inCode = false
             for character in line {
                 if character == "`" { inCode.toggle(); out.append(" "); continue }
-                out.append(inCode ? " " : character)
+                out += inCode ? String(repeating: " ", count: character.utf16.count) : String(character)
             }
             out += "\n"
         }
@@ -57,38 +58,107 @@ enum VaultFile {
 
     // MARK: Properties
 
+    /// The properties block as written, each property with every line that belongs to it (list items, nested lines,
+    /// comments below it), and the lines before the first property. `end` is the line of the closing "---".
+    private struct Block {
+        struct Entry { var key: String; var value: String; var lines: [String]; var list = false }
+        var lead = [String]()
+        var entries = [Entry]()
+        var end = 0
+    }
+
+    private static func block(_ lines: [String]) -> Block? {
+        guard lines.first?.trimmingCharacters(in: .whitespaces) == "---",
+              let end = lines.dropFirst().firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "---" }) else { return nil }
+        var block = Block(end: end)
+        func belongs(_ line: String) {
+            if block.entries.isEmpty { block.lead.append(line) } else { block.entries[block.entries.count - 1].lines.append(line) }
+        }
+        for line in lines[1..<end] {
+            if line.hasPrefix("  - ") || line.hasPrefix("- "), !block.entries.isEmpty {
+                let last = block.entries.count - 1
+                let item = line.trimmingCharacters(in: .whitespaces).dropFirst(2).trimmingCharacters(in: .whitespaces)
+                block.entries[last].value = block.entries[last].value.isEmpty ? unquote(item) : block.entries[last].value + ", " + unquote(item)
+                block.entries[last].list = true
+                block.entries[last].lines.append(line)
+                continue
+            }
+            guard let colon = line.firstIndex(of: ":"), !line.hasPrefix(" ") else { belongs(line); continue }
+            let key = line[..<colon].trimmingCharacters(in: .whitespaces)
+            var value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+            var list = false
+            if value.hasPrefix("["), value.hasSuffix("]") {
+                value = value.dropFirst().dropLast().split(separator: ",").map { unquote($0.trimmingCharacters(in: .whitespaces)) }.joined(separator: ", ")
+                list = true
+            }
+            guard !key.isEmpty else { belongs(line); continue }
+            block.entries.append(Block.Entry(key: key, value: unquote(value), lines: [line], list: list))
+        }
+        return block
+    }
+
     /// The properties block ("---" … "---" at the very top) as ordered pairs, and where the body begins (in lines).
     /// Values stay as written; a list ("[a, b]" or "- a" lines) is kept as one comma-joined value.
     static func properties(of text: String) -> (pairs: [(key: String, value: String)], bodyLine: Int) {
+        guard let block = block(text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)) else { return ([], 0) }
+        return (block.entries.map { (key: $0.key, value: $0.value) }, block.end + 1)
+    }
+
+    /// The text cut where the body begins: `front` is the properties block exactly as written (with the line break
+    /// after it), `body` the rest; front + body is the text again, byte for byte.
+    static func split(_ text: String) -> (front: String, body: String) {
         let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        guard lines.first?.trimmingCharacters(in: .whitespaces) == "---",
-              let end = lines.dropFirst().firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "---" }) else { return ([], 0) }
-        var pairs = [(key: String, value: String)]()
-        for line in lines[1..<end] {
-            if line.hasPrefix("  - ") || line.hasPrefix("- "), let last = pairs.indices.last {
-                let item = line.trimmingCharacters(in: .whitespaces).dropFirst(2).trimmingCharacters(in: .whitespaces)
-                pairs[last].value = pairs[last].value.isEmpty ? unquote(item) : pairs[last].value + ", " + unquote(item)
+        guard let end = block(lines)?.end else { return ("", text) }
+        let body = end + 1
+        return (lines[..<body].joined(separator: "\n") + (body < lines.count ? "\n" : ""), lines[body...].joined(separator: "\n"))
+    }
+
+    /// A properties block (as `split` gives it) with these pairs. Unchanged properties keep their lines exactly as
+    /// written (lists, nested blocks, comments, quotes): Obsidian's YAML is richer than the rows the editor shows, and a
+    /// note must never lose what it cannot display. Only a property whose name or value was changed is written anew
+    /// (a list as a list again); a removed one goes with its lines; a new one is added at its place.
+    static func updating(front: String, to pairs: [(key: String, value: String)]) -> String {
+        let lines = front.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        let old = block(lines)
+        let current = old?.entries ?? []
+        if current.count == pairs.count, zip(current, pairs).allSatisfy({ $0.key == $1.key && $0.value == $1.value }) { return front }
+        let cleaned = pairs.map { (key: $0.key.replacingOccurrences(of: ":", with: "").trimmingCharacters(in: .whitespaces), value: $0.value) }
+            .filter { !$0.key.isEmpty }
+        guard let old else {
+            guard !cleaned.isEmpty else { return front }
+            return (["---"] + cleaned.map { $0.key + ": " + quoteIfNeeded($0.value) } + ["---"]).joined(separator: "\n") + "\n"
+        }
+        var used = Set<Int>(), out = [String]()
+        for pair in cleaned {
+            guard let index = old.entries.indices.first(where: { !used.contains($0) && old.entries[$0].key == pair.key }) else {
+                out.append(pair.key + ": " + quoteIfNeeded(pair.value))
                 continue
             }
-            guard let colon = line.firstIndex(of: ":"), !line.hasPrefix(" ") else { continue }
-            let key = line[..<colon].trimmingCharacters(in: .whitespaces)
-            var value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
-            if value.hasPrefix("["), value.hasSuffix("]") { value = value.dropFirst().dropLast().split(separator: ",").map { unquote($0.trimmingCharacters(in: .whitespaces)) }.joined(separator: ", ") }
-            guard !key.isEmpty else { continue }
-            pairs.append((key, unquote(value)))
+            used.insert(index)
+            let entry = old.entries[index]
+            out += entry.value == pair.value ? entry.lines : written(pair, like: entry)
         }
-        return (pairs, end + 1)
+        // Nothing left to say: the block goes (as it always did), unless it holds comments of its own.
+        if out.isEmpty, old.lead.allSatisfy({ $0.trimmingCharacters(in: .whitespaces).isEmpty }) { return "" }
+        return ([lines[0]] + old.lead + out + [lines[old.end]]).joined(separator: "\n") + (lines.count > old.end + 1 ? "\n" : "")
+    }
+
+    /// A changed property in the form it had: a list stays a list (inline or one item per line), anything else one line.
+    private static func written(_ pair: (key: String, value: String), like entry: Block.Entry) -> [String] {
+        guard entry.list else { return [pair.key + ": " + quoteIfNeeded(pair.value)] }
+        let items = pair.value.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        if let item = entry.lines.dropFirst().first(where: { $0.trimmingCharacters(in: .whitespaces).hasPrefix("- ") }) {
+            let indent = String(item.prefix { $0 == " " || $0 == "\t" })
+            return [pair.key + ":"] + items.map { indent + "- " + quoteIfNeeded($0) }
+        }
+        return [pair.key + ": [" + items.map(quoteIfNeeded).joined(separator: ", ") + "]"]
     }
 
     /// The text with the properties block replaced by these pairs (or removed when there are none); the body untouched.
+    /// Lossless like `updating`: what was not changed stays as written.
     static func setting(properties pairs: [(key: String, value: String)], in text: String) -> String {
-        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        let body = Array(lines.dropFirst(properties(of: text).bodyLine))
-        let cleaned = pairs.map { (key: $0.key.replacingOccurrences(of: ":", with: "").trimmingCharacters(in: .whitespaces), value: $0.value) }
-            .filter { !$0.key.isEmpty }
-        guard !cleaned.isEmpty else { return body.joined(separator: "\n") }
-        let block = ["---"] + cleaned.map { $0.key + ": " + quoteIfNeeded($0.value) } + ["---"]
-        return (block + body).joined(separator: "\n")
+        let parts = split(text)
+        return updating(front: parts.front, to: pairs) + parts.body
     }
 
     private static func unquote(_ value: String) -> String {
@@ -196,6 +266,29 @@ struct VaultScan: Sendable, Equatable {
         for edge in scan.graph.edges { scan.backlinks[edge.to, default: []].append(edge.from) }
         return scan
     }
+
+    /// Only the paths of the notes, read fresh (the same rules as `make`, without reading a note): what a move needs to
+    /// know which links meant which note, even one written a moment ago.
+    static func notePaths(root: URL) -> [String] {
+        var found = [String](), count = 0
+        func walk(_ folder: URL, _ prefix: String) {
+            guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { return }
+            for name in names.sorted() where !name.hasPrefix(".") {
+                guard count < VaultFile.maxFiles else { return }
+                let url = folder.appendingPathComponent(name)
+                var info = stat()
+                guard lstat(url.path, &info) == 0 else { continue }
+                let path = prefix.isEmpty ? name : prefix + "/" + name
+                switch info.st_mode & S_IFMT {
+                case S_IFDIR: count += 1; walk(url, path)
+                case S_IFREG: count += 1; if url.pathExtension.lowercased() == "md" { found.append(path) }
+                default: break
+                }
+            }
+        }
+        walk(root.standardizedFileURL.resolvingSymlinksInPath(), "")
+        return found
+    }
 }
 
 /// Finds the note a link means, the way Obsidian does: a path ("Folder/Note") when given, otherwise the note with that
@@ -237,10 +330,16 @@ struct VaultResolver: Sendable {
 /// The vault on screen: its scan, kept fresh, and the changes the user makes. Writes are atomic and stay inside the root.
 @MainActor final class Vault: ObservableObject {
     @Published private(set) var scan: VaultScan
-    private var watching: Task<Void, Never>?
+    /// Counts the scans that changed something (a cheap key for work that follows the vault, like the search).
+    private(set) var generation = 0
+    /// Told when the app moves notes, so their kept versions move along.
+    private let keeper: MemoryKeeper?
+    /// The open editor's draft, saved before the tree changes (a note moved, renamed or put in the Trash): otherwise the
+    /// editor, closing afterwards, would write it to a place that is no longer its note's.
+    private var draft: (id: UUID, flush: () -> Bool)?
 
     enum Failure: LocalizedError {
-        case outside, exists, tooLarge, notFound, unwritable
+        case outside, exists, tooLarge, notFound, unwritable, changed, unsaved
         var errorDescription: String? {
             switch self {
             case .outside: return t("That is not inside the memory folder.", "Das liegt nicht im Gedächtnis-Ordner.")
@@ -248,32 +347,36 @@ struct VaultResolver: Sendable {
             case .tooLarge: return t("This note is too large to open here.", "Diese Notiz ist zu groß, um sie hier zu öffnen.")
             case .notFound: return t("The note is no longer there.", "Die Notiz ist nicht mehr da.")
             case .unwritable: return t("The memory folder cannot be written.", "In den Gedächtnis-Ordner kann nicht geschrieben werden.")
+            case .changed: return t("The note was changed elsewhere meanwhile.", "Die Notiz wurde inzwischen anderswo geändert.")
+            case .unsaved: return t("The open note could not be saved first, so nothing was moved.",
+                                    "Die offene Notiz ließ sich nicht zuerst speichern, deshalb wurde nichts verschoben.")
             }
         }
     }
 
-    init(root: URL) { scan = VaultScan(root: root.standardizedFileURL.resolvingSymlinksInPath()) }
+    init(root: URL, keeper: MemoryKeeper? = nil) {
+        scan = VaultScan(root: root.standardizedFileURL.resolvingSymlinksInPath())
+        self.keeper = keeper
+    }
 
     var root: URL { scan.root }
 
-    /// Scans now, off the main thread, and then every two seconds while `watch` runs (agents and Obsidian write too).
+    /// Scans now, off the main thread.
     func refresh() async {
         let root = scan.root
         let fresh = await Task.detached(priority: .userInitiated) { VaultScan.make(root: root) }.value
-        if fresh.root == scan.root, fresh != scan { scan = fresh }
+        if fresh.root == scan.root, fresh != scan { scan = fresh; generation += 1 }
     }
 
-    func watch() {
-        guard watching == nil else { return }
-        watching = Task { [weak self] in
-            while !Task.isCancelled {
-                await self?.refresh()
-                try? await Task.sleep(for: .seconds(2))
-            }
+    /// Scans every two seconds (agents and Obsidian write too) for as long as the calling task runs: the watch belongs
+    /// to the page's task and ends with it, never outliving the page.
+    func keepFresh() async {
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            await refresh()
         }
     }
-
-    func stopWatching() { watching?.cancel(); watching = nil }
 
     func use(root: URL) {
         scan = VaultScan(root: root.standardizedFileURL.resolvingSymlinksInPath())
@@ -321,10 +424,55 @@ struct VaultResolver: Sendable {
         return String(decoding: data, as: UTF8.self)
     }
 
-    func save(_ text: String, to path: String) throws {
+    /// Replaces a note that is there; never makes one (a note moved or deleted meanwhile does not come back at its old
+    /// place). With `expecting`, only while the file still holds exactly that text, the one the editor loaded: a change
+    /// saved meanwhile by Obsidian or an agent is never written over (`changed`).
+    func save(_ text: String, to path: String, expecting: String? = nil) throws {
         let url = try url(for: path)
         guard text.utf8.count <= VaultFile.maxNote else { throw Failure.tooLarge }
+        var info = stat()
+        guard lstat(url.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else { throw Failure.notFound }
+        if let expecting {
+            guard let data = AppPaths.readSmallFile(url, limit: VaultFile.maxNote), String(decoding: data, as: UTF8.self) == expecting else { throw Failure.changed }
+        }
         do { try Data(text.utf8).write(to: url, options: .atomic) } catch { throw Failure.unwritable }
+    }
+
+    /// Writes a new note; never replaces one that is there.
+    func create(_ text: String, at path: String) throws {
+        let url = try url(for: path)
+        guard text.utf8.count <= VaultFile.maxNote else { throw Failure.tooLarge }
+        var info = stat()
+        guard lstat(url.path, &info) != 0 else { throw Failure.exists }
+        do { try Data(text.utf8).write(to: url, options: .withoutOverwriting) }
+        catch let error as CocoaError where error.code == .fileWriteFileExists { throw Failure.exists }
+        catch { throw Failure.unwritable }
+    }
+
+    /// A draft whose note changed (or went) elsewhere meanwhile, kept as a note of its own beside it, "Plan (conflict
+    /// 2026-12-01 14.05).md", so neither version is lost. In the vault's top level when the note's folder is gone.
+    /// Returns its path.
+    func keepConflict(_ text: String, of path: String) throws -> String {
+        let name = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
+        var folder = (path as NSString).deletingLastPathComponent
+        var isFolder: ObjCBool = false
+        if !folder.isEmpty, !(FileManager.default.fileExists(atPath: try url(for: folder).path, isDirectory: &isFolder) && isFolder.boolValue) { folder = "" }
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.dateFormat = "yyyy-MM-dd HH.mm"
+        let stamp = format.string(from: Date())
+        return try createNote(in: folder, title: t("\(name) (conflict \(stamp))", "\(name) (Konflikt \(stamp))"), text: text)
+    }
+
+    // MARK: The open editor's draft
+
+    /// The editor that holds a draft: `flush` saves it and says whether nothing is left unsaved.
+    func holdDraft(_ id: UUID, flush: @escaping () -> Bool) { draft = (id, flush) }
+
+    func releaseDraft(_ id: UUID) { if draft?.id == id { draft = nil } }
+
+    private func flushDraft() throws {
+        if let draft, !draft.flush() { throw Failure.unsaved }
     }
 
     /// A new note in a folder ("" = the root), named after the title, numbered if taken. Returns its path.
@@ -336,7 +484,7 @@ struct VaultResolver: Sendable {
         var name = base, number = 1
         while FileManager.default.fileExists(atPath: parent.appendingPathComponent(name + ".md").path) { number += 1; name = base + " \(number)" }
         let path = (folder.isEmpty ? "" : folder + "/") + name + ".md"
-        try save(text, to: path)
+        try create(text, at: path)
         Task { await refresh() }
         return path
     }
@@ -353,61 +501,96 @@ struct VaultResolver: Sendable {
         return path
     }
 
-    /// Renames or moves a note or folder. Links to a renamed note are updated in every note, as Obsidian does
-    /// ([[Old]] → [[New]], keeping heading and shown text). Returns the new path.
+    /// Renames or moves a note or folder. Links to a moved note are updated in every note, as Obsidian does
+    /// ([[Old]] → [[New]], keeping heading and shown text). Which note a link means is worked out with the full paths
+    /// before the move (the closest note of that name), so a link to another note of the same name stays as it is,
+    /// and a link written with a path ([[Folder/Note]]) gets the new path. The note's kept versions move along.
+    /// Returns the new path.
     @discardableResult
     func move(_ path: String, to newPath: String) throws -> String {
         guard path != newPath else { return path }
         let from = try url(for: path), to = try url(for: newPath)
         guard !FileManager.default.fileExists(atPath: to.path) else { throw Failure.exists }
         guard !newPath.hasPrefix(path + "/") else { throw Failure.outside }
-        let oldNotes = scan.notes.keys.filter { $0 == path || $0.hasPrefix(path + "/") }
+        try flushDraft()
+        let before = VaultScan.notePaths(root: root)
+        var moved = [String: String]()
+        for old in before where old == path || old.hasPrefix(path + "/") { moved[old] = newPath + old.dropFirst(path.count) }
         do {
             try FileManager.default.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
             try FileManager.default.moveItem(at: from, to: to)
         } catch { throw Failure.unwritable }
-        // Renamed notes: their links elsewhere follow.
-        var renames = [String: String]()
-        for old in oldNotes {
-            let new = newPath + old.dropFirst(path.count)
-            let oldName = ((old as NSString).lastPathComponent as NSString).deletingPathExtension
-            let newName = ((new as NSString).lastPathComponent as NSString).deletingPathExtension
-            if oldName != newName { renames[oldName] = newName }
-        }
-        if !renames.isEmpty { relink(renames) }
+        keeper?.moved(moved.map { (from: root.appendingPathComponent($0.key), to: root.appendingPathComponent($0.value)) })
+        relink(before, moved)
         Task { await refresh() }
         return newPath
     }
 
-    /// [[old]] → [[new]] in every note (outside code), heading and shown text kept.
-    private func relink(_ renames: [String: String]) {
-        let lowered = Dictionary(renames.map { ($0.key.lowercased(), $0.value) }, uniquingKeysWith: { a, _ in a })
-        for (path, url) in scan.notes {
-            guard let data = AppPaths.readSmallFile(url, limit: VaultFile.maxNote) else { continue }
-            let text = String(decoding: data, as: UTF8.self)
-            let changed = Self.relinked(text, lowered)
-            if changed != text { try? save(changed, to: path) }
+    /// Every link that meant a moved note (or would mean another note after the move) written so it means the same
+    /// note as before, in every note (outside code). A note changed meanwhile is left alone rather than written over.
+    private func relink(_ before: [String], _ moved: [String: String]) {
+        guard !moved.isEmpty else { return }
+        let old = VaultResolver(paths: before), new = VaultResolver(paths: before.map { moved[$0] ?? $0 })
+        for source in before {
+            let now = moved[source] ?? source
+            guard let text = try? text(of: now) else { continue }
+            let changed = Self.relinked(text, from: source, now: now, before: old, after: new, moved: moved)
+            if changed != text { try? save(changed, to: now, expecting: text) }
         }
     }
 
-    nonisolated static func relinked(_ text: String, _ renames: [String: String]) -> String {
+    /// The text with each link that would change its meaning rewritten. `source`/`now`: the linking note's path before
+    /// and after the move; `moved`: old path → new path of every moved note.
+    nonisolated static func relinked(_ text: String, from source: String, now: String, before: VaultResolver, after: VaultResolver,
+                                     moved: [String: String]) -> String {
         guard let pattern = try? NSRegularExpression(pattern: #"(!?\[\[)([^\[\]\|#\n]+)((?:#[^\[\]\|\n]*)?(?:\|[^\[\]\n]*)?\]\])"#) else { return text }
         let plain = VaultFile.withoutCode(text)
         var result = text
         for match in pattern.matches(in: plain, range: NSRange(plain.startIndex..., in: plain)).reversed() {
             guard let nameRange = Range(match.range(at: 2), in: text) else { continue }
-            let name = text[nameRange].trimmingCharacters(in: .whitespaces)
-            let last = (name as NSString).lastPathComponent
-            guard let new = renames[last.lowercased()] else { continue }
-            let folder = (name as NSString).deletingLastPathComponent
-            result.replaceSubrange(nameRange, with: folder.isEmpty ? new : folder + "/" + new)
+            let written = text[nameRange].trimmingCharacters(in: .whitespaces)
+            guard let target = before.resolve(written, from: source) else { continue }
+            let wanted = moved[target] ?? target
+            // A link written as the exact path of its note names that path, so it follows the note even where the
+            // name alone would still find it.
+            let stalePath = written.contains("/") && exact(written, target) && !exact(written, wanted)
+            if after.resolve(written, from: now) == wanted, !stalePath { continue }
+            guard let link = linkName(for: wanted, was: target, written: written, from: now, after) else { continue }
+            result.replaceSubrange(nameRange, with: link)
         }
         return result
+    }
+
+    /// Whether a link names this note by its full path.
+    private nonisolated static func exact(_ written: String, _ path: String) -> Bool {
+        let lower = written.lowercased()
+        return (lower.hasSuffix(".md") ? lower : lower + ".md") == path.lowercased()
+    }
+
+    /// The link for a note, in the style it was written (name only, or with a path; ".md" kept), the shortest that
+    /// finds exactly this note from where it is written.
+    private nonisolated static func linkName(for wanted: String, was target: String, written: String, from: String,
+                                             _ resolver: VaultResolver) -> String? {
+        let suffix = written.lowercased().hasSuffix(".md") ? String(written.suffix(3)) : ""
+        let full = (wanted as NSString).deletingPathExtension
+        let name = (full as NSString).lastPathComponent
+        let folder = (String(written.dropLast(suffix.count)) as NSString).deletingLastPathComponent
+        var candidates = [String]()
+        if folder.isEmpty {
+            candidates = [name, full]
+        } else if !exact(written, target), (wanted as NSString).deletingLastPathComponent == (target as NSString).deletingLastPathComponent {
+            // A part of the path ("Jobs/Ads"), the note still in its folder: the same part with the new name.
+            candidates = [folder + "/" + name, full]
+        } else {
+            candidates = [full]
+        }
+        return candidates.map { $0 + suffix }.first { resolver.resolve($0, from: from) == wanted }
     }
 
     /// Into the Trash (never deleted for good).
     func trash(_ path: String) throws {
         let url = try url(for: path)
+        try flushDraft()
         do { try FileManager.default.trashItem(at: url, resultingItemURL: nil) } catch { throw Failure.unwritable }
         Task { await refresh() }
     }
@@ -418,6 +601,8 @@ struct VaultResolver: Sendable {
         guard !words.isEmpty else { return [] }
         var byName = [(String, String?)](), byText = [(String, String?)]()
         for (path, url) in notes.sorted(by: { $0.key < $1.key }) {
+            // A newer search (one more letter typed) has taken over.
+            if Task.isCancelled { return [] }
             let name = path.lowercased()
             if words.allSatisfy(name.contains) { byName.append((path, nil)); continue }
             guard let data = AppPaths.readSmallFile(url, limit: VaultFile.maxNote) else { continue }

@@ -234,9 +234,15 @@ struct NoteEditor: View {
 
     @State private var body_ = ""
     @State private var properties = [(key: String, value: String)]()
+    /// The properties block exactly as it was loaded: written back unchanged unless a property was edited.
+    @State private var front = ""
     @State private var loaded: String?
+    /// The text on disk as loaded or last saved here: a save goes through only while the file still holds it.
     @State private var saved = ""
     @State private var problem: String?
+    /// Where the draft went when the note changed elsewhere while it was being written.
+    @State private var conflict: String?
+    @State private var draftID = UUID()
     @State private var title = ""
     @State private var showLinks = true
     @State private var saving: Task<Void, Never>?
@@ -256,6 +262,15 @@ struct NoteEditor: View {
                 if let problem {
                     Label(problem, systemImage: "exclamationmark.triangle.fill").font(.system(size: 12.5)).foregroundStyle(Desk.warning)
                 }
+                if let conflict {
+                    HStack(spacing: 8) {
+                        Label(t("This note was changed elsewhere while you were writing. It now shows that version; yours is kept as “\(GraphSimulation.name(of: conflict))”.",
+                                "Diese Notiz wurde anderswo geändert, während du geschrieben hast. Sie zeigt jetzt diese Fassung; deine liegt als „\(GraphSimulation.name(of: conflict))“ daneben."),
+                              systemImage: "arrow.triangle.branch")
+                            .font(.system(size: 12.5)).foregroundStyle(Desk.warning).fixedSize(horizontal: false, vertical: true)
+                        Button(t("Open", "Öffnen")) { open(conflict) }.buttonStyle(.pill)
+                    }
+                }
                 MarkdownEditor(text: $body_, names: names, open: { target in
                     if let found = vault.resolve(target, from: path) { open(found) }
                     else if let made = try? vault.createNote(in: (path as NSString).deletingLastPathComponent, title: target) { open(made) }
@@ -267,11 +282,15 @@ struct NoteEditor: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             backlinks
         }
-        .task(id: path) { load() }
+        .task(id: path) {
+            // Moving, renaming or trashing in the tree saves this draft first, while it still belongs to its note.
+            vault.holdDraft(draftID) { saveNow(); return loaded != path || compose() == saved }
+            load()
+        }
         // Changed outside (an agent, Obsidian) while nothing is unsaved here: the new text comes in.
         .onChange(of: vault.scan) { _, _ in reloadIfUntouched() }
         .onChange(of: body_) { _, _ in scheduleSave() }
-        .onDisappear { saveNow() }
+        .onDisappear { saveNow(); vault.releaseDraft(draftID) }
     }
 
     private var topBar: some View {
@@ -306,7 +325,9 @@ struct NoteEditor: View {
                 Button(version.date.formatted(.dateTime.day().month(.abbreviated).hour().minute())) {
                     guard let url else { return }
                     saveNow()
-                    do { try MemoryKeeper.shared.restore(version, to: url); load() } catch { problem = error.localizedDescription }
+                    Task {
+                        do { try await MemoryKeeper.shared.restore(version, to: url); read() } catch { problem = error.localizedDescription }
+                    }
                 }
             }
         } label: {
@@ -360,12 +381,18 @@ struct NoteEditor: View {
 
     private func load() {
         saveNow()
+        read()
+    }
+
+    /// The note as it is on disk now, replacing what is shown.
+    private func read() {
         problem = nil
         do {
             let text = try vault.text(of: path)
-            let parts = VaultFile.properties(of: text)
-            properties = parts.pairs
-            body_ = text.split(separator: "\n", omittingEmptySubsequences: false).dropFirst(parts.bodyLine).joined(separator: "\n")
+            let parts = VaultFile.split(text)
+            properties = VaultFile.properties(of: text).pairs
+            front = parts.front
+            body_ = parts.body
             saved = text
             loaded = path
             title = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
@@ -375,7 +402,9 @@ struct NoteEditor: View {
         }
     }
 
-    private func compose() -> String { VaultFile.setting(properties: properties, in: body_) }
+    /// The text to save: the properties block as loaded (or with the edited properties changed in it) and the body.
+    /// An untouched note composes to exactly what was loaded, so it is never written.
+    private func compose() -> String { VaultFile.updating(front: front, to: properties) + body_ }
 
     private func scheduleSave() {
         saving?.cancel()
@@ -390,7 +419,30 @@ struct NoteEditor: View {
         guard loaded == path else { return }
         let text = compose()
         guard text != saved else { return }
-        do { try vault.save(text, to: path); saved = text; problem = nil } catch { problem = error.localizedDescription }
+        do {
+            try vault.save(text, to: path, expecting: saved)
+            saved = text
+            problem = nil
+        } catch Vault.Failure.changed {
+            keepConflict(text)
+        } catch Vault.Failure.notFound {
+            keepConflict(text)
+        } catch {
+            problem = error.localizedDescription
+        }
+    }
+
+    /// The note changed (or went) elsewhere since it was loaded: both versions stay. The draft becomes a note of its
+    /// own beside it, the editor shows the note as it is now.
+    private func keepConflict(_ text: String) {
+        do {
+            let copy = try vault.keepConflict(text, of: path)
+            read()
+            if loaded != path { loaded = nil }
+            conflict = copy
+        } catch {
+            problem = error.localizedDescription
+        }
     }
 
     private func reloadIfUntouched() {

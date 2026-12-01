@@ -358,7 +358,7 @@ struct MemoryNote: Identifiable, Equatable {
     /// The Markdown files directly in a folder; the folder itself may be a link (to a vault elsewhere).
     /// Every note of the vault, in subfolders too (like memory.vault_notes): not in hidden folders nor in the archive,
     /// links not followed, at most VaultFile.maxFiles.
-    static func markdown(in folder: URL) -> [URL] {
+    nonisolated static func markdown(in folder: URL) -> [URL] {
         let root = folder.resolvingSymlinksInPath()
         var found = [URL]()
         func walk(_ url: URL, top: Bool) {
@@ -527,7 +527,7 @@ struct MemoryNote: Identifiable, Equatable {
 
     /// Passwords, keys and tokens are kept out of memory. This is pattern matching: it catches the usual forms,
     /// not every possible one.
-    static func looksSecret(_ text: String) -> Bool {
+    nonisolated static func looksSecret(_ text: String) -> Bool {
         let patterns = [#"(?i)\b(password|passwort|kennwort|passwd|pwd|pin|api[_ -]?key|secret|geheimnis|token|zugangsdaten)\b\s*[:=]"#,
                         #"(?i)\b(my|mein|meine|the|das|der|die)\s+(password|passwort|kennwort|pin|api[_ -]?key|token|secret)\s+(is|ist|lautet|=)\b"#,
                         #"-----BEGIN [A-Z ]*(PRIVATE KEY|CERTIFICATE)-----"#,

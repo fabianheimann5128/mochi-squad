@@ -57,15 +57,15 @@ import Testing
         let note = root.appendingPathComponent("Plan.md")
         try "- first".write(to: note, atomically: true, encoding: .utf8)
         let keeper = MemoryKeeper(history: history)
-        keeper.watch(root)
-        keeper.look()   // seen first: only noted
+        keeper.use(root)
+        await keeper.look()   // seen first: only noted
         #expect(keeper.versions(of: note).isEmpty)
         try await Task.sleep(for: .milliseconds(1100))
         try "- first\n- second\n- password: hunter2".write(to: note, atomically: true, encoding: .utf8)
-        keeper.look()
+        await keeper.look()
         #expect(keeper.versions(of: note).count == 1 && keeper.removed.first?.note == "Plan")
         #expect(try String(contentsOf: note, encoding: .utf8) == "- first\n- second\n- " + MemoryKeeper.redaction)
-        try keeper.restore(try #require(keeper.versions(of: note).first), to: note)
+        try await keeper.restore(try #require(keeper.versions(of: note).first), to: note)
         #expect(try String(contentsOf: note, encoding: .utf8) == "- first")
     }
 }
