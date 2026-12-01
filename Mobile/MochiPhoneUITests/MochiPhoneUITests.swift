@@ -12,6 +12,28 @@ final class MochiPhoneUITests: XCTestCase {
         // The demo asks for no permission (notifications are requested only when pairing), so the tests never have to
         // touch a system dialog.
         app.launch()
+        Self.waitForDemo(app)
+    }
+
+    /// Waits until the app shows the demo it was started with. If it does not (finding B08), the failure says what it
+    /// shows instead (its own state, the arguments, the screen) before any test step looks for a demo element.
+    static func waitForDemo(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let state = app.descendants(matching: .any)["launch-state"]
+        let started = NSPredicate(format: "label BEGINSWITH 'demo=true'")
+        let result = XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: started, object: state)], timeout: 60)
+        guard result != .completed else { return }
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "not-in-demo"
+        screenshot.lifetime = .keepAlways
+        let tree = XCTAttachment(string: app.debugDescription)
+        tree.name = "hierarchy"
+        tree.lifetime = .keepAlways
+        XCTContext.runActivity(named: "The demo did not start") { activity in
+            activity.add(screenshot)
+            activity.add(tree)
+        }
+        XCTFail("The demo did not start: state \(state.exists ? state.label : "missing"), state \(app.state.rawValue), arguments \(app.launchArguments)",
+                file: file, line: line)
     }
 
     private func shot(_ name: String) {
