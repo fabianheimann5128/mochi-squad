@@ -56,6 +56,8 @@ struct ChangeItem: Equatable {
 struct WhatsNew: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showEarlier = false
+    /// The entries opened to read in full (by their place in the list).
+    @State private var opened = Set<Int>()
     @State private var contentHeight: CGFloat = 480
     /// Tallest list that still leaves room for header and footer on a small display.
     private static var tallest: CGFloat { max(320, (NSScreen.main?.visibleFrame.height ?? 800) - 320) }
@@ -65,26 +67,97 @@ struct WhatsNew: View {
         static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
     }
 
-    /// (heading, items) per version, newest first.
+    /// (heading, items) per version, newest first. An indented item ("  - …") belongs to the one above it.
     static func sections(_ text: String) -> [(title: String, items: [String])] {
-        var result = [(title: String, items: [String])]()
-        for line in text.components(separatedBy: "\n").map({ $0.trimmingCharacters(in: .whitespaces) }) {
-            if line.hasPrefix("## ") { result.append((String(line.dropFirst(3)), [])) }
-            else if line.hasPrefix("- "), !result.isEmpty { result[result.count - 1].items.append(String(line.dropFirst(2))) }
+        entries(text).map { ($0.title, $0.items.map(\.line)) }
+    }
+
+    struct Entry: Equatable {
+        let line: String
+        var children = [String]()
+    }
+
+    static func entries(_ text: String) -> [(title: String, items: [Entry])] {
+        var result = [(title: String, items: [Entry])]()
+        for raw in text.components(separatedBy: "\n") {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if line.hasPrefix("## ") { result.append((String(line.dropFirst(3)), [])); continue }
+            guard line.hasPrefix("- "), !result.isEmpty else { continue }
+            let indented = raw.hasPrefix(" ") || raw.hasPrefix("\t")
+            if indented, !result[result.count - 1].items.isEmpty {
+                result[result.count - 1].items[result[result.count - 1].items.count - 1].children.append(String(line.dropFirst(2)))
+            } else {
+                result[result.count - 1].items.append(Entry(line: String(line.dropFirst(2))))
+            }
         }
         return result
     }
 
+    /// "Version 0.3.2", or a heading that is no number as it is ("Next version").
+    static func label(_ heading: String) -> String {
+        heading.first?.isNumber == true ? "Version " + heading : heading
+    }
+
+    /// The first sentence (what one reads closed), and the rest (opened). A first sentence longer than one glance is cut
+    /// at a word.
+    static func split(_ text: String) -> (summary: String, rest: String) {
+        let ends = sentenceEnds(text)
+        let cut = ends.first ?? text.endIndex
+        var summary = String(text[..<cut]).trimmingCharacters(in: .whitespaces)
+        var rest = String(text[cut...]).trimmingCharacters(in: .whitespaces)
+        if summary.count > 150 {
+            let words = summary.prefix(140).split(separator: " ").dropLast()
+            rest = String(summary.dropFirst(words.joined(separator: " ").count)).trimmingCharacters(in: .whitespaces) + (rest.isEmpty ? "" : " " + rest)
+            summary = words.joined(separator: " ") + " …"
+        }
+        return (summary, rest)
+    }
+
+    /// The rest of an entry as short points, one sentence each: easier to read than one block.
+    static func points(_ text: String) -> [String] {
+        var result = [String](), start = text.startIndex
+        for end in sentenceEnds(text) + [text.endIndex] where start < end {
+            let sentence = text[start..<end].trimmingCharacters(in: .whitespaces)
+            if !sentence.isEmpty { result.append(sentence) }
+            start = end
+        }
+        return result
+    }
+
+    /// Where sentences end: after ". ", "! " or "? " outside brackets and quotes, followed by a capital (or a quote,
+    /// a digit, bold). Not after a single letter ("z. B.", "e.g.").
+    private static func sentenceEnds(_ text: String) -> [String.Index] {
+        var ends = [String.Index](), depth = 0, quoted = false
+        let chars = Array(text.indices)
+        for (n, index) in chars.enumerated() {
+            let c = text[index]
+            if "([".contains(c) { depth += 1 } else if ")]".contains(c) { depth = max(0, depth - 1) }
+            if c == "„" { quoted = true } else if c == "“" || c == "\"" { quoted.toggle() } else if c == "\u{201D}" { quoted = false }
+            guard ".!?".contains(c), depth == 0, !quoted, n + 2 < chars.count, text[chars[n + 1]] == " " else { continue }
+            let next = text[chars[n + 2]]
+            guard next.isUppercase || next.isNumber || "\"„“*⌘".contains(next) else { continue }
+            if c == ".", n >= 1, text[chars[n - 1]].isLetter, n < 2 || !text[chars[n - 2]].isLetter { continue }
+            ends.append(chars[n + 2])
+        }
+        return ends
+    }
+
+    /// Markdown in a line (bold, code), shown as such.
+    static func styled(_ text: String) -> Text {
+        if let rich = try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) { return Text(rich) }
+        return Text(text)
+    }
+
     var body: some View {
-        let sections = Self.sections(Feedback.changelog)
+        let sections = Self.entries(Feedback.changelog)
         VStack(spacing: 0) {
             header(version: sections.first?.title)
             ScrollView {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 2) {
                     if let latest = sections.first {
-                        ForEach(Array(latest.items.map(ChangeItem.init).enumerated()), id: \.offset) { _, item in row(item) }
+                        ForEach(Array(latest.items.enumerated()), id: \.offset) { index, entry in row(entry, index: index) }
                     }
-                    if sections.count > 1 { earlier(Array(sections.dropFirst())) }
+                    if sections.count > 1 { earlier(sections.dropFirst().map { (title: $0.title, items: $0.items.map(\.line)) }) }
                 }.padding(.horizontal, 18).padding(.vertical, 14)
                     // The window grows with its content, so the latest version is readable without scrolling;
                     // only very long lists (or unfolded earlier versions) scroll.
@@ -110,7 +183,7 @@ struct WhatsNew: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(t("What's new", "Was ist neu")).font(.system(size: 24, weight: .bold)).foregroundStyle(.white)
                 if let version {
-                    Text("Version " + version).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(.white)
+                    Text(Self.label(version)).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(.white)
                         .padding(.horizontal, 9).frame(height: 22).background(Color.white.opacity(0.18), in: Capsule())
                 }
             }
@@ -120,17 +193,49 @@ struct WhatsNew: View {
         .background(LinearGradient(colors: [Desk.rgb(47, 107, 255), Desk.rgb(118, 84, 240)], startPoint: .topLeading, endPoint: .bottomTrailing))
     }
 
-    private func row(_ item: ChangeItem) -> some View {
-        HStack(alignment: .top, spacing: 14) {
-            Image(systemName: item.symbol).font(.system(size: 14, weight: .medium)).foregroundStyle(Desk.accent)
-                .frame(width: 36, height: 36).background(Desk.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            VStack(alignment: .leading, spacing: 2) {
-                if let title = item.title { Text(title).font(.system(size: 14, weight: .semibold)) }
-                Text(item.text).font(.system(size: 13)).foregroundStyle(item.title == nil ? Desk.text : Desk.dim).lineSpacing(2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }.padding(.top, item.title == nil ? 8 : 0)
-            Spacer(minLength: 0)
-        }.padding(.horizontal, 8).padding(.vertical, 8)
+    /// One change: its sign, its name and one short sentence; a click opens the rest (and the points under it).
+    private func row(_ entry: Entry, index: Int) -> some View {
+        let item = ChangeItem(entry.line)
+        let parts = Self.split(item.text)
+        let open = opened.contains(index)
+        let more = !parts.rest.isEmpty || !entry.children.isEmpty
+        return Button {
+            guard more else { return }
+            withAnimation(.easeInOut(duration: 0.2)) { if open { opened.remove(index) } else { opened.insert(index) } }
+        } label: {
+            HStack(alignment: .top, spacing: 14) {
+                Image(systemName: item.symbol).font(.system(size: 14, weight: .medium)).foregroundStyle(Desk.accent)
+                    .frame(width: 36, height: 36).background(Desk.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                VStack(alignment: .leading, spacing: 3) {
+                    if let title = item.title { Text(title).font(.system(size: 14, weight: .semibold)).foregroundStyle(Desk.text) }
+                    Self.styled(parts.summary).font(.system(size: 13)).foregroundStyle(Desk.dim).lineSpacing(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if open {
+                        VStack(alignment: .leading, spacing: 8) {
+                            ForEach(Array((Self.points(parts.rest) + entry.children).enumerated()), id: \.offset) { _, child in
+                                let sub = ChangeItem(child)
+                                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                    Circle().fill(Desk.faint).frame(width: 4, height: 4).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 4 }
+                                    (sub.title.map { Text($0 + ": ").bold().foregroundColor(Desk.text) } ?? Text(""))
+                                        + Self.styled(sub.text).foregroundColor(Desk.dim)
+                                }
+                                .font(.system(size: 12.5)).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+                            }
+                        }.padding(.top, 6).transition(.opacity)
+                    }
+                }
+                Spacer(minLength: 0)
+                if more {
+                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(Desk.faint)
+                        .rotationEffect(.degrees(open ? 90 : 0)).padding(.top, 4)
+                }
+            }
+            .padding(.horizontal, 10).padding(.vertical, 10)
+            .background(open ? Desk.card : .clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(more ? (open ? t("Fold", "Zuklappen") : t("Read more", "Mehr lesen")) : "")
     }
 
     private func earlier(_ sections: [(title: String, items: [String])]) -> some View {
@@ -144,7 +249,7 @@ struct WhatsNew: View {
             if showEarlier {
                 ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Version " + section.title).font(.system(size: 12.5, weight: .semibold))
+                        Text(Self.label(section.title)).font(.system(size: 12.5, weight: .semibold))
                         ForEach(section.items, id: \.self) { line in
                             let item = ChangeItem(line)
                             HStack(alignment: .firstTextBaseline, spacing: 8) {

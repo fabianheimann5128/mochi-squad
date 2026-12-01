@@ -432,3 +432,120 @@ struct InfoNote: View {
         }
     }
 }
+
+/// The top of every page of its own (marketplace, memory, settings): the sign and the name, what the page offers on
+/// the right, and the round close button. One look for all of them.
+struct PageHeader<Accessory: View, Trailing: View>: View {
+    let symbol: String
+    let title: String
+    var back: (() -> Void)? = nil
+    var backHelp: String = ""
+    let close: () -> Void
+    var closeHelp: String = t("Close", "Schließen")
+    @ViewBuilder var accessory: () -> Accessory
+    @ViewBuilder var trailing: () -> Trailing
+
+    var body: some View {
+        HStack(spacing: 12) {
+            if let back {
+                Button(action: back) {
+                    Image(systemName: "chevron.left").font(.system(size: 13, weight: .semibold)).frame(width: 30, height: 30)
+                        .background(Desk.hover, in: Circle()).overlay { Circle().strokeBorder(Desk.edge) }
+                }.buttonStyle(.press).help(backHelp)
+            }
+            Image(systemName: symbol).font(.system(size: 14, weight: .semibold)).foregroundStyle(Desk.accent)
+            Text(title).font(.system(size: 15, weight: .semibold))
+            accessory()
+            Spacer(minLength: 16)
+            trailing()
+            Button(action: close) {
+                Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).frame(width: 30, height: 30)
+                    .background(Desk.hover, in: Circle()).overlay { Circle().strokeBorder(Desk.edge) }
+            }
+            .buttonStyle(.press).keyboardShortcut(.cancelAction).help(closeHelp)
+        }
+        .padding(.horizontal, 24).frame(height: 56)
+    }
+}
+
+extension PageHeader where Accessory == EmptyView {
+    init(symbol: String, title: String, back: (() -> Void)? = nil, backHelp: String = "", close: @escaping () -> Void,
+         closeHelp: String = t("Close", "Schließen"), @ViewBuilder trailing: @escaping () -> Trailing) {
+        self.init(symbol: symbol, title: title, back: back, backHelp: backHelp, close: close, closeHelp: closeHelp, accessory: { EmptyView() }, trailing: trailing)
+    }
+}
+
+/// The search field of a page header: a capsule with the magnifier and a clear button.
+struct PageSearchField: View {
+    let prompt: String
+    @Binding var text: String
+    var width: CGFloat = 260
+    var focus: FocusState<Bool>.Binding? = nil
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").font(.system(size: 12, weight: .medium)).foregroundStyle(Desk.faint)
+            field
+            if !text.isEmpty {
+                Button { text = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Desk.faint) }.buttonStyle(.press)
+            }
+        }
+        .padding(.horizontal, 12).frame(width: width, height: 32)
+        .background(Desk.card, in: Capsule()).overlay { Capsule().strokeBorder(Desk.edge) }
+    }
+
+    @ViewBuilder private var field: some View {
+        let base = TextField(prompt, text: $text).textFieldStyle(.plain).font(.system(size: 13))
+        if let focus { base.focused(focus) } else { base }
+    }
+}
+
+/// A group of settings like macOS System Settings: a small title above, the rows in a calm rounded panel.
+struct SettingsGroup<Content: View>: View {
+    var title: String? = nil
+    var footer: String? = nil
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let title {
+                Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Desk.dim).padding(.leading, 4)
+            }
+            VStack(alignment: .leading, spacing: 0) { content() }
+                .padding(.horizontal, 16).padding(.vertical, 6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Desk.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Desk.edge) }
+            if let footer {
+                Text(footer).font(.system(size: 12)).foregroundStyle(Desk.faint).lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4)
+            }
+        }
+    }
+}
+
+/// One row of a settings group: the name on the left, the control on the right, an optional line below.
+struct SettingsRow<Control: View>: View {
+    let title: String
+    var detail: String? = nil
+    /// The longer explanation behind a small ⓘ next to the detail.
+    var more: String? = nil
+    var divider = true
+    @ViewBuilder let control: () -> Control
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .center, spacing: 16) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.system(size: 13.5))
+                    if let detail, let more { InfoNote(short: detail, more: more) }
+                    else if let detail { Text(detail).font(.system(size: 12)).foregroundStyle(Desk.faint).fixedSize(horizontal: false, vertical: true) }
+                }
+                Spacer(minLength: 12)
+                control()
+            }
+            .padding(.vertical, 10).frame(minHeight: 44)
+            if divider { Rectangle().fill(Desk.rule).frame(height: 1) }
+        }
+    }
+}

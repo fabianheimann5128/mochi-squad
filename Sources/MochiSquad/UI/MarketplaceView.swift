@@ -70,34 +70,14 @@ struct MarketplaceView: View {
     // MARK: Top bar
 
     private var topBar: some View {
-        HStack(spacing: 12) {
-            if detail != nil {
-                Button { withAnimation(.easeOut(duration: 0.22)) { shown = nil } } label: {
-                    Image(systemName: "chevron.left").font(.system(size: 13, weight: .semibold)).frame(width: 30, height: 30)
-                        .background(Desk.hover, in: Circle()).overlay { Circle().strokeBorder(Desk.edge) }
-                }.buttonStyle(.press).help(t("Back to all squads", "Zurück zu allen Squads"))
-            }
-            Image(systemName: "storefront.fill").font(.system(size: 14, weight: .semibold)).foregroundStyle(Desk.accent)
-            Text("Marketplace").font(.system(size: 15, weight: .semibold))
-            Spacer(minLength: 16)
+        PageHeader(symbol: "storefront.fill", title: "Marketplace",
+                   back: detail != nil ? { withAnimation(.easeOut(duration: 0.22)) { shown = nil } } : nil,
+                   backHelp: t("Back to all squads", "Zurück zu allen Squads"),
+                   close: close, closeHelp: t("Close the marketplace", "Marketplace schließen")) {
             if detail == nil, !market.squads.isEmpty {
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass").font(.system(size: 12, weight: .medium)).foregroundStyle(Desk.faint)
-                    TextField(t("Search squads", "Squads suchen"), text: $query).textFieldStyle(.plain).font(.system(size: 13))
-                    if !query.isEmpty {
-                        Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Desk.faint) }.buttonStyle(.press)
-                    }
-                }
-                .padding(.horizontal, 12).frame(width: 260, height: 32)
-                .background(Desk.card, in: Capsule()).overlay { Capsule().strokeBorder(Desk.edge) }
+                PageSearchField(prompt: t("Search squads", "Squads suchen"), text: $query)
             }
-            Button(action: close) {
-                Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).frame(width: 30, height: 30)
-                    .background(Desk.hover, in: Circle()).overlay { Circle().strokeBorder(Desk.edge) }
-            }
-            .buttonStyle(.press).keyboardShortcut(.cancelAction).help(t("Close the marketplace", "Marketplace schließen"))
         }
-        .padding(.horizontal, 24).frame(height: 56)
     }
 
     // MARK: Home
@@ -407,15 +387,16 @@ private struct ComingSoon: View {
                 .rise(0.18)
 
                 if let newAgent {
-                    VStack(spacing: 10) {
+                    // A clear step down from the points above, then the sentence and its button with room between them.
+                    VStack(spacing: 16) {
                         Text(t("Until then, put your squad together yourself.", "Bis dahin stellst du dir deinen Squad selbst zusammen."))
-                            .font(.system(size: 13)).foregroundStyle(Desk.faint)
+                            .font(.system(size: 13.5)).foregroundStyle(Desk.dim)
                         Button(action: newAgent) {
                             Label(t("Create an agent", "Agenten anlegen"), systemImage: "plus").font(.system(size: 13.5, weight: .semibold))
                                 .foregroundStyle(Desk.onPrimary).padding(.horizontal, 18).frame(height: 38).background(Desk.primary, in: Capsule())
                         }.buttonStyle(.press)
                     }
-                    .padding(.top, 34)
+                    .padding(.top, 52)
                     .rise(0.26)
                 }
             }

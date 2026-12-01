@@ -59,6 +59,8 @@ struct ClientRow: View {
     var updated: () -> Void = {}
     /// Installs the missing program in the app; without it the row only links to the guide.
     var install: (() -> Void)? = nil
+    /// Inside a settings group the row has no frame of its own.
+    var framed = true
     let login: () -> Void
     @ObservedObject private var updater = ClientUpdater.shared
 
@@ -93,7 +95,9 @@ struct ClientRow: View {
                     Button(t("Sign in", "Anmelden"), action: login).buttonStyle(.primaryPill)
                 }
             }
-        }.padding(.horizontal, 14).frame(height: 54).field(12)
+        }
+        .padding(.horizontal, framed ? 14 : 0).frame(height: 54)
+        .background { if framed { RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Desk.card) } }
     }
 
     private var text: String {
@@ -572,6 +576,9 @@ struct Onboarding: View {
 
 /// Settings: names, language, agent programs, subscriptions, messengers, Dock.
 struct SettingsView: View {
+    /// Leaves the page (what was typed is kept first).
+    var close: () -> Void = {}
+    @State private var section = Section.general
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var agents: AgentStore
     @Environment(\.dismiss) private var dismiss
@@ -590,69 +597,53 @@ struct SettingsView: View {
     @State private var wakeIssue = false
     @ObservedObject private var pulse = Pulse.shared
 
-    var body: some View {
-        ScrollView {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Text(t("Settings", "Einstellungen")).font(.system(size: 22, weight: .semibold))
-                Spacer()
-                Button(t("Done", "Fertig")) { apply(); dismiss() }.buttonStyle(.primaryPill).keyboardShortcut(.defaultAction)
-            }
-            line(t("Your name", "Dein Name")) { TextField(t("First name", "Vorname"), text: $name).textFieldStyle(.plain).padding(.horizontal, 12).frame(height: 32).field(8) }
-            line(t("Coordinator", "Koordinator")) { TextField("Mochi", text: $coordinator).textFieldStyle(.plain).padding(.horizontal, 12).frame(height: 32).field(8) }
-            if coordinatorRefused {
-                Text(coordinatorNameRule + " " + t("Until then the name stays “\(settings.value.coordinatorName)”.", "Bis dahin bleibt der Name „\(settings.value.coordinatorName)“."))
-                    .font(.system(size: 12.5)).foregroundStyle(Desk.warning).fixedSize(horizontal: false, vertical: true)
-            }
-            line(t("Language", "Sprache")) {
-                PillPicker(selection: Binding(get: { settings.language }, set: { chosen in apply(); settings.value.language = chosen }),
-                           options: Language.allCases.map { ($0, $0.title) }).frame(maxWidth: .infinity, alignment: .leading)
-            }
-            // The language spoken into the microphone, independent of the interface (dictating German with an English interface, say).
-            line(t("Dictation", "Diktat")) {
-                PillPicker(selection: Binding(get: { settings.value.dictation ?? "" }, set: { chosen in apply(); settings.value.dictation = chosen.isEmpty ? nil : chosen }),
-                           options: [("", t("Like the interface", "Wie die Oberfläche")), ("de", "Deutsch"), ("en", "English")])
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            // Off by default: dictation stays on the Mac. On, Apple's servers may help where the Mac cannot recognise alone.
-            VStack(alignment: .leading, spacing: 4) {
-                Toggle(t("Allow Apple's servers for dictation", "Für das Diktat Apples Server erlauben"),
-                       isOn: Binding(get: { settings.value.serverDictation == true }, set: { settings.value.serverDictation = $0 ? true : nil }))
-                    .toggleStyle(.checkbox)
-                InfoNote(short: t("Only when this Mac cannot recognise the language itself.", "Nur wenn dieser Mac die Sprache nicht selbst erkennt."),
-                         more: t("Then the recording and the names of your agents and squads go to Apple's speech recognition. Off, dictation stays on the Mac or tells you why it cannot start.",
-                                 "Dann gehen die Aufnahme und die Namen deiner Agenten und Squads an Apples Spracherkennung. Aus bleibt das Diktat auf dem Mac oder sagt dir, warum es nicht startet."))
-            }.padding(.leading, 2)
-            line(t("Tour", "Tour")) {
-                Button(t("Show the tour again", "Tour noch einmal zeigen")) {
-                    apply(); dismiss()
-                    nav.tour = .coordinator
-                }.buttonStyle(.pill).frame(maxWidth: .infinity, alignment: .leading)
-            }
-            Rectangle().fill(Desk.rule).frame(height: 1)
-            Text(t("Agent programs", "Agent-Programme")).font(.system(size: 13, weight: .semibold)).foregroundStyle(Desk.dim)
-            ForEach(Provider.allCases) { provider in
-                ClientRow(provider: provider, entry: status?.entry(provider), models: agentModels(provider),
-                          updated: { manager.restartAfterUpdate(provider) }, install: { installing = provider }) { login = provider }
-            }
-            Text(t("You sign in inside the respective program with your subscription. Mochi Squad stores no credentials.",
-                   "Angemeldet wird im jeweiligen Programm mit deinem Abo. Mochi Squad speichert keine Zugangsdaten."))
-                .explanation(12)
-            Rectangle().fill(Desk.rule).frame(height: 1)
-            accountsSection
-            Rectangle().fill(Desk.rule).frame(height: 1)
-            MessengerSection()
-            Rectangle().fill(Desk.rule).frame(height: 1)
-            awakeSection
-            Rectangle().fill(Desk.rule).frame(height: 1)
-            HStack {
-                Button(t("Keep in Dock", "Im Dock behalten")) { Dock.keepApp() }.buttonStyle(.pill).disabled(Dock.containsApp)
-                Button(t("Show data in Finder", "Daten im Finder zeigen")) { NSWorkspace.shared.open(AppPaths.support) }.buttonStyle(.pill)
+    /// The parts of the settings, as in macOS System Settings: one at a time, chosen on the left.
+    enum Section: String, CaseIterable, Identifiable {
+        case general, plans, phone, mac, data
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .general: return t("General", "Allgemein")
+            case .plans: return t("Plans & programs", "Abos & Programme")
+            case .phone: return t("Phone & messengers", "Handy & Messenger")
+            case .mac: return t("This Mac", "Dieser Mac")
+            case .data: return t("Data", "Daten")
             }
         }
-        .font(.system(size: 13.5)).padding(22).frame(width: 480)
-        }.frame(width: 480).frame(maxHeight: 760)
+        var symbol: String {
+            switch self {
+            case .general: return "person.crop.circle"
+            case .plans: return "creditcard"
+            case .phone: return "iphone"
+            case .mac: return "desktopcomputer"
+            case .data: return "externaldrive"
+            }
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            PageHeader(symbol: "gearshape.fill", title: t("Settings", "Einstellungen"), close: { apply(); close() },
+                       closeHelp: t("Close the settings", "Einstellungen schließen")) { EmptyView() }
+            Rectangle().fill(Desk.rule).frame(height: 1)
+            HStack(spacing: 0) {
+                sidebar.frame(width: 230)
+                Rectangle().fill(Desk.rule).frame(width: 1)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 28) {
+                        Text(section.title).font(.system(size: 24, weight: .bold))
+                        content
+                    }
+                    .frame(maxWidth: 640, alignment: .leading)
+                    .padding(.horizontal, 40).padding(.top, 30).padding(.bottom, 48)
+                    .frame(maxWidth: .infinity, alignment: .top)
+                }
+                .id(section)
+            }
+        }
+        .background(Desk.canvas)
         .onAppear { name = settings.value.ownerName; coordinator = settings.value.coordinatorName }
+        .onDisappear { apply() }
         .task { status = await ClientStatus.load() }
         .sheet(item: $login) { provider in
             LoginSheet(provider: provider) { Task { status = await ClientStatus.load() } }
@@ -681,6 +672,96 @@ struct SettingsView: View {
         }
     }
 
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(Section.allCases) { item in
+                Button { apply(); section = item } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: item.symbol).font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(section == item ? Desk.accent : Desk.dim).frame(width: 20)
+                        Text(item.title).font(.system(size: 13.5, weight: section == item ? .semibold : .regular))
+                            .foregroundStyle(section == item ? Desk.text : Desk.dim)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 12).frame(height: 34)
+                    .background(section == item ? Desk.selected : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .contentShape(Rectangle())
+                }.buttonStyle(.press)
+            }
+            Spacer()
+        }.padding(.horizontal, 12).padding(.top, 16)
+    }
+
+    @ViewBuilder private var content: some View {
+        switch section {
+        case .general: general
+        case .plans:
+            SettingsGroup(title: t("Agent programs", "Agent-Programme"),
+                          footer: t("You sign in inside the program with your plan. Mochi Squad stores no passwords.",
+                                    "Angemeldet wird im Programm mit deinem Abo. Mochi Squad speichert keine Passwörter.")) {
+                ForEach(Array(Provider.allCases.enumerated()), id: \.element) { index, provider in
+                    ClientRow(provider: provider, entry: status?.entry(provider), models: agentModels(provider),
+                              updated: { manager.restartAfterUpdate(provider) }, install: { installing = provider }, framed: false) { login = provider }
+                        .padding(.vertical, 4)
+                    if index < Provider.allCases.count - 1 { Rectangle().fill(Desk.rule).frame(height: 1) }
+                }
+            }
+            accountsSection
+        case .phone: MessengerSection()
+        case .mac: awakeSection
+        case .data:
+            SettingsGroup {
+                SettingsRow(title: t("Keep in the Dock", "Im Dock behalten"), detail: Dock.containsApp ? t("Mochi Squad is in the Dock.", "Mochi Squad ist im Dock.") : nil) {
+                    Button(t("Keep", "Behalten")) { Dock.keepApp() }.buttonStyle(.pill).disabled(Dock.containsApp)
+                }
+                SettingsRow(title: t("Your data", "Deine Daten"), detail: AppPaths.support.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"), divider: false) {
+                    Button(t("Show in Finder", "Im Finder zeigen")) { NSWorkspace.shared.open(AppPaths.support) }.buttonStyle(.pill)
+                }
+            }
+        }
+    }
+
+    private var general: some View {
+        VStack(alignment: .leading, spacing: 28) {
+            SettingsGroup(title: t("You", "Du"),
+                          footer: coordinatorRefused ? coordinatorNameRule + " " + t("Until then the name stays “\(settings.value.coordinatorName)”.", "Bis dahin bleibt der Name „\(settings.value.coordinatorName)“.") : nil) {
+                SettingsRow(title: t("Your name", "Dein Name")) { textField(t("First name", "Vorname"), $name) }
+                SettingsRow(title: t("Coordinator", "Koordinator"), detail: t("The agent you talk to first.", "Der Agent, mit dem du zuerst sprichst."), divider: false) {
+                    textField("Mochi", $coordinator)
+                }
+            }
+            SettingsGroup(title: t("Language", "Sprache")) {
+                SettingsRow(title: t("App", "App")) {
+                    PillPicker(selection: Binding(get: { settings.language }, set: { chosen in apply(); settings.value.language = chosen }),
+                               options: Language.allCases.map { ($0, $0.title) }).fixedSize()
+                }
+                // The language spoken into the microphone, independent of the interface (dictating German with an English interface, say).
+                SettingsRow(title: t("Dictation", "Diktat")) {
+                    PillPicker(selection: Binding(get: { settings.value.dictation ?? "" }, set: { chosen in apply(); settings.value.dictation = chosen.isEmpty ? nil : chosen }),
+                               options: [("", t("Like the app", "Wie die App")), ("de", "Deutsch"), ("en", "English")]).fixedSize()
+                }
+                // Off by default: dictation stays on the Mac. On, Apple's servers may help where the Mac cannot recognise alone.
+                SettingsRow(title: t("Allow Apple's servers", "Apples Server erlauben"), detail: t("Only when this Mac cannot recognise the language itself.", "Nur wenn dieser Mac die Sprache nicht selbst erkennt."),
+                            more: t("Then the recording and the names of your agents and squads go to Apple's speech recognition. Off, dictation stays on the Mac or tells you why it cannot start.",
+                                 "Dann gehen die Aufnahme und die Namen deiner Agenten und Squads an Apples Spracherkennung. Aus bleibt das Diktat auf dem Mac oder sagt dir, warum es nicht startet."), divider: false) {
+                    Toggle("", isOn: Binding(get: { settings.value.serverDictation == true }, set: { settings.value.serverDictation = $0 ? true : nil }))
+                        .toggleStyle(.switch).controlSize(.small).labelsHidden()
+                }
+            }
+            SettingsGroup(title: t("Help", "Hilfe")) {
+                SettingsRow(title: t("Tour", "Tour"), detail: t("Shows you the most important places in the app.", "Zeigt dir die wichtigsten Stellen der App."), divider: false) {
+                    Button(t("Show again", "Noch einmal zeigen")) { apply(); close(); nav.tour = .coordinator }.buttonStyle(.pill)
+                }
+            }
+        }
+    }
+
+    private func textField(_ placeholder: String, _ text: Binding<String>) -> some View {
+        TextField(placeholder, text: text).textFieldStyle(.plain).font(.system(size: 13.5))
+            .padding(.horizontal, 10).frame(width: 240, height: 30).field(8)
+            .onSubmit(apply)
+    }
+
     /// The models the program runs for the user's agents (stand-ins included), or the default when it has none yet.
     private func agentModels(_ provider: Provider) -> [String] {
         let models = agents.agents.filter { $0.archived != true }.map(\.running).filter { $0.provider == provider }.map(\.model)
@@ -690,28 +771,28 @@ struct SettingsView: View {
     /// Extra ChatGPT subscriptions: each with its own sign-in, selectable per agent.
     /// While an agent works the Mac stays awake anyway; this keeps it awake all the time the app is open.
     private var awakeSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(t("This Mac", "Dieser Mac")).font(.system(size: 13, weight: .semibold)).foregroundStyle(Desk.dim)
-            Toggle(isOn: Binding(get: { settings.value.alwaysAwake == true }, set: { on in
-                settings.value.alwaysAwake = on ? true : nil
-                AppState.shared.manager.keepAwake()
-            })) {
-                Text(t("Keep this Mac awake while Mochi Squad is open", "Diesen Mac wach halten, solange Mochi Squad offen ist")).font(.system(size: 13))
-            }.toggleStyle(.switch).controlSize(.small)
-            InfoNote(short: t("For a Mac that runs your agents around the clock.", "Für einen Mac, der rund um die Uhr für dich arbeitet."),
-                     more: t("While an agent works, the Mac stays awake anyway; the screen may turn off.\n\nSwitched on, routines and messages from your phone always find the Mac awake.\n\nA MacBook still sleeps when its lid is closed on battery; plug it in with an external display or use a Mac mini.",
-                             "Solange ein Agent arbeitet, bleibt der Mac ohnehin wach; der Bildschirm darf ausgehen.\n\nEingeschaltet treffen Routinen und Nachrichten vom Handy den Mac immer wach an.\n\nEin zugeklapptes MacBook im Akkubetrieb schläft trotzdem; dafür Netzteil und externen Bildschirm nutzen oder einen Mac mini."))
-            Toggle(isOn: Binding(get: { wakeOn }, set: { on in
-                Task {
-                    let routines = AppState.shared.routines.routines
-                    if await MacWake.set(on, routines: routines) { wakeOn = on } else { wakeIssue = true }
-                }
-            })) {
-                Text(t("Wake this Mac for routines", "Diesen Mac für Routinen aufwecken")).font(.system(size: 13))
-            }.toggleStyle(.switch).controlSize(.small).padding(.top, 6)
-            InfoNote(short: t("Wakes a minute before each routine, then sleeps again.", "Wacht kurz vor jeder Routine auf und schläft danach weiter."),
-                     more: t("A sleeping Mac wakes a minute before each routine at a fixed time and goes back to sleep afterwards.\n\nThe first time, macOS asks for your admin password: only the system may wake the Mac.\n\nWith the lid of a MacBook closed this works only on power with an external display.",
-                             "Ein schlafender Mac wacht eine Minute vor jeder Routine mit fester Uhrzeit auf und schläft danach wieder ein.\n\nBeim ersten Mal fragt macOS nach deinem Admin-Passwort: Nur das System darf den Mac wecken.\n\nBei zugeklapptem MacBook klappt das nur mit Netzteil und externem Bildschirm."))
+        SettingsGroup {
+            SettingsRow(title: t("Keep this Mac awake while Mochi Squad is open", "Diesen Mac wach halten, solange Mochi Squad offen ist"),
+                        detail: t("For a Mac that runs your agents around the clock.", "Für einen Mac, der rund um die Uhr für dich arbeitet."),
+                        more: t("While an agent works, the Mac stays awake anyway; the screen may turn off.\n\nSwitched on, routines and messages from your phone always find the Mac awake.\n\nA MacBook still sleeps when its lid is closed on battery; plug it in with an external display or use a Mac mini.",
+                                "Solange ein Agent arbeitet, bleibt der Mac ohnehin wach; der Bildschirm darf ausgehen.\n\nEingeschaltet treffen Routinen und Nachrichten vom Handy den Mac immer wach an.\n\nEin zugeklapptes MacBook im Akkubetrieb schläft trotzdem; dafür Netzteil und externen Bildschirm nutzen oder einen Mac mini.")) {
+                Toggle("", isOn: Binding(get: { settings.value.alwaysAwake == true }, set: { on in
+                    settings.value.alwaysAwake = on ? true : nil
+                    AppState.shared.manager.keepAwake()
+                })).toggleStyle(.switch).controlSize(.small).labelsHidden()
+            }
+            SettingsRow(title: t("Wake this Mac for routines", "Diesen Mac für Routinen aufwecken"),
+                        detail: t("Wakes a minute before each routine, then sleeps again.", "Wacht kurz vor jeder Routine auf und schläft danach weiter."),
+                        more: t("A sleeping Mac wakes a minute before each routine at a fixed time and goes back to sleep afterwards.\n\nThe first time, macOS asks for your admin password: only the system may wake the Mac.\n\nWith the lid of a MacBook closed this works only on power with an external display.",
+                                "Ein schlafender Mac wacht eine Minute vor jeder Routine mit fester Uhrzeit auf und schläft danach wieder ein.\n\nBeim ersten Mal fragt macOS nach deinem Admin-Passwort: Nur das System darf den Mac wecken.\n\nBei zugeklapptem MacBook klappt das nur mit Netzteil und externem Bildschirm."),
+                        divider: !(wakeOn && MacWake.outdated)) {
+                Toggle("", isOn: Binding(get: { wakeOn }, set: { on in
+                    Task {
+                        let routines = AppState.shared.routines.routines
+                        if await MacWake.set(on, routines: routines) { wakeOn = on } else { wakeIssue = true }
+                    }
+                })).toggleStyle(.switch).controlSize(.small).labelsHidden()
+            }
             if wakeOn, MacWake.outdated {
                 HStack(spacing: 10) {
                     Label(t("The wake helper is from an earlier version.", "Der Weck-Helfer stammt aus einer früheren Version."), systemImage: "exclamationmark.triangle.fill")
@@ -720,77 +801,81 @@ struct SettingsView: View {
                     Button(t("Update", "Aktualisieren")) {
                         Task { if await !MacWake.set(true, routines: AppState.shared.routines.routines) { wakeIssue = true } }
                     }.buttonStyle(.pill)
-                }
+                }.padding(.vertical, 10)
+                Rectangle().fill(Desk.rule).frame(height: 1)
             }
-            Color.clear.frame(height: 0)
-                .alert(t("Waking was not switched on", "Aufwecken wurde nicht eingeschaltet"), isPresented: $wakeIssue) {
-                    Button("OK") {}
-                } message: {
-                    Text(t("Without the admin password macOS does not let Mochi Squad wake the Mac. Your routines still run, as soon as the Mac is awake.",
-                           "Ohne Admin-Passwort lässt macOS Mochi Squad den Mac nicht wecken. Deine Routinen laufen trotzdem, sobald der Mac wach ist."))
-                }
-            Toggle(isOn: Binding(get: { pulse.enabled }, set: { pulse.setEnabled($0) })) {
-                Text(t("Mochi looks after the squad on its own", "Mochi schaut von selbst nach dem Squad")).font(.system(size: 13))
-            }.toggleStyle(.switch).controlSize(.small).padding(.top, 6)
+            SettingsRow(title: t("Mochi looks after the squad on its own", "Mochi schaut von selbst nach dem Squad"),
+                        detail: t("Checks every 15 minutes and only suggests; nothing happens without you.", "Prüft alle 15 Minuten und schlägt nur vor; ohne dich passiert nichts."),
+                        more: t("Every 15 minutes Mochi checks without AI whether something happened: a routine failed, an agent seems stuck, a question has been waiting for an hour, the squad's folder changed.\n\nOnly then does the coordinator take a look, and it only suggests: nothing happens until you tap “Do it” here or on your iPhone.\n\nQuiet from 10 pm to 7 am, at most 3 suggestions a day, paused from 80 % usage of your plan.",
+                                "Alle 15 Minuten prüft Mochi ohne KI, ob etwas passiert ist: eine Routine ist fehlgeschlagen, ein Agent hängt, eine Frage wartet seit einer Stunde, im Squad-Ordner hat sich etwas geändert.\n\nNur dann schaut der Koordinator hin, und er schlägt nur vor: Es passiert nichts, bis du hier oder auf dem iPhone auf „Mach“ tippst.\n\nRuhe von 22 bis 7 Uhr, höchstens 3 Vorschläge am Tag, Pause ab 80 % Abo-Verbrauch."),
+                        divider: false) {
+                Toggle("", isOn: Binding(get: { pulse.enabled }, set: { pulse.setEnabled($0) })).toggleStyle(.switch).controlSize(.small).labelsHidden()
+            }
             if pulse.enabled, pulse.running == false {
                 HStack(spacing: 10) {
                     Label(t("macOS has not started the automatic check yet.", "macOS hat die automatische Prüfung noch nicht gestartet."), systemImage: "exclamationmark.triangle.fill")
                         .font(.system(size: 12)).foregroundStyle(Desk.warning).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                     Button(t("Start again", "Neu starten")) { pulse.setEnabled(false); pulse.setEnabled(true) }.buttonStyle(.pill)
-                }
+                }.padding(.vertical, 10)
             }
-            InfoNote(short: t("Checks every 15 minutes and only suggests; nothing happens without you.", "Prüft alle 15 Minuten und schlägt nur vor; ohne dich passiert nichts."),
-                     more: t("Every 15 minutes Mochi checks without AI whether something happened: a routine failed, an agent seems stuck, a question has been waiting for an hour, the squad's folder changed.\n\nOnly then does the coordinator take a look, and it only suggests: nothing happens until you tap “Do it” here or on your iPhone.\n\nQuiet from 10 pm to 7 am, at most 3 suggestions a day, paused from 80 % usage of your plan.",
-                             "Alle 15 Minuten prüft Mochi ohne KI, ob etwas passiert ist: eine Routine ist fehlgeschlagen, ein Agent hängt, eine Frage wartet seit einer Stunde, im Squad-Ordner hat sich etwas geändert.\n\nNur dann schaut der Koordinator hin, und er schlägt nur vor: Es passiert nichts, bis du hier oder auf dem iPhone auf „Mach“ tippst.\n\nRuhe von 22 bis 7 Uhr, höchstens 3 Vorschläge am Tag, Pause ab 80 % Abo-Verbrauch."))
+        }
+        .alert(t("Waking was not switched on", "Aufwecken wurde nicht eingeschaltet"), isPresented: $wakeIssue) {
+            Button("OK") {}
+        } message: {
+            Text(t("Without the admin password macOS does not let Mochi Squad wake the Mac. Your routines still run, as soon as the Mac is awake.",
+                   "Ohne Admin-Passwort lässt macOS Mochi Squad den Mac nicht wecken. Deine Routinen laufen trotzdem, sobald der Mac wach ist."))
         }
     }
 
     /// Further plans per program: Claude first, then ChatGPT. Each one signs in on its own.
     private var accountsSection: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            plans(.claude)
-            plans(.codex)
-            Text(t("Choose per agent which plan it works with, to spread the usage.",
-                   "Beim Agenten wählst du, mit welchem Abo er arbeitet; so verteilt sich die Nutzung."))
-                .explanation(12)
-            VStack(alignment: .leading, spacing: 8) {
-                Text(t("When a plan reaches its limit", "Wenn ein Abo am Limit ist")).font(.system(size: 13, weight: .semibold)).foregroundStyle(Desk.dim)
-                PillPicker(selection: Binding(get: { settings.value.fallbackMode },
-                                              set: { settings.value.fallback = $0 == .ask ? nil : $0.rawValue }),
-                           options: Fallback.allCases.map { ($0, $0.title) }).frame(maxWidth: .infinity, alignment: .leading)
-                InfoNote(short: t("The agent goes on with another plan of yours and comes back later.", "Der Agent macht mit einem anderen Abo von dir weiter und kommt später zurück."),
-                         more: t("An agent whose plan is used up can go on with another plan of yours: first another plan of the same program, then the other program. For that, its latest chat goes in its original wording to the plan that takes over, which writes a summary, and the chat continues there. Once its own plan starts over, the agent comes back the same way.\n\n“Switch on its own” applies to all squads, and only to another plan of the same program, once the usage numbers confirm the limit. A switch to the other program, and thus to another company, is always asked first.",
-                                 "Ein Agent, dessen Abo aufgebraucht ist, kann mit einem anderen Abo von dir weitermachen: zuerst mit einem weiteren Abo desselben Programms, dann mit dem anderen Programm. Dazu geht sein letzter Chat im Wortlaut an das Abo, das übernimmt; es schreibt eine Zusammenfassung, und der Chat geht dort weiter. Sobald sein eigenes Abo neu beginnt, wechselt der Agent auf dieselbe Weise zurück.\n\n„Selbst wechseln“ gilt für alle Squads und nur für ein anderes Abo desselben Programms, sobald die Verbrauchszahlen das Limit bestätigen. Ein Wechsel zum anderen Programm und damit zu einer anderen Firma wird immer vorher gefragt."))
+        VStack(alignment: .leading, spacing: 28) {
+            SettingsGroup(title: t("More plans", "Weitere Abos"),
+                          footer: t("Choose per agent which plan it works with, to spread the usage.",
+                                    "Beim Agenten wählst du, mit welchem Abo er arbeitet; so verteilt sich die Nutzung.")) {
+                plans(.claude)
+                Rectangle().fill(Desk.rule).frame(height: 1)
+                plans(.codex)
+            }
+            SettingsGroup(title: t("When a plan reaches its limit", "Wenn ein Abo am Limit ist")) {
+                SettingsRow(title: t("Then", "Dann"), detail: t("The agent goes on with another plan of yours and comes back later.", "Der Agent macht mit einem anderen Abo von dir weiter und kommt später zurück."),
+                            more: t("An agent whose plan is used up can go on with another plan of yours: first another plan of the same program, then the other program. For that, its latest chat goes in its original wording to the plan that takes over, which writes a summary, and the chat continues there. Once its own plan starts over, the agent comes back the same way.\n\n“Switch on its own” applies to all squads, and only to another plan of the same program, once the usage numbers confirm the limit. A switch to the other program, and thus to another company, is always asked first.",
+                                 "Ein Agent, dessen Abo aufgebraucht ist, kann mit einem anderen Abo von dir weitermachen: zuerst mit einem weiteren Abo desselben Programms, dann mit dem anderen Programm. Dazu geht sein letzter Chat im Wortlaut an das Abo, das übernimmt; es schreibt eine Zusammenfassung, und der Chat geht dort weiter. Sobald sein eigenes Abo neu beginnt, wechselt der Agent auf dieselbe Weise zurück.\n\n„Selbst wechseln“ gilt für alle Squads und nur für ein anderes Abo desselben Programms, sobald die Verbrauchszahlen das Limit bestätigen. Ein Wechsel zum anderen Programm und damit zu einer anderen Firma wird immer vorher gefragt."), divider: false) {
+                    PillPicker(selection: Binding(get: { settings.value.fallbackMode },
+                                                  set: { settings.value.fallback = $0 == .ask ? nil : $0.rawValue }),
+                               options: Fallback.allCases.map { ($0, $0.title) }).fixedSize()
+                }
             }
         }
     }
 
+    /// The extra plans of one program inside the group: each with its sign-in state, then a field to add one.
     private func plans(_ provider: Provider) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(provider == .claude ? t("More Claude plans", "Weitere Claude-Abos") : t("More ChatGPT plans", "Weitere ChatGPT-Abos"))
-                .font(.system(size: 13, weight: .semibold)).foregroundStyle(Desk.dim)
+        VStack(alignment: .leading, spacing: 0) {
+            Text(provider == .claude ? "Claude" : "ChatGPT").font(.system(size: 12, weight: .semibold)).foregroundStyle(Desk.faint)
+                .padding(.top, 10).padding(.bottom, 2)
             ForEach(settings.accounts(for: provider)) { account in
                 let ready = status?.signedIn(account.program, account.id) == true
                 HStack(spacing: 10) {
                     Image(systemName: ready ? "checkmark.circle.fill" : "person.crop.circle.badge.exclamationmark")
-                        .font(.system(size: 16)).foregroundStyle(ready ? Desk.success : Desk.faint)
+                        .font(.system(size: 15)).foregroundStyle(ready ? Desk.success : Desk.faint)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(account.name).font(.system(size: 13.5, weight: .medium))
-                        Text(ready ? t("signed in", "angemeldet") : t("not signed in yet", "noch nicht angemeldet")).font(.system(size: 12)).foregroundStyle(Desk.dim)
+                        Text(ready ? t("signed in", "angemeldet") : t("not signed in yet", "noch nicht angemeldet")).font(.system(size: 12)).foregroundStyle(Desk.faint)
                     }
                     Spacer()
                     if !ready { Button(t("Sign in", "Anmelden")) { accountLogin = account }.buttonStyle(.primaryPill) }
                     Button { removing = account } label: { Image(systemName: "trash") }.buttonStyle(.pill).help(t("Remove plan", "Abo entfernen"))
-                }.padding(.horizontal, 12).frame(height: 48).field(12)
+                }.frame(minHeight: 44)
             }
             HStack(spacing: 8) {
                 TextField(t("Name, e.g. Work", "Name, z. B. Arbeit"), text: provider == .claude ? $newClaudeAccount : $newAccount)
-                    .textFieldStyle(.plain).padding(.horizontal, 12).frame(height: 32).field(8)
+                    .textFieldStyle(.plain).font(.system(size: 13.5)).padding(.horizontal, 10).frame(height: 30).field(8)
                     .onSubmit { addAccount(provider) }
                 Button(t("Add plan", "Abo hinzufügen")) { addAccount(provider) }.buttonStyle(.pill)
                     .disabled((provider == .claude ? newClaudeAccount : newAccount).trimmingCharacters(in: .whitespaces).isEmpty)
-            }
+            }.padding(.vertical, 10)
         }
     }
 

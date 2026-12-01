@@ -19,20 +19,23 @@ struct ProcessesView: View {
     }
 
     var body: some View {
+        // A page of its own, with the same header as the marketplace, the memory and the settings.
+        VStack(spacing: 0) {
+            PageHeader(symbol: "waveform.path.ecg", title: t("Running tasks", "Laufende Aufgaben"), close: back,
+                       closeHelp: t("Back to the chat", "Zurück zum Chat")) {
+                let working = manager.sessions.filter { Self.state(of: $0) == .working }.count
+                if working > 0 {
+                    Text(t("\(working) working", "\(working) arbeiten")).font(.system(size: 13)).foregroundStyle(Desk.dim)
+                }
+            }
+            Rectangle().fill(Desk.rule).frame(height: 1)
+            list
+        }.background(Desk.canvas)
+    }
+
+    private var list: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(t("Running tasks", "Laufende Aufgaben")).font(.system(size: 22, weight: .semibold))
-                    let working = manager.sessions.filter { Self.state(of: $0) == .working }.count
-                    if working > 0 {
-                        Text(t("\(working) working", "\(working) arbeiten")).font(.system(size: 13)).foregroundStyle(Desk.dim)
-                    }
-                    Spacer()
-                    Button(t("Done", "Fertig"), action: back).buttonStyle(.primaryPill).keyboardShortcut(.cancelAction)
-                }
-                .padding(.top, 40)
-                Text(t("What your Mochi squad is working on right now.", "Woran dein Mochi-Squad gerade arbeitet."))
-                    .explanation(13).padding(.bottom, 10)
                 if manager.sessions.isEmpty {
                     VStack(spacing: 10) {
                         Image(systemName: "moon.zzz").font(.system(size: 34, weight: .light)).foregroundStyle(Desk.dim)
@@ -50,8 +53,8 @@ struct ProcessesView: View {
                             open: { open(session) }, stop: { manager.close(session) })
                     }
                 }
-            }.frame(maxWidth: 860, alignment: .leading).padding(.horizontal, 24).padding(.bottom, 28).frame(maxWidth: .infinity)
-        }.background(Desk.canvas)
+            }.frame(maxWidth: 860, alignment: .leading).padding(.horizontal, 24).padding(.top, 24).padding(.bottom, 28).frame(maxWidth: .infinity)
+        }
     }
 
     private struct Row: View {

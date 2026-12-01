@@ -97,23 +97,16 @@ struct MemoryPage: View {
     // MARK: Header
 
     private var header: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "brain").font(.system(size: 15, weight: .semibold)).foregroundStyle(Desk.accent)
-                .frame(width: 32, height: 32).background(Desk.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 9))
-            Text(t("Memory", "Gedächtnis")).font(.system(size: 17, weight: .semibold))
+        PageHeader(symbol: "brain", title: t("Memory", "Gedächtnis"), close: close, closeHelp: t("Close the memory", "Gedächtnis schließen")) {
             PillPicker(selection: $mode, options: [(Mode.files, t("Files", "Dateien")), (Mode.graph, t("Net", "Netz"))])
-                .fixedSize()
-            Spacer(minLength: 10)
+                .fixedSize().padding(.leading, 6)
+        } trailing: {
             Button(action: openToday) {
-                Label(t("Today", "Heute"), systemImage: "calendar").font(.system(size: 12.5, weight: .medium))
-                    .padding(.horizontal, 11).frame(height: 30).background(Desk.card, in: Capsule()).overlay { Capsule().strokeBorder(Desk.edge) }
+                Label(t("Today", "Heute"), systemImage: "calendar").font(.system(size: 13, weight: .medium))
+                    .padding(.horizontal, 12).frame(height: 32).background(Desk.card, in: Capsule()).overlay { Capsule().strokeBorder(Desk.edge) }
             }.buttonStyle(.press).help(t("Today's daily note: what you and your agents did today", "Die Tagesnotiz von heute: was du und deine Agenten heute gemacht habt"))
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(Desk.faint)
-                TextField(t("Search notes", "Notizen durchsuchen"), text: $query).textFieldStyle(.plain).font(.system(size: 13))
-                    .focused($searchFocused)
-                    .onSubmit { if mode == .graph { mode = .files } }
-            }.padding(.horizontal, 10).frame(width: 220, height: 30).field(8)
+            PageSearchField(prompt: t("Search notes", "Notizen durchsuchen"), text: $query, width: 230, focus: $searchFocused)
+                .onSubmit { if mode == .graph { mode = .files } }
             Menu {
                 Button(t("Show in Finder", "Im Finder zeigen")) { NSWorkspace.shared.activateFileViewerSelecting([current.flatMap { try? vault.url(for: $0) } ?? vault.root]) }
                 if Obsidian.installed {
@@ -125,13 +118,10 @@ struct MemoryPage: View {
                 Divider()
                 Button(t("Folder & Obsidian …", "Ordner & Obsidian …")) { showSettings = true }
             } label: {
-                Image(systemName: "ellipsis").font(.system(size: 14, weight: .semibold)).foregroundStyle(Desk.dim).frame(width: 30, height: 30)
-            }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            Button(action: close) {
-                Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(Desk.dim).frame(width: 30, height: 30).contentShape(Rectangle())
-            }.buttonStyle(.press).help(t("Close", "Schließen")).keyboardShortcut(.cancelAction)
+                Image(systemName: "ellipsis").font(.system(size: 13, weight: .semibold)).frame(width: 30, height: 30)
+                    .background(Desk.hover, in: Circle()).overlay { Circle().strokeBorder(Desk.edge) }
+            }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help(t("More", "Mehr"))
         }
-        .padding(.horizontal, 18).frame(height: 58)
     }
 
     // MARK: Quick switcher

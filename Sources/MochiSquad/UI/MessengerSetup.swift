@@ -11,24 +11,21 @@ struct MessengerSection: View {
     enum Channel: String, Identifiable { case iphone, telegram, whatsapp; var id: String { rawValue } }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(t("Your phone", "Dein Handy")).font(.system(size: 13, weight: .semibold)).foregroundStyle(Desk.dim)
+        SettingsGroup(footer: t("Write to your coordinator from your phone; the answers come back there.",
+                                "Schreib deinem Koordinator vom Handy aus; die Antworten kommen dort an.")) {
             PhoneRow(link: hub.phone) { setup = .iphone }
+            Rectangle().fill(Desk.rule).frame(height: 1)
             Row(title: "Telegram", mark: .telegram, link: hub.telegram) { setup = .telegram }
+            Rectangle().fill(Desk.rule).frame(height: 1)
             WhatsAppRow(link: hub.whatsapp) { setup = .whatsapp }
-            if settings.messengers.telegram != nil || settings.messengers.whatsapp != nil || settings.messengers.phone != nil {
-                if settings.projects.count > 1 {
-                    HStack {
-                        Text(t("Squad chat of", "Squad-Chat von")).foregroundStyle(Desk.dim)
-                        Picker("", selection: Binding(get: { settings.messengerProject?.path ?? "" }, set: { settings.messengers.project = $0 })) {
-                            ForEach(settings.projects, id: \.path) { Text($0.lastPathComponent).tag($0.path) }
-                        }.labelsHidden().fixedSize()
-                    }
+            if settings.messengers.telegram != nil || settings.messengers.whatsapp != nil || settings.messengers.phone != nil, settings.projects.count > 1 {
+                Rectangle().fill(Desk.rule).frame(height: 1)
+                SettingsRow(title: t("Squad chat of", "Squad-Chat von"), divider: false) {
+                    Picker("", selection: Binding(get: { settings.messengerProject?.path ?? "" }, set: { settings.messengers.project = $0 })) {
+                        ForEach(settings.projects, id: \.path) { Text($0.lastPathComponent).tag($0.path) }
+                    }.labelsHidden().fixedSize()
                 }
             }
-            Text(t("Write to your coordinator from your phone; the answers come back there.",
-                   "Schreib deinem Koordinator vom Handy aus; die Antworten kommen dort an."))
-                .explanation(12)
         }
         .sheet(item: $setup) { channel in
             Group {
@@ -103,7 +100,7 @@ struct MessengerSection: View {
         }
         Spacer()
         Button(action, action: open).buttonStyle(.pill)
-    }.padding(.horizontal, 12).frame(height: 48).field(12)
+    }.frame(height: 56)
 }
 
 /// A QR code drawn from text, white on the dark dialog with a light quiet zone so phones read it reliably.

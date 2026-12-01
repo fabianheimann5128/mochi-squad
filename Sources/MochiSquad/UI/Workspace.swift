@@ -67,7 +67,7 @@ struct Workspace: View {
     @State private var showMarketplace = false
     @EnvironmentObject private var memory: MemoryStore
     /// A page of its own fills the room of the chat list, the chat and the panel: the marketplace or the memory.
-    private var onPage: Bool { showMarketplace || showMemory }
+    private var onPage: Bool { showMarketplace || showMemory || nav.showSettings }
     /// Mochi's first greeting failed; it waits for the user's "Try again" (or the next launch).
     @State private var greetPaused = false
     /// The window's width, so that "Save as routine" opens exactly one of the two panel forms.
@@ -131,33 +131,45 @@ struct Workspace: View {
                              withAnimation(.easeOut(duration: 0.2)) { showMarketplace.toggle() }
                          },
                          marketplaceOpen: showMarketplace,
-                         // Folded list (or the board beside the chat): the coordinator sits in the rail itself.
-                         folded: !onPage && !list && width >= Self.listFrom ? {
+                         // Folded list, the board beside the chat, or a page of its own over everything: the coordinator
+                         // sits in the rail itself, one click back to the chats.
+                         folded: (onPage || showProcesses || !list) && width >= Self.listFrom ? {
+                             let wasOnPage = onPage || showProcesses
+                             withAnimation(.easeOut(duration: 0.2)) {
+                                 showMemory = false; showMarketplace = false; nav.showSettings = false; showProcesses = false
+                             }
                              if let lead = agents.coordinator(in: current) { nav.selection = .agent(lead.id) }
-                             showProcesses = false
-                             if nav.board == nil { withAnimation(Self.railSpring) { showRail = true } }
+                             if nav.board == nil, !wasOnPage { withAnimation(Self.railSpring) { showRail = true } }
                          } : nil)
-                if showMemory, !showMarketplace {
+                if nav.showSettings {
+                    // Settings: a page of their own, like the memory and the marketplace.
+                    Rectangle().fill(Desk.rule).frame(width: 1)
+                    SettingsView(close: { withAnimation(.easeOut(duration: 0.2)) { nav.showSettings = false } })
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .transition(.opacity)
+                }
+                if showMemory, !showMarketplace, !nav.showSettings {
                     // Memory: its own page, like the marketplace.
                     Rectangle().fill(Desk.rule).frame(width: 1)
                     MemoryPage(folder: memory.folder, close: { withAnimation(.easeOut(duration: 0.2)) { showMemory = false } })
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .transition(.opacity)
                 }
-                if showMarketplace {
+                if showMarketplace, !nav.showSettings {
                     // The marketplace is a page of its own: it takes the room of the chat list, the chat and the panel.
                     Rectangle().fill(Desk.rule).frame(width: 1)
                     MarketplaceView(close: { withAnimation(.easeOut(duration: 0.2)) { showMarketplace = false } }, newAgent: newAgent)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .transition(.opacity)
                 }
-                if !onPage, !list, width < Self.listFrom {
+                if !onPage, !showProcesses, !list, width < Self.listFrom {
                     // A window too narrow for the list: the Mochis get a strip of their own beside the rail.
                     Rectangle().fill(Desk.rule).frame(width: 1)
                     AgentStrip(project: current, selection: $nav.selection, showProcesses: $showProcesses)
                         .transition(.opacity)
                 }
-                if !onPage, list {
+                // Running tasks is a page of its own too: no list beside it, the coordinator waits in the rail.
+                if !onPage, !showProcesses, list {
                     Sidebar(project: current, selection: $nav.selection, showProcesses: $showProcesses,
                             chooseProject: choose, addProject: addProject, removeProject: removeProject, newAgent: newAgent,
                             editAgent: { editing = $0 },
@@ -231,13 +243,7 @@ struct Workspace: View {
         }
         // Anything else picked on the rail leads out of the marketplace.
         .onChange(of: showProcesses) { _, now in if now { showMarketplace = false; showMemory = false } }
-        // The memory vault's layout: its folders and an overview note per squad (and old squad notes moved in).
-        .task(id: settings.projects) { memory.arrange(projects: settings.projects) }
-        .onChange(of: memory.folder) { _, _ in memory.arrange(projects: settings.projects) }
-        // Agents write the vault directly: versions are kept and secrets taken out, whether the page is open or not.
-        .task(id: memory.folder) { MemoryKeeper.shared.watch(memory.folder) }
-        // Choosing a chat leaves the memory page.
-        .onChange(of: nav.selection) { _, _ in if showMemory { withAnimation(.easeOut(duration: 0.2)) { showMemory = false } } }
+        .modifier(PageKeeping(showMemory: $showMemory, showMarketplace: $showMarketplace, showProcesses: $showProcesses))
         .task(id: current) { await open(current) }
         // The coordinator opened a place of the app while explaining it.
         .onChange(of: manager.requestedBoard) { _, request in
@@ -332,7 +338,6 @@ struct Workspace: View {
                 }.dialogStyle()
             }
         }
-        .sheet(isPresented: $nav.showSettings) { SettingsView().dialogStyle() }
         .sheet(isPresented: $showConnectors) { ConnectorsView(project: current).dialogStyle() }
         .sheet(isPresented: $showSkills) { SkillsView().dialogStyle() }
         .alert(AppPaths.appName, isPresented: Binding(get: { manager.notice != nil }, set: { if !$0 { manager.notice = nil } })) {
@@ -492,5 +497,36 @@ struct Workspace: View {
         agents.removeProject(folder)
         settings.removeProject(folder)
         nav.project = settings.projects.first
+    }
+}
+
+
+/// The pages of their own and the memory vault, kept in order: one page at a time, a chosen chat leaves them, and the
+/// vault keeps its layout and its guard.
+private struct PageKeeping: ViewModifier {
+    @Binding var showMemory: Bool
+    @Binding var showMarketplace: Bool
+    @Binding var showProcesses: Bool
+    @EnvironmentObject private var nav: Navigation
+    @EnvironmentObject private var memory: MemoryStore
+    @EnvironmentObject private var settings: SettingsStore
+
+    func body(content: Content) -> some View {
+        content
+            // The memory vault's layout: its folders and an overview note per squad (and old squad notes moved in).
+            .task(id: settings.projects) { memory.arrange(projects: settings.projects) }
+            .onChange(of: memory.folder) { _, _ in memory.arrange(projects: settings.projects) }
+            // Agents write the vault directly: versions are kept and secrets taken out, whether the page is open or not.
+            .task(id: memory.folder) { MemoryKeeper.shared.watch(memory.folder) }
+            // Choosing a chat leaves a page.
+            .onChange(of: nav.selection) { _, _ in
+                if showMemory || nav.showSettings || showMarketplace {
+                    withAnimation(.easeOut(duration: 0.2)) { showMemory = false; nav.showSettings = false; showMarketplace = false }
+                }
+            }
+            // One page at a time.
+            .onChange(of: nav.showSettings) { _, now in if now { showMemory = false; showMarketplace = false; showProcesses = false } }
+            .onChange(of: showMemory) { _, now in if now { nav.showSettings = false } }
+            .onChange(of: showMarketplace) { _, now in if now { nav.showSettings = false } }
     }
 }
