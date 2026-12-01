@@ -449,6 +449,13 @@ struct WatcherCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            // What really runs, as stored: the summary sentence alone could say something else.
+            VStack(alignment: .leading, spacing: 8) {
+                detail(t("Checks", "Prüft"), proposal.condition)
+                if !proposal.task.isEmpty { detail(t("Then", "Dann"), proposal.task) }
+            }
+            .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+            .background(Desk.canvas.opacity(0.55), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             HStack(spacing: 8) {
                 Menu {
                     ForEach(Routine.Watch.choices, id: \.self) { choice in
@@ -483,6 +490,13 @@ struct WatcherCard: View {
         .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Desk.accent.opacity(0.3)) }
         .rise(0, distance: 10)
     }
+
+    private func detail(_ label: String, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label.uppercased()).font(.system(size: 10, weight: .semibold)).foregroundStyle(Desk.faint)
+            Text(text).font(.system(size: 12.5)).foregroundStyle(Desk.text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+        }
+    }
 }
 
 // MARK: - Setting proposal
@@ -505,9 +519,19 @@ struct SettingCard: View {
                         Text(proposal.reason).font(.system(size: 13)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
                     }
                     if proposal.key == .instructions {
-                        Text(proposal.after).font(.system(size: 12)).foregroundStyle(Desk.dim).lineLimit(6)
-                            .padding(10).frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Desk.canvas.opacity(0.55), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        // Permanent instructions are read whole before they change: the new text in full, the old one
+                        // a click away.
+                        ScrollView {
+                            Text(proposal.after).font(.system(size: 12)).foregroundStyle(Desk.text).textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .frame(maxHeight: 240).fixedSize(horizontal: false, vertical: true)
+                        .padding(10).background(Desk.canvas.opacity(0.55), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        DisclosureGroup(t("Previous text", "Bisheriger Text")) {
+                            Text(proposal.before.isEmpty ? "–" : proposal.before).font(.system(size: 12)).foregroundStyle(Desk.dim)
+                                .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 4)
+                        }
+                        .font(.system(size: 12)).foregroundStyle(Desk.dim)
                     }
                 }
             }

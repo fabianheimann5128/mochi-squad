@@ -50,13 +50,19 @@ enum BoardCue {
             "whiteboard[- ]?(modus|mode)", "(lass|lasst) uns .*(whiteboard|tafel)", "(mach|erstell|öffne|zeig|starte?)\\w* (mir |uns )?(ein(e|en)? |das |die )?(whiteboard|white board|tafel)",
             "(let'?s|let us) .*whiteboard", "(open|start|make|create|show)( me| us)? (a |an |the )?(new )?(whiteboard|white board)",
             "auf (dem|einem|das|ein) whiteboard", "on (a|the) whiteboard",
+            "(ein(e|en)?|das|die|den) (neue[sn]? )?(whiteboard|white board|tafel) (auf)?(machen|öffnen|starten|zeigen|erstellen)",
         ]
         let no = "\\b(kein\\w*|nicht|nie|niemals|ohne|no|not|never|without|dont|cannot)\\b|n't\\b"
-        // Sentence by sentence, so a "no" elsewhere in the message does not count.
-        return lower.split(whereSeparator: { ".!?;\n".contains($0) }).contains { sentence in
-            let sentence = String(sentence)
-            return patterns.contains { sentence.range(of: $0, options: .regularExpression) != nil }
-                && sentence.range(of: no, options: .regularExpression) == nil
+        let firm = "\\b(kein\\w*|nie|niemals|ohne|no|never|without|dont)\\b|don't\\b"
+        // Sentence by sentence, so a "no" elsewhere in the message does not count. A plain "nicht"/"not" in a question
+        // is a polite ask ("Kannst du nicht ein Whiteboard öffnen?"), not a no.
+        guard let split = try? NSRegularExpression(pattern: "[^.!?;\\n]+[.!?;\\n]?") else { return false }
+        return split.matches(in: lower, range: NSRange(lower.startIndex..., in: lower)).contains { match in
+            guard let range = Range(match.range, in: lower) else { return false }
+            let sentence = String(lower[range])
+            guard patterns.contains(where: { sentence.range(of: $0, options: .regularExpression) != nil }) else { return false }
+            let question = sentence.hasSuffix("?")
+            return sentence.range(of: question ? firm : no, options: .regularExpression) == nil
         }
     }
 }

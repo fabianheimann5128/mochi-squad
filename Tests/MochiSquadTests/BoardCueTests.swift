@@ -21,6 +21,13 @@ struct BoardCueTests {
         // A "no" in another sentence does not count.
         #expect(BoardCue.wantsBoard("Keine Liste heute. Mach mir ein Whiteboard zur Strategie!"))
         #expect(BoardCue.wantsBoard("Let’s do whiteboard mode"))
+        // A polite question with "nicht"/"not" is an ask, a firm "kein"/"don't" in a question is still a no.
+        for text in ["Kannst du nicht ein Whiteboard öffnen?", "Könntest du nicht mal das Whiteboard aufmachen?", "Why not open a whiteboard?"] {
+            #expect(BoardCue.wantsBoard(text), "\(text)")
+        }
+        for text in ["Kannst du bitte kein Whiteboard öffnen?", "Could you not open a whiteboard.", "Kannst du mir erklären, was ein Whiteboard ist?"] {
+            #expect(!BoardCue.wantsBoard(text), "\(text)")
+        }
     }
 
     @Test func aQuotedCueLineStaysInTheText() {
