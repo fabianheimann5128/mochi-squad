@@ -388,9 +388,12 @@ import Testing
     }
 
     @Test func permissionAnswersGetShortTitles() {
-        #expect(PromptCard.wording("Yes").title == "Allow")
-        #expect(PromptCard.wording("No, and tell Claude what to do differently").title == "Deny")
-        #expect(PromptCard.wording("Yes, and don't ask again for touch commands").title == "Allow and don't ask again")
+        // The English titles, whatever language another test running at the same time set.
+        L10n.$scoped.withValue(.en) {
+            #expect(PromptCard.wording("Yes").title == "Allow")
+            #expect(PromptCard.wording("No, and tell Claude what to do differently").title == "Deny")
+            #expect(PromptCard.wording("Yes, and don't ask again for touch commands").title == "Allow and don't ask again")
+        }
         #expect(PromptCard.wording("Something else").title == "Something else")
         #expect(PromptCard.isPermission(["Yes", "Yes, and don't ask again", "No, and tell Claude what to do differently"]))
         #expect(!PromptCard.isPermission(["Plan A", "Plan B"]))
