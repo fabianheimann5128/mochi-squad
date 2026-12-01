@@ -392,12 +392,6 @@ struct Sidebar: View {
                             }
                         }
                     }
-                    if crew.isEmpty && search.isEmpty {
-                        // No button of its own: the + at the top of the rail creates agents.
-                        Text(t("Your coordinator is ready. With + on the left you create agents for the work you want to hand off.",
-                               "Dein Koordinator ist startklar. Mit + links legst du Agenten für die Aufgaben an, die du abgeben willst."))
-                            .font(.system(size: 12.5)).foregroundStyle(Desk.dim).padding(.horizontal, 4).padding(.top, 8)
-                    }
                     if !archive.isEmpty {
                         Button { showArchive.toggle() } label: {
                             HStack(spacing: 6) {
