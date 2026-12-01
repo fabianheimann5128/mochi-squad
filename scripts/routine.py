@@ -463,6 +463,16 @@ def still_runnable(routine_id, manual, path=None):
     return routine
 
 
+def account_registered(settings, provider, account):
+    """An extra plan runs only if the app knows it as a plan of exactly this provider: a plan id carried over from
+    another provider would otherwise pick (or create) a folder of a different subscription. No extra plan is fine."""
+    if not account:
+        return True
+    plans = settings.get("accounts") if isinstance(settings, dict) else None
+    return any(isinstance(plan, dict) and plan.get("id") == account and (plan.get("provider") or "codex") == provider
+               for plan in (plans if isinstance(plans, list) else []))
+
+
 def run(routine_id, routine, lock, manual, given, source):
     """One run, always recorded in the log with its own id."""
     settings = common.read_json(common.DATA / "settings.json", {}) or {}
@@ -478,6 +488,11 @@ def run(routine_id, routine, lock, manual, given, source):
                 raise launcher.SpecError(t("The watched folder no longer exists.", "Der beobachtete Ordner existiert nicht mehr."))
             previous = previous_output(routine_id) if routine.get("quiet") is True else ""
             spec = build_spec(routine, str(settings.get("ownerName") or ""), str(uuid.uuid4()), common.language(), previous, given, source)
+            if not account_registered(settings, spec["provider"], spec["account"]):
+                raise launcher.SpecError(t("The agent's extra plan does not belong to its provider (any more). Choose its plan again "
+                                           "in the agent's settings.",
+                                           "Das Zusatzabo des Agenten gehört nicht (mehr) zu seinem Anbieter. Wähle sein Abo in den "
+                                           "Einstellungen des Agenten neu."))
             binary = common.find_client(spec["provider"])
             if not binary:
                 record.update(code=127, output=t("The client is not installed on this Mac.",

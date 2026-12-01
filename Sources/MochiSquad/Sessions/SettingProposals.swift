@@ -115,11 +115,16 @@ struct SettingProposal: Identifiable, Equatable {
     }
 
     /// As a question for the phone and the messengers: Apply or No. Rights and provider are decided in the app only
-    /// (no quick answer from the lock screen).
+    /// (no quick answer from the lock screen). New tasks carry the whole new and previous text and get no quick
+    /// answer either: permanent instructions are read before they change (B24). Too long to travel whole, the phone
+    /// marks the card shortened and the Mac decides.
     func approval(coordinator name: String, avatar: String) -> Approval {
-        let quick = key != .access && key != .provider
+        let quick = key != .access && key != .provider && key != .instructions
+        let texts = key == .instructions
+            ? "\n\n" + t("New text:", "Neuer Text:") + "\n" + after + "\n\n" + t("Previous text:", "Bisheriger Text:") + "\n" + (before.isEmpty ? "–" : before)
+            : ""
         return Approval(id: approvalID, agent: name, avatar: avatar, permission: false,
-                        context: change + (reason.isEmpty ? "" : "\n" + reason),
+                        context: change + (reason.isEmpty ? "" : "\n" + reason) + texts,
                         options: [.init(key: "apply", title: t("Apply", "Übernehmen"), allow: quick ? true : nil),
                                   .init(key: "no", title: t("No", "Nein"), allow: quick ? false : nil)],
                         time: time, title: t("\(name) suggests a change", "\(name) schlägt eine Änderung vor"))
@@ -158,9 +163,11 @@ extension SessionManager {
             guard let id = proposal.agent, var agent = agents.agent(id) else { return false }
             switch proposal.key {
             case .provider:
+                // Like the editor: an extra plan belongs to one provider, so it is not carried over (B27).
                 agent.provider = Provider(rawValue: proposal.after) ?? agent.provider
                 agent.model = agent.provider.defaultModel()
                 agent.effort = ""
+                agent.account = nil
             case .model: agent.model = proposal.after
             case .effort: agent.effort = proposal.after
             case .access: agent.access = Agent.Access(rawValue: proposal.after) ?? agent.access

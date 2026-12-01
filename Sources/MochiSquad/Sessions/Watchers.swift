@@ -44,12 +44,22 @@ struct WatcherProposal: Identifiable, Equatable {
 
     var watch: Routine.Watch { Routine.Watch(condition: condition, minutes: minutes, cooldown: 6, night: true) }
 
-    /// As a question for the phone and the messengers: Start or No.
+    /// What the card shows on every channel: the sentence, then what is really stored and run (condition, task,
+    /// rhythm, web), so the summary cannot stand in for another task (B13).
+    var details: String {
+        let note = watch.heavy ? ". " + t("Checks often; that uses your plan noticeably.", "Prüft oft; das verbraucht spürbar von deinem Abo.") : ""
+        return sentence + "\n" + t("Condition: ", "Bedingung: ") + condition + "\n" + t("Task: ", "Auftrag: ") + task + "\n"
+            + watch.rhythm + ", " + (web ? t("may use the web", "darf ins Internet") : t("no web", "ohne Internet")) + note
+    }
+
+    /// As a question for the phone and the messengers: Start or No. A quick answer (lock screen, messengers) only
+    /// when the whole card fits the notification, as for a program's question; otherwise it is decided where it can
+    /// be read whole.
     func approval(coordinator name: String, avatar: String) -> Approval {
-        let note = watch.heavy ? "\n" + t("Checks often; that uses your plan noticeably.", "Prüft oft; das verbraucht spürbar von deinem Abo.") : ""
-        return Approval(id: approvalID, agent: name, avatar: avatar, permission: false,
-                        context: sentence + "\n" + watch.rhythm + (web ? t(", may use the web", ", darf ins Internet") : "") + note,
-                        options: [.init(key: "start", title: t("Start", "Starten"), allow: true), .init(key: "no", title: t("No", "Nein"), allow: false)],
+        let quick = MessengerHub.fitsNotification(details)
+        return Approval(id: approvalID, agent: name, avatar: avatar, permission: false, context: details,
+                        options: [.init(key: "start", title: t("Start", "Starten"), allow: quick ? true : nil),
+                                  .init(key: "no", title: t("No", "Nein"), allow: quick ? false : nil)],
                         time: time, title: t("\(name) suggests a watcher", "\(name) schlägt einen Beobachter vor"))
     }
 }

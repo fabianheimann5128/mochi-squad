@@ -61,6 +61,14 @@ struct Routine: Codable, Identifiable, Equatable {
         var checksPerDay: Int { (night == false ? 24 * 60 : 15 * 60) / interval }
         /// More than this many checks a day weigh noticeably on the plan.
         var heavy: Bool { checksPerDay > 24 }
+        /// A watcher that checks once a day runs at a fixed time of day, not every 24 hours from whenever it was
+        /// set up: a 24-hour rhythm that happens to fall into the night rest would be skipped every single day (B26).
+        /// The routine's own time if it lies in the day (07:00–21:59) or night rest is off, otherwise 08:00.
+        func dailyTime(hour: Int, minute: Int) -> (hour: Int, minute: Int)? {
+            guard interval >= 1440 else { return nil }
+            let inDay = (7..<22).contains(hour) && (0..<60).contains(minute)
+            return night == false || inDay ? (min(max(hour, 0), 23), min(max(minute, 0), 59)) : (8, 0)
+        }
         var rhythm: String {
             interval < 60 ? t("every \(interval) minutes", "alle \(interval) Minuten")
                 : interval == 60 ? t("every hour", "jede Stunde")
@@ -401,7 +409,12 @@ struct RoutineRun: Decodable, Identifiable {
         ]
         switch routine.kind {
         case .time: content["StartCalendarInterval"] = intervals
-        case .hours: content["StartInterval"] = routine.watch.map { $0.interval * 60 } ?? routine.hours * 3600
+        case .hours:
+            if let daily = routine.watch?.dailyTime(hour: routine.hour, minute: routine.minute) {
+                content["StartCalendarInterval"] = [["Hour": daily.hour, "Minute": daily.minute]]
+            } else {
+                content["StartInterval"] = routine.watch.map { $0.interval * 60 } ?? routine.hours * 3600
+            }
         case .keyword, .link: return
         case .folder:
             guard let folder = routine.folder else { uninstall(routine.id); return }

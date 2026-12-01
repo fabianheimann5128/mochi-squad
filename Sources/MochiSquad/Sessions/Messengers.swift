@@ -747,7 +747,7 @@ enum Keychain {
 
     /// Whether a notification shows this text whole: older phones cut after 300 characters, and the lock screen shows
     /// only a few lines.
-    static func fitsNotification(_ text: String) -> Bool {
+    nonisolated static func fitsNotification(_ text: String) -> Bool {
         text.count <= Approval.notificationLimit && text.split(separator: "\n", omittingEmptySubsequences: false).count <= 4
     }
 
@@ -772,6 +772,13 @@ enum Keychain {
     private func answerFromPhone(_ id: String, option key: String) {
         guard let project = settings.messengerProject?.path else { return }
         if id.hasPrefix("watch-") || id.hasPrefix("setting-") {
+            // "Start" or "Apply" only for a card the phone could show whole; "No" always counts.
+            if key == "start" || key == "apply", waitingApprovals().first(where: { $0.id == id })?.complete == false {
+                phone.send(notice: .questionTooLong)
+                refusedAnswers.insert(id)
+                lastApprovals = []
+                return sendApprovalsIfChanged()
+            }
             if !(id.hasPrefix("watch-") ? answerWatcher(id, option: key) : answerSetting(id, option: key)) {
                 phone.send(notice: .suggestionNotOpen)
                 refusedAnswers.insert(id)
