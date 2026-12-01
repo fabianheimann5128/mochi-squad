@@ -9,6 +9,8 @@ struct SkillsView: View {
     @EnvironmentObject private var settings: SettingsStore
     @Environment(\.dismiss) private var dismiss
     @State private var notice: String?
+    /// Skills being read right now (archives unpack in the background).
+    @State private var reading = 0
     @State private var dropping = false
     @State private var search = ""
     @State private var group = Group.all
@@ -19,6 +21,12 @@ struct SkillsView: View {
         VStack(alignment: .leading, spacing: 16) {
             header
             if !store.skills.isEmpty { filters }
+            if reading > 0 {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(t("Reading the skill …", "Skill wird gelesen …")).font(.system(size: 12.5)).foregroundStyle(Desk.dim)
+                }
+            }
             if let notice {
                 Label(notice, systemImage: "exclamationmark.triangle.fill").font(.system(size: 12.5)).foregroundStyle(Desk.warning)
                     .fixedSize(horizontal: false, vertical: true)
@@ -241,7 +249,11 @@ struct SkillsView: View {
     }
 
     private func add(_ source: URL) {
-        do { try store.add(from: source); notice = nil } catch { notice = error.localizedDescription }
+        reading += 1
+        Task {
+            defer { reading -= 1 }
+            do { try await store.importing(from: source); notice = nil } catch { notice = error.localizedDescription }
+        }
     }
 
     private func choose() {

@@ -102,10 +102,9 @@ struct Skill: Codable, Identifiable, Equatable {
         let fm = FileManager.default
         var folder = source, scratch: URL?
         defer { if let scratch { try? fm.removeItem(at: scratch) } }
-        if ["zip", "skill"].contains(source.pathExtension.lowercased()) {
-            let target = fm.temporaryDirectory.appendingPathComponent("mochi-skill-" + UUID().uuidString, isDirectory: true)
+        if Self.isArchive(source) {
+            let target = try Self.unpack(source)
             scratch = target
-            guard Self.unzip(source, to: target) else { throw Failure.unreadable }
             folder = target
         } else if source.lastPathComponent.lowercased() == "skill.md" {
             folder = source.deletingLastPathComponent()
@@ -123,6 +122,87 @@ struct Skill: Codable, Identifiable, Equatable {
         let skill = try keep(folder, head: head, replacing: previous, source: nil, stamp: nil)
         save()
         return skill
+    }
+
+    /// Adds a skill like `add(from:)`, with an archive unpacked off the main thread first (within the skill's
+    /// limits), so the window stays usable while a large .zip is read.
+    @discardableResult
+    func importing(from source: URL) async throws -> Skill {
+        guard Self.isArchive(source) else { return try add(from: source) }
+        let folder = try await Task.detached(priority: .userInitiated) { try SkillStore.unpack(source) }.value
+        defer { try? FileManager.default.removeItem(at: folder) }
+        return try add(from: folder)
+    }
+
+    nonisolated static func isArchive(_ file: URL) -> Bool { ["zip", "skill"].contains(file.pathExtension.lowercased()) }
+
+    /// Unpacks a skill archive into a new temporary folder. The archive's own list of entries is checked first
+    /// (bytes, entries, depth, no paths that leave the folder); while it unpacks, the folder is watched and the unpacking
+    /// stopped the moment it grows past the limits, so an archive whose list lies cannot fill the disk either.
+    nonisolated static func unpack(_ archive: URL) throws -> URL {
+        let fm = FileManager.default
+        try checkArchive(archive)
+        let target = fm.temporaryDirectory.appendingPathComponent("mochi-skill-" + UUID().uuidString, isDirectory: true)
+        do {
+            try fm.createDirectory(at: target, withIntermediateDirectories: true)
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+            process.arguments = ["-x", "-k", archive.path, target.path]
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            try process.run()
+            var over = false
+            while process.isRunning {
+                Thread.sleep(forTimeInterval: 0.05)
+                if !fits(target) { over = true; process.terminate(); break }
+            }
+            process.waitUntilExit()
+            guard !over, fits(target) else { throw Failure.tooLarge }
+            guard process.terminationStatus == 0 else { throw Failure.unreadable }
+            return target
+        } catch {
+            try? fm.removeItem(at: target)
+            throw (error as? Failure) ?? Failure.unreadable
+        }
+    }
+
+    /// Reads the central directory of a .zip (without unpacking anything) and refuses an archive that would be too
+    /// large, hold too many entries, nest too deeply or write outside its folder.
+    nonisolated static func checkArchive(_ archive: URL) throws {
+        guard let handle = try? FileHandle(forReadingFrom: archive) else { throw Failure.unreadable }
+        defer { try? handle.close() }
+        guard let size = try? handle.seekToEnd(), size >= 22 else { throw Failure.unreadable }
+        let tailLength = min(size, 65_557)
+        try? handle.seek(toOffset: size - tailLength)
+        guard let tail = try? handle.readToEnd() else { throw Failure.unreadable }
+        let bytes = [UInt8](tail)
+        func u16(_ b: [UInt8], _ i: Int) -> Int { Int(b[i]) | Int(b[i + 1]) << 8 }
+        func u32(_ b: [UInt8], _ i: Int) -> Int { u16(b, i) | u16(b, i + 2) << 16 }
+        // End of central directory: the last "PK\u{5}\u{6}".
+        guard let end = stride(from: bytes.count - 22, through: 0, by: -1).first(where: {
+            bytes[$0] == 0x50 && bytes[$0 + 1] == 0x4B && bytes[$0 + 2] == 0x05 && bytes[$0 + 3] == 0x06 }) else { throw Failure.unreadable }
+        let entries = u16(bytes, end + 10), length = u32(bytes, end + 12), offset = u32(bytes, end + 16)
+        // Zip64 (more than 65,535 entries or 4 GB) is far beyond a skill's limits.
+        guard entries != 0xFFFF, length != 0xFFFF_FFFF, offset != 0xFFFF_FFFF else { throw Failure.tooLarge }
+        guard entries <= maxFiles else { throw Failure.tooLarge }
+        guard UInt64(offset) + UInt64(length) <= size, length <= 16 * 1024 * 1024 else { throw Failure.unreadable }
+        try? handle.seek(toOffset: UInt64(offset))
+        guard let data = try? handle.read(upToCount: length), data.count == length else { throw Failure.unreadable }
+        let directory = [UInt8](data)
+        var position = 0, total = 0
+        for _ in 0..<entries {
+            guard position + 46 <= directory.count, u32(directory, position) == 0x0201_4B50 else { throw Failure.unreadable }
+            let unpacked = u32(directory, position + 24)
+            let nameLength = u16(directory, position + 28), extra = u16(directory, position + 30), comment = u16(directory, position + 32)
+            guard position + 46 + nameLength <= directory.count else { throw Failure.unreadable }
+            let name = String(decoding: directory[(position + 46)..<(position + 46 + nameLength)], as: UTF8.self)
+            guard unpacked != 0xFFFF_FFFF else { throw Failure.tooLarge }
+            total += unpacked
+            let parts = name.split(separator: "/", omittingEmptySubsequences: true)
+            guard total <= maxBytes, parts.count <= maxDepth + 1 else { throw Failure.tooLarge }
+            guard !name.hasPrefix("/"), !parts.contains("..") else { throw Failure.unreadable }
+            position += 46 + nameLength + extra + comment
+        }
     }
 
     /// How much of a SKILL.md is read to find its name and description. The rest of the file may be longer; it is
@@ -185,7 +265,7 @@ struct Skill: Codable, Identifiable, Equatable {
     }
 
     /// Deepest folder level that is copied; a deeper skill is refused as a whole instead of copied in part.
-    static let maxDepth = 32
+    nonisolated static let maxDepth = 32
 
     /// Copies a folder as plain files and folders. Links are followed only when they lead to something inside the
     /// skill's own folder (`root`); everything else they point at is left out, and so is a link back into a folder
@@ -317,7 +397,7 @@ struct Skill: Codable, Identifiable, Equatable {
     func hide(_ skill: Skill) {
         if let source = skill.source, !hidden.contains(source) {
             hidden.append(source)
-            SaveGuard.save(t("skills", "Skills")) { [hidden, hiddenFile] in try JSONFile.save(hidden, to: hiddenFile) }
+            SaveGuard.save(t("skills", "Skills"), file: hiddenFile) { [hidden, hiddenFile] in try JSONFile.save(hidden, to: hiddenFile) }
         }
         remove(skill)
     }
@@ -325,7 +405,7 @@ struct Skill: Codable, Identifiable, Equatable {
     /// Brings back every linked skill the user took out.
     func showHidden(home: URL = FileManager.default.homeDirectoryForCurrentUser) {
         hidden = []
-        SaveGuard.save(t("skills", "Skills")) { [hiddenFile] in try JSONFile.save([String](), to: hiddenFile) }
+        SaveGuard.save(t("skills", "Skills"), file: hiddenFile) { [hiddenFile] in try JSONFile.save([String](), to: hiddenFile) }
         sync(home: home)
     }
 
@@ -376,7 +456,7 @@ struct Skill: Codable, Identifiable, Equatable {
     }
 
     private func save() {
-        SaveGuard.save(t("skills", "Skills")) { [skills, index] in try JSONFile.save(skills, to: index) }
+        SaveGuard.save(t("skills", "Skills"), file: index) { [skills, index] in try JSONFile.save(skills, to: index) }
         publish()
     }
 
@@ -407,7 +487,7 @@ struct Skill: Codable, Identifiable, Equatable {
     }
 
     /// Size and number of files, stopping at the limits. Links count with what they point at.
-    private static func fits(_ folder: URL) -> Bool {
+    nonisolated private static func fits(_ folder: URL) -> Bool {
         guard let walker = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.fileSizeKey]) else { return false }
         var bytes = 0, files = 0
         for case let item as URL in walker {
@@ -416,16 +496,5 @@ struct Skill: Codable, Identifiable, Equatable {
             if bytes > maxBytes || files > maxFiles { return false }
         }
         return true
-    }
-
-    private static func unzip(_ archive: URL, to folder: URL) -> Bool {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
-        process.arguments = ["-x", "-k", archive.path, folder.path]
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        guard (try? process.run()) != nil else { return false }
-        process.waitUntilExit()
-        return process.terminationStatus == 0
     }
 }
