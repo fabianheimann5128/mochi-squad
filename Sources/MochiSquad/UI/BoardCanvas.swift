@@ -1,13 +1,17 @@
 import AppKit
 import Charts
 import SwiftUI
+import UniformTypeIdentifiers
 
 // MARK: - The board's file, live
 
 /// One whiteboard file: read again the moment the agent writes it (checked several times a second), and written when
-/// the user moves, edits or adds a card. Every change glides into place.
+/// the user moves, edits or adds a card. Every change glides into place. Writing happens off the main thread, merged
+/// card by card with what the agent wrote meanwhile; a file that never was a readable board is never written over.
 @MainActor final class BoardModel: ObservableObject {
     let file: URL
+    /// The squad the file must stay in: nothing is read or written through a link out of it.
+    var root: URL
     @Published private(set) var doc = BoardDoc()
     @Published private(set) var plan = BoardPlan()
     /// Branch colours of a mind map, so a branch reads as one.
@@ -15,16 +19,42 @@ import SwiftUI
     @Published private(set) var missing = false
     /// The file is there but is not a board right now (the agent is mid-write, or wrote something else).
     @Published private(set) var unreadable = false
+    /// Why the file cannot be read (too large, not a board, outside the squad).
+    @Published private(set) var failure: BoardDoc.Failure?
+    /// Why the user's last change is not in the file: the board shows it, marked as not saved.
+    @Published private(set) var unsaved: String?
     /// When the agent last changed the board: the "drawing" sign shows for a few seconds.
     @Published private(set) var drawnAt: Date?
+    /// When the user's change and the agent's touched the same field (the user's was kept).
+    @Published private(set) var clashedAt: Date?
+    /// Reduce motion: changes appear without gliding.
+    var still = false
+    /// A readable board was shown: only then can the user change it.
+    @Published private(set) var editable = false
+    /// The file's version the shown board is based on; the user's changes are what differs from it.
+    private var origin = BoardDoc()
+    private var pending = 0
     private var stamp: String?
     private var loop: Task<Void, Never>?
+    /// One line for all boards: writes happen in order, never on the main thread.
+    static let writer = DispatchQueue(label: "MochiSquad.board-writer", qos: .userInitiated)
 
-    init(file: URL) {
+    init(file: URL, root: URL? = nil) {
         self.file = file
-        if let doc = BoardDoc.read(file) { set(doc, animated: false) }
+        self.root = root ?? file.deletingLastPathComponent().deletingLastPathComponent()
         stamp = Self.stamp(file)
         missing = stamp == nil
+        switch load() {
+        case .success(let doc): origin = doc; editable = true; set(doc, animated: false)
+        case .failure(.missing): break
+        case .failure(let why): unreadable = true; failure = why
+        }
+    }
+
+    private func load() -> Result<BoardDoc, BoardDoc.Failure> {
+        let result = BoardDoc.load(file)
+        if case .success = result, !Attachments.inside(file, root) { return .failure(.outside) }
+        return result
     }
 
     func start() {
@@ -39,17 +69,24 @@ import SwiftUI
 
     func stop() { loop?.cancel(); loop = nil }
 
-    private func poll() {
+    func poll() {
+        // While a change is on its way to the file, the file is the app's own.
+        guard pending == 0 else { return }
         let now = Self.stamp(file)
         guard now != stamp else { return }
         stamp = now
         missing = now == nil
         guard now != nil else { return }
-        if let doc = BoardDoc.read(file) {
-            unreadable = false
-            if doc != self.doc { drawnAt = Date(); set(doc, animated: true) }
-        } else {
-            unreadable = true
+        switch load() {
+        case .success(let disk):
+            unreadable = false; failure = nil
+            // Changes that could not be saved stay on top of what the agent wrote.
+            let next = editable && doc != origin ? BoardDoc.merge(base: origin, mine: doc, theirs: disk).doc : disk
+            origin = disk
+            editable = true
+            if next != doc { drawnAt = Date(); set(next, animated: true) }
+        case .failure(let why):
+            unreadable = true; failure = why
         }
     }
 
@@ -59,21 +96,56 @@ import SwiftUI
             self.plan = BoardPlan.make(doc)
             self.tints = Self.branchTints(doc, plan: self.plan)
         }
-        if animated { withAnimation(.spring(response: 0.6, dampingFraction: 0.82), apply) } else { apply() }
+        if animated && !still { withAnimation(.spring(response: 0.6, dampingFraction: 0.82), apply) } else { apply() }
     }
 
     /// The user's change: drawn at once, then written for the agent to read.
     func change(_ edit: (inout BoardDoc) -> Void) {
+        guard editable else { return }
         var next = doc
         edit(&next)
         next.clean()
         guard next != doc else { return }
         set(next, animated: true)
-        try? next.data().write(to: file, options: .atomic)
-        stamp = Self.stamp(file)
-        missing = false
-        unreadable = false
+        save()
     }
+
+    /// Writes what the board shows (again, after a failure).
+    func save() {
+        let base = origin, mine = doc, file = file, root = root
+        pending += 1
+        Self.writer.async {
+            let result = Result { try BoardDoc.save(base: base, mine: mine, to: file, root: root) }
+            DispatchQueue.main.async { MainActor.assumeIsolated { self.saved(result) } }
+        }
+    }
+
+    private func saved(_ result: Result<(doc: BoardDoc, clashes: Int), Error>) {
+        pending -= 1
+        stamp = Self.stamp(file)
+        missing = stamp == nil
+        switch result {
+        case .success(let written):
+            unsaved = nil; unreadable = false; failure = nil
+            if written.clashes > 0 { clashedAt = Date() }
+            // Later changes are still on their way; the last one brings the board up to date.
+            guard pending == 0 else { return }
+            origin = written.doc
+            if written.doc != doc { set(written.doc, animated: true) }
+        case .failure(let error):
+            unsaved = error.localizedDescription
+        }
+    }
+
+    /// Waits until every change made so far has been written (or failed).
+    func settle() async {
+        await withCheckedContinuation { done in Self.writer.async { DispatchQueue.main.async { done.resume() } } }
+    }
+
+    /// The board as shown, into a file the user picked (when it cannot go back into its own).
+    func saveCopy(to target: URL) throws { try doc.encoded().write(to: target, options: .atomic) }
+
+    func report(_ error: Error) { unsaved = error.localizedDescription }
 
     func freeID(_ base: String) -> String {
         let taken = Set(doc.nodes.map(\.id))
@@ -148,6 +220,14 @@ enum BoardColor {
     }
 }
 
+// MARK: - Motion
+
+/// Reduce motion: the board's own movements happen without gliding.
+enum BoardMotion {
+    @MainActor static var reduced: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    static func animation(_ animation: Animation, still: Bool) -> Animation? { still ? nil : animation }
+}
+
 // MARK: - Camera
 
 /// Zoom and position of the board. Two fingers move it, a pinch (or ⌘ with the wheel) zooms around the pointer.
@@ -162,28 +242,33 @@ enum BoardColor {
     private var monitor: Any?
 
     static let range: ClosedRange<CGFloat> = 0.15...2.5
+    /// "Show everything" may go below the usual floor for a very large board; zooming out by hand may then follow.
+    private(set) var floor = range.lowerBound
 
     func attach() {
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .magnify]) { [weak self] event in
-            MainActor.assumeIsolated {
-                guard let self, self.hovering else { return event }
-                switch event.type {
+            // Only plain values cross into the main actor, never the event itself.
+            let type = event.type, magnification = event.magnification, command = event.modifierFlags.contains(.command)
+            let precise = event.hasPreciseScrollingDeltas, dx = event.scrollingDeltaX, dy = event.scrollingDeltaY
+            let used = MainActor.assumeIsolated { () -> Bool in
+                guard let self, self.hovering else { return false }
+                switch type {
                 case .magnify:
-                    self.zoom(by: 1 + event.magnification, at: self.pointer)
+                    self.zoom(by: 1 + magnification, at: self.pointer)
                 case .scrollWheel:
-                    if event.modifierFlags.contains(.command) || !event.hasPreciseScrollingDeltas {
-                        let step = event.hasPreciseScrollingDeltas ? 0.012 : 0.1
-                        self.zoom(by: 1 + event.scrollingDeltaY * step, at: self.pointer)
+                    if command || !precise {
+                        self.zoom(by: 1 + dy * (precise ? 0.012 : 0.1), at: self.pointer)
                     } else {
-                        self.pan.width += event.scrollingDeltaX
-                        self.pan.height += event.scrollingDeltaY
+                        self.pan.width += dx
+                        self.pan.height += dy
                     }
-                default: return event
+                default: return false
                 }
                 self.moved = true
-                return nil
+                return true
             }
+            return used ? nil : event
         }
     }
 
@@ -193,22 +278,33 @@ enum BoardColor {
     }
 
     func zoom(by factor: CGFloat, at point: CGPoint) {
-        let next = min(max(scale * factor, Self.range.lowerBound), Self.range.upperBound)
+        let next = min(max(scale * factor, min(floor, scale)), Self.range.upperBound)
         guard next != scale else { return }
         pan = CGSize(width: point.x - (point.x - pan.width) * next / scale, height: point.y - (point.y - pan.height) * next / scale)
         scale = next
     }
 
-    /// Everything drawn in view, not larger than life.
+    /// Everything drawn in view, not larger than life, however large the board.
     func fit(_ rect: CGRect, animated: Bool) {
         guard size.width > 40, size.height > 40 else { return }
         let target = rect.insetBy(dx: -70, dy: -70)
-        let next = min(max(min(size.width / target.width, (size.height - 70) / target.height), Self.range.lowerBound), 1.15)
+        let next = max(min(size.width / target.width, (size.height - 70) / target.height, 1.15), 0.001)
+        floor = min(Self.range.lowerBound, next)
         let apply = {
             self.scale = next
             self.pan = CGSize(width: self.size.width / 2 - next * target.midX, height: (self.size.height - 60) / 2 - next * target.midY)
         }
-        if animated { withAnimation(.spring(response: 0.7, dampingFraction: 0.86), apply) } else { apply() }
+        if animated && !BoardMotion.reduced { withAnimation(.spring(response: 0.7, dampingFraction: 0.86), apply) } else { apply() }
+    }
+
+    /// Brings a card into view (chosen with the keyboard), moving no more than needed.
+    func reveal(_ rect: CGRect) {
+        let shown = CGRect(x: rect.minX * scale + pan.width, y: rect.minY * scale + pan.height, width: rect.width * scale, height: rect.height * scale)
+        let room = CGRect(origin: .zero, size: size).insetBy(dx: 30, dy: 60)
+        guard !room.contains(shown), room.width > 0, room.height > 0 else { return }
+        moved = true
+        pan.width += shown.minX < room.minX ? room.minX - shown.minX : shown.maxX > room.maxX ? room.maxX - shown.maxX : 0
+        pan.height += shown.minY < room.minY ? room.minY - shown.minY : shown.maxY > room.maxY ? room.maxY - shown.maxY : 0
     }
 
     /// A point on screen as a point on the board.
@@ -230,6 +326,8 @@ struct BoardCanvas: View {
     @State private var panStart: CGSize?
     @FocusState private var focused: Bool
     @FocusState private var fieldFocused: Bool
+    /// Why the last picture could not be saved.
+    @State private var exportProblem: String?
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
@@ -244,11 +342,15 @@ struct BoardCanvas: View {
                     .scaleEffect(camera.scale, anchor: .topLeading)
                     .offset(x: camera.pan.width + model.plan.bounds.minX * camera.scale,
                             y: camera.pan.height + model.plan.bounds.minY * camera.scale)
-                if model.doc.nodes.isEmpty { empty.frame(width: area.size.width, height: area.size.height) }
+                if model.doc.nodes.isEmpty {
+                    Group { if model.editable || model.missing { empty } else { broken } }.frame(width: area.size.width, height: area.size.height)
+                }
+                // A file that never was a board shows its own explanation, without tools.
+                let broken = !model.editable && !model.missing && model.doc.nodes.isEmpty
                 VStack {
-                    HStack { status; Spacer() }.padding(14)
+                    HStack { if !broken { status }; Spacer() }.padding(14)
                     Spacer()
-                    toolbar.padding(.bottom, 16)
+                    if !broken { toolbar.padding(.bottom, 16) }
                 }.frame(width: area.size.width, height: area.size.height)
             }
             .frame(width: area.size.width, height: area.size.height, alignment: .topLeading)
@@ -261,12 +363,14 @@ struct BoardCanvas: View {
                 }
             }
             .onAppear {
+                model.still = still
                 camera.size = area.size
                 camera.fit(model.plan.bounds, animated: false)
                 camera.attach()
                 model.start()
             }
             .onDisappear { camera.detach(); model.stop() }
+            .onChange(of: still) { _, now in model.still = now }
             .onChange(of: area.size) { _, size in
                 camera.size = size
                 if !camera.moved { camera.fit(model.plan.bounds, animated: false) }
@@ -286,6 +390,33 @@ struct BoardCanvas: View {
             if editing != nil { editing = nil; return .handled }
             if selected != nil { selected = nil; return .handled }
             return .ignored
+        }
+        // Without a pointer: arrows choose a card, ⇧ with an arrow connects the chosen card to the next, ↩ edits it.
+        .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow]) { press in
+            guard editing == nil, let direction = BoardPlan.Direction(press.key) else { return .ignored }
+            choose(toward: direction, connect: press.modifiers.contains(.shift))
+            return .handled
+        }
+        .onKeyPress(.return) {
+            guard editing == nil, let id = selected, let node = model.doc.nodes.first(where: { $0.id == id }) else { return .ignored }
+            startEditing(node)
+            return .handled
+        }
+    }
+
+    private func choose(toward direction: BoardPlan.Direction, connect: Bool) {
+        guard let next = model.plan.neighbour(of: selected, toward: direction) else { return }
+        if connect, let from = selected { link(from, to: next) }
+        selected = next
+        if let frame = model.plan.frames[next] { camera.reveal(frame) }
+    }
+
+    private func link(_ from: String, to id: String) {
+        guard model.editable, from != id else { return }
+        model.change { doc in
+            var edges = doc.edges ?? []
+            if !edges.contains(where: { $0.from == from && $0.to == id }) { edges.append(.init(from: from, to: id)) }
+            doc.edges = edges
         }
     }
 
@@ -388,9 +519,19 @@ struct BoardCanvas: View {
                         doc.nodes[index].y = (place.y * 10).rounded() / 10
                     }
                 })
-            .contextMenu { menu(for: node) }
-            .help(t("Double-click to edit · ⇧-click another card to connect · ⌫ deletes",
-                    "Doppelklick bearbeitet · ⇧-Klick auf eine andere Karte verbindet · ⌫ löscht"))
+            .contextMenu { if model.editable { menu(for: node) } }
+            .help(t("Double-click or ↩ to edit · ⇧-click another card (or ⇧ with an arrow key) to connect · ⌫ deletes",
+                    "Doppelklick oder ↩ bearbeitet · ⇧-Klick auf eine andere Karte (oder ⇧ mit Pfeiltaste) verbindet · ⌫ löscht"))
+            // VoiceOver: each card is one element with its own actions.
+            .accessibilityElement(children: editing == node.id ? .contain : .combine)
+            .accessibilityAddTraits(selected == node.id ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction { focused = true; selected = node.id }
+            .accessibilityAction(named: t("Edit text", "Text bearbeiten")) { if model.editable { startEditing(node) } }
+            .accessibilityAction(named: t("Connect from the chosen card", "Von der gewählten Karte verbinden")) {
+                if let from = selected { link(from, to: node.id) }
+                selected = node.id
+            }
+            .accessibilityAction(named: t("Delete", "Löschen")) { remove(node.id) }
     }
 
     @ViewBuilder private func menu(for node: BoardDoc.Node) -> some View {
@@ -421,17 +562,12 @@ struct BoardCanvas: View {
         focused = true
         finishEditing()
         // ⇧-click: a connection from the chosen card to this one.
-        if NSEvent.modifierFlags.contains(.shift), let from = selected, from != id {
-            model.change { doc in
-                var edges = doc.edges ?? []
-                if !edges.contains(where: { $0.from == from && $0.to == id }) { edges.append(.init(from: from, to: id)) }
-                doc.edges = edges
-            }
-        }
+        if NSEvent.modifierFlags.contains(.shift), let from = selected { link(from, to: id) }
         selected = id
     }
 
     private func startEditing(_ node: BoardDoc.Node) {
+        guard model.editable else { return }
         selected = node.id
         draft = node.text
         editing = node.id
@@ -456,6 +592,7 @@ struct BoardCanvas: View {
 
     /// A new note where the user double-clicked (or in the middle), right away in edit mode.
     private func addSticky(at point: CGPoint? = nil, shape: String = "sticky") {
+        guard model.editable else { return }
         let id = model.freeID(shape == "sticky" ? "note" : "box")
         let spot = point ?? camera.board(CGPoint(x: camera.size.width / 2, y: camera.size.height / 2 - 30))
         var node = BoardDoc.Node(id: id, text: t("New idea", "Neue Idee"), shape: shape, color: shape == "sticky" ? "yellow" : nil)
@@ -483,21 +620,54 @@ struct BoardCanvas: View {
 
     @ViewBuilder private var status: some View {
         TimelineView(.periodic(from: .now, by: 1)) { moment in
-            if model.unreadable {
-                note("exclamationmark.triangle", t("The file is not a board right now.", "Die Datei ist gerade keine Tafel."), Desk.warning)
+            if let reason = model.unsaved {
+                // The change is on the board but not in the file: say so, and offer another try or another place.
+                VStack(alignment: .leading, spacing: 8) {
+                    note("exclamationmark.triangle", t("Not saved: \(reason)", "Nicht gesichert: \(reason)"), Desk.warning)
+                    HStack(spacing: 8) {
+                        Button(t("Try again", "Erneut versuchen")) { model.save() }
+                        Button(t("Save a copy …", "Kopie sichern …")) { saveCopy() }
+                    }.controlSize(.small).padding(.leading, 4)
+                }
+            } else if let reason = exportProblem {
+                VStack(alignment: .leading, spacing: 8) {
+                    note("photo.badge.exclamationmark", t("The picture was not saved: \(reason)", "Das Bild wurde nicht gesichert: \(reason)"), Desk.warning)
+                    HStack(spacing: 8) {
+                        Button(t("Save elsewhere …", "Woanders sichern …")) { exportPicture(choosing: true) }
+                        Button(t("Dismiss", "Schließen")) { exportProblem = nil }
+                    }.controlSize(.small).padding(.leading, 4)
+                }
+            } else if model.unreadable {
+                note("exclamationmark.triangle", model.failure?.localizedDescription ?? BoardDoc.Failure.unreadable.localizedDescription, Desk.warning)
             } else if model.missing {
-                note("doc.questionmark", t("The board's file is gone.", "Die Datei der Tafel ist weg."), Desk.warning)
+                note("doc.questionmark", BoardDoc.Failure.missing.localizedDescription, Desk.warning)
+            } else if let clashed = model.clashedAt, moment.date.timeIntervalSince(clashed) < 5 {
+                note("arrow.triangle.merge", t("\(artist) changed the same card just now; your change was kept.",
+                                               "\(artist) hat gerade dieselbe Karte geändert; deine Änderung bleibt."), Desk.accent)
             } else if let drawn = model.drawnAt, moment.date.timeIntervalSince(drawn) < 4 {
                 note("pencil.tip", t("\(artist) is drawing …", "\(artist) zeichnet …"), Desk.accent)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+                    .transition(still ? .opacity : .opacity.combined(with: .move(edge: .top)))
             }
         }
-        .animation(.easeOut(duration: 0.3), value: model.drawnAt)
+        .animation(BoardMotion.animation(.easeOut(duration: 0.3), still: still), value: model.drawnAt)
     }
 
     private func note(_ symbol: String, _ text: String, _ colour: Color) -> some View {
         Label(text, systemImage: symbol).font(.system(size: 12, weight: .medium)).foregroundStyle(colour)
             .padding(.horizontal, 11).padding(.vertical, 6).background(Desk.glass, in: Capsule()).overlay { Capsule().strokeBorder(Desk.glassStroke) }
+    }
+
+    /// A file that never was a readable board: said plainly, and never written over.
+    private var broken: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "exclamationmark.triangle").font(.system(size: 30, weight: .light)).foregroundStyle(Desk.warning)
+            Text(t("This board cannot be opened", "Diese Tafel lässt sich nicht öffnen")).font(.system(size: 17, weight: .semibold))
+            Text((model.failure ?? .unreadable).localizedDescription + " "
+                 + t("Nothing is changed or written over; the file stays as it is.", "Nichts wird geändert oder überschrieben; die Datei bleibt, wie sie ist."))
+                .font(.system(size: 13)).foregroundStyle(Desk.dim).multilineTextAlignment(.center).frame(maxWidth: 320)
+            Button(t("Show in Finder", "Im Finder zeigen")) { NSWorkspace.shared.activateFileViewerSelecting([model.file]) }
+                .padding(.top, 4)
+        }
     }
 
     private var empty: some View {
@@ -514,38 +684,76 @@ struct BoardCanvas: View {
         .allowsHitTesting(false)
     }
 
+    /// The tools; on a narrow board the rarer ones fold into a menu, so nothing is cut off at the edges.
     private var toolbar: some View {
-        HStack(spacing: 2) {
-            tool("note.text.badge.plus", t("Add a sticky note", "Zettel hinzufügen")) { addSticky() }
-            tool("square.badge.plus", t("Add a box", "Kasten hinzufügen")) { addSticky(shape: "box") }
-            divider
-            Menu {
-                ForEach(BoardDoc.Arrangement.allCases, id: \.self) { arrangement in
-                    Button { arrange(arrangement) } label: {
-                        Label(Self.name(arrangement), systemImage: Self.symbol(arrangement))
-                    }
-                }
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: Self.symbol(model.doc.arrangement)).font(.system(size: 12.5, weight: .medium))
-                    Text(Self.name(model.doc.arrangement)).font(.system(size: 12.5, weight: .medium))
-                }.foregroundStyle(Desk.text).padding(.horizontal, 10).frame(height: 30).contentShape(Rectangle())
+        ViewThatFits(in: .horizontal) {
+            bar {
+                tool("note.text.badge.plus", t("Add a sticky note", "Zettel hinzufügen")) { addSticky() }.disabled(!model.editable)
+                tool("square.badge.plus", t("Add a box", "Kasten hinzufügen")) { addSticky(shape: "box") }.disabled(!model.editable)
+                divider
+                arrangements(named: true)
+                divider
+                tool("minus", t("Zoom out", "Verkleinern")) { zoom(1 / 1.25) }
+                Text("\(Int((camera.scale * 100).rounded())) %").font(.system(size: 11.5, weight: .medium).monospacedDigit())
+                    .foregroundStyle(Desk.dim).frame(width: 44)
+                tool("plus", t("Zoom in", "Vergrößern")) { zoom(1.25) }
+                tool("arrow.down.right.and.arrow.up.left", t("Show everything", "Alles zeigen")) { showEverything() }
+                divider
+                tool("square.and.arrow.down", t("Save as picture in the squad folder", "Als Bild im Squad-Ordner sichern")) { exportPicture() }
             }
-            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            .help(t("How the board is arranged", "Wie die Tafel angeordnet ist"))
-            divider
-            tool("minus", t("Zoom out", "Verkleinern")) { zoom(1 / 1.25) }
-            Text("\(Int((camera.scale * 100).rounded())) %").font(.system(size: 11.5, weight: .medium).monospacedDigit())
-                .foregroundStyle(Desk.dim).frame(width: 44)
-            tool("plus", t("Zoom in", "Vergrößern")) { zoom(1.25) }
-            tool("arrow.down.right.and.arrow.up.left", t("Show everything", "Alles zeigen")) { camera.moved = false; camera.fit(model.plan.bounds, animated: true) }
-            divider
-            tool("square.and.arrow.down", t("Save as picture in the squad folder", "Als Bild im Squad-Ordner sichern")) { exportPicture() }
+            bar {
+                tool("note.text.badge.plus", t("Add a sticky note", "Zettel hinzufügen")) { addSticky() }.disabled(!model.editable)
+                arrangements(named: false)
+                tool("arrow.down.right.and.arrow.up.left", t("Show everything", "Alles zeigen")) { showEverything() }
+                Menu {
+                    Button { addSticky(shape: "box") } label: { Label(t("Add a box", "Kasten hinzufügen"), systemImage: "square.badge.plus") }
+                        .disabled(!model.editable)
+                    Button { zoom(1.25) } label: { Label(t("Zoom in", "Vergrößern"), systemImage: "plus") }
+                    Button { zoom(1 / 1.25) } label: { Label(t("Zoom out", "Verkleinern"), systemImage: "minus") }
+                    Divider()
+                    Button { exportPicture() } label: { Label(t("Save as picture in the squad folder", "Als Bild im Squad-Ordner sichern"), systemImage: "square.and.arrow.down") }
+                } label: {
+                    Image(systemName: "ellipsis").font(.system(size: 13, weight: .medium)).foregroundStyle(Desk.text)
+                        .frame(width: 32, height: 30).contentShape(Rectangle())
+                }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .help(t("More", "Mehr")).accessibilityLabel(t("More", "Mehr"))
+            }
         }
-        .padding(.horizontal, 6).frame(height: 40)
-        .background(.ultraThinMaterial, in: Capsule())
-        .overlay { Capsule().strokeBorder(Desk.glassStroke) }
-        .shadow(color: .black.opacity(0.35), radius: 16, y: 6)
+        .padding(.horizontal, 12)
+    }
+
+    private func bar(@ViewBuilder _ tools: () -> some View) -> some View {
+        HStack(spacing: 2, content: tools)
+            .padding(.horizontal, 6).frame(height: 40)
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay { Capsule().strokeBorder(Desk.glassStroke) }
+            .shadow(color: .black.opacity(0.35), radius: 16, y: 6)
+            .fixedSize()
+    }
+
+    private func arrangements(named: Bool) -> some View {
+        Menu {
+            ForEach(BoardDoc.Arrangement.allCases, id: \.self) { arrangement in
+                Button { arrange(arrangement) } label: {
+                    Label(Self.name(arrangement), systemImage: Self.symbol(arrangement))
+                }
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: Self.symbol(model.doc.arrangement)).font(.system(size: 12.5, weight: .medium))
+                if named { Text(Self.name(model.doc.arrangement)).font(.system(size: 12.5, weight: .medium)) }
+            }.foregroundStyle(Desk.text).padding(.horizontal, named ? 10 : 9).frame(height: 30).contentShape(Rectangle())
+        }
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .disabled(!model.editable)
+        .help(t("How the board is arranged", "Wie die Tafel angeordnet ist"))
+        .accessibilityLabel(t("Arrangement: \(Self.name(model.doc.arrangement))", "Anordnung: \(Self.name(model.doc.arrangement))"))
+    }
+
+    private func showEverything() {
+        camera.moved = false
+        camera.fit(model.plan.bounds, animated: !still)
     }
 
     private var divider: some View { Rectangle().fill(Desk.rule).frame(width: 1, height: 18).padding(.horizontal, 4) }
@@ -559,7 +767,7 @@ struct BoardCanvas: View {
 
     private func zoom(_ factor: CGFloat) {
         camera.moved = true
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+        withAnimation(BoardMotion.animation(.spring(response: 0.35, dampingFraction: 0.85), still: still)) {
             camera.zoom(by: factor, at: CGPoint(x: camera.size.width / 2, y: camera.size.height / 2))
         }
     }
@@ -601,16 +809,51 @@ struct BoardCanvas: View {
         }
     }
 
-    /// The whole board as a PNG beside the board's file, shown in the Finder.
-    private func exportPicture() {
+    /// The most pixels a picture of the board gets (about 256 MB while it is made); larger boards come out smaller.
+    static let maxPicturePixels: CGFloat = 64_000_000
+    static let maxPictureSide: CGFloat = 16_384
+
+    /// Sharp (2×) while that fits; otherwise as much as the limits allow.
+    static func pictureScale(for size: CGSize) -> CGFloat {
+        guard size.width > 0, size.height > 0 else { return 2 }
+        return min(2, (maxPicturePixels / (size.width * size.height)).squareRoot(), maxPictureSide / max(size.width, size.height))
+    }
+
+    /// The whole board as a PNG beside the board's file, shown in the Finder; `choosing` asks where instead.
+    private func exportPicture(choosing: Bool = false) {
+        exportProblem = nil
+        let bounds = model.plan.bounds
         let renderer = ImageRenderer(content: content.padding(60).background(Desk.canvas).environment(\.colorScheme, .dark))
-        renderer.scale = 2
-        guard let image = renderer.nsImage, let tiff = image.tiffRepresentation,
-              let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { return }
+        renderer.scale = Self.pictureScale(for: CGSize(width: bounds.width + 120, height: bounds.height + 120))
+        guard let image = renderer.cgImage, let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
+            exportProblem = t("the picture could not be made.", "das Bild ließ sich nicht erstellen.")
+            return
+        }
         let name = model.file.lastPathComponent.replacingOccurrences(of: BoardDoc.suffix, with: "")
-        let target = Attachments.freeName(for: name + ".png", in: model.file.deletingLastPathComponent())
-        guard (try? png.write(to: target, options: .atomic)) != nil else { return }
+        var target = Attachments.freeName(for: name + ".png", in: model.file.deletingLastPathComponent())
+        if choosing {
+            let panel = NSSavePanel()
+            panel.nameFieldStringValue = target.lastPathComponent
+            panel.allowedContentTypes = [.png]
+            guard panel.runModal() == .OK, let picked = panel.url else { return }
+            target = picked
+        }
+        do { try png.write(to: target, options: .atomic) } catch {
+            exportProblem = error.localizedDescription
+            return
+        }
         NSWorkspace.shared.activateFileViewerSelecting([target])
+    }
+
+    /// The board as shown, when it cannot be written into its own file.
+    private func saveCopy() {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = model.file.lastPathComponent
+        guard panel.runModal() == .OK, let target = panel.url else { return }
+        do {
+            try model.saveCopy(to: target)
+            NSWorkspace.shared.activateFileViewerSelecting([target])
+        } catch { exportProblem = nil; model.report(error) }
     }
 }
 
@@ -736,6 +979,7 @@ struct BoardCard: View {
     var central = false
     var number: Int?
     var selected = false
+    @Environment(\.accessibilityReduceMotion) private var still
 
     private var colour: Color { tint ?? Desk.accent }
 
@@ -756,7 +1000,7 @@ struct BoardCard: View {
                         .strokeBorder(Desk.accent, lineWidth: 2).padding(-5)
                 }
             }
-            .animation(.spring(response: 0.3, dampingFraction: 0.8), value: selected)
+            .animation(BoardMotion.animation(.spring(response: 0.3, dampingFraction: 0.8), still: still), value: selected)
     }
 
     /// Text size at which the longest word still fits on one line (no word is ever broken in the middle).
@@ -905,5 +1149,17 @@ struct FreeMochi: View {
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
+    }
+}
+
+extension BoardPlan.Direction {
+    init?(_ key: KeyEquivalent) {
+        switch key {
+        case .upArrow: self = .up
+        case .downArrow: self = .down
+        case .leftArrow: self = .left
+        case .rightArrow: self = .right
+        default: return nil
+        }
     }
 }

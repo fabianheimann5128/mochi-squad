@@ -348,55 +348,66 @@ enum BoardAutoOpen {
 enum BoardLayout {
     static let minChat: CGFloat = 360
     static let minBoard: CGFloat = 340
+    /// Below this width chat and board no longer fit side by side: the chat goes above the board.
+    static let sideBySide: CGFloat = minChat + minBoard + 9
+    static let minChatHeight: CGFloat = 300
+    static let minBoardHeight: CGFloat = 260
 }
 
 /// Chat on the left, whiteboard on the right, a handle between them to move the border. The share is kept.
+/// In a narrow window the chat sits above the board instead, so neither is cut off.
 struct BoardSplit<Chat: View>: View {
     @ObservedObject var nav: Navigation
     let item: BoardItem
     @ViewBuilder let chat: () -> Chat
     @State private var dragStart: CGFloat?
     @State private var hovered = false
+    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         GeometryReader { geometry in
-            let total = geometry.size.width
-            let boardWidth = Self.clamp(total * nav.boardShare, total: total)
-            HStack(spacing: 0) {
-                chat().frame(width: max(0, total - boardWidth - 9))
-                handle(total: total, boardWidth: boardWidth)
-                WhiteboardView(item: item) { withAnimation(.easeInOut(duration: 0.25)) { nav.board = nil } }
-                    .frame(width: boardWidth)
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
+            let stacked = geometry.size.width < BoardLayout.sideBySide
+            let total = stacked ? geometry.size.height : geometry.size.width
+            let board = Self.clamp(total * nav.boardShare, total: total, stacked: stacked)
+            let layout = stacked ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+            layout {
+                chat().frame(width: stacked ? nil : max(0, total - board - 9), height: stacked ? max(0, total - board - 9) : nil)
+                handle(total: total, board: board, stacked: stacked)
+                WhiteboardView(item: item) { withAnimation(BoardMotion.animation(.easeInOut(duration: 0.25), still: still)) { nav.board = nil } }
+                    .frame(width: stacked ? nil : board, height: stacked ? board : nil)
+                    .transition(still ? .opacity : .move(edge: stacked ? .bottom : .trailing).combined(with: .opacity))
             }
         }
     }
 
-    static func clamp(_ width: CGFloat, total: CGFloat) -> CGFloat {
-        min(max(width, BoardLayout.minBoard), max(BoardLayout.minBoard, total - BoardLayout.minChat - 9))
+    static func clamp(_ size: CGFloat, total: CGFloat, stacked: Bool = false) -> CGFloat {
+        let (board, chat) = stacked ? (BoardLayout.minBoardHeight, BoardLayout.minChatHeight) : (BoardLayout.minBoard, BoardLayout.minChat)
+        return min(max(size, board), max(board, total - chat - 9))
     }
 
-    private func handle(total: CGFloat, boardWidth: CGFloat) -> some View {
+    private func handle(total: CGFloat, board: CGFloat, stacked: Bool) -> some View {
         ZStack {
-            Rectangle().fill(Desk.rule).frame(width: 1)
-            Capsule().fill(hovered || dragStart != nil ? Desk.accent : Desk.edge).frame(width: 4, height: 44)
+            Rectangle().fill(Desk.rule).frame(width: stacked ? nil : 1, height: stacked ? 1 : nil)
+            Capsule().fill(hovered || dragStart != nil ? Desk.accent : Desk.edge).frame(width: stacked ? 44 : 4, height: stacked ? 4 : 44)
         }
-        .frame(width: 9).frame(maxHeight: .infinity)
+        .frame(width: stacked ? nil : 9, height: stacked ? 9 : nil)
+        .frame(maxWidth: stacked ? .infinity : nil, maxHeight: stacked ? nil : .infinity)
         .background(Desk.canvas)
         .contentShape(Rectangle())
         .onHover { inside in
             hovered = inside
-            if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
+            if inside { (stacked ? NSCursor.resizeUpDown : NSCursor.resizeLeftRight).push() } else { NSCursor.pop() }
         }
         .gesture(DragGesture(minimumDistance: 1)
             .onChanged { value in
-                let start = dragStart ?? boardWidth
-                if dragStart == nil { dragStart = boardWidth }
-                nav.boardShare = Self.clamp(start - value.translation.width, total: total) / max(total, 1)
+                let start = dragStart ?? board
+                if dragStart == nil { dragStart = board }
+                let moved = stacked ? value.translation.height : value.translation.width
+                nav.boardShare = Self.clamp(start - moved, total: total, stacked: stacked) / max(total, 1)
             }
             .onEnded { _ in dragStart = nil })
-        .animation(.easeOut(duration: 0.12), value: hovered)
-        .help(t("Drag to make the chat or the whiteboard wider", "Ziehen, um Chat oder Whiteboard breiter zu machen"))
+        .animation(BoardMotion.animation(.easeOut(duration: 0.12), still: still), value: hovered)
+        .help(t("Drag to make the chat or the whiteboard larger", "Ziehen, um Chat oder Whiteboard größer zu machen"))
         .accessibilityLabel(t("Border between chat and whiteboard", "Grenze zwischen Chat und Whiteboard"))
     }
 }

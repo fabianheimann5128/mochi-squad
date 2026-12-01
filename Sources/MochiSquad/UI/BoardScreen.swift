@@ -7,6 +7,8 @@ struct BoardScreen: View {
     @StateObject private var model: BoardModel
     @EnvironmentObject private var nav: Navigation
     @EnvironmentObject private var agents: AgentStore
+    @EnvironmentObject private var settings: SettingsStore
+    @Environment(\.accessibilityReduceMotion) private var still
 
     init(item: BoardItem, close: @escaping () -> Void) {
         self.item = item
@@ -25,6 +27,8 @@ struct BoardScreen: View {
             BoardCanvas(model: model, artist: coordinator?.name ?? "Mochi", avatar: coordinator?.avatar)
         }
         .background(Desk.canvas)
+        // Written only inside the registered squad the board lies in (the folder above "Whiteboards" until then).
+        .onAppear { if let squad = WhiteboardMode.squad(of: item.file, in: settings.projects) { model.root = squad } }
     }
 
     private var header: some View {
@@ -35,7 +39,7 @@ struct BoardScreen: View {
                 let boards = BoardDoc.all(in: project)
                 ForEach(boards.prefix(15), id: \.self) { file in
                     Button {
-                        withAnimation(.easeInOut(duration: 0.25)) { nav.board = BoardItem(file: file) }
+                        withAnimation(BoardMotion.animation(.easeInOut(duration: 0.25), still: still)) { nav.board = BoardItem(file: file) }
                     } label: {
                         let title = BoardDoc.read(file)?.title ?? file.lastPathComponent
                         if file == item.file { Label(title, systemImage: "checkmark") } else { Text(title) }
@@ -46,13 +50,14 @@ struct BoardScreen: View {
             } label: {
                 HStack(spacing: 5) {
                     Text(model.doc.title?.isEmpty == false ? model.doc.title! : "Whiteboard")
-                        .font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Desk.text).lineLimit(1)
+                        .font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Desk.text).lineLimit(1).truncationMode(.tail)
                     Image(systemName: "chevron.down").font(.system(size: 9.5, weight: .semibold)).foregroundStyle(Desk.dim)
                 }.contentShape(Rectangle())
             }
-            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            // A long title gives way (shortened) before the buttons do.
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize(horizontal: false, vertical: true).layoutPriority(-1)
             .help(t("Switch board or start a new one", "Tafel wechseln oder neu anfangen"))
-            Spacer(minLength: 8)
+            Spacer(minLength: 4)
             tool("plus.rectangle.on.rectangle", t("New board", "Neue Tafel")) { WhiteboardMode.open(in: project, nav: nav, fresh: true) }
             tool("folder", t("Show in Finder", "Im Finder zeigen")) { NSWorkspace.shared.activateFileViewerSelecting([item.file]) }
             tool("xmark", t("Close the whiteboard", "Whiteboard schließen"), action: close)
@@ -89,14 +94,36 @@ struct BoardScreen: View {
     }
 
     static func show(_ file: URL, nav: Navigation) {
-        withAnimation(.spring(response: 0.5, dampingFraction: 0.86)) {
+        withAnimation(BoardMotion.animation(.spring(response: 0.5, dampingFraction: 0.86), still: BoardMotion.reduced)) {
             if nav.board == nil { nav.boardShare = 0.5 }
             nav.board = BoardItem(file: file)
         }
     }
 
+    /// A board the coordinator opened: beside a chat of its own squad, never beside another squad's chat. The window
+    /// first switches to that squad (which closes any board of the old one), then the board follows.
+    static func show(_ request: BoardRequest, nav: Navigation, settle: TimeInterval = 0.35) {
+        guard nav.project != request.project else { show(request.file, nav: nav); return }
+        nav.project = request.project
+        DispatchQueue.main.asyncAfter(deadline: .now() + settle) {
+            MainActor.assumeIsolated {
+                // The user went elsewhere meanwhile: the board stays closed rather than beside a foreign chat.
+                guard nav.project == request.project else { return }
+                show(request.file, nav: nav)
+            }
+        }
+    }
+
+    /// The registered squad a file lies in (by its path as given, links not followed).
+    static func squad(of file: URL, in projects: [URL]) -> URL? {
+        let path = file.standardizedFileURL.path
+        return projects.filter { path.hasPrefix($0.standardizedFileURL.path + "/") }.max { $0.path.count < $1.path.count }
+    }
+
     static func toggle(in project: URL, nav: Navigation) {
-        if isOpen(nav) { withAnimation(.spring(response: 0.45, dampingFraction: 0.9)) { nav.board = nil } } else { open(in: project, nav: nav) }
+        if isOpen(nav) {
+            withAnimation(BoardMotion.animation(.spring(response: 0.45, dampingFraction: 0.9), still: BoardMotion.reduced)) { nav.board = nil }
+        } else { open(in: project, nav: nav) }
     }
 
     /// What the user sends from a chat: when they ask for the board, it opens first; while it is open, the message
@@ -111,10 +138,17 @@ struct BoardScreen: View {
     }
 }
 
+/// A board the coordinator opened, with the squad it belongs to.
+struct BoardRequest: Equatable {
+    let file: URL
+    let project: URL
+}
+
 /// The header button with the little screen: opens and closes whiteboard mode.
 struct WhiteboardButton: View {
     let project: URL
     @EnvironmentObject private var nav: Navigation
+    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         let open = WhiteboardMode.board(nav, in: project) != nil
@@ -127,6 +161,6 @@ struct WhiteboardButton: View {
         .help(open ? t("Close the whiteboard", "Whiteboard schließen")
                    : t("Whiteboard: the agent draws along while you talk", "Whiteboard: der Agent zeichnet mit, während ihr redet"))
         .accessibilityLabel("Whiteboard")
-        .animation(.spring(response: 0.3, dampingFraction: 0.75), value: open)
+        .animation(BoardMotion.animation(.spring(response: 0.3, dampingFraction: 0.75), still: still), value: open)
     }
 }
