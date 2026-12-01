@@ -920,8 +920,8 @@ private struct ArrivalView: View {
     }
 }
 
-#if DEBUG
-/// Single pages of the marketplace, for rendering them in tests.
+/// Single pages of the marketplace, for rendering them in tests (in every build configuration, so the tests also
+/// compile against the optimised release build).
 @MainActor enum MarketplacePreview {
     static func home(_ catalog: URL, cache: URL) -> some View {
         MarketplaceView(close: {}, newAgent: {}, market: Marketplace(cache: cache, bundled: catalog))
@@ -929,4 +929,3 @@ private struct ArrivalView: View {
     static func page(_ squad: SquadListing) -> some View { SquadPage(squad: squad, add: {}).background(Desk.canvas) }
     static func add(_ squad: SquadListing) -> some View { AddSquadSheet(squad: squad, cancel: {}, install: { _ in nil }) }
 }
-#endif

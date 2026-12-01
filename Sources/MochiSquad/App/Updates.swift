@@ -46,8 +46,7 @@ import SwiftUI
     private let demo: Bool
 
     init(arguments: [String] = ProcessInfo.processInfo.arguments, bundle: Bundle = .main) {
-        let key = bundle.object(forInfoDictionaryKey: "SUPublicEDKey") as? String ?? ""
-        let real = !key.isEmpty && bundle.bundleIdentifier == "dev.mochisquad.app"
+        let real = Self.official(bundle)
         demo = !real && arguments.contains("-MochiDemoUpdate")
         super.init()
         if demo {
@@ -133,10 +132,16 @@ import SwiftUI
         if !busy { phase = .idle }
     }
 
-    #if DEBUG
-    /// For pictures of the dialog in tests.
+    /// For pictures of the dialog in tests (kept in release builds too, so the tests compile against them).
     func showForPreview(_ phase: Phase) { self.phase = phase }
-    #endif
+
+    /// Only the downloaded app looks for updates: it carries the update key under the app's identifier and is not
+    /// marked as self-built (install.sh marks every copy signed without a Developer ID, as setup.sh builds it).
+    nonisolated static func official(_ bundle: Bundle) -> Bool {
+        let key = bundle.object(forInfoDictionaryKey: "SUPublicEDKey") as? String ?? ""
+        let selfBuilt = bundle.object(forInfoDictionaryKey: "MochiSelfBuilt") as? Bool ?? false
+        return !key.isEmpty && bundle.bundleIdentifier == "dev.mochisquad.app" && !selfBuilt
+    }
 
     /// Whether version a is newer than b ("1.10" > "1.9").
     nonisolated static func newer(_ a: String, than b: String) -> Bool {

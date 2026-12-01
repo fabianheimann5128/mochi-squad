@@ -60,6 +60,11 @@ rm -rf "$new/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices" "$new
 # Hardened runtime as Apple requires it for notarization; local builds use it too, so they behave like the download.
 # Signed from the inside out: Sparkle's helpers, Sparkle, then the app.
 identity="${MOCHI_SIGN:--}"
+# A copy built here without a Developer ID is marked as self-built: it never looks for or installs updates
+# (see README). The download is signed with the Developer ID and keeps its updater.
+if [[ "$identity" == - ]]; then
+    /usr/libexec/PlistBuddy -c "Add :MochiSelfBuilt bool true" "$new/Contents/Info.plist"
+fi
 sign=(codesign --force --options runtime --sign "$identity")
 [[ "$identity" != - ]] && sign+=(--timestamp)
 framework="$new/Contents/Frameworks/Sparkle.framework"
