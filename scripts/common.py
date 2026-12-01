@@ -171,7 +171,10 @@ def client_locations(command):
     """The places the official installers put a client, in that order."""
     candidates = [HOME / ".local/bin", Path("/opt/homebrew/bin"), Path("/usr/local/bin"), HOME / ".npm-global/bin",
                   HOME / ".volta/bin", HOME / ".bun/bin"]
-    candidates += sorted((HOME / ".nvm/versions/node").glob("*/bin"), reverse=True)
+    try:
+        candidates += sorted((HOME / ".nvm/versions/node").glob("*/bin"), reverse=True)
+    except OSError:
+        pass
     if command == "codex":
         candidates.append(Path("/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS"))
     return candidates
@@ -185,9 +188,16 @@ def find_client(provider):
         return None
     for folder in client_locations(command):
         path = folder / command
-        if path.is_file() and os.access(path, os.X_OK):
-            return str(path)
-    return shutil.which(command)
+        # A folder that cannot be read (permissions, a broken volume) is skipped; the search goes on in the next.
+        try:
+            if path.is_file() and os.access(path, os.X_OK):
+                return str(path)
+        except OSError:
+            continue
+    try:
+        return shutil.which(command)
+    except OSError:
+        return None
 
 
 def client_path_env(env=None):
