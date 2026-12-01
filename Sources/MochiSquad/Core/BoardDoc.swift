@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import os
 
 /// A whiteboard the agent draws on while the user talks: a JSON file `<squad>/Whiteboards/<name>.board.json`.
 /// The agent writes what should be on it (cards, connections, groups, charts) and how it should be arranged; the app
@@ -123,12 +124,23 @@ struct BoardDoc: Codable, Equatable {
     }
 
     static func read(_ file: URL) -> BoardDoc? { try? load(file).get() }
+    static func read(_ file: URL, root: URL) -> BoardDoc? { try? load(file, root: root).get() }
 
     /// Reads at most `maxBytes` of a regular file (no link, no pipe); missing, too large and unreadable stay apart.
     static func load(_ file: URL) -> Result<BoardDoc, Failure> {
         guard let (handle, info) = AppPaths.openRegular(file.path) else {
             return .failure(FileManager.default.fileExists(atPath: file.path) ? .unreadable : .missing)
         }
+        return load(handle, info)
+    }
+
+    /// The same, reached from the squad `root` down without following a link anywhere below it (see `Folder`).
+    static func load(_ file: URL, root: URL) -> Result<BoardDoc, Failure> {
+        guard let (folder, name) = Folder.path(of: file, in: root) else { return .failure(.outside) }
+        do { return try Folder.open(folder, in: root).read(name) } catch { return .failure(error as? Failure ?? .unreadable) }
+    }
+
+    fileprivate static func load(_ handle: FileHandle, _ info: stat) -> Result<BoardDoc, Failure> {
         guard Int64(info.st_size) <= Int64(maxBytes) else { return .failure(.tooLarge) }
         guard let data = try? handle.read(upToCount: maxBytes + 1) ?? Data() else { return .failure(.unreadable) }
         guard data.count <= maxBytes else { return .failure(.tooLarge) }
@@ -154,12 +166,13 @@ struct BoardDoc: Codable, Equatable {
     /// so what the agent wrote meanwhile stays. Where both changed the same field, the user's change wins (`clashes`).
     /// Nothing is written over a file that is gone or not a board, nor through a link out of `root` (the squad).
     static func save(base: BoardDoc, mine: BoardDoc, to file: URL, root: URL) throws -> (doc: BoardDoc, clashes: Int) {
-        let theirs = try load(file).get()
-        guard Attachments.inside(file, root) else { throw Failure.outside }
+        guard let (path, name) = Folder.path(of: file, in: root) else { throw Failure.outside }
+        // One folder, held open from reading the file until the rename: a link put in its place meanwhile changes nothing.
+        let folder = try Folder.open(path, in: root)
+        let theirs = try folder.read(name).get()
         var (doc, clashes) = merge(base: base, mine: mine, theirs: theirs)
         doc.clean()
-        let data = try doc.encoded()
-        do { try data.write(to: file, options: .atomic) } catch { throw Failure.notSaved(error.localizedDescription) }
+        try folder.write(try doc.encoded(), as: name)
         return (doc, clashes)
     }
 
@@ -228,32 +241,176 @@ struct BoardDoc: Codable, Equatable {
 
     /// A new, empty board in the squad's folder "Whiteboards", named after its title and the day.
     static func create(in project: URL, title: String, now: Date = Date()) throws -> URL {
-        let folder = project.appendingPathComponent("Whiteboards", isDirectory: true)
         // An agent could have put a link there: nothing is created or written through one out of the squad.
-        if FileManager.default.fileExists(atPath: folder.path), !Attachments.inside(folder, project) { throw Failure.outside }
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        guard Attachments.inside(folder, project) else { throw Failure.outside }
+        let folder = try Folder.open(["Whiteboards"], in: project, create: true)
         let day = ISO8601DateFormatter.string(from: now, timeZone: .current, formatOptions: [.withFullDate])
         let slug = title.lowercased().folding(options: .diacriticInsensitive, locale: nil)
             .replacingOccurrences(of: "[^a-z0-9]+", with: "-", options: .regularExpression)
             .trimmingCharacters(in: CharacterSet(charactersIn: "-")).prefix(40)
         let base = day + (slug.isEmpty ? "" : "-" + slug)
-        var file = folder.appendingPathComponent(base + suffix), counter = 2
-        while FileManager.default.fileExists(atPath: file.path) {
-            file = folder.appendingPathComponent(base + "-\(counter)" + suffix)
-            counter += 1
+        let data = try BoardDoc(title: title, layout: Arrangement.mindmap.rawValue).encoded()
+        for counter in 1...999 {
+            let name = base + (counter == 1 ? "" : "-\(counter)") + suffix
+            do {
+                try folder.write(data, as: name, replace: false)
+                return project.appendingPathComponent("Whiteboards", isDirectory: true).appendingPathComponent(name)
+            } catch let error as CocoaError where error.code == .fileWriteFileExists { continue }
         }
-        try BoardDoc(title: title, layout: Arrangement.mindmap.rawValue).encoded().write(to: file, options: .atomic)
-        return file
+        throw Failure.notSaved(t("There are too many boards of that name today.", "Heute gibt es zu viele Tafeln mit diesem Namen."))
     }
 
-    /// The squad's boards, newest first.
+    /// The squad's boards, newest first (read through the held folder, so a link in its place lists nothing).
     static func all(in project: URL) -> [URL] {
-        let folder = project.appendingPathComponent("Whiteboards", isDirectory: true)
-        guard Attachments.inside(folder, project) else { return [] }
-        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-        func changed(_ file: URL) -> Date { (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast }
-        return files.filter(isBoard).sorted { changed($0) > changed($1) }
+        guard let folder = try? Folder.open(["Whiteboards"], in: project) else { return [] }
+        let base = project.appendingPathComponent("Whiteboards", isDirectory: true)
+        return folder.files().filter { isBoard(URL(fileURLWithPath: $0.name)) }
+            .sorted { $0.changed > $1.changed }.map { base.appendingPathComponent($0.name) }
+    }
+
+    // MARK: Bound to the squad's folder
+
+    /// A folder inside a squad, opened from the squad down without following a link at any step below it. Reading,
+    /// listing and writing go through this descriptor (`openat`, `renameat`), so a folder swapped for a link after
+    /// the check cannot redirect a write; right before the rename the path is walked again and must still lead to the
+    /// very same folder (device and inode), or nothing is written. The squad's own path may be a link: the user chose it.
+    final class Folder {
+        let descriptor: Int32
+        private let top: Int32
+        private let rootPath: String
+        private let parts: [String]
+
+        private init(descriptor: Int32, top: Int32, rootPath: String, parts: [String]) {
+            self.descriptor = descriptor; self.top = top; self.rootPath = rootPath; self.parts = parts
+        }
+
+        deinit { close(descriptor); close(top) }
+
+        /// Tests only: runs right before the rename of a file of this name, to swap the folder at the worst moment.
+        static let beforeRename = OSAllocatedUnfairLock<[String: @Sendable () -> Void]>(initialState: [:])
+
+        /// The folders below `root` and the file's name, by the path as given (links are not resolved here: the walk
+        /// refuses them). nil for anything not below the squad.
+        static func path(of file: URL, in root: URL) -> (folder: [String], name: String)? {
+            let path = file.standardizedFileURL.path
+            let bases = [root.standardizedFileURL.path, root.standardizedFileURL.resolvingSymlinksInPath().path]
+            guard let base = bases.first(where: { $0 != "/" && path.hasPrefix($0 + "/") }) else { return nil }
+            let parts = path.dropFirst(base.count + 1).split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+            guard let name = parts.last, !parts.contains(where: { $0.isEmpty || $0 == "." || $0 == ".." }) else { return nil }
+            return (Array(parts.dropLast()), name)
+        }
+
+        static func open(_ parts: [String], in root: URL, create: Bool = false) throws -> Folder {
+            let rootPath = root.standardizedFileURL.path
+            var top = Darwin.open(rootPath, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+            // The squad's own folder (the user's choice) is made as before when a board is created in it.
+            if top < 0, errno == ENOENT, create, (try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)) != nil {
+                top = Darwin.open(rootPath, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+            }
+            guard top >= 0 else { throw errno == ENOENT ? Failure.missing : Self.failure(errno) }
+            var current = dup(top)
+            guard current >= 0 else { let why = Self.failure(errno); close(top); throw why }
+            for part in parts {
+                var next = openat(current, part, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+                if next < 0, errno == ENOENT, create, mkdirat(current, part, 0o755) == 0 || errno == EEXIST {
+                    next = openat(current, part, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+                }
+                guard next >= 0 else {
+                    let why = Self.failure(errno, at: current, part)
+                    close(current); close(top)
+                    throw why
+                }
+                close(current)
+                current = next
+            }
+            return Folder(descriptor: current, top: top, rootPath: rootPath, parts: parts)
+        }
+
+        /// Why `name` could not be opened: a link (or anything else) where a folder or board belongs leads out.
+        private static func failure(_ code: Int32, at folder: Int32? = nil, _ name: String? = nil) -> Failure {
+            if let folder, let name {
+                var info = stat()
+                guard fstatat(folder, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else { return code == ENOENT ? .missing : failure(code) }
+                if (info.st_mode & S_IFMT) == S_IFLNK { return .outside }
+                if (info.st_mode & S_IFMT) != S_IFDIR { return .unreadable }
+            }
+            return .notSaved(String(cString: strerror(code)))
+        }
+
+        func read(_ name: String) -> Result<BoardDoc, Failure> {
+            let file = openat(descriptor, name, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW)
+            guard file >= 0 else {
+                var info = stat()
+                return .failure(fstatat(descriptor, name, &info, AT_SYMLINK_NOFOLLOW) == 0 ? .unreadable : .missing)
+            }
+            let handle = FileHandle(fileDescriptor: file, closeOnDealloc: true)
+            var info = stat()
+            guard fstat(file, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else { return .failure(.unreadable) }
+            _ = fcntl(file, F_SETFL, fcntl(file, F_GETFL) & ~O_NONBLOCK)
+            return BoardDoc.load(handle, info)
+        }
+
+        /// Regular files in the folder with their last change.
+        func files() -> [(name: String, changed: Date)] {
+            // A descriptor of its own, so listing never moves the held one.
+            let own = openat(descriptor, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+            guard own >= 0, let list = fdopendir(own) else { return [] }
+            defer { closedir(list) }
+            var found = [(name: String, changed: Date)]()
+            while let entry = readdir(list) {
+                let name = withUnsafeBytes(of: entry.pointee.d_name) { String(decoding: $0.prefix(Int(entry.pointee.d_namlen)), as: UTF8.self) }
+                var info = stat()
+                guard name != ".", name != "..", fstatat(descriptor, name, &info, AT_SYMLINK_NOFOLLOW) == 0,
+                      (info.st_mode & S_IFMT) == S_IFREG else { continue }
+                found.append((name, Date(timeIntervalSince1970: Double(info.st_mtimespec.tv_sec) + Double(info.st_mtimespec.tv_nsec) / 1e9)))
+            }
+            return found
+        }
+
+        /// Whether the squad's path still leads to this very folder, step by step without links.
+        func stillInPlace() -> Bool {
+            var held = stat(), root = stat(), now = stat()
+            guard fstat(descriptor, &held) == 0, fstat(top, &root) == 0, stat(rootPath, &now) == 0,
+                  root.st_dev == now.st_dev, root.st_ino == now.st_ino else { return false }
+            var current = dup(top)
+            guard current >= 0 else { return false }
+            defer { close(current) }
+            for part in parts {
+                let next = openat(current, part, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+                guard next >= 0 else { return false }
+                close(current)
+                current = next
+            }
+            var found = stat()
+            return fstat(current, &found) == 0 && found.st_dev == held.st_dev && found.st_ino == held.st_ino
+        }
+
+        /// Writes `data` as `name`: first into a new file beside it (created here, never through a link), then renamed
+        /// over it, both relative to the held folder. With `replace` false an existing file is never replaced.
+        func write(_ data: Data, as name: String, replace: Bool = true) throws {
+            let temp = "." + name + "." + UUID().uuidString.prefix(8) + ".tmp"
+            let file = openat(descriptor, temp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o644)
+            guard file >= 0 else { throw Self.failure(errno) }
+            var code: Int32 = 0
+            data.withUnsafeBytes { bytes in
+                var offset = 0
+                while offset < bytes.count {
+                    let wrote = Darwin.write(file, bytes.baseAddress! + offset, bytes.count - offset)
+                    if wrote < 0 { if errno == EINTR { continue }; code = errno; return }
+                    offset += wrote
+                }
+            }
+            if close(file) != 0, code == 0 { code = errno }
+            guard code == 0 else { unlinkat(descriptor, temp, 0); throw Self.failure(code) }
+            Self.beforeRename.withLock { $0[name] }?()
+            guard stillInPlace() else { unlinkat(descriptor, temp, 0); throw Failure.outside }
+            let moved = replace ? renameat(descriptor, temp, descriptor, name)
+                                : renameatx_np(descriptor, temp, descriptor, name, UInt32(RENAME_EXCL))
+            guard moved == 0 else {
+                let code = errno
+                unlinkat(descriptor, temp, 0)
+                throw code == EEXIST ? CocoaError(.fileWriteFileExists) : Self.failure(code)
+            }
+        }
     }
 }
 

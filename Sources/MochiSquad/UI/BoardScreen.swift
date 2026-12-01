@@ -16,8 +16,10 @@ struct BoardScreen: View {
         _model = StateObject(wrappedValue: BoardModel(file: item.file))
     }
 
-    /// The squad the board belongs to: the folder above "Whiteboards".
-    private var project: URL { item.file.deletingLastPathComponent().deletingLastPathComponent() }
+    /// The squad the board belongs to: the registered one it lies in (else the folder above "Whiteboards").
+    private var project: URL {
+        WhiteboardMode.squad(of: item.file, in: settings.projects) ?? item.file.deletingLastPathComponent().deletingLastPathComponent()
+    }
     private var coordinator: Agent? { agents.agents(in: project).first(where: \.isCoordinator) }
 
     var body: some View {
@@ -28,7 +30,12 @@ struct BoardScreen: View {
         }
         .background(Desk.canvas)
         // Written only inside the registered squad the board lies in (the folder above "Whiteboards" until then).
-        .onAppear { if let squad = WhiteboardMode.squad(of: item.file, in: settings.projects) { model.root = squad } }
+        .onAppear {
+            if let squad = WhiteboardMode.squad(of: item.file, in: settings.projects) { model.root = squad }
+            // What the coordinator's open_whiteboard waits for before it calls the board open.
+            nav.shownBoard = item.file
+        }
+        .onDisappear { if nav.shownBoard == item.file { nav.shownBoard = nil } }
     }
 
     private var header: some View {
@@ -41,7 +48,7 @@ struct BoardScreen: View {
                     Button {
                         withAnimation(BoardMotion.animation(.easeInOut(duration: 0.25), still: still)) { nav.board = BoardItem(file: file) }
                     } label: {
-                        let title = BoardDoc.read(file)?.title ?? file.lastPathComponent
+                        let title = BoardDoc.read(file, root: project)?.title ?? file.lastPathComponent
                         if file == item.file { Label(title, systemImage: "checkmark") } else { Text(title) }
                     }
                 }
@@ -100,17 +107,16 @@ struct BoardScreen: View {
         }
     }
 
-    /// A board the coordinator opened: beside a chat of its own squad, never beside another squad's chat. The window
-    /// first switches to that squad (which closes any board of the old one), then the board follows.
-    static func show(_ request: BoardRequest, nav: Navigation, settle: TimeInterval = 0.35) {
-        guard nav.project != request.project else { show(request.file, nav: nav); return }
-        nav.project = request.project
-        DispatchQueue.main.asyncAfter(deadline: .now() + settle) {
-            MainActor.assumeIsolated {
-                // The user went elsewhere meanwhile: the board stays closed rather than beside a foreign chat.
-                guard nav.project == request.project else { return }
-                show(request.file, nav: nav)
-            }
+    /// A board the coordinator opened: squad, its chat (the coordinator's, when known) and board change together, so
+    /// the board never sits beside another squad's chat. Whether it really shows is checked afterwards (`BoardOutcome`).
+    static func show(_ request: BoardRequest, nav: Navigation, chat: UUID?) {
+        withAnimation(BoardMotion.animation(.spring(response: 0.5, dampingFraction: 0.86), still: BoardMotion.reduced)) {
+            if nav.project != request.project {
+                nav.project = request.project
+                nav.selection = chat.map { .agent($0) }
+            } else if let chat, nav.selection == nil { nav.selection = .agent(chat) }
+            if nav.board == nil { nav.boardShare = 0.5 }
+            nav.board = BoardItem(file: request.file)
         }
     }
 
@@ -142,6 +148,55 @@ struct BoardScreen: View {
 struct BoardRequest: Equatable {
     let file: URL
     let project: URL
+    /// Matches the window's report to the tool call that waits for it.
+    var id = UUID()
+}
+
+/// What the window really showed after the coordinator opened a board. The tool says exactly that to the agent, so it
+/// never tells the user "it is open beside the chat" while another squad, nothing or a hidden window is showing.
+enum BoardOutcome: Equatable {
+    /// Beside the chat of its squad, the window visible and the app in front.
+    case shown
+    /// Shown so, but the app is in the background.
+    case background
+    /// Set beside the chat, but the window is minimised or the app hidden.
+    case hidden
+    /// The window shows another squad (the user went elsewhere meanwhile).
+    case otherSquad
+    /// The squad is showing, but not the board beside its chat.
+    case notShown
+    /// No window answered in time (closed, or busy).
+    case noWindow
+
+    /// `chatSquad`: the squad of the chat on screen; `shown`: the board file on screen.
+    static func of(_ request: BoardRequest, project: URL?, chatSquad: URL?, shown: URL?, visible: Bool, active: Bool) -> BoardOutcome {
+        func same(_ a: URL?, _ b: URL) -> Bool { a?.standardizedFileURL.path == b.standardizedFileURL.path }
+        guard same(project, request.project) else { return .otherSquad }
+        guard same(shown, request.file), same(chatSquad, request.project) else { return .notShown }
+        guard visible else { return .hidden }
+        return active ? .shown : .background
+    }
+
+    /// The tool's answer. Texts are read by agents: English.
+    func answer(file: URL, project: URL) -> [String: Any] {
+        let squad = "\"\(project.lastPathComponent)\""
+        let draw = "Draw on it: write the whole board as JSON into this file (format: section \"Whiteboard\" in \(BoardCue.guide.path)). "
+            + "Read it again before every change and keep the ids; the user may move or edit cards. Keep your chat answer short."
+        let (status, note): (String, String) = switch self {
+        case .shown: ("open", "The board is open beside the chat of squad \(squad) on the user's Mac. " + draw)
+        case .background: ("open-in-background", "The board is beside the chat of squad \(squad), but the app is in the background: "
+            + "the user sees it when they switch to Mochi Squad. Say so. " + draw)
+        case .hidden: ("not-visible", "The board was created and set beside the chat of squad \(squad), but the app's window is "
+            + "minimised or hidden, so the user does not see it now. Say so. " + draw)
+        case .otherSquad: ("not-shown", "The board was created in squad \(squad), but the window is showing another squad, so it is "
+            + "not on screen. Tell the user it is in that squad (display button in its chat). " + draw)
+        case .notShown: ("not-shown", "The board was created in squad \(squad), but the window did not show it beside that squad's chat. "
+            + "Tell the user they can open it with the display button in that chat. " + draw)
+        case .noWindow: ("not-shown", "The board was created in squad \(squad), but no window of the app confirmed showing it "
+            + "(the window may be closed). Tell the user it is there. " + draw)
+        }
+        return ["file": file.path, "project": project.path, "status": status, "opened": self == .shown || self == .background, "note": note]
+    }
 }
 
 /// The header button with the little screen: opens and closes whiteboard mode.

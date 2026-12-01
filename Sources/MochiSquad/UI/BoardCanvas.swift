@@ -33,11 +33,15 @@ import UniformTypeIdentifiers
     @Published private(set) var editable = false
     /// The file's version the shown board is based on; the user's changes are what differs from it.
     private var origin = BoardDoc()
+    /// Counts every change of `doc`: a plan made off the main thread lands only if the board did not change meanwhile.
+    private var revision = 0
     private var pending = 0
     private var stamp: String?
     private var loop: Task<Void, Never>?
     /// One line for all boards: writes happen in order, never on the main thread.
     static let writer = DispatchQueue(label: "MochiSquad.board-writer", qos: .userInitiated)
+    /// Where the whole arrangement of a dropped card's board is worked out, off the main thread.
+    static let planner = DispatchQueue(label: "MochiSquad.board-planner", qos: .userInitiated)
 
     init(file: URL, root: URL? = nil) {
         self.file = file
@@ -51,11 +55,8 @@ import UniformTypeIdentifiers
         }
     }
 
-    private func load() -> Result<BoardDoc, BoardDoc.Failure> {
-        let result = BoardDoc.load(file)
-        if case .success = result, !Attachments.inside(file, root) { return .failure(.outside) }
-        return result
-    }
+    /// Through the squad's folder, link by link refused (BoardDoc.Folder).
+    private func load() -> Result<BoardDoc, BoardDoc.Failure> { BoardDoc.load(file, root: root) }
 
     func start() {
         guard loop == nil else { return }
@@ -91,6 +92,7 @@ import UniformTypeIdentifiers
     }
 
     private func set(_ doc: BoardDoc, animated: Bool) {
+        revision += 1
         let apply = {
             self.doc = doc
             self.plan = BoardPlan.make(doc)
@@ -108,6 +110,51 @@ import UniformTypeIdentifiers
         guard next != doc else { return }
         set(next, animated: true)
         save()
+    }
+
+    /// A card dropped by the user: on the main thread only that card moves (its frame and its group's), so letting
+    /// go stays quick on a full board. The whole arrangement follows from the planner queue and lands only if nothing
+    /// changed meanwhile; the file is written on the writer queue, merged with what the agent wrote.
+    func move(_ id: String, to place: CGPoint) {
+        guard editable, let index = doc.nodes.firstIndex(where: { $0.id == id }) else { return }
+        // Within the bounds `clean()` keeps, to a tenth of a point.
+        func bounded(_ value: CGFloat) -> Double { min(max((Double(value) * 10).rounded() / 10, -100_000), 100_000) }
+        let x = bounded(place.x), y = bounded(place.y)
+        guard doc.nodes[index].x != x || doc.nodes[index].y != y else { return }
+        var next = doc
+        next.nodes[index].x = x
+        next.nodes[index].y = y
+        var quick = plan
+        let size = quick.frames[id]?.size ?? BoardPlan.size(of: next.nodes[index])
+        quick.frames[id] = CGRect(x: x, y: y, width: size.width, height: size.height)
+        if let group = next.nodes[index].group, quick.groups[group] != nil, next.arrangement != .columns {
+            let members = next.nodes.filter { $0.group == group }.compactMap { quick.frames[$0.id] }
+            if let first = members.first {
+                let box = members.dropFirst().reduce(first) { $0.union($1) }
+                quick.groups[group] = CGRect(x: box.minX - 24, y: box.minY - 50, width: box.width + 48, height: box.height + 74)
+            }
+        }
+        revision += 1
+        doc = next
+        plan = quick
+        replan()
+        save()
+    }
+
+    /// The whole arrangement of what the board shows now, worked out off the main thread.
+    private func replan() {
+        let doc = doc, revision = revision
+        Self.planner.async {
+            let plan = BoardPlan.make(doc), tints = Self.branchTints(doc, plan: plan)
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    // A newer change brings its own plan.
+                    guard self.revision == revision, plan != self.plan || tints != self.tints else { return }
+                    let apply = { self.plan = plan; self.tints = tints }
+                    if self.still { apply() } else { withAnimation(.spring(response: 0.6, dampingFraction: 0.82), apply) }
+                }
+            }
+        }
     }
 
     /// Writes what the board shows (again, after a failure).
@@ -131,7 +178,8 @@ import UniformTypeIdentifiers
             // Later changes are still on their way; the last one brings the board up to date.
             guard pending == 0 else { return }
             origin = written.doc
-            if written.doc != doc { set(written.doc, animated: true) }
+            // What the agent wrote meanwhile, merged in: its arrangement too is worked out off the main thread.
+            if written.doc != doc { revision += 1; doc = written.doc; replan() }
         case .failure(let error):
             unsaved = error.localizedDescription
         }
@@ -139,6 +187,7 @@ import UniformTypeIdentifiers
 
     /// Waits until every change made so far has been written (or failed).
     func settle() async {
+        await withCheckedContinuation { done in Self.planner.async { DispatchQueue.main.async { done.resume() } } }
         await withCheckedContinuation { done in Self.writer.async { DispatchQueue.main.async { done.resume() } } }
     }
 
@@ -160,7 +209,7 @@ import UniformTypeIdentifiers
     }
 
     /// Mind map: each first branch gets a colour of its own, which its twigs keep unless they name one.
-    static func branchTints(_ doc: BoardDoc, plan: BoardPlan) -> [String: String] {
+    nonisolated static func branchTints(_ doc: BoardDoc, plan: BoardPlan) -> [String: String] {
         guard doc.arrangement == .mindmap else { return [:] }
         let palette = ["blue", "orange", "teal", "pink", "purple", "green", "yellow", "red"]
         var tint = [String: String]()
@@ -513,11 +562,7 @@ struct BoardCanvas: View {
                     let by = CGSize(width: value.translation.width / camera.scale, height: value.translation.height / camera.scale)
                     let place = frame.offsetBy(dx: by.width, dy: by.height).origin
                     drag = nil
-                    model.change { doc in
-                        guard let index = doc.nodes.firstIndex(where: { $0.id == node.id }) else { return }
-                        doc.nodes[index].x = (place.x * 10).rounded() / 10
-                        doc.nodes[index].y = (place.y * 10).rounded() / 10
-                    }
+                    model.move(node.id, to: place)
                 })
             .contextMenu { if model.editable { menu(for: node) } }
             .help(t("Double-click or ↩ to edit · ⇧-click another card (or ⇧ with an arrow key) to connect · ⌫ deletes",
