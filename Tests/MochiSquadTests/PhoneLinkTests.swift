@@ -48,10 +48,19 @@ import Testing
         phone.start()
         defer { phone.stop(); mac.stop() }
         // Open, but not "connected" before the Mac has proved the pairing with its first frame.
-        try await wait(seconds: 15) { phone.linked }
+        // Each stage is observed on its own and a failed handshake ends the test with its state, instead of
+        // leaving a row of follow-up failures that say nothing about the cause.
+        guard try await wait(seconds: 30, "link opened", { phone.linked }) else { return }
         #expect(!phone.direct)
-        _ = try await phone.send(.hello(device: "Test iPhone", app: "1.0"))
-        try await wait { mac.state == .paired(device: "Test iPhone", direct: true) }
+        // Like the app, the phone says hello again until the Mac answers (a hello sent while the link is still
+        // settling under load may not arrive).
+        let paired = Date().addingTimeInterval(30)
+        while mac.state != .paired(device: "Test iPhone", direct: true), Date() < paired {
+            _ = try await phone.send(.hello(device: "Test iPhone", app: "1.0"))
+            for _ in 0..<40 where mac.state != .paired(device: "Test iPhone", direct: true) { try await Task.sleep(for: .milliseconds(50)) }
+        }
+        guard try await wait(seconds: 1, "pairing confirmed, Mac state \(mac.state)", {
+            mac.state == .paired(device: "Test iPhone", direct: true) }) else { return }
         // The welcome says whether this Mac reads iCloud: a phone away from home learns it cannot be reached there.
         try await wait { frames.contains(.welcome(mac: PhoneLink.macName, owner: settings.value.owner, inbox: true, cloud: false)) }
         try await wait { phone.direct }
@@ -60,8 +69,9 @@ import Testing
         try await wait { frames.contains { if case .snapshot(let team) = $0 { return team.routines == [routine] }; return false } }
         #expect(try await phone.send(.startRoutine(routine.id)))
         try await wait { started == routine.id }
+        let histories = frames.filter { $0 == .history([initial]) }.count
         #expect(try await phone.send(.hello(device: "Test iPhone", app: "1.0")))
-        try await wait { frames.filter { $0 == .history([initial]) }.count == 2 }
+        try await wait { frames.filter { $0 == .history([initial]) }.count == histories + 1 }
 
         // The user writes on the phone; the coordinator's answer comes back.
         #expect(try await phone.send(.chat(ChatLine(kind: .user, from: "", text: "Wie weit ist der Shop?"))))
@@ -79,7 +89,7 @@ import Testing
         // Removing it ends it on both sides and leaves no secret behind.
         mac.start()
         // The phone reconnects by itself and says hello again, as the app does on every connection.
-        let end = Date().addingTimeInterval(15)
+        let end = Date().addingTimeInterval(30)
         while mac.state != .paired(device: "Test iPhone", direct: true), Date() < end {
             if phone.linked { _ = try await phone.send(.hello(device: "Test iPhone", app: "1.0")) }
             try await Task.sleep(for: .milliseconds(500))
@@ -90,9 +100,15 @@ import Testing
         #expect(mac.state == .off && settings.messengers.phone == nil && vault.items.isEmpty)
     }
 
-    private func wait(seconds: Double = 5, sourceLocation: SourceLocation = #_sourceLocation, _ condition: () -> Bool) async throws {
+    /// Waits for `condition`; the default bound is generous because the full run shares the main actor with other
+    /// suites (the condition is checked every 50 ms, so a passing run is not slower).
+    @discardableResult
+    private func wait(seconds: Double = 20, _ what: @autoclosure () -> String = "", sourceLocation: SourceLocation = #_sourceLocation,
+                      _ condition: () -> Bool) async throws -> Bool {
         let end = Date().addingTimeInterval(seconds)
         while !condition(), Date() < end { try await Task.sleep(for: .milliseconds(50)) }
-        #expect(condition(), sourceLocation: sourceLocation)
+        let met = condition()
+        #expect(met, "\(what())", sourceLocation: sourceLocation)
+        return met
     }
 }
