@@ -29,7 +29,7 @@ import Testing
         #expect(ClientRequirements.minimum(.codex, model: "claude-opus-5-5") == nil)
     }
 
-    @Test func theClientsOwnErrorLineIsRead() throws {
+    @Test(.language(.en)) func theClientsOwnErrorLineIsRead() throws {
         let found = try #require(ClientCheck.reported(in: error, provider: .claude))
         #expect(found == OutdatedClient(provider: .claude, installed: ClientVersion("2.1.131"), required: ClientVersion("2.1.280")))
         #expect(found.text == "Claude Code is out of date (2.1.131). This model needs at least 2.1.280.")

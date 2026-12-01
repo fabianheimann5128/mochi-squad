@@ -13,8 +13,14 @@ enum BrandIcons {
     }
     private struct Index: Decodable { let icons: [Icon] }
 
-    /// Where the logos lie: the app's resources, or a folder set by tests.
-    nonisolated(unsafe) static var folder: URL? = Bundle.main.resourceURL?.appendingPathComponent("BrandIcons", isDirectory: true)
+    /// Where the logos lie: the app's resources, or a folder set by tests. Behind a lock: tests running in parallel
+    /// set and read it at the same time, and an unguarded write of a URL beside a read once crashed the run.
+    static var folder: URL? {
+        get { folderLock.withLock { folderValue } }
+        set { folderLock.withLock { folderValue = newValue } }
+    }
+    private static let folderLock = NSLock()
+    nonisolated(unsafe) private static var folderValue: URL? = Bundle.main.resourceURL?.appendingPathComponent("BrandIcons", isDirectory: true)
 
     static let all: [Icon] = {
         guard let file = folder?.appendingPathComponent("index.json"), let data = try? Data(contentsOf: file),

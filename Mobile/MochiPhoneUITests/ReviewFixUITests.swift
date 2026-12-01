@@ -35,8 +35,8 @@ final class ReviewFixUITests: XCTestCase {
         launch(["-MochiFixtureOnSheet", "second"])
         let task = app.staticTexts["Preise im Shop prüfen"]
         XCTAssertTrue(task.waitForExistence(timeout: 30))
-        task.press(forDuration: 1.2)
-        app.buttons["Als Routine speichern"].tap()
+        XCTAssertTrue(openMenu(on: task, until: menuItem("menu-save-routine", "Als Routine speichern", in: app), in: app))
+        menuItem("menu-save-routine", "Als Routine speichern", in: app).tap()
         let squad = app.staticTexts["routine-squad"]
         XCTAssertTrue(squad.waitForExistence(timeout: 5))
         XCTAssertEqual(squad.label, "First")
@@ -47,8 +47,8 @@ final class ReviewFixUITests: XCTestCase {
         app.navigationBars.buttons["Abbrechen"].tap()
         XCTAssertFalse(state.hasPrefix("routine|"))
         // Opened again: now for "Second", and saved for it.
-        task.press(forDuration: 1.2)
-        app.buttons["Als Routine speichern"].tap()
+        XCTAssertTrue(openMenu(on: task, until: menuItem("menu-save-routine", "Als Routine speichern", in: app), in: app))
+        menuItem("menu-save-routine", "Als Routine speichern", in: app).tap()
         XCTAssertTrue(squad.waitForExistence(timeout: 5))
         XCTAssertEqual(squad.label, "Second")
         app.navigationBars.buttons["Speichern"].tap()

@@ -5,9 +5,8 @@ import Testing
 
 /// Renders the marketplace pages to PNG for a look by eye. Runs only when MOCHI_SHOTS names a folder.
 @MainActor @Suite struct MarketplaceSnapshot {
-    @Test func render() throws {
+    @Test(.language(.de)) func render() throws {
         guard let out = ProcessInfo.processInfo.environment["MOCHI_SHOTS"] else { return }
-        L10n.language = .de
         let home = FileManager.default.temporaryDirectory.appendingPathComponent("shot-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
         let agents = AgentStore(file: home.appendingPathComponent("agents.json"))

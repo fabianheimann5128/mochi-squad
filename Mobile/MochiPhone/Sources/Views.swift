@@ -456,10 +456,12 @@ struct ChatScreen: View {
 
     @ViewBuilder private func menu(for line: ChatLine) -> some View {
         Button { UIPasteboardCopy(line.text) } label: { Label(t("Copy", "Kopieren"), systemImage: "doc.on.doc") }
+            .accessibilityIdentifier("menu-copy")
         if line.kind == .user, let team = store.team {
             Button {
                 routineDraft = RoutineDraft(task: line.text, squadName: team.project, squadID: team.squad, coordinator: team.coordinator)
             } label: { Label(t("Save as routine", "Als Routine speichern"), systemImage: "clock.arrow.circlepath") }
+                .accessibilityIdentifier("menu-save-routine")
         }
     }
 
@@ -763,7 +765,7 @@ struct Bubble: View {
                 // No text selection on own messages: a long press opens their menu ("Save as routine"), also at the
                 // largest text sizes (finding B09); "Copy" is in that menu.
                 VStack(alignment: .trailing, spacing: 6) {
-                    if !parts.text.isEmpty { Text(parts.text).font(.callout).foregroundStyle(.white) }
+                    if !parts.text.isEmpty { Text(parts.text).font(.callout).foregroundStyle(.white).accessibilityIdentifier("user-message") }
                     ForEach(Array(parts.files.prefix(ChatLine.maxFiles).enumerated()), id: \.offset) { _, name in
                         Label(name, systemImage: "paperclip").font(.footnote.weight(.medium)).foregroundStyle(.white)
                             .lineLimit(1).truncationMode(.middle)

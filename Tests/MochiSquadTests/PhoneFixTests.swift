@@ -158,7 +158,7 @@ import Testing
 
     // MARK: 15 · messages bound to their squad
 
-    @Test func aMessageWrittenToAnotherSquadIsNotPassedOn() throws {
+    @Test(.language(.en)) func aMessageWrittenToAnotherSquadIsNotPassedOn() throws {
         let w = try world()
         defer { try? FileManager.default.removeItem(at: w.home) }
         // Written while the phone showed /…/B/Shop; the Mac is in /…/A/Shop now: same name, another squad.
@@ -178,7 +178,7 @@ import Testing
 
     // MARK: 16, 64 · routines from the phone
 
-    @Test func aRoutineForASquadOfTheSameNameOrWithTooLongATaskIsNotSaved() throws {
+    @Test(.language(.en)) func aRoutineForASquadOfTheSameNameOrWithTooLongATaskIsNotSaved() throws {
         let w = try world(coordinator: true)
         defer { try? FileManager.default.removeItem(at: w.home) }
         let other = SquadID.of(path: w.home.appendingPathComponent("B/Shop").path)
@@ -196,7 +196,7 @@ import Testing
 
     // MARK: 39 · nothing of archived agents
 
-    @Test func thePhoneIsOfferedNoRoutinesOfArchivedOrSleepingAgents() throws {
+    @Test(.language(.en)) func thePhoneIsOfferedNoRoutinesOfArchivedOrSleepingAgents() throws {
         var mira = Agent(name: "Mira", job: "", project: "")
         var otto = Agent(name: "Otto", job: "", project: "")
         func routine(_ agent: Agent, sleeping: Bool? = nil) -> Routine {

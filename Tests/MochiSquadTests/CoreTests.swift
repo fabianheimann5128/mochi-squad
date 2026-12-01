@@ -129,7 +129,7 @@ import Testing
 }
 
 @MainActor @Suite struct ModelTests {
-    @Test func routineRhythm() {
+    @Test(.language(.en)) func routineRhythm() {
         var routine = Routine(agent: Agent(name: "Mira", job: "Researcher", project: "/tmp/p"))
         #expect(routine.rhythm == "daily")
         routine.days = [5, 1, 2, 3, 4]
@@ -145,7 +145,7 @@ import Testing
         #expect(!AgentSession.isJournal(NSHomeDirectory() + "/.claude/projects/../../.ssh/key.jsonl"))
     }
 
-    @Test func specEncodesWhatTheLauncherNeeds() throws {
+    @Test(.language(.en)) func specEncodesWhatTheLauncherNeeds() throws {
         let agent = Agent(name: "Mira", job: "", project: "/tmp/p", canEdit: true)
         let spec = SessionSpec(agent: agent, project: URL(fileURLWithPath: "/tmp/p"), task: "Hello", sessionID: UUID(), owner: "Alex", team: [], parentChat: nil)
         let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(spec)) as? [String: Any]
@@ -602,7 +602,7 @@ import Testing
         #expect(!AgentSession.showsBusy("❯ \n⏵⏵ bypass permissions on (shift+tab to cycle)"))
     }
 
-    @MainActor @Test func coordinatorFollowsTheInstalledProgramAndTheLanguage() {
+    @MainActor @Test(.language(.en)) func coordinatorFollowsTheInstalledProgramAndTheLanguage() {
         let codex = Agent.coordinator(name: "Mochi", project: "/tmp/p", provider: .codex)
         #expect(codex.provider == .codex && codex.isCoordinator && codex.jobTitle == "Coordinator")
         #expect(Agent.coordinator(name: "Mochi", project: "/tmp/p").model == "claude-opus-5-5")
@@ -965,7 +965,7 @@ import Testing
         #expect(Routine.normalized(keyword: "one\ttwo") == nil && Routine.normalized(keyword: "#Report ") == "#report")
     }
 
-    @Test func routineTriggersReadWell() {
+    @Test(.language(.en)) func routineTriggersReadWell() {
         var routine = Routine(agent: Agent(name: "Mira", job: "", project: "/tmp/p"))
         routine.hour = 8; routine.minute = 5
         #expect(routine.kind == .time && routine.summary.hasSuffix("08:05"))
@@ -1002,7 +1002,7 @@ import Testing
         #expect(usage.parts.allSatisfy { $0.tokens > 0 })
     }
 
-    @MainActor @Test func memoryKeepsFactsAsObsidianNotes() throws {
+    @MainActor @Test(.language(.en)) func memoryKeepsFactsAsObsidianNotes() throws {
         let root = try folder(), fm = FileManager.default
         defer { try? fm.removeItem(at: root) }
         let bot = MemorySource(agent: UUID().uuidString, reach: "", from: "0123456789abcdef")

@@ -70,6 +70,8 @@ final class HelperServer: @unchecked Sendable {
     private var output: FileHandle?
     private var buffer = Data()
     private var language: String?
+    /// The helper file the running process was started from.
+    private var running: URL?
     private var failures = 0
     /// How many helpers were started (for the benchmarks).
     private(set) var starts = 0
@@ -77,17 +79,21 @@ final class HelperServer: @unchecked Sendable {
     init(script: String) { self.script = script }
 
     func request(_ args: [String]) async -> Data? {
-        await withCheckedContinuation { continuation in
-            queue.async { continuation.resume(returning: self.answer(args)) }
+        // The helper's file is looked up here, in the caller's task (a test's own scripts folder is task-local).
+        let tool = AppPaths.script(script)
+        return await withCheckedContinuation { continuation in
+            queue.async { continuation.resume(returning: self.answer(args, tool: tool)) }
         }
     }
 
     /// On the queue: one request and its answer line.
-    private func answer(_ args: [String]) -> Data? {
+    private func answer(_ args: [String], tool: URL?) -> Data? {
         // After repeated trouble the single runs take over for good.
         guard failures < 3 else { return nil }
         let environment = AppPaths.helperEnvironment()
-        if process?.isRunning != true || language != environment["MOCHI_LANG"] { stop(); guard start(environment) else { failures += 1; return nil } }
+        if process?.isRunning != true || language != environment["MOCHI_LANG"] || running != tool {
+            stop(); guard start(environment, tool: tool) else { failures += 1; return nil }
+        }
         guard let input, let line = try? JSONSerialization.data(withJSONObject: ["args": args]) else { return nil }
         let watchdog = DispatchWorkItem { [weak process] in process?.terminate() }
         DispatchQueue.global().asyncAfter(deadline: .now() + Self.timeout, execute: watchdog)
@@ -99,8 +105,8 @@ final class HelperServer: @unchecked Sendable {
         return Data("null".utf8)
     }
 
-    private func start(_ environment: [String: String]) -> Bool {
-        guard let tool = AppPaths.script(script) else { return false }
+    private func start(_ environment: [String: String], tool: URL?) -> Bool {
+        guard let tool else { return false }
         // A helper that ended must not take the app down through a write to its pipe (the app sets this at launch too).
         signal(SIGPIPE, SIG_IGN)
         let process = Process()
@@ -117,6 +123,7 @@ final class HelperServer: @unchecked Sendable {
         output = stdout.fileHandleForReading
         buffer = Data()
         language = environment["MOCHI_LANG"]
+        running = tool
         starts += 1
         return true
     }

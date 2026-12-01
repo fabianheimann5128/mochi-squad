@@ -56,9 +56,8 @@ final class MochiPhoneUITests: XCTestCase {
     func testTaskBecomesARoutine() {
         let task = app.staticTexts["Wie weit ist die neue Produktseite?"]
         XCTAssertTrue(task.waitForExistence(timeout: 10))
-        task.press(forDuration: 1.2)
-        let save = app.buttons["Als Routine speichern"]
-        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        let save = menuItem("menu-save-routine", "Als Routine speichern", in: app)
+        XCTAssertTrue(openMenu(on: task, until: save, in: app))
         shot("ui-03-menu")
         save.tap()
         XCTAssertTrue(app.navigationBars["Neue Routine"].waitForExistence(timeout: 5))

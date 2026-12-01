@@ -10,7 +10,7 @@ import Testing
         let home = FileManager.default.temporaryDirectory.appendingPathComponent("wa-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: home) }
-        let settings = SettingsStore(file: home.appendingPathComponent("settings.json"))
+        let settings = SettingsStore(file: home.appendingPathComponent("settings.json"), system: .en)
         let link = WhatsAppLink(settings: settings, seen: home.appendingPathComponent("seen.json"))
         link.handle(["error": "outdated"])
         guard case .failed(let why) = link.state else { Issue.record("expected a failure"); return }
