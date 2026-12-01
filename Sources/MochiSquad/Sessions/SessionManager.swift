@@ -30,8 +30,8 @@ import Foundation
     @Published private(set) var watcherProposals = [WatcherProposal]()
     /// A place of the app the coordinator opened for the user (show_in_app); the window opens it and clears this.
     @Published var requestedPlace: AppPlace?
-    /// A whiteboard the coordinator opened (open_whiteboard); the window shows it beside the chat and clears this.
-    @Published var requestedBoard: URL?
+    /// A whiteboard the coordinator opened (open_whiteboard); the window shows it beside its squad's chat and clears this.
+    @Published var requestedBoard: BoardRequest?
 
     func addProposal(_ proposal: WatcherProposal) {
         watcherProposals.removeAll { $0.project == proposal.project && $0.condition == proposal.condition }
@@ -1413,6 +1413,13 @@ import Foundation
 
     // MARK: The coordinator's tools
 
+    /// The squad open_whiteboard draws in: the one named, or the coordinator's own when none is named. A path that names
+    /// no squad (any more, say after a rename) is refused, never replaced by the coordinator's own squad.
+    nonisolated static func boardSquad(_ named: String?, own: String, projects: [URL]) -> URL? {
+        let wanted = named.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 } ?? own
+        return projects.first { $0.path == wanted }
+    }
+
     /// Answers a tool call. `caller` is the session that made it; every decision about rights is based on that
     /// session and its agent, never on the coordinator of the project the call is about. Texts are read by agents: English.
     func tool(_ name: String, _ args: [String: String], caller: UUID?) async -> [String: Any] {
@@ -1433,15 +1440,17 @@ import Foundation
             return ["opened": place.rawValue, "note": "It is open on the user's Mac now. Explain what they see there."]
         case "open_whiteboard":
             // Only in a squad of the app, inside its folder "Whiteboards".
-            guard let project = settings.projects.first(where: { $0.path == (args["project"] ?? lead.project) }) ?? settings.projects.first(where: { $0.path == lead.project }) else {
+            guard let project = Self.boardSquad(args["project"], own: lead.project, projects: settings.projects) else {
                 return ["error": "Unknown project. Use a path from list_projects."]
             }
             let title = String((args["title"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(120))
             do {
                 let file = try BoardDoc.create(in: project, title: title.isEmpty ? "Whiteboard" : title)
-                requestedBoard = file
-                return ["file": file.path,
-                        "note": "The board is open beside the chat on the user's Mac. Draw on it now: write the whole board as JSON into this "
+                // The window switches to this squad's chat first, so the board never sits beside another squad's chat.
+                requestedBoard = BoardRequest(file: file, project: project)
+                return ["file": file.path, "project": project.path,
+                        "note": "The board is open beside the chat of squad \"\(project.lastPathComponent)\" on the user's Mac (the app switched to "
+                            + "that squad if another one was showing). Draw on it now: write the whole board as JSON into this "
                             + "file (format: section \"Whiteboard\" in \(BoardCue.guide.path)). Read it again before every change and keep "
                             + "the ids; the user may move or edit cards. Keep your chat answer short."]
             } catch {

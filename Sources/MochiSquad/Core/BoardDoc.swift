@@ -101,6 +101,20 @@ struct BoardDoc: Codable, Equatable {
 
     static func isBoard(_ file: URL) -> Bool { file.lastPathComponent.lowercased().hasSuffix(suffix) }
 
+    /// Why a board's file cannot be shown or written.
+    enum Failure: LocalizedError, Equatable {
+        case missing, tooLarge, unreadable, outside, notSaved(String)
+        var errorDescription: String? {
+            switch self {
+            case .missing: return t("The board's file is gone.", "Die Datei der Tafel ist weg.")
+            case .tooLarge: return t("The board is larger than 1 MB.", "Die Tafel ist größer als 1 MB.")
+            case .unreadable: return t("The file is not a board right now.", "Die Datei ist gerade keine Tafel.")
+            case .outside: return t("The whiteboard folder points outside the squad's folder.", "Der Whiteboard-Ordner verweist aus dem Squad-Ordner hinaus.")
+            case .notSaved(let reason): return reason
+            }
+        }
+    }
+
     /// The file's board, cleaned up: ids unique, texts not endless, connections only between cards that exist.
     static func read(_ data: Data) -> BoardDoc? {
         guard data.count <= maxBytes, var doc = try? JSONDecoder().decode(BoardDoc.self, from: data) else { return nil }
@@ -108,15 +122,84 @@ struct BoardDoc: Codable, Equatable {
         return doc
     }
 
-    static func read(_ file: URL) -> BoardDoc? {
-        guard let data = try? Data(contentsOf: file) else { return nil }
-        return read(data)
+    static func read(_ file: URL) -> BoardDoc? { try? load(file).get() }
+
+    /// Reads at most `maxBytes` of a regular file (no link, no pipe); missing, too large and unreadable stay apart.
+    static func load(_ file: URL) -> Result<BoardDoc, Failure> {
+        guard let (handle, info) = AppPaths.openRegular(file.path) else {
+            return .failure(FileManager.default.fileExists(atPath: file.path) ? .unreadable : .missing)
+        }
+        guard Int64(info.st_size) <= Int64(maxBytes) else { return .failure(.tooLarge) }
+        guard let data = try? handle.read(upToCount: maxBytes + 1) ?? Data() else { return .failure(.unreadable) }
+        guard data.count <= maxBytes else { return .failure(.tooLarge) }
+        return read(data).map { .success($0) } ?? .failure(.unreadable)
     }
 
-    func data() -> Data {
+    /// The bytes to write: formatted while that fits, compact otherwise, and only if the app's own reader takes them
+    /// back. A board that would no longer open is never written.
+    func encoded() throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        return (try? encoder.encode(self)) ?? Data("{}".utf8)
+        var data = try encoder.encode(self)
+        if data.count > Self.maxBytes {
+            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+            data = try encoder.encode(self)
+        }
+        guard data.count <= Self.maxBytes else { throw Failure.tooLarge }
+        guard Self.read(data) != nil else { throw Failure.unreadable }
+        return data
+    }
+
+    /// Writes the user's change (`mine`, made on `base`) into what is in the file now: card by card and field by field,
+    /// so what the agent wrote meanwhile stays. Where both changed the same field, the user's change wins (`clashes`).
+    /// Nothing is written over a file that is gone or not a board, nor through a link out of `root` (the squad).
+    static func save(base: BoardDoc, mine: BoardDoc, to file: URL, root: URL) throws -> (doc: BoardDoc, clashes: Int) {
+        let theirs = try load(file).get()
+        guard Attachments.inside(file, root) else { throw Failure.outside }
+        var (doc, clashes) = merge(base: base, mine: mine, theirs: theirs)
+        doc.clean()
+        let data = try doc.encoded()
+        do { try data.write(to: file, options: .atomic) } catch { throw Failure.notSaved(error.localizedDescription) }
+        return (doc, clashes)
+    }
+
+    /// Three-way merge by id: what the user did not change comes from `theirs`, what they changed from `mine`.
+    static func merge(base: BoardDoc, mine: BoardDoc, theirs: BoardDoc) -> (doc: BoardDoc, clashes: Int) {
+        var clashes = 0
+        func pick<V: Equatable>(_ b: V, _ m: V, _ t: V) -> V {
+            if m == b { return t }
+            if t != b && t != m { clashes += 1 }
+            return m
+        }
+        func keyed<V: Equatable>(_ b: [V], _ m: [V], _ t: [V], id: (V) -> String, item: (V?, V?, V?) -> V?) -> [V] {
+            let bs = Dictionary(b.map { (id($0), $0) }) { a, _ in a }, ms = Dictionary(m.map { (id($0), $0) }) { a, _ in a }
+            let ts = Dictionary(t.map { (id($0), $0) }) { a, _ in a }
+            var seen = Set<String>()
+            return (t + m).compactMap { value in
+                let key = id(value)
+                guard seen.insert(key).inserted else { return nil }
+                return item(bs[key], ms[key], ts[key])
+            }
+        }
+        func node(_ b: Node?, _ m: Node?, _ t: Node?) -> Node? {
+            guard let b, let m, let t, m != b, t != b else { return pick(b, m, t) }
+            // Both changed this card: field by field (every field of Node belongs here).
+            var n = t
+            func field<V: Equatable>(_ key: WritableKeyPath<Node, V>) { n[keyPath: key] = pick(b[keyPath: key], m[keyPath: key], t[keyPath: key]) }
+            field(\.text); field(\.detail); field(\.shape); field(\.color); field(\.group); field(\.parent); field(\.ring)
+            field(\.value); field(\.trend); field(\.chart); field(\.icon); field(\.x); field(\.y)
+            return n
+        }
+        var doc = theirs
+        doc.title = pick(base.title, mine.title, theirs.title)
+        doc.layout = pick(base.layout, mine.layout, theirs.layout)
+        doc.center = pick(base.center, mine.center, theirs.center)
+        doc.nodes = keyed(base.nodes, mine.nodes, theirs.nodes, id: \.id, item: node)
+        let edges = keyed(base.edges ?? [], mine.edges ?? [], theirs.edges ?? [], id: \.id, item: pick)
+        doc.edges = edges.isEmpty && theirs.edges == nil && mine.edges == nil ? nil : edges
+        let groups = keyed(base.groups ?? [], mine.groups ?? [], theirs.groups ?? [], id: \.id, item: pick)
+        doc.groups = groups.isEmpty && theirs.groups == nil && mine.groups == nil ? nil : groups
+        return (doc, clashes)
     }
 
     mutating func clean() {
@@ -146,7 +229,10 @@ struct BoardDoc: Codable, Equatable {
     /// A new, empty board in the squad's folder "Whiteboards", named after its title and the day.
     static func create(in project: URL, title: String, now: Date = Date()) throws -> URL {
         let folder = project.appendingPathComponent("Whiteboards", isDirectory: true)
+        // An agent could have put a link there: nothing is created or written through one out of the squad.
+        if FileManager.default.fileExists(atPath: folder.path), !Attachments.inside(folder, project) { throw Failure.outside }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        guard Attachments.inside(folder, project) else { throw Failure.outside }
         let day = ISO8601DateFormatter.string(from: now, timeZone: .current, formatOptions: [.withFullDate])
         let slug = title.lowercased().folding(options: .diacriticInsensitive, locale: nil)
             .replacingOccurrences(of: "[^a-z0-9]+", with: "-", options: .regularExpression)
@@ -157,13 +243,14 @@ struct BoardDoc: Codable, Equatable {
             file = folder.appendingPathComponent(base + "-\(counter)" + suffix)
             counter += 1
         }
-        try BoardDoc(title: title, layout: Arrangement.mindmap.rawValue).data().write(to: file, options: .atomic)
+        try BoardDoc(title: title, layout: Arrangement.mindmap.rawValue).encoded().write(to: file, options: .atomic)
         return file
     }
 
     /// The squad's boards, newest first.
     static func all(in project: URL) -> [URL] {
         let folder = project.appendingPathComponent("Whiteboards", isDirectory: true)
+        guard Attachments.inside(folder, project) else { return [] }
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
         func changed(_ file: URL) -> Date { (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast }
         return files.filter(isBoard).sorted { changed($0) > changed($1) }
@@ -188,6 +275,30 @@ struct BoardPlan: Equatable {
         let all = Array(frames.values) + Array(groups.values) + rings.map { CGRect(x: -$0, y: -$0, width: 2 * $0, height: 2 * $0) }
         guard let first = all.first else { return CGRect(x: -200, y: -150, width: 400, height: 300) }
         return all.dropFirst().reduce(first) { $0.union($1) }
+    }
+
+    enum Direction { case up, down, left, right }
+
+    /// The card next to `id` that way (the nearest, straight ahead counting more than aside); without a chosen card the
+    /// first one in reading order. Lets the board be used with the keyboard alone.
+    func neighbour(of id: String?, toward direction: Direction) -> String? {
+        guard let id, let from = frames[id] else {
+            return frames.min { ($0.value.minY, $0.value.minX, $0.key) < ($1.value.minY, $1.value.minX, $1.key) }?.key
+        }
+        var best: (key: String, cost: CGFloat)?
+        for (key, frame) in frames where key != id {
+            let dx = frame.midX - from.midX, dy = frame.midY - from.midY
+            let (ahead, aside): (CGFloat, CGFloat) = switch direction {
+            case .left: (-dx, dy)
+            case .right: (dx, dy)
+            case .up: (-dy, dx)
+            case .down: (dy, dx)
+            }
+            guard ahead > 1 else { continue }
+            let cost = ahead + 2 * abs(aside)
+            if best.map({ cost < $0.cost || (cost == $0.cost && key < $0.key) }) ?? true { best = (key, cost) }
+        }
+        return best?.key ?? id
     }
 
     /// The size a card needs for its text and kind.
@@ -303,9 +414,20 @@ struct BoardPlan: Equatable {
         for id in children[center] ?? [] {
             if weightRight <= weightLeft { right.append(id); weightRight += leaves(id) } else { left.append(id); weightLeft += leaves(id) }
         }
+        // Each level as wide as its widest card (a chart, a title), so wide cards never reach into the next level.
+        var widths = [Double: [Int: Double]]()
+        func measure(_ id: String, depth: Int, sign: Double) {
+            widths[sign, default: [:]][depth] = max(widths[sign]?[depth] ?? 210, byID[id].map { size(of: $0).width } ?? 210)
+            for child in children[id] ?? [] { measure(child, depth: depth + 1, sign: sign) }
+        }
+        for (side, sign) in [(right, 1.0), (left, -1.0)] { for id in side { measure(id, depth: 1, sign: sign) } }
+        func column(_ depth: Int, sign: Double) -> Double {
+            let w = widths[sign] ?? [:]
+            return (1..<depth).reduce(rootHalf + 45 + (w[1] ?? 210) / 2) { x, d in x + (w[d] ?? 210) / 2 + 70 + (w[d + 1] ?? 210) / 2 }
+        }
         func place(_ id: String, depth: Int, top: Double, sign: Double) {
             let h = height(id)
-            let x = sign * (rootHalf + 150 + Double(depth - 1) * 280)
+            let x = sign * column(depth, sign: sign)
             if let node = byID[id] { put(node, CGPoint(x: x, y: top + h / 2)) }
             let kids = children[id] ?? []
             var y = top + (h - kids.map(height).reduce(0, +)) / 2
@@ -338,11 +460,16 @@ struct BoardPlan: Equatable {
             rings[max(1, node.ring ?? depth[node.id] ?? 1), default: []].append(node.id)
         }
         if let root = byID[center] { put(root, .zero) }
-        var radius = (byID[center].map { size(of: $0, central: true).width / 2 } ?? 95) + 20
+        let centerHalf = byID[center].map { size(of: $0, central: true).width / 2 } ?? 95
+        var radius = centerHalf + 20, reach = centerHalf
         for (index, ring) in rings.keys.sorted().enumerated() {
             let members = rings[ring] ?? []
-            // Far enough out that the cards on this ring have room side by side.
-            radius = max(radius + (index == 0 ? 95 : 130), Double(members.count) * 190 / (2 * .pi))
+            // Half the diagonal of the largest card: no card of this ring reaches further from its place.
+            let half = members.compactMap { byID[$0] }.map { let s = size(of: $0); return hypot(s.width, s.height) / 2 }.max() ?? 70
+            // Far enough out that the cards on this ring have room side by side, and clear of the ring inside.
+            let around = members.count > 1 ? (2 * half + 20) / (2 * sin(Double.pi / Double(members.count))) : 0
+            radius = max(radius + (index == 0 ? 95 : 130), Double(members.count) * 190 / (2 * .pi), reach + half + 24, around)
+            reach = radius + half
             plan.rings.append(radius)
             let offset = ring.isMultiple(of: 2) ? Double.pi / Double(max(1, members.count)) : 0
             for (index, id) in members.enumerated() {
@@ -371,11 +498,19 @@ struct BoardPlan: Equatable {
         }
         var columns = [Int: [BoardDoc.Node]]()
         for node in doc.nodes { columns[rank[node.id] ?? 0, default: []].append(node) }
+        // Each column as wide as its widest card.
+        var left = [Int: Double](), x = 0.0, previous: Double?
+        for column in columns.keys.sorted() {
+            let width = max(210, columns[column]!.map { size(of: $0).width }.max() ?? 210)
+            x += previous.map { $0 / 2 + 80 + width / 2 } ?? 0
+            left[column] = x
+            previous = width
+        }
         for (column, members) in columns {
             let heights = members.map { size(of: $0).height + 50 }
             var y = -heights.reduce(0, +) / 2
             for (index, node) in members.enumerated() {
-                put(node, CGPoint(x: Double(column) * 290, y: y + heights[index] / 2))
+                put(node, CGPoint(x: left[column] ?? 0, y: y + heights[index] / 2))
                 y += heights[index]
             }
         }
@@ -383,9 +518,19 @@ struct BoardPlan: Equatable {
 
     private static func steps(_ doc: BoardDoc, put: (BoardDoc.Node, CGPoint) -> Void, plan: inout BoardPlan) {
         let perRow = doc.nodes.count <= 5 ? max(1, doc.nodes.count) : 4
+        // Columns as wide and rows as tall as their largest card, with the usual room between them.
+        var widths = [Int: Double](), heights = [Int: Double]()
+        for (index, node) in doc.nodes.enumerated() {
+            let s = size(of: node)
+            widths[index % perRow] = max(widths[index % perRow] ?? 0, s.width)
+            heights[index / perRow] = max(heights[index / perRow] ?? 0, s.height)
+        }
+        func offset(_ i: Int, _ sizes: [Int: Double], step: Double, gap: Double) -> Double {
+            (0..<i).reduce(0) { x, k in x + max(step, (sizes[k] ?? 0) / 2 + gap + (sizes[k + 1] ?? 0) / 2) }
+        }
         for (index, node) in doc.nodes.enumerated() {
             let row = index / perRow, column = index % perRow
-            put(node, CGPoint(x: Double(column) * 270, y: Double(row) * 230))
+            put(node, CGPoint(x: offset(column, widths, step: 270, gap: 60), y: offset(row, heights, step: 230, gap: 60)))
             plan.numbers[node.id] = index + 1
             if index > 0 { plan.implied.append(.init(from: doc.nodes[index - 1].id, to: node.id)) }
         }
@@ -394,15 +539,19 @@ struct BoardPlan: Equatable {
     private static func columns(_ doc: BoardDoc, size: (BoardDoc.Node) -> CGSize, plan: inout BoardPlan) {
         var lanes = (doc.groups ?? []).map(\.id)
         for node in doc.nodes where !lanes.contains(node.group ?? "") { if !lanes.contains("") { lanes.append("") } }
-        for (index, lane) in lanes.enumerated() {
-            let x = Double(index) * 250
+        var x = 0.0
+        for lane in lanes {
+            let members = doc.nodes.filter { node in (node.group ?? "") == lane || (lane.isEmpty && !(doc.groups ?? []).contains { $0.id == node.group }) }
+            // A lane as wide as its widest card (a chart is 340), so neighbouring lanes never cover each other.
+            let width = max(220, members.map { size($0).width }.max() ?? 220)
             var y = 0.0
-            for node in doc.nodes where (node.group ?? "") == lane || (lane.isEmpty && !(doc.groups ?? []).contains { $0.id == node.group }) {
+            for node in members {
                 let s = size(node)
-                plan.frames[node.id] = CGRect(x: x + (220 - s.width) / 2, y: y, width: s.width, height: s.height)
+                plan.frames[node.id] = CGRect(x: x + (width - s.width) / 2, y: y, width: s.width, height: s.height)
                 y += s.height + 16
             }
-            if !lane.isEmpty { plan.groups[lane] = CGRect(x: x - 14, y: -58, width: 248, height: max(200, y + 72)) }
+            if !lane.isEmpty { plan.groups[lane] = CGRect(x: x - 14, y: -58, width: width + 28, height: max(200, y + 72)) }
+            x += width + 30
         }
     }
 
