@@ -78,11 +78,13 @@ import Testing
         #expect(DocsLibrary.load(from: bundled, german: true).parts.first?.title == "Erste Schritte")
     }
 
-    @Test func everyGlossaryWordHasAShortTextAndAKnownPage() {
-        let pages = Set(DocsLibrary.load(from: bundled, german: false).order)
+    @Test func everyGlossaryWordIsShortHasStepsAndKnownNeighbours() {
+        let keys = Set(Glossary.entries.map(\.key))
+        #expect(keys.count == Glossary.entries.count)
         for entry in Glossary.entries {
             #expect(entry.text.count < 220, "\(entry.word) is too long")
-            if let doc = entry.doc { #expect(pages.contains(doc), "\(entry.word) → \(doc)") }
+            #expect(!entry.steps.isEmpty && entry.steps.allSatisfy { $0.count < 140 }, "\(entry.word) steps")
+            #expect(entry.related.allSatisfy { keys.contains($0) && $0 != entry.key }, "\(entry.word) related")
         }
     }
 }
