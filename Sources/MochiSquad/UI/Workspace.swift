@@ -65,6 +65,9 @@ struct Workspace: View {
     @State private var showSkills = false
     @State private var showMemory = false
     @State private var showMarketplace = false
+    @EnvironmentObject private var memory: MemoryStore
+    /// A page of its own fills the room of the chat list, the chat and the panel: the marketplace or the memory.
+    private var onPage: Bool { showMarketplace || showMemory }
     /// Mochi's first greeting failed; it waits for the user's "Try again" (or the next launch).
     @State private var greetPaused = false
     /// The window's width, so that "Save as routine" opens exactly one of the two panel forms.
@@ -121,19 +124,26 @@ struct Workspace: View {
             HStack(spacing: 0) {
                 IconRail(project: current, selection: $nav.selection, showProcesses: $showProcesses,
                          newAgent: newAgent, openSettings: { nav.showSettings = true }, openConnectors: { showConnectors = true },
-                         openSkills: { showSkills = true }, openMemory: { showMemory = true },
+                         openSkills: { showSkills = true }, openMemory: { showProcesses = false; showMarketplace = false; withAnimation(.easeOut(duration: 0.2)) { showMemory = true } },
                          openMarketplace: {
                              // Leaves "running tasks" so that its button leads back out of the marketplace.
-                             if !showMarketplace { showProcesses = false }
+                             if !showMarketplace { showProcesses = false; showMemory = false }
                              withAnimation(.easeOut(duration: 0.2)) { showMarketplace.toggle() }
                          },
                          marketplaceOpen: showMarketplace,
                          // Folded list (or the board beside the chat): the coordinator sits in the rail itself.
-                         folded: !showMarketplace && !list && width >= Self.listFrom ? {
+                         folded: !onPage && !list && width >= Self.listFrom ? {
                              if let lead = agents.coordinator(in: current) { nav.selection = .agent(lead.id) }
                              showProcesses = false
                              if nav.board == nil { withAnimation(Self.railSpring) { showRail = true } }
                          } : nil)
+                if showMemory, !showMarketplace {
+                    // Memory: its own page, like the marketplace.
+                    Rectangle().fill(Desk.rule).frame(width: 1)
+                    MemoryPage(folder: memory.folder, close: { withAnimation(.easeOut(duration: 0.2)) { showMemory = false } })
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .transition(.opacity)
+                }
                 if showMarketplace {
                     // The marketplace is a page of its own: it takes the room of the chat list, the chat and the panel.
                     Rectangle().fill(Desk.rule).frame(width: 1)
@@ -141,13 +151,13 @@ struct Workspace: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .transition(.opacity)
                 }
-                if !showMarketplace, !list, width < Self.listFrom {
+                if !onPage, !list, width < Self.listFrom {
                     // A window too narrow for the list: the Mochis get a strip of their own beside the rail.
                     Rectangle().fill(Desk.rule).frame(width: 1)
                     AgentStrip(project: current, selection: $nav.selection, showProcesses: $showProcesses)
                         .transition(.opacity)
                 }
-                if !showMarketplace, list {
+                if !onPage, list {
                     Sidebar(project: current, selection: $nav.selection, showProcesses: $showProcesses,
                             chooseProject: choose, addProject: addProject, removeProject: removeProject, newAgent: newAgent,
                             editAgent: { editing = $0 },
@@ -160,7 +170,7 @@ struct Workspace: View {
                         // The list slides in and out by itself; the chat beside it takes its new width at once (below).
                         .transition(.move(edge: .leading).combined(with: .opacity))
                 }
-                if !showMarketplace {
+                if !onPage {
                     Group {
                         Rectangle().fill(Desk.rule).frame(width: 1)
                         if let item = nav.board, !showProcesses, nav.selection != nil {
@@ -177,7 +187,7 @@ struct Workspace: View {
                     .animation(nil, value: list)
                     .animation(nil, value: listDrag?.now)
                 }
-                if !showMarketplace, nav.board == nil, showPanel, !showProcesses, let agent = selectedAgent, width >= Self.panelFrom {
+                if !onPage, nav.board == nil, showPanel, !showProcesses, let agent = selectedAgent, width >= Self.panelFrom {
                     Rectangle().fill(Desk.rule).frame(width: 1)
                     AgentPanel(agent: agent, tab: $panelTab, openProcesses: { showProcesses = true },
                                openConnectors: { showConnectors = true },
@@ -220,7 +230,9 @@ struct Workspace: View {
             }
         }
         // Anything else picked on the rail leads out of the marketplace.
-        .onChange(of: showProcesses) { _, now in if now { showMarketplace = false } }
+        .onChange(of: showProcesses) { _, now in if now { showMarketplace = false; showMemory = false } }
+        // Choosing a chat leaves the memory page.
+        .onChange(of: nav.selection) { _, _ in if showMemory { withAnimation(.easeOut(duration: 0.2)) { showMemory = false } } }
         .task(id: current) { await open(current) }
         // The coordinator opened a place of the app while explaining it.
         .onChange(of: manager.requestedBoard) { _, request in
@@ -251,7 +263,7 @@ struct Workspace: View {
             switch place {
             case .settings: nav.showSettings = true
             case .skills: showSkills = true
-            case .memory: showMemory = true
+            case .memory: showProcesses = false; showMarketplace = false; withAnimation(.easeOut(duration: 0.2)) { showMemory = true }
             case .services: showConnectors = true
             case .marketplace: showProcesses = false; withAnimation(.easeOut(duration: 0.2)) { showMarketplace = true }
             case .runningTasks: showProcesses = true
@@ -318,7 +330,6 @@ struct Workspace: View {
         .sheet(isPresented: $nav.showSettings) { SettingsView().dialogStyle() }
         .sheet(isPresented: $showConnectors) { ConnectorsView(project: current).dialogStyle() }
         .sheet(isPresented: $showSkills) { SkillsView().dialogStyle() }
-        .sheet(isPresented: $showMemory) { MemoryView().dialogStyle() }
         .alert(AppPaths.appName, isPresented: Binding(get: { manager.notice != nil }, set: { if !$0 { manager.notice = nil } })) {
             // One button: the one that fixes it, or OK when there is nothing to fix.
             if let fix = manager.noticeFix {
