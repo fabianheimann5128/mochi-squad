@@ -1,3 +1,4 @@
+import UniformTypeIdentifiers
 import SwiftTerm
 import MochiLink
 import SwiftUI
@@ -133,8 +134,10 @@ struct AgentChat: View {
         .onChange(of: transcript.lastLine) { _, line in
             guard let line, line.role != "user" else { return }
             Latency.mark("answer", agent.id)
-            // An answer to "Show me" carries the skill the agent wrote.
-            if transcript.owner == agent.id { demo.consider(line.text, written: Timestamp.date(line.timestamp), agent: agent.id, skills: skills) }
+            // An answer to "Show me" carries the skill the agent wrote; it may stand in an earlier line of the same answer.
+            if transcript.owner == agent.id, demo.pending[agent.id] != nil || demo.proposals[agent.id] != nil {
+                for answer in transcript.recentAnswers() { demo.consider(answer.text, written: Timestamp.date(answer.timestamp), agent: agent.id, skills: skills) }
+            }
             // The preview also reaches group colleagues: it carries the rights of the session that wrote it, or none
             // known for an older chat read without one (see SessionManager.mayReach(writtenBy:)).
             // Only this chat's own history: a line read for another agent never becomes this agent's preview.
@@ -143,12 +146,6 @@ struct AgentChat: View {
             agents.update(agent.id) { $0.lastLine = String(line.text.prefix(160)); $0.lastReach = reach }
         }
         .onDisappear { watch.stop(); manager.pinned.subtract(manager.sessions.filter { $0.agentID == agent.id }.map(\.id)) }
-        .sheet(isPresented: Binding(get: { demo.phase == .ready(agent.id) }, set: { if !$0 { demo.dismissStart() } })) {
-            DemoStartSheet(center: demo, agent: agents.agent(agent.id) ?? agent)
-        }
-        .sheet(isPresented: Binding(get: { demo.phase == .preview(agent.id) }, set: { _ in })) {
-            if let session = demo.recorder?.session { DemoPreviewSheet(center: demo, session: session, agent: agents.agent(agent.id) ?? agent) }
-        }
     }
 
     /// "Send again": the old entry goes only once the message is in the outbox again or a session started with it.
@@ -1123,7 +1120,7 @@ private struct Composer: View {
                         .buttonStyle(.press).help(t("Attach images or files", "Bilder oder Dateien anhängen")).accessibilityLabel(t("Attach images or files", "Bilder oder Dateien anhängen"))
                     TextField(t("Message \(agent.name)", "Nachricht an \(agent.name)"), text: $draft, axis: .vertical)
                         .textFieldStyle(.plain).lineLimit(1...6).font(.system(size: 15)).focused($focused).onSubmit(send)
-                        .padding(.vertical, 8).frame(minHeight: 34)
+                        .padding(.vertical, 8).frame(minWidth: 110, minHeight: 34).layoutPriority(1)
                     MicControl(draft: $draft, project: agent.project,
                                conversation: WhiteboardMode.board(nav, in: URL(fileURLWithPath: agent.project)) != nil,
                                conversing: { [nav, agent] in WhiteboardMode.board(nav, in: URL(fileURLWithPath: agent.project)) != nil }, send: send)
@@ -1132,13 +1129,20 @@ private struct Composer: View {
                 }
             }
             .composerCapsule()
-            // Files can also be dragged onto the input field.
-            .dropDestination(for: URL.self) { dropped, _ in
-                // Folders are not attached; they would be copied into the project as a whole.
-                files += dropped.filter { $0.isFileURL && !$0.hasDirectoryPath && !files.contains($0) }
-                return !dropped.isEmpty
+            // Files and pictures can also be dragged onto the input field: a file, or a picture without a file of its
+            // own (the screenshot preview in the corner of the screen), which is kept as a file first.
+            .onDrop(of: ComposerDrop.types, isTargeted: nil) { providers in
+                ComposerDrop.take(providers) { found in files += found.filter { !files.contains($0) } }
+                return true
             }
         }.frame(maxWidth: 960).padding(.horizontal, 24).padding(.top, 6).padding(.bottom, 24).frame(maxWidth: .infinity)
+        // A file dropped onto the text itself arrives as its path: it becomes an attachment, not text.
+        .onChange(of: draft) { old, new in
+            let (text, found) = ComposerDrop.paths(in: new, before: old)
+            guard !found.isEmpty else { return }
+            files += found.filter { !files.contains($0) }
+            draft = text
+        }
         .onAppear { if files.isEmpty { files = ComposerDrafts.files[agent.id] ?? [] } }
         .onChange(of: files) { _, picked in ComposerDrafts.files[agent.id] = picked.isEmpty ? nil : picked }
     }
@@ -1147,7 +1151,7 @@ private struct Composer: View {
         guard !empty else { return }
         hint = nil
         // "I'll show you", "watch me": the start card of "Show me" instead of a message.
-        if files.isEmpty, DemoCenter.isCue(draft) { draft = ""; DemoCenter.shared.request(agent); return }
+        if files.isEmpty, DemoCenter.isCue(draft), DemoCenter.shared.canStart(agent.id) { draft = ""; DemoCenter.shared.request(agent); return }
         let text: String
         do {
             let staged = try Attachments.stage(files, in: URL(fileURLWithPath: agent.project))
@@ -1180,4 +1184,51 @@ struct SessionTerminal: NSViewRepresentable {
         return view
     }
     func updateNSView(_ nsView: LocalProcessTerminalView, context: Context) {}
+}
+
+/// Files and pictures dropped onto the message field.
+enum ComposerDrop {
+    static let types: [UTType] = [.fileURL, .png, .jpeg, .tiff, .heic, .image]
+
+    /// The files in a drop; a picture that comes as data only is written to a file of its own first.
+    @MainActor static func take(_ providers: [NSItemProvider], add: @escaping @MainActor ([URL]) -> Void) {
+        for provider in providers {
+            if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                    guard let url, url.isFileURL, !url.hasDirectoryPath else { return }
+                    Task { @MainActor in add([url]) }
+                }
+                continue
+            }
+            guard let type = [UTType.png, .jpeg, .heic, .tiff, .image].first(where: { provider.hasItemConformingToTypeIdentifier($0.identifier) }) else { continue }
+            provider.loadDataRepresentation(forTypeIdentifier: type.identifier) { data, _ in
+                guard let data, data.count <= Attachments.maxBytes else { return }
+                let name = (provider.suggestedName ?? t("Picture", "Bild")) + "." + (type.preferredFilenameExtension ?? "png")
+                let folder = FileManager.default.temporaryDirectory.appendingPathComponent("mochi-drop-" + UUID().uuidString, isDirectory: true)
+                guard (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil else { return }
+                let file = folder.appendingPathComponent(name.replacingOccurrences(of: "/", with: "-"))
+                guard (try? data.write(to: file)) != nil else { return }
+                Task { @MainActor in add([file]) }
+            }
+        }
+    }
+
+    /// Paths of existing files that were just put into the text (a drop onto the field): taken out of the text.
+    static func paths(in text: String, before: String) -> (text: String, files: [URL]) {
+        guard text.count > before.count else { return (text, []) }
+        var found = [URL](), rest = text
+        let pattern = #"(file://[^\s]+|(?:/(?:private/)?var/folders|/Users|/Volumes|/tmp)/[^\n]+?\.(?:png|jpe?g|heic|gif|tiff?|pdf|txt|md|csv|docx?|xlsx?|pptx?|zip|mov|mp4))"#
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return (text, []) }
+        for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
+            guard let range = Range(match.range, in: text) else { continue }
+            let raw = String(text[range])
+            // Only what is new in the field: a path the user typed or pasted earlier stays text.
+            guard !before.contains(raw) else { continue }
+            let url = raw.hasPrefix("file://") ? URL(string: raw) : URL(fileURLWithPath: raw)
+            guard let url, url.isFileURL, FileManager.default.fileExists(atPath: url.path), !url.hasDirectoryPath else { continue }
+            found.insert(url, at: 0)
+            rest.removeSubrange(Range(match.range, in: rest)!)
+        }
+        return (rest.trimmingCharacters(in: .whitespacesAndNewlines), found)
+    }
 }

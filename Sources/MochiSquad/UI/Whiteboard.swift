@@ -385,10 +385,19 @@ struct BoardSplit<Chat: View>: View {
             layout {
                 chat().frame(width: stacked ? nil : max(0, total - board - 9), height: stacked ? max(0, total - board - 9) : nil)
                 handle(total: total, board: board, stacked: stacked)
+                // While the border is dragged the board keeps the size it had when the drag began and is only cut to
+                // the room it has now: laying out a full board for every frame of the drag made it stutter and leave
+                // copies behind. It settles into its new size once the drag ends.
+                let held = dragStart ?? board
                 WhiteboardView(item: item) { withAnimation(BoardMotion.animation(.easeInOut(duration: 0.25), still: still)) { nav.board = nil } }
-                    .frame(width: stacked ? nil : board, height: stacked ? board : nil)
+                    .frame(width: stacked ? nil : held, height: stacked ? held : nil)
+                    .frame(width: stacked ? nil : board, height: stacked ? board : nil, alignment: .topLeading)
+                    .background(Desk.dialog)
+                    .clipped()
                     .transition(still ? .opacity : .move(edge: stacked ? .bottom : .trailing).combined(with: .opacity))
             }
+            // The border follows the pointer directly, without an animation catching up behind it.
+            .transaction { if dragStart != nil { $0.animation = nil } }
         }
     }
 

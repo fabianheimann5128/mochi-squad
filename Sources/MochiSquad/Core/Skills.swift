@@ -451,9 +451,33 @@ struct Skill: Codable, Identifiable, Equatable {
     }
 
     /// A skill an agent wrote after the user showed it a task: kept like an added one, for that agent only, with the
-    /// day it was shown. A skill of the same name is replaced (showing again is how one corrects it).
+    /// day it was shown. `replacing`: the skill this same "Show me" made before (a correction); nothing else is ever
+    /// replaced. A name another skill has already (another agent's, a linked one) gets a number, so no skill is taken over.
     @discardableResult
-    func adoptDemonstrated(_ text: String, agent: UUID, on day: Date = Date()) throws -> Skill {
+    func adoptDemonstrated(_ text: String, agent: UUID, replacing previous: Skill? = nil, on day: Date = Date()) throws -> Skill {
+        if let previous, skills.contains(where: { $0.id == previous.id }), previous.source == nil {
+            var named = text
+            if let head = Self.parse(text), head.name.caseInsensitiveCompare(previous.name) != .orderedSame,
+               skills.contains(where: { $0.id != previous.id && $0.name.caseInsensitiveCompare(head.name) == .orderedSame }) {
+                named = Self.renamed(text, to: previous.name)
+            }
+            guard var kept = rewrite(previous, text: named) else { throw Failure.unreadable }
+            if let position = skills.firstIndex(where: { $0.id == kept.id }) {
+                skills[position].demonstrated = day
+                kept = skills[position]
+                save()
+            }
+            return kept
+        }
+        var text = text
+        if let head = Self.parse(text) {
+            var name = head.name, number = 2
+            while skills.contains(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) || hidden.contains(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) {
+                name = "\(head.name) (\(number))"
+                number += 1
+            }
+            if name != head.name { text = Self.renamed(text, to: name) }
+        }
         let fm = FileManager.default
         let folder = fm.temporaryDirectory.appendingPathComponent("mochi-skill-" + UUID().uuidString, isDirectory: true)
         try fm.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -489,17 +513,23 @@ struct Skill: Codable, Identifiable, Equatable {
         return skills[position]
     }
 
-    /// A new name for a skill the user owns, written into its head as well.
+    /// A new name for a skill the user owns, written into its head as well. Not a name another skill has.
     @discardableResult
     func rename(_ skill: Skill, to name: String) -> Skill? {
         let clean = name.components(separatedBy: .newlines).joined(separator: " ").trimmingCharacters(in: .whitespaces)
-        guard !clean.isEmpty, let text = text(of: skill) else { return nil }
+        guard !clean.isEmpty, let text = text(of: skill),
+              !skills.contains(where: { $0.id != skill.id && $0.name.caseInsensitiveCompare(clean) == .orderedSame }) else { return nil }
+        return rewrite(skill, text: Self.renamed(text, to: clean))
+    }
+
+    /// The SKILL.md with another name in its head.
+    nonisolated static func renamed(_ text: String, to name: String) -> String {
         var lines = text.components(separatedBy: "\n")
         guard lines.first?.trimmingCharacters(in: .whitespaces) == "---",
-              let end = lines.dropFirst().firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "---" }) else { return nil }
-        let entry = "name: " + String(clean.prefix(80))
+              let end = lines.dropFirst().firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "---" }) else { return text }
+        let entry = "name: " + String(name.prefix(80))
         if let line = lines[1..<end].firstIndex(where: { $0.lowercased().hasPrefix("name:") }) { lines[line] = entry } else { lines.insert(entry, at: 1) }
-        return rewrite(skill, text: lines.joined(separator: "\n"))
+        return lines.joined(separator: "\n")
     }
 
     /// nil gives the skill to every agent, a list only to those agents.

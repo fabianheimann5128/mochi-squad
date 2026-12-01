@@ -160,6 +160,21 @@ struct PromptGuide: Equatable {
         return nil
     }
 
+    /// The program's own suggestions about itself, not about the task ("Try the new fullscreen renderer?", "How is
+    /// Claude doing this session?"): declined by the app for every agent, so they never look like a question of the
+    /// agent's. Recognised narrowly, by their own words; the key that declines, or nil.
+    static func programNag(_ ask: ClientPrompt) -> String? {
+        let labels = ask.options.map { ($0.key, $0.label.lowercased()) }
+        let context = ask.context.joined(separator: "\n").lowercased()
+        if context.contains("fullscreen renderer") || context.contains("full-screen renderer") || context.contains("new renderer") {
+            return labels.first(where: { $0.1 == "not now" || $0.1 == "no" || $0.1.hasPrefix("no,") })?.0
+        }
+        if context.contains("how is claude doing") || context.contains("rate this session") {
+            return labels.first(where: { $0.1 == "dismiss" || $0.1.hasPrefix("skip") })?.0
+        }
+        return nil
+    }
+
     /// Screens that need no decision at all and are answered by the app: the colour scheme on the program's first start.
     static func answersItself(_ screen: String) -> Bool {
         let lower = screen.lowercased()

@@ -41,6 +41,9 @@ import ScreenCaptureKit
     private var stream: FSEventStreamRef?
     private var focus: (element: AXUIElement, event: DemoEvent, initial: String)?
     private var lastURL: String?
+    private var ticks = 0
+    /// A picture is being made: a second one at the same moment would only show the same window.
+    private var shooting = false
     private var seenFiles = Set<String>()
     private var narration = DemoNarrationTrack()
     private let own = ProcessInfo.processInfo.processIdentifier
@@ -52,6 +55,8 @@ import ScreenCaptureKit
     }
 
     func start() {
+        // A hanging app never holds Mochi Squad up for long: every question to it gives up after a quarter second.
+        AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.25)
         if let monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { [weak self] _ in
             let point = NSEvent.mouseLocation
             Task { @MainActor in self?.clicked(at: point) }
@@ -79,8 +84,11 @@ import ScreenCaptureKit
         for line in narration.sentences() { session.narrate(line.text, at: line.time) }
     }
 
-    /// Dictation's text so far: the time each new part was first heard is kept.
-    func heard(_ text: String) { narration.update(text, at: session.log.duration) }
+    /// Dictation's text so far: the time each new part was first heard is kept. Nothing while paused.
+    func heard(_ text: String) {
+        guard session.state == .recording else { return }
+        narration.update(text, at: session.log.duration)
+    }
 
     // MARK: What happens
 
@@ -117,8 +125,8 @@ import ScreenCaptureKit
         guard session.active else { leaveField(); return }
         let system = AXUIElementCreateSystemWide()
         var value: CFTypeRef?
-        let focused = AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &value) == .success
-            ? (value as! AXUIElement) : nil
+        let focused: AXUIElement? = AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &value) == .success
+            && value.map({ CFGetTypeID($0) == AXUIElementGetTypeID() }) == true ? (value as! AXUIElement) : nil
         if let current = focus?.element, let focused, CFEqual(current, focused) {
             // Still in the same field: its latest content, unless secure input switched on meanwhile.
             if IsSecureEventInputEnabled() { focus = nil } else { focus?.event.value = Self.string(focused, kAXValueAttribute) }
@@ -126,7 +134,9 @@ import ScreenCaptureKit
             leaveField()
             if let focused { enterField(focused) }
         }
-        // A new page in the browser in front.
+        // A new page in the browser in front: looked for about once a second (it means walking the window's elements).
+        ticks += 1
+        guard ticks % 3 == 0 else { return }
         if let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != own,
            let url = Self.browserURL(pid: app.processIdentifier, bundle: app.bundleIdentifier), DemoPrivacy.cleanURL(url) != DemoPrivacy.cleanURL(lastURL) {
             lastURL = url
@@ -144,6 +154,8 @@ import ScreenCaptureKit
         guard let role, ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"].contains(role) else { return }
         let label = Self.label(of: element)
         guard !DemoPrivacy.isSecureField(role: role, subrole: subrole, label: label) else { return }
+        // Terminals and code editors: their text areas hold whole sessions and files; that something was typed is enough.
+        if role == "AXTextArea", let bundle = app?.bundleIdentifier, Self.codeApps.contains(where: { bundle.hasPrefix($0) }) { return }
         let initial = Self.string(element, kAXValueAttribute) ?? ""
         // A label that is only the app's name says nothing about the field.
         let named = label == app?.localizedName ? nil : label
@@ -204,20 +216,27 @@ import ScreenCaptureKit
         guard session.active, let last = lastApp, !DemoPrivacy.isPrivateApp(NSRunningApplication(processIdentifier: last.pid)?.bundleIdentifier),
               !IsSecureEventInputEnabled() else { return }
         let image = await Self.picture(pid: last.pid, around: nil)
-        if session.add(DemoEvent(time: 0, kind: .result, app: last.name), image: image, force: true) { beat += 1 }
+        let jpeg = await Task.detached(priority: .userInitiated) { image.flatMap { DemoSession.jpeg($0) } }.value
+        if session.add(DemoEvent(time: 0, kind: .result, app: last.name), jpeg: jpeg, force: true) { beat += 1 }
     }
 
     private func capture(_ event: DemoEvent, pid: pid_t, around point: CGPoint?) {
         if pid != own, event.kind != .hidden, event.kind != .file { lastApp = (pid, event.app) }
-        guard session.wantsShot() else { note(event); return }
+        // The moment of the step, before its picture is made: steps keep the order they happened in.
+        let at = session.log.duration
+        guard session.wantsShot(), !shooting else { note(event, at: at); return }
+        shooting = true
         Task {
             let image = await Self.picture(pid: pid, around: point)
-            self.note(event, image: image)
+            // Made smaller off the main thread: the window stays smooth while the user works.
+            let jpeg = await Task.detached(priority: .userInitiated) { image.flatMap { DemoSession.jpeg($0) } }.value
+            self.shooting = false
+            self.note(event, jpeg: jpeg, at: at)
         }
     }
 
-    private func note(_ event: DemoEvent, image: CGImage? = nil) {
-        guard session.add(event, image: image) else { return }
+    private func note(_ event: DemoEvent, jpeg: Data? = nil, at: Double? = nil) {
+        guard session.add(event, jpeg: jpeg, at: at) else { return }
         beat += 1
         latest = Self.short(event)
     }
@@ -226,7 +245,8 @@ import ScreenCaptureKit
 
     private func watchFiles() {
         let home = FileManager.default.homeDirectoryForCurrentUser
-        let paths = (["Downloads", "Desktop", "Documents"].map { home.appendingPathComponent($0).path } + [project?.path].compactMap { $0 })
+        // Not the squad's folder: other agents may be writing there, and their files are no step of the user's.
+        let paths = ["Downloads", "Desktop", "Documents"].map { home.appendingPathComponent($0).path }
             .filter { FileManager.default.fileExists(atPath: $0) }
         guard !paths.isEmpty else { return }
         var context = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(), retain: nil, release: nil, copyDescription: nil)
@@ -300,6 +320,11 @@ import ScreenCaptureKit
     static func windowTitle(of element: AXUIElement) -> String? {
         linked(element, kAXWindowAttribute).flatMap { string($0, kAXTitleAttribute) }
     }
+
+    /// Apps whose text areas are terminals or code: never read.
+    static let codeApps = ["com.apple.Terminal", "com.googlecode.iterm2", "dev.warp", "com.mitchellh.ghostty", "net.kovidgoyal.kitty",
+                           "com.microsoft.VSCode", "com.todesktop", "com.apple.dt.Xcode", "com.jetbrains", "com.sublimetext", "com.panic.Nova",
+                           "dev.zed.Zed", "co.zeit.hyper", "org.alacritty"]
 
     static let browsers: Set<String> = ["com.apple.Safari", "com.google.Chrome", "company.thebrowser.Browser", "com.microsoft.edgemac",
                                         "com.brave.Browser", "org.mozilla.firefox", "com.operasoftware.Opera", "com.vivaldi.Vivaldi"]

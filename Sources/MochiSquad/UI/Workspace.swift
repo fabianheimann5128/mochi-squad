@@ -38,6 +38,7 @@ enum PanelTab: String, CaseIterable, Identifiable {
 /// Main window: icon rail, chat list, chat or processes, right column.
 struct Workspace: View {
     @EnvironmentObject private var settings: SettingsStore
+    @ObservedObject private var demo = DemoCenter.shared
     @EnvironmentObject private var agents: AgentStore
     @EnvironmentObject private var routines: RoutineStore
     @EnvironmentObject private var team: TeamLog
@@ -47,6 +48,8 @@ struct Workspace: View {
     @EnvironmentObject private var nav: Navigation
     @State private var showProcesses = false
     @State private var showRail = true
+    /// With the whiteboard open the chat list folds away; the user may open it beside the board all the same.
+    @State private var listBesideBoard = false
     /// The coordinator's Mochi glides between list and strip.
     @Namespace private var hero
     /// Folding and unfolding the chat list: a soft spring with a little overshoot.
@@ -83,7 +86,7 @@ struct Workspace: View {
         GeometryReader { geometry in
             let width = geometry.size.width
             // With the whiteboard open, the chat list folds into the strip of small Mochis to make room.
-            let list = showRail && width >= Self.listFrom && nav.board == nil
+            let list = showRail && width >= Self.listFrom && (nav.board == nil || listBesideBoard)
             Color.clear.frame(width: 0, height: 0)
                 .onAppear { self.width = width }
                 .onChange(of: width) { _, now in self.width = now }
@@ -120,7 +123,7 @@ struct Workspace: View {
                     Sidebar(project: current, selection: $nav.selection, showProcesses: $showProcesses,
                             chooseProject: choose, addProject: addProject, removeProject: removeProject, newAgent: newAgent,
                             editAgent: { editing = $0 },
-                            hide: { withAnimation(Self.railSpring) { showRail = false } })
+                            hide: { withAnimation(Self.railSpring) { if nav.board != nil { listBesideBoard = false } else { showRail = false } } })
                         .frame(width: Desk.railWidth(width))
                 }
                 if !showMarketplace {
@@ -156,6 +159,19 @@ struct Workspace: View {
                 TourOverlay(step: step, anchors: anchors, next: { advanceTour(from: step) }, skip: { endTour(start: false) })
             }
         }
+        // An agent in another chat waits for the user's OK: said at the top of the window, one click away.
+        .overlay(alignment: .top) { WaitingBanner(selection: $nav.selection, showProcesses: $showProcesses).padding(.top, 10) }
+        // "Show me": its start card and its preview belong to the window, whichever chat is shown at that moment.
+        .sheet(isPresented: Binding(get: { if case .ready = demo.phase { return true }; return false }, set: { if !$0 { demo.dismissStart() } })) {
+            if case .ready(let id) = demo.phase, let agent = agents.agent(id) { DemoStartSheet(center: demo, agent: agent) }
+        }
+        .sheet(isPresented: Binding(get: { if case .preview = demo.phase { return true }; return false }, set: { _ in })) {
+            if case .preview(let id) = demo.phase, let agent = agents.agent(id), let session = demo.recorder?.session {
+                DemoPreviewSheet(center: demo, session: session, agent: agent)
+            }
+        }
+        // A board that opens folds the list again, whatever was chosen for the previous one.
+        .onChange(of: nav.board?.file) { _, _ in listBesideBoard = false }
         .onAppear {
             // Once after setup: the tour, then Mochi asks what the user is working on.
             if settings.value.onboarded, !UserDefaults.standard.bool(forKey: TourStep.doneKey), nav.tour == nil { nav.tour = .coordinator }
@@ -288,7 +304,12 @@ struct Workspace: View {
 
     /// `listShown` is false only when the user hid the chat list on a wide window; the chat header then offers to bring it back.
     @ViewBuilder private func content(listShown: Bool, wide: Bool) -> some View {
-        let rail = Binding(get: { listShown }, set: { value in withAnimation(Self.railSpring) { showRail = value } })
+        let rail = Binding(get: { listShown }, set: { value in
+            withAnimation(Self.railSpring) {
+                // With a board open, "open" brings the list back beside it (the chat gets narrower); closing folds it again.
+                if nav.board != nil { listBesideBoard = value; if value { showRail = true } } else { showRail = value }
+            }
+        })
         // Beside the chat on a wide window, as a sheet over it on a narrow one.
         let panel = Binding(get: { wide ? showPanel : narrowPanel }, set: { if wide { showPanel = $0 } else { narrowPanel = $0 } })
         if showProcesses {

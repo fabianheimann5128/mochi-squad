@@ -88,7 +88,7 @@ struct TeamChat: View {
                     RoundGlyph(name: "at").accessibilityHidden(true)
                     TextField(t("Message the squad, @name brings in an agent", "Nachricht an den Squad, @Name holt einen Agenten dazu"), text: $draft, axis: .vertical)
                         .textFieldStyle(.plain).lineLimit(1...6).font(.system(size: 15)).focused($focused).onSubmit(send)
-                        .padding(.vertical, 8).frame(minHeight: 34)
+                        .padding(.vertical, 8).frame(minWidth: 110, minHeight: 34).layoutPriority(1)
                     MicControl(draft: $draft, project: project.path, conversation: WhiteboardMode.board(nav, in: project) != nil,
                                conversing: { [nav, project] in WhiteboardMode.board(nav, in: project) != nil }, send: send)
                     Button(action: send) { SendGlyph() }.buttonStyle(.press).keyboardShortcut(.return, modifiers: .command)

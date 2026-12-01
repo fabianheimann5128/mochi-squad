@@ -194,6 +194,8 @@ struct ActivityEvent: Decodable, Identifiable, Equatable {
     @Published private(set) var bubbles = [Bubble]()
     @Published private(set) var lineCount = 0
     @Published private(set) var lastLine: ChatLine?
+    /// The latest lines of the answer side (not the user's), newest last: an answer can come in several lines.
+    func recentAnswers(_ count: Int = 12) -> [ChatLine] { Array(lines.suffix(count * 2).filter { $0.role != "user" }.suffix(count)) }
     @Published private(set) var older = false
     @Published private(set) var usage = Usage()
     @Published private(set) var issue: String?

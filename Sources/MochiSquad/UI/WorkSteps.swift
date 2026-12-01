@@ -38,9 +38,8 @@ struct WorkingBlock: View {
                          full: expanded)
             }
         }
-        .padding(.horizontal, 16).padding(.vertical, 14).frame(maxWidth: 560, alignment: .leading)
-        .background(Desk.incoming, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.white.opacity(0.06)) }
+        // A plain list on the page, like the steps under a finished answer: no card around it.
+        .padding(.leading, 6).padding(.vertical, 4).frame(maxWidth: 560, alignment: .leading)
         .animation(still ? nil : .easeOut(duration: 0.25), value: steps.map(\.id))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(t(name + " is working", name + " arbeitet"))

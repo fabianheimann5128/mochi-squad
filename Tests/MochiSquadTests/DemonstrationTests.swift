@@ -269,9 +269,14 @@ import Testing
         let skill = try store.adoptDemonstrated(found.text, agent: agent, on: day)
         #expect(skill.name == "Telekom-Rechnung ablegen" && skill.demonstrated == day && skill.agents == [agent])
         #expect(SkillsView.origin(of: skill).contains(day.formatted(.dateTime.year().locale(L10n.language.locale))))
-        // Shown again and corrected: the same skill is replaced, not doubled.
-        let again = try store.adoptDemonstrated(found.text.replacingOccurrences(of: "Nachfragen statt raten.", with: "Erst fragen."), agent: agent)
-        #expect(again.id == skill.id && store.skills.count == 1)
+        // Corrected (the same "Show me"): the same skill is replaced, not doubled.
+        let again = try store.adoptDemonstrated(found.text.replacingOccurrences(of: "Nachfragen statt raten.", with: "Erst fragen."), agent: agent, replacing: skill)
+        #expect(again.id == skill.id && store.skills.count == 1 && store.text(of: again)?.contains("Erst fragen.") == true)
+        // Another "Show me" whose skill happens to have the same name (another agent's): a skill of its own, never a take-over.
+        let other = UUID()
+        let second = try store.adoptDemonstrated(found.text, agent: other)
+        #expect(second.id != skill.id && second.name == "Telekom-Rechnung ablegen (2)" && second.agents == [other] && store.skills.count == 2)
+        #expect(store.skills.first { $0.id == skill.id }?.agents == [agent])
         let reread = SkillStore(index: root.appendingPathComponent("skills.json"), library: root.appendingPathComponent("library"),
                                 mirror: root.appendingPathComponent("mirror"), hidden: root.appendingPathComponent("hidden.json"))
         #expect(reread.skills.first?.demonstrated != nil)
@@ -385,10 +390,10 @@ import Testing
     }
 
     @Test func aSentenceInTheChatStartsShowMe() {
-        for text in ["Ich zeig dir das mal", "ich zeige dir wie", "Zeig ich dir!", "Watch me", "let me show you", "I'll show you"] {
+        for text in ["Ich zeig dir das mal", "ich zeige dir wie", "Zeig ich dir!", "Watch me", "let me show you", "I'll show you", "Okay, ich zeig es dir"] {
             #expect(DemoCenter.isCue(text), "\(text)")
         }
-        for text in ["Kannst du mir zeigen, wie das geht?", "Show me the invoices from November", "",
+        for text in ["Kannst du mir zeigen, wie das geht?", "Show me the invoices from November", "", "I'll show you the error", "Ich zeig dir mal das Log",
                      "Ich zeig dir das mal, aber erst musst du mir erklären, wie die Tabelle aufgebaut ist und welche Spalten wir brauchen"] {
             #expect(!DemoCenter.isCue(text), "\(text)")
         }

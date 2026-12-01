@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Narrow bar on the far left with round buttons. Top: new agent, marketplace, processes, open requests (only when
 /// there are some), tools (connectors, skills, memory).
-/// Bottom: plan usage, help (what's new, tour, idea, bug), and the user's initial for the settings.
+/// Bottom: plan usage, help (what's new, tour, idea, bug), and the gear for the settings.
 /// It holds functions only; while the chat list is hidden, the agents get a strip of their own beside it (AgentStrip).
 struct IconRail: View {
     static let width: CGFloat = 76
@@ -91,7 +91,8 @@ struct IconRail: View {
             if let folded, let coordinator = agents.agents(in: project).first(where: \.isCoordinator) {
                 Button(action: folded) {
                     // Never swapped for the breathing drawing on hover: that swap made it flicker. Only size and glow change.
-                    MochiAvatar(key: coordinator.avatar, size: 46, round: true)
+                    // The size of the rail's other round buttons, so it sits among them, not above them.
+                    MochiAvatar(key: coordinator.avatar, size: 40, round: true)
                         .coordinatorHero(true, in: hero)
                         .avatarRing(selection == .agent(coordinator.id) && !showProcesses)
                         .scaleEffect(mochiHovered ? 1.07 : 1)
@@ -128,7 +129,7 @@ struct IconRail: View {
                 ])
             }
             RailButton(label: t("Settings: language, subscriptions, messengers", "Einstellungen: Sprache, Abos, Messenger"), action: openSettings) {
-                Text(String(settings.value.owner.prefix(1)).uppercased()).font(.system(size: 14, weight: .semibold)).foregroundStyle(Desk.text)
+                Image(systemName: "gearshape")
             }.tourAnchor(.settings)
         }
         // The window's close, minimise and zoom buttons sit above the first button.
@@ -678,7 +679,7 @@ func typingText(_ names: [String]) -> String {
 
 /// Row of the chat list: avatar, name, job, time and preview.
 @MainActor func row<Leading: View>(name: String, job: String?, time: Date?, preview: String, chosen: Bool, hoverID: Bool?,
-                                   @ViewBuilder leading: () -> Leading) -> some View {
+                                   attention: Bool = false, @ViewBuilder leading: () -> Leading) -> some View {
     HStack(spacing: 12) {
         leading().frame(width: 38, height: 38)
         VStack(alignment: .leading, spacing: 2) {
@@ -694,11 +695,20 @@ func typingText(_ names: [String]) -> String {
                         .lineLimit(1).fixedSize().layoutPriority(2)
                 }
             }
-            Text(preview).font(.system(size: 13)).foregroundStyle(Desk.dim).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+            if attention {
+                // A question waits: said in a clear capsule, not in the grey preview line.
+                Label(t("Waiting for your OK", "Wartet auf deine Freigabe"), systemImage: "hand.raised.fill")
+                    .font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Desk.onDanger)
+                    .padding(.horizontal, 8).frame(height: 20).background(Desk.warning, in: Capsule())
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                Text(preview).font(.system(size: 13)).foregroundStyle(Desk.dim).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
     }.padding(.horizontal, 10).padding(.vertical, 10)
-        .background(chosen ? Desk.selected : (hoverID == true ? Desk.selected.opacity(0.6) : .clear),
+        .background(attention ? Desk.warning.opacity(chosen ? 0.18 : 0.10) : (chosen ? Desk.selected : (hoverID == true ? Desk.selected.opacity(0.6) : .clear)),
                     in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay { if attention { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Desk.warning.opacity(0.45)) } }
         // Highlights fade instead of switching hard.
         .animation(.easeOut(duration: 0.12), value: hoverID)
         .animation(.easeOut(duration: 0.18), value: chosen)
@@ -753,7 +763,7 @@ private struct AgentRow: View {
             if let relay = RelayedMessage.parse(text) { return relay.sender + ": " + relay.body }
             return text.replacingOccurrences(of: "\n", with: " ")
         }()
-        return row(name: agent.name, job: agent.jobTitle, time: agent.updated, preview: preview, chosen: chosen, hoverID: hovered) {
+        return row(name: agent.name, job: agent.jobTitle, time: agent.updated, preview: preview, chosen: chosen, hoverID: hovered, attention: waiting) {
             MochiAvatar(key: agent.avatar, size: 38, working: working).coordinatorHero(agent.isCoordinator, in: hero)
                 .overlay(alignment: .bottomTrailing) {
                     if running {

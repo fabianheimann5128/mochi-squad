@@ -19,8 +19,9 @@ import SwiftUI
     /// The first "Show me" explains what is recorded; afterwards the card is short.
     @Published var explained = UserDefaults.standard.bool(forKey: "demoExplained") { didSet { UserDefaults.standard.set(explained, forKey: "demoExplained") } }
 
-    /// A recording handed to an agent, until its skill comes back.
-    struct Pending: Equatable {
+    /// A recording handed to an agent, until its skill comes back. On disk, so a quit or a crash in between neither
+    /// leaves the copies in the squad behind nor loses the answer.
+    struct Pending: Codable, Equatable {
         let agent: UUID
         let project: URL
         let staged: [String]
@@ -28,8 +29,12 @@ import SwiftUI
         let since: Date
         let steps: Int
         let pictures: Int
+        /// The message as it went to the agent, to send it again if the agent did not get going.
+        var message: String = ""
+        /// The agent answered, but without a skill the app could read.
+        var unreadable = false
     }
-    @Published var pending = [UUID: Pending]()
+    @Published var pending = [UUID: Pending]() { didSet { if pending != oldValue { storePending() } } }
 
     /// The skill an agent wrote, as a card in its chat.
     struct Proposal: Equatable, Identifiable {
@@ -41,7 +46,7 @@ import SwiftUI
         /// When the trial run was asked for; its answer comes after.
         var trialSent: Date?
         var trial: DemoBrief.Trial?
-        /// The user said "not quite": the next skill in this agent's answers replaces this one.
+        /// The user said "not quite" or the agent offered to improve the skill: a newer skill of this agent replaces it.
         var correcting = false
     }
     @Published var proposals = [UUID: Proposal]()
@@ -50,6 +55,36 @@ import SwiftUI
     private var heard = ""
     private var owner: Agent?
     private var project: URL?
+    /// Answers already used (by time and text), so an answer read again later never counts twice.
+    private var used = Set<String>()
+    private let store: URL
+    private let demos: URL
+
+    init(store: URL = AppPaths.file("demo-pending.json"), demos: URL = AppPaths.folder("demos")) {
+        self.store = store
+        self.demos = demos
+        pending = Dictionary((JSONFile.load([Pending].self, from: store) ?? []).map { ($0.agent, $0) }, uniquingKeysWith: { a, _ in a })
+        tidy()
+    }
+
+    /// At launch: a recording that was neither sent nor kept (the app quit or crashed while recording or before the
+    /// preview was answered) is deleted; a hand-off older than a day is given up, with its copies in the squad.
+    private func tidy(now: Date = Date()) {
+        for (agent, waiting) in pending where now.timeIntervalSince(waiting.since) > 86_400 {
+            DemoHandOff.clear(staged: waiting.staged, project: waiting.project, recording: waiting.recording, keep: keepPictures)
+            pending[agent] = nil
+        }
+        let kept = Set(pending.values.map { $0.recording.standardizedFileURL.path })
+        for folder in (try? FileManager.default.contentsOfDirectory(at: demos, includingPropertiesForKeys: nil)) ?? []
+        where !kept.contains(folder.standardizedFileURL.path) && !keepPictures {
+            try? FileManager.default.removeItem(at: folder)
+        }
+    }
+
+    private func storePending() {
+        let list = Array(pending.values)
+        if list.isEmpty { try? FileManager.default.removeItem(at: store) } else { try? JSONFile.save(list, to: store) }
+    }
 
     // MARK: Recording
 
@@ -58,6 +93,9 @@ import SwiftUI
         problem = nil
         phase = .ready(agent.id)
     }
+
+    /// Whether "Show me" can start for this agent now: not while a recording is open or the agent still reads one.
+    func canStart(_ agent: UUID) -> Bool { phase == .idle && pending[agent] == nil }
 
     func dismissStart() { if case .ready = phase { phase = .idle } }
 
@@ -74,7 +112,7 @@ import SwiftUI
             return
         }
         do {
-            let session = try DemoSession(agent: agent.id)
+            let session = try DemoSession(agent: agent.id, root: demos)
             let folder = URL(fileURLWithPath: agent.project, isDirectory: true)
             let recorder = DemoRecorder(session: session, project: folder)
             self.recorder = recorder
@@ -106,9 +144,10 @@ import SwiftUI
         }
     }
 
+    /// Pause stops the clock and the pictures, and the microphone too: nothing said in a pause is heard.
     func togglePause() {
         guard let session = recorder?.session else { return }
-        if session.state == .paused { session.resume() } else { session.pause() }
+        if session.state == .paused { session.resume() } else { session.pause(); speech.stop() }
         objectWillChange.send()
     }
 
@@ -174,7 +213,7 @@ import SwiftUI
                 return
             }
             pending[agent.id] = Pending(agent: agent.id, project: project, staged: staged, recording: session.folder, since: Date(),
-                                        steps: session.log.steps, pictures: session.log.shots.count)
+                                        steps: session.log.steps, pictures: session.log.shots.count, message: message)
             self.recorder = nil
             phase = .idle
         } catch {
@@ -182,21 +221,40 @@ import SwiftUI
         }
     }
 
-    /// An answer of the agent: a skill in it becomes the card (and a skill in the library, for this agent).
+    /// The agent did not get going (its program waited at a screen, the session ended): the same recording once more.
+    func resend(_ agent: Agent, manager: SessionManager) {
+        guard var waiting = pending[agent.id], !waiting.message.isEmpty else { return }
+        if case .failed(let reason) = manager.hand(waiting.message, to: agent) { problem = reason; return }
+        waiting = Pending(agent: waiting.agent, project: waiting.project, staged: waiting.staged, recording: waiting.recording, since: Date(),
+                          steps: waiting.steps, pictures: waiting.pictures, message: waiting.message)
+        pending[agent.id] = waiting
+    }
+
+    /// Answers of the agent: a skill in one of them becomes the card (and a skill in the library, for this agent), the
+    /// end of a trial run its result. Each answer counts once, and only one written after the step it answers.
     func consider(_ answer: String, written: Date?, agent: UUID, skills: SkillStore) {
+        let key = "\(written?.timeIntervalSince1970 ?? 0)|\(answer.hashValue)"
+        guard !used.contains(key) else { return }
         // The end of a trial run: worked, or where it got stuck.
         if var proposal = proposals[agent], let sent = proposal.trialSent, let result = DemoBrief.trial(in: answer),
-           written.map({ $0 >= sent.addingTimeInterval(-5) }) ?? true {
+           let written, written >= sent.addingTimeInterval(-5) {
+            used.insert(key)
             proposal.trial = result
             proposals[agent] = proposal
         }
         let waiting = pending[agent]
-        let correcting = proposals[agent]?.correcting == true
-        guard waiting != nil || correcting, let found = DemoBrief.skill(in: answer) else { return }
-        // Only answers written after the hand-off (an older answer of the chat is not the reply).
-        if let waiting, let written, written < waiting.since.addingTimeInterval(-5) { return }
+        let proposal = proposals[agent]
+        let since = waiting?.since ?? proposal?.trialSent ?? .distantPast
+        guard waiting != nil || proposal != nil, written.map({ $0 >= since.addingTimeInterval(-5) }) ?? (waiting != nil) else { return }
+        guard answer.contains("```" + DemoBrief.fence) else { return }
+        used.insert(key)
+        guard let found = DemoBrief.skill(in: answer) else {
+            // A block the app cannot read: said on the card, with the way to ask again.
+            if var waiting { waiting.unreadable = true; pending[agent] = waiting }
+            return
+        }
         do {
-            let skill = try skills.adoptDemonstrated(found.text, agent: agent)
+            let skill = try skills.adoptDemonstrated(found.text, agent: agent, replacing: proposal?.skill)
             proposals[agent] = Proposal(agent: agent, skill: skill, text: found.text)
             if let waiting {
                 DemoHandOff.clear(staged: waiting.staged, project: waiting.project, recording: waiting.recording, keep: keepPictures)
@@ -216,6 +274,12 @@ import SwiftUI
 
     func dismiss(_ agent: UUID) { proposals[agent] = nil }
 
+    /// "Discard": the learned skill is removed and the card goes.
+    func discard(_ agent: UUID, skills: SkillStore) {
+        if let proposal = proposals[agent], let skill = skills.skills.first(where: { $0.id == proposal.skill.id }) { skills.remove(skill) }
+        proposals[agent] = nil
+    }
+
     /// "Do it once, I'll watch": a message of the user, so it shows in the chat like one.
     func tryOnce(_ agent: Agent, manager: SessionManager) {
         guard var proposal = proposals[agent.id] else { return }
@@ -223,6 +287,7 @@ import SwiftUI
         proposal.trialAsked = true
         proposal.trialSent = Date()
         proposal.trial = nil
+        proposal.correcting = true
         proposals[agent.id] = proposal
     }
 
@@ -234,33 +299,42 @@ import SwiftUI
         nav.routineDraft = RoutineDraft(agent: agent.id, task: routine.task, note: routine.note)
     }
 
-    /// One step changed or taken out on the card: written into the skill at once.
+    /// One step changed or taken out: written into the skill at once (from the skill as it is on disk now, so a
+    /// rename meanwhile stays). An earlier trial run tried the old way and counts no more.
     func editStep(_ agent: UUID, index: Int, to text: String?, skills: SkillStore) {
         guard var proposal = proposals[agent] else { return }
-        let changed = DemoBrief.replacingStep(index, with: text, in: proposal.text)
-        guard changed != proposal.text, let skill = skills.rewrite(proposal.skill, text: changed) else { return }
+        let base = skills.text(of: proposal.skill) ?? proposal.text
+        let changed = DemoBrief.replacingStep(index, with: text, in: base)
+        guard changed != base, let skill = skills.rewrite(proposal.skill, text: changed) else { return }
         proposal.text = changed
         proposal.skill = skill
-        // What was tried before was the old way.
         proposal.trial = nil
+        proposal.trialSent = nil
         proposals[agent] = proposal
     }
 
-    /// "Not quite": the user says what to change; the agent's corrected skill replaces this one.
-    func correct(_ agent: Agent, nav: Navigation) {
+    /// "Not quite", or a point to change: the user says it in the chat; the agent's corrected skill replaces this one.
+    func correct(_ agent: Agent, nav: Navigation, about point: String? = nil) {
         guard var proposal = proposals[agent.id] else { return }
         proposal.correcting = true
+        proposal.trialSent = proposal.trialSent ?? Date()
         proposals[agent.id] = proposal
-        nav.forwardDraft = ForwardDraft(agent: agent.id, text: t("Not quite. Please change this, then send me the corrected skill again: ",
-                                                               "Stimmt nicht ganz. Bitte änder Folgendes und schick mir den korrigierten Skill nochmal: "))
+        let text = point.map { t("Please change “\($0)” in the skill like this, then send me the corrected skill again: ",
+                                 "Ändere im Skill bitte „\($0)“ so, und schick mir dann den korrigierten Skill nochmal: ") }
+            ?? t("Not quite. Please change this, then send me the corrected skill again: ",
+                 "Stimmt nicht ganz. Bitte änder Folgendes und schick mir den korrigierten Skill nochmal: ")
+        nav.forwardDraft = ForwardDraft(agent: agent.id, text: text)
     }
 
-    /// A sentence in the chat that asks to show something ("I'll show you", "watch me").
+    /// A message in the chat that only asks to show something ("I'll show you", "watch me"): the start card instead.
+    /// Longer messages that merely contain such words go to the agent as written.
     nonisolated static func isCue(_ text: String) -> Bool {
         let bare = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !bare.isEmpty, bare.count <= 60 else { return false }
-        let patterns = [#"\bich zeig(e)?\s+(dir|es dir|dir das|dir mal|dir das mal|dir wie)\b"#, #"\bzeig(e)? ich dir\b"#, #"\bschau mir (mal )?zu\b"#,
-                        #"\bwatch me\b"#, #"\blet me show you\b"#, #"\bi('ll| will) show you\b"#]
+            .trimmingCharacters(in: CharacterSet(charactersIn: ".!?:… "))
+        guard !bare.isEmpty, bare.count <= 40 else { return false }
+        let patterns = [#"^(ok(ay)?,? )?ich zeig(e)? (es )?dir( das| es)?( mal| einmal)?( wie)?$"#, #"^(dann )?zeig(e)? ich (es )?dir( das)?( mal)?$"#,
+                        #"^schau mir (mal )?zu$"#, #"^(ok(ay)?,? )?watch me$"#, #"^(ok(ay)?,? )?let me show you( how)?$"#,
+                        #"^(ok(ay)?,? )?i('ll| will) show you( how)?$"#]
         return patterns.contains { bare.range(of: $0, options: .regularExpression) != nil }
     }
 }
@@ -303,8 +377,11 @@ import SwiftUI
         host.autoresizingMask = [.width, .height]
         glass.addSubview(host)
         panel.contentView = glass
-        if let screen = NSScreen.main?.visibleFrame {
-            panel.setFrameOrigin(CGPoint(x: screen.midX - size.width / 2, y: screen.maxY - size.height - 10))
+        // At the bottom of the screen the user works on (where the pointer is), above the Dock: at the top it covered
+        // the toolbars of the windows the task happens in.
+        let pointer = NSEvent.mouseLocation
+        if let screen = (NSScreen.screens.first { $0.frame.contains(pointer) } ?? NSScreen.main)?.visibleFrame {
+            panel.setFrameOrigin(CGPoint(x: screen.midX - size.width / 2, y: screen.minY + 18))
         }
         panel.alphaValue = 0
         panel.orderFrontRegardless()
@@ -350,9 +427,9 @@ struct DemoWatcher: View {
                         Text(paused ? t("Paused", "Pausiert") : t("\(agent.name) is watching", "\(agent.name) schaut zu"))
                             .font(.system(size: 13, weight: .semibold)).lineLimit(1).fixedSize()
                         Text("·").foregroundStyle(Desk.faint)
-                        Text(t("\(session.log.steps) steps", "\(session.log.steps) Schritte"))
+                        Text(DemoWords.steps(session.log.steps))
                             .font(.system(size: 12.5, weight: .medium)).foregroundStyle(Desk.dim).monospacedDigit()
-                            .contentTransition(.numericText())
+                            .contentTransition(still ? .identity : .numericText())
                         if center.speech.listening {
                             Image(systemName: "waveform").font(.system(size: 11, weight: .semibold)).foregroundStyle(Desk.accent)
                                 .accessibilityLabel(t("listening", "hört zu"))
@@ -395,7 +472,7 @@ struct DemoWatcher: View {
 
         /// The Mochi in a recording ring that breathes; it leans towards the pointer and hops at each step.
         private var mochi: some View {
-            TimelineView(.periodic(from: .now, by: still ? 3600 : 1.0 / 12)) { _ in
+            TimelineView(.periodic(from: .now, by: still ? 3600 : 1.0 / 8)) { _ in
                 let lean = still ? .zero : Self.lean()
                 ZStack {
                     Circle().strokeBorder(paused ? Desk.faint.opacity(0.5) : Color.red.opacity(pulse ? 0.95 : 0.45), lineWidth: 2)
@@ -422,7 +499,7 @@ struct DemoWatcher: View {
         static func lean() -> CGSize {
             let mouse = NSEvent.mouseLocation
             guard let screen = NSScreen.main?.frame else { return .zero }
-            let anchor = CGPoint(x: screen.midX - 180, y: screen.maxY - 40)
+            let anchor = CGPoint(x: screen.midX - 200, y: screen.minY + 50)
             let dx = (mouse.x - anchor.x) / max(screen.width, 1), dy = (anchor.y - mouse.y) / max(screen.height, 1)
             return CGSize(width: max(-1, min(1, dx * 2)), height: max(-1, min(1, dy * 2)))
         }
@@ -463,17 +540,17 @@ enum DemoTint {
     }
 }
 
-/// A Mochi with a soft halo in its own colour.
+/// A Mochi with a soft glow in its own colour: the glow follows the tile's own shape, so there is no second frame
+/// around it.
 private struct HaloMochi: View {
     let key: String
     var size: CGFloat = 64
     var body: some View {
-        ZStack {
-            Circle().fill(DemoTint.of(key).opacity(0.22)).frame(width: size * 1.3, height: size * 1.3).blur(radius: size * 0.45)
-            MochiAvatar(key: key, size: size)
-        }
-        .frame(width: size * 1.2, height: size * 1.2)
-        .accessibilityHidden(true)
+        MochiAvatar(key: key, size: size)
+            .shadow(color: DemoTint.of(key).opacity(0.55), radius: size * 0.32)
+            .shadow(color: .black.opacity(0.35), radius: size * 0.08, y: size * 0.04)
+            .frame(width: size * 1.2, height: size * 1.2)
+            .accessibilityHidden(true)
     }
 }
 
@@ -604,6 +681,26 @@ struct DemoPreviewSheet: View {
     @EnvironmentObject private var settings: SettingsStore
 
     private var tint: Color { DemoTint.of(agent.avatar) }
+    @State private var showSteps = false
+    @State private var thumbs = [String: NSImage]()
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    /// A step as the user reads it, with what goes along of it.
+    static func describe(_ event: DemoEvent) -> String {
+        var text = DemoRecorder.short(event)
+        if let value = event.value, event.kind == .field { text += ": „" + value + "“" }
+        if let path = event.path, event.kind == .file { text = t("New file: ", "Neue Datei: ") + path }
+        if let url = event.url { text += " · " + url }
+        return text
+    }
+
+    private func thumb(_ shot: String) -> NSImage? {
+        if let image = thumbs[shot] { return image }
+        // Read once, off the screen's way: later redraws use the copy.
+        guard let image = NSImage(contentsOf: session.folder.appendingPathComponent(shot)) else { return nil }
+        DispatchQueue.main.async { thumbs[shot] = image }
+        return image
+    }
     private var shots: [(index: Int, event: DemoEvent)] {
         session.log.events.enumerated().filter { $0.element.shot != nil }.map { ($0.offset + 1, $0.element) }
     }
@@ -620,8 +717,8 @@ struct DemoPreviewSheet: View {
             }
             .padding(.horizontal, 26).padding(.top, 24)
             HStack(spacing: 6) {
-                FactChip(icon: "list.number", text: t("\(session.log.steps) steps", "\(session.log.steps) Schritte"))
-                FactChip(icon: "photo.on.rectangle", text: t("\(session.log.shots.count) pictures", "\(session.log.shots.count) Bilder"))
+                FactChip(icon: "list.number", text: DemoWords.steps(session.log.steps))
+                FactChip(icon: "photo.on.rectangle", text: DemoWords.pictures(session.log.shots.count))
                 if !session.log.narration.isEmpty { FactChip(icon: "waveform", text: t("with your words", "mit deinen Worten")) }
                 if session.log.hiddenMoments > 0 {
                     FactChip(icon: "lock.fill", text: session.log.hiddenMoments == 1 ? t("1 private moment left out", "1 privater Moment ausgelassen")
@@ -633,7 +730,30 @@ struct DemoPreviewSheet: View {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 172), spacing: 14)], spacing: 16) {
                     ForEach(shots, id: \.event.id) { item in tile(item.index, item.event) }
                 }
-                .padding(.horizontal, 26).padding(.vertical, 18)
+                .padding(.horizontal, 26).padding(.top, 18).padding(.bottom, 10)
+                // What goes along besides the pictures: every step as text (what was clicked, typed, which file, which
+                // page, what you said), each one removable too.
+                DisclosureGroup(isExpanded: $showSteps) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(session.log.events.enumerated()), id: \.element.id) { index, event in
+                            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                                Text("\(index + 1)").font(.system(size: 11, weight: .semibold)).monospacedDigit().foregroundStyle(Desk.faint).frame(width: 20, alignment: .trailing)
+                                Text(DemoPreviewSheet.describe(event)).font(.system(size: 12)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+                                Spacer(minLength: 6)
+                                Button { withAnimation(still ? nil : .snappy) { session.removeEvent(event.id) } } label: {
+                                    Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(Desk.faint)
+                                        .frame(width: 20, height: 20).background(Color.white.opacity(0.06), in: Circle())
+                                }
+                                .buttonStyle(.plain).help(t("Take this step out", "Diesen Schritt herausnehmen"))
+                                .accessibilityLabel(t("Take step \(index + 1) out", "Schritt \(index + 1) herausnehmen"))
+                            }
+                            .padding(.vertical, 5)
+                        }
+                    }.padding(.top, 6)
+                } label: {
+                    Text(t("Every step as text", "Alle Schritte als Text")).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Desk.dim)
+                }
+                .padding(.horizontal, 26).padding(.bottom, 18)
             }
             .frame(height: 360)
             .overlay(alignment: .top) { Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1) }
@@ -657,8 +777,9 @@ struct DemoPreviewSheet: View {
     private func tile(_ number: Int, _ event: DemoEvent) -> some View {
         VStack(alignment: .leading, spacing: 7) {
             ZStack(alignment: .topLeading) {
-                if let shot = event.shot, let image = NSImage(contentsOf: session.folder.appendingPathComponent(shot)) {
+                if let shot = event.shot, let image = thumb(shot) {
                     Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
+                        .accessibilityLabel(t("Picture \(number): ", "Bild \(number): ") + DemoRecorder.short(event))
                         .frame(maxWidth: .infinity).frame(height: 112)
                         .background(Color.black.opacity(0.35))
                 }
@@ -681,7 +802,7 @@ struct DemoPreviewSheet: View {
             }
             Text(DemoRecorder.short(event)).font(.system(size: 11.5)).foregroundStyle(Desk.dim).lineLimit(1)
         }
-        .transition(.scale(scale: 0.9).combined(with: .opacity))
+        .transition(still ? .opacity : .scale(scale: 0.9).combined(with: .opacity))
     }
 }
 
@@ -695,7 +816,8 @@ struct DemoCards: View {
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var editing: Int?
     @State private var edited = ""
-    @State private var shimmer = false
+    @State private var showDetails = false
+    @State private var reading: Skill?
 
     private var tint: Color { DemoTint.of(agent.avatar) }
 
@@ -705,65 +827,107 @@ struct DemoCards: View {
     }
 
     private func reading(_ waiting: DemoCenter.Pending) -> some View {
-        HStack(spacing: 14) {
-            MochiAvatar(key: agent.avatar, size: 38, working: true)
-            VStack(alignment: .leading, spacing: 6) {
-                Text(t("\(agent.name) is going through what you showed", "\(agent.name) geht durch, was du gezeigt hast"))
-                    .font(.system(size: 13.5, weight: .semibold))
-                Text(t("\(waiting.steps) steps · \(waiting.pictures) pictures", "\(waiting.steps) Schritte · \(waiting.pictures) Bilder"))
-                    .font(.system(size: 12)).foregroundStyle(Desk.faint).monospacedDigit()
-                GeometryReader { geometry in
-                    Capsule().fill(Color.white.opacity(0.06))
-                        .overlay(alignment: .leading) {
-                            Capsule().fill(LinearGradient(colors: [tint.opacity(0), tint, tint.opacity(0)], startPoint: .leading, endPoint: .trailing))
-                                .frame(width: geometry.size.width * 0.35)
-                                .offset(x: still ? geometry.size.width * 0.32 : (shimmer ? geometry.size.width : -geometry.size.width * 0.35))
-                        }
-                        .clipShape(Capsule())
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let elapsed = max(0, context.date.timeIntervalSince(waiting.since))
+            let session = manager.latestSession(for: agent.id)
+            let started = session?.usage.historyPath != nil
+            let estimate = DemoProgress(elapsed: elapsed, pictures: waiting.pictures, started: started, working: session?.working == true,
+                                        running: session?.isRunning == true, unreadable: waiting.unreadable)
+            HStack(alignment: .center, spacing: 14) {
+                ZStack {
+                    Circle().stroke(Color.white.opacity(0.08), lineWidth: 3)
+                    Circle().trim(from: 0, to: estimate.fraction).stroke(tint, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                        .animation(still ? nil : .easeOut(duration: 0.8), value: estimate.fraction)
+                    Text("\(Int(estimate.fraction * 100))%").font(.system(size: 11, weight: .semibold)).monospacedDigit()
                 }
-                .frame(height: 3)
+                .frame(width: 44, height: 44)
+                .accessibilityElement().accessibilityLabel(t("\(Int(estimate.fraction * 100)) percent", "\(Int(estimate.fraction * 100)) Prozent"))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(estimate.title(agent.name)).font(.system(size: 13.5, weight: .semibold))
+                    Text(estimate.detail(agent.name, steps: waiting.steps, pictures: waiting.pictures))
+                        .font(.system(size: 12)).foregroundStyle(estimate.stuck ? Desk.warning : Desk.faint).monospacedDigit()
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 12)
+                if estimate.stuck || waiting.unreadable {
+                    Button(t("Send again", "Nochmal senden")) { center.resend(agent, manager: manager) }.buttonStyle(.primaryPill)
+                }
+                Button(t("Stop waiting", "Nicht mehr warten")) { center.abandon(agent.id) }.buttonStyle(.pill)
             }
-            Spacer(minLength: 12)
-            Button(t("Stop waiting", "Nicht mehr warten")) { center.abandon(agent.id) }.buttonStyle(.pill)
         }
         .padding(16).demoSurface(tint, radius: 18)
         .frame(maxWidth: 720, alignment: .leading)
-        .onAppear { if !still { withAnimation(.linear(duration: 1.6).repeatForever(autoreverses: false)) { shimmer = true } } }
     }
 
     private func card(_ proposal: DemoCenter.Proposal) -> some View {
+        let points = DemoBrief.shortPoints(proposal.text)
         let steps = DemoBrief.skillSteps(proposal.text)
+        let needsScreen = points.contains { $0.mark == "screen" } || steps.contains { $0.mark == "screen" }
         return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .center, spacing: 12) {
-                HaloMochi(key: agent.avatar, size: 36)
+                HaloMochi(key: agent.avatar, size: 34)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(t("LEARNED", "GELERNT")).font(.system(size: 10.5, weight: .bold)).tracking(1.2).foregroundStyle(tint)
                     Text(proposal.skill.name).font(.system(size: 17, weight: .semibold))
                 }
                 Spacer()
-                FactChip(icon: "graduationcap.fill", text: t("Skill of \(agent.name)", "Skill von \(agent.name)"))
+                Menu {
+                    Button { reading = proposal.skill } label: { Label(t("Read the whole skill", "Ganzen Skill ansehen"), systemImage: "doc.text") }
+                    Button { showDetails.toggle() } label: {
+                        Label(showDetails ? t("Hide the detailed steps", "Genaue Schritte ausblenden") : t("Change the detailed steps", "Genaue Schritte ändern"),
+                              systemImage: "list.number")
+                    }
+                    Divider()
+                    Button(role: .destructive) { center.discard(agent.id, skills: skills) } label: { Label(t("Discard skill", "Skill verwerfen"), systemImage: "trash") }
+                } label: {
+                    Image(systemName: "ellipsis").font(.system(size: 13, weight: .semibold)).foregroundStyle(Desk.dim)
+                        .frame(width: 30, height: 30).background(Color.white.opacity(0.06), in: Circle()).contentShape(Circle())
+                }
+                .menuStyle(.button).buttonStyle(.press).menuIndicator(.hidden).fixedSize()
+                .accessibilityLabel(t("More for this skill", "Mehr zu diesem Skill"))
             }
             if !proposal.skill.description.isEmpty {
-                Text(proposal.skill.description).font(.system(size: 13)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+                Text(DemoBrief.plain(proposal.skill.description)).font(.system(size: 13)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
             }
-            if !steps.isEmpty {
+            if showDetails, !steps.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
-                        stepRow(index, step, last: index == steps.count - 1, proposal: proposal)
+                        stepRow(index, (DemoBrief.plain(step.text), step.mark), last: index == steps.count - 1, proposal: proposal)
                     }
                 }
                 .padding(.vertical, 4)
                 .background(Color.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            } else if !points.isEmpty {
+                VStack(alignment: .leading, spacing: 9) {
+                    ForEach(Array(points.enumerated()), id: \.offset) { _, point in
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            Circle().fill(tint.opacity(0.8)).frame(width: 5, height: 5).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 4 }
+                            Text(point.text).font(.system(size: 13.5)).fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 6)
+                            if let mark = point.mark { badge(mark) }
+                        }
+                        .contextMenu {
+                            Button(t("Ask \(agent.name) to change this", "\(agent.name) bitten, das zu ändern")) { center.correct(agent, nav: nav, about: point.text) }
+                        }
+                    }
+                }
+                .padding(.horizontal, 2)
             }
-            if steps.contains(where: { $0.mark == "screen" }), agent.computerUse != true {
-                Label(t("A step needs the screen, and \(agent.name) may not operate it. In the trial run \(agent.name) asks you to do that step, or you switch on “Operate the computer” for \(agent.name).",
-                        "Ein Schritt braucht den Bildschirm, und \(agent.name) darf ihn nicht bedienen. Im Probelauf bittet \(agent.name) dich um diesen Schritt, oder du schaltest „Computer bedienen“ für \(agent.name) ein."),
+            if needsScreen, agent.computerUse != true {
+                Label(t("One part needs the screen. \(agent.name) leaves it to you, or you let \(agent.name) operate the computer.",
+                        "Ein Teil braucht den Bildschirm. \(agent.name) überlässt ihn dir, oder du lässt \(agent.name) den Computer bedienen."),
                       systemImage: "hand.raised").font(.system(size: 12)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
             }
             trialLine(proposal)
+            if case .stuck? = proposal.trial, agent.access == .read {
+                Label(t("\(agent.name) may only look in this squad. To file things away, let \(agent.name) change files (Edit agent › Access).",
+                        "\(agent.name) darf in diesem Squad nur anschauen. Damit \(agent.name) Dateien ablegen kann, erlaube Bearbeiten (Agent bearbeiten › Zugriff)."),
+                      systemImage: "lock").font(.system(size: 12)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+            }
             HStack(spacing: 8) {
                 Button(t("Not quite", "Stimmt nicht ganz")) { center.correct(agent, nav: nav) }.buttonStyle(.pill)
-                    .help(t("Tell \(agent.name) in the chat what to change, or change a step right here.", "Sag \(agent.name) im Chat, was anders sein soll, oder änder einen Schritt direkt hier."))
+                    .help(t("Tell \(agent.name) in the chat what to change.", "Sag \(agent.name) im Chat, was anders sein soll."))
                 Spacer(minLength: 8)
                 if proposal.trial == .passed {
                     Button(t("Try again", "Nochmal probieren")) { center.tryOnce(agent, manager: manager) }.buttonStyle(.pill)
@@ -779,7 +943,8 @@ struct DemoCards: View {
             }
         }
         .padding(18).demoSurface(tint, radius: 20)
-        .frame(maxWidth: 720, alignment: .leading)
+        .frame(maxWidth: 680, alignment: .leading)
+        .sheet(item: $reading) { SkillReader(skill: $0).environmentObject(skills) }
     }
 
     /// One step: its number, its text, what it needs; changed or taken out right here.
@@ -855,22 +1020,103 @@ struct DemoCards: View {
     }
 }
 
-/// "Show me" in the chat's header.
+/// "Show me" in the chat's header: an eye, round like the buttons beside it (whiteboard, under the hood).
 struct ShowMeButton: View {
     let agent: Agent
     @ObservedObject private var center = DemoCenter.shared
 
     var body: some View {
         Button { center.request(agent) } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "eye").font(.system(size: 13, weight: .medium))
-                Text(t("Show me", "Zeig's mir")).font(.system(size: 13, weight: .medium))
-            }
-            .foregroundStyle(Desk.text).padding(.horizontal, 13).frame(height: 36)
-            .background(Desk.glass, in: Capsule()).overlay { Capsule().strokeBorder(Desk.glassStroke) }.contentShape(Capsule())
+            Image(systemName: "eye").font(.system(size: 14)).foregroundStyle(center.canStart(agent.id) ? Desk.dim : Desk.faint)
+                .frame(width: 36, height: 36).background(Desk.glass, in: Circle())
+                .overlay { Circle().strokeBorder(Desk.glassStroke) }.contentShape(Circle())
         }
-        .buttonStyle(.press).disabled(center.phase != .idle)
-        .help(t("Do a task once while \(agent.name) watches; afterwards \(agent.name) can do it alone",
-                "Mach eine Aufgabe einmal vor, während \(agent.name) zuschaut; danach kann \(agent.name) sie allein"))
+        .buttonStyle(.press).disabled(!center.canStart(agent.id))
+        .help(t("Show me: do a task once while \(agent.name) watches; afterwards \(agent.name) can do it alone",
+                "Zeig's mir: Mach eine Aufgabe einmal vor, während \(agent.name) zuschaut; danach kann \(agent.name) sie allein"))
+        .accessibilityLabel(t("Show me", "Zeig's mir"))
     }
+}
+
+/// At the top of the window while an agent of another chat waits for the user's answer or OK: who, and one click to
+/// that chat. The chat list marks such an agent too; this is for when its row is out of sight.
+struct WaitingBanner: View {
+    @Binding var selection: Selection?
+    @Binding var showProcesses: Bool
+    @EnvironmentObject private var manager: SessionManager
+    @EnvironmentObject private var agents: AgentStore
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        // Read every second: the prompts live on the sessions, each its own observable object.
+        TimelineView(.periodic(from: .now, by: 1)) { _ in
+            let waiting = manager.sessions.filter { $0.prompt != nil && $0.isRunning }
+                .compactMap { agents.agent($0.agentID) }
+                .filter { selection != .agent($0.id) || showProcesses }
+            let unique = waiting.reduce(into: [Agent]()) { list, agent in if !list.contains(where: { $0.id == agent.id }) { list.append(agent) } }
+            if let first = unique.first {
+                Button {
+                    showProcesses = false
+                    selection = .agent(first.id)
+                } label: {
+                    HStack(spacing: 10) {
+                        MochiAvatar(key: first.avatar, size: 24, round: true)
+                        Text(unique.count == 1
+                             ? t("\(first.name) is waiting for your OK", "\(first.name) wartet auf deine Freigabe")
+                             : t("\(first.name) and \(unique.count - 1) more are waiting for you", "\(first.name) und \(unique.count - 1) weitere warten auf dich"))
+                            .font(.system(size: 13, weight: .semibold)).foregroundStyle(Desk.onDanger)
+                        Text(t("Show", "Ansehen")).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Desk.onDanger.opacity(0.75))
+                        Image(systemName: "arrow.right").font(.system(size: 11, weight: .bold)).foregroundStyle(Desk.onDanger.opacity(0.75))
+                    }
+                    .padding(.leading, 6).padding(.trailing, 14).frame(height: 36)
+                    .background(Desk.warning, in: Capsule())
+                    .shadow(color: Desk.warning.opacity(0.45), radius: 14, y: 4)
+                }
+                .buttonStyle(.press)
+                .transition(still ? .opacity : .move(edge: .top).combined(with: .opacity))
+                .accessibilityLabel(t("\(first.name) is waiting for your OK. Show", "\(first.name) wartet auf deine Freigabe. Ansehen"))
+            }
+        }
+        .animation(still ? nil : .spring(response: 0.4, dampingFraction: 0.8), value: manager.sessions.map(\.id))
+    }
+}
+
+/// How far the agent is with a recording, as an honest estimate: reading takes about 20 seconds plus 4 per picture once
+/// its program is going. Until the answer is there the ring stops at 95 %; a program that does not get going, or an
+/// answer without a readable skill, is said as such instead of a ring that never fills.
+struct DemoProgress: Equatable {
+    let elapsed: Double
+    let pictures: Int
+    let started: Bool
+    let working: Bool
+    let running: Bool
+    let unreadable: Bool
+
+    var expected: Double { 20 + 4 * Double(pictures) }
+    /// The program has not begun after 45 seconds, or has stopped without an answer.
+    var stuck: Bool { unreadable || (!started && elapsed > 45) || (started && !working && !running && elapsed > 20) }
+    var fraction: Double { stuck ? min(0.95, elapsed / expected) : min(0.95, max(0.03, elapsed / expected)) }
+    var remaining: Int { max(0, Int((expected - elapsed).rounded())) }
+
+    func title(_ name: String) -> String {
+        if unreadable { return t("\(name) answered without a skill the app can read", "\(name) hat ohne lesbaren Skill geantwortet") }
+        if stuck { return t("\(name) is not getting going", "\(name) kommt nicht los") }
+        if !started { return t("\(name) is starting …", "\(name) startet …") }
+        return t("\(name) is going through what you showed", "\(name) geht durch, was du gezeigt hast")
+    }
+
+    func detail(_ name: String, steps: Int, pictures: Int) -> String {
+        if unreadable { return t("Send it again, then \(name) writes the skill once more.", "Schick es nochmal, dann schreibt \(name) den Skill neu.") }
+        if stuck { return t("Its program may be waiting at a screen of its own. Send it again, or restart \(name) in its chat.",
+                            "Sein Programm wartet vielleicht an einem eigenen Bildschirm. Schick es nochmal oder starte \(name) im Chat neu.") }
+        let facts = DemoWords.steps(steps) + " · " + DemoWords.pictures(pictures)
+        if remaining > 0 { return facts + " · " + t("about \(remaining) s left", "noch etwa \(remaining) s") }
+        return facts + " · " + t("taking a little longer", "dauert etwas länger")
+    }
+}
+
+/// Counted words in the user's language: "1 step", "2 steps".
+enum DemoWords {
+    static func steps(_ count: Int) -> String { count == 1 ? t("1 step", "1 Schritt") : t("\(count) steps", "\(count) Schritte") }
+    static func pictures(_ count: Int) -> String { count == 1 ? t("1 picture", "1 Bild") : t("\(count) pictures", "\(count) Bilder") }
 }

@@ -523,12 +523,18 @@ struct MicControl: View {
             if let note = speech.note {
                 Text(note).font(.system(size: 12)).foregroundStyle(Desk.dim).lineLimit(1).transition(.opacity)
             } else if conversation, speech.listening {
-                Label(t("Conversation: sends after each pause", "Gespräch: sendet nach jeder Pause"), systemImage: "bubble.left.and.bubble.right")
-                    .font(.system(size: 11.5, weight: .medium)).foregroundStyle(Desk.accent).lineLimit(1)
-                    .transition(.opacity.combined(with: .move(edge: .trailing)))
+                // In a narrow chat only the sign stays; the words are its help text.
+                ViewThatFits(in: .horizontal) {
+                    Label(t("Conversation: sends after each pause", "Gespräch: sendet nach jeder Pause"), systemImage: "bubble.left.and.bubble.right")
+                        .lineLimit(1).fixedSize()
+                    Image(systemName: "bubble.left.and.bubble.right")
+                }
+                .font(.system(size: 11.5, weight: .medium)).foregroundStyle(Desk.accent)
+                .help(t("Conversation: sends after each pause", "Gespräch: sendet nach jeder Pause"))
+                .transition(.opacity.combined(with: .move(edge: .trailing)))
             }
             if speech.listening {
-                Waveform(levels: speech.levels).frame(width: CGFloat(SpeechInput.bars) * 4 - 2, height: 24)
+                Waveform(levels: speech.levels).frame(minWidth: 30, maxWidth: CGFloat(SpeechInput.bars) * 4 - 2).frame(height: 24)
                     .transition(.opacity.combined(with: .scale(scale: 0.6, anchor: .trailing)))
             }
             Button {

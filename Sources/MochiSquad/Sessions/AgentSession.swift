@@ -249,6 +249,11 @@ enum LaunchError: LocalizedError {
            shown.context == done.ask.context, shown.options == done.ask.options {
             ask = nil
         }
+        // The program's own suggestions about itself: declined for every agent (they are not the agent's questions).
+        if let shown = ask, let key = PromptGuide.programNag(shown), let option = shown.options.first(where: { $0.key == key }) {
+            if ask != prompt { promptSerial += 1; prompt = shown }
+            if answer(option, to: shown, serial: promptSerial) { ask = nil }
+        }
         // Full access: the user decided once, in the agent's settings, that it works without asking.
         if access == .full, let shown = ask, let key = PromptGuide.fullAccessAnswer(shown),
            let option = shown.options.first(where: { $0.key == key }) {
