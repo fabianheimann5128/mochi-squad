@@ -32,7 +32,7 @@ enum Desk {
     /// Writing on the red: dark, as white on it stays below 3:1 (WCAG 2.2 asks 4.5:1 for text).
     static let onDanger = rgb(18, 18, 18)
 
-    static func railWidth(_ width: CGFloat) -> CGFloat { min(340, max(250, width * 0.22)).rounded() }
+    static func railWidth(_ width: CGFloat) -> CGFloat { min(360, max(280, width * 0.24)).rounded() }
     static func panelWidth(_ width: CGFloat) -> CGFloat { min(420, max(300, width * 0.25)).rounded() }
 }
 

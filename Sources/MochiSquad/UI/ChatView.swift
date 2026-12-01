@@ -63,7 +63,7 @@ struct AgentChat: View {
                 WhiteboardButton(project: URL(fileURLWithPath: agent.project))
                 Button {
                     withAnimation(.easeInOut(duration: 0.2)) {
-                        if showPanel && panelTab == .computer { showPanel = false } else { panelTab = .computer; showPanel = true }
+                        if showPanel && panelTab == .activity { showPanel = false } else { panelTab = .activity; showPanel = true }
                     }
                 } label: {
                     Image(systemName: "cpu").font(.system(size: 14)).foregroundStyle(showPanel ? Desk.text : Desk.dim)
@@ -92,6 +92,8 @@ struct AgentChat: View {
                     // "Show me": while the agent reads the recording, and the skill it wrote.
                     DemoCards(agent: agents.agent(agent.id) ?? agent)
                     OutdatedNotice(agent: agents.agent(agent.id) ?? agent, session: session)
+                    // A full chat: one quiet line to sum it up, only near the limit.
+                    CompactHint(agent: agents.agent(agent.id) ?? agent, usage: session?.usage.used != nil ? session!.usage : transcript.usage)
                     if let session {
                         SessionNotice(session: session, name: agent.name,
                                       restart: { manager.retryStart(session) }, openSettings: { nav.showSettings = true })
@@ -1191,6 +1193,13 @@ private struct Composer: View {
         guard !empty else { return }
         hint = nil
         // "I'll show you", "watch me": the start card of "Show me" instead of a message.
+        // "kompakt", "fass den Chat zusammen": the chat is summed up and goes on fresh, instead of a message.
+        if files.isEmpty, CompactHint.isCue(draft) {
+            draft = ""
+            hint = t("Summing up the chat …", "Fasse den Chat zusammen …")
+            Task { hint = await manager.compact(agent) }
+            return
+        }
         if files.isEmpty, DemoCenter.isCue(draft), DemoCenter.shared.canStart(agent.id) { draft = ""; DemoCenter.shared.begin(agent, settings: settings, agents: agents); return }
         let text: String
         do {
@@ -1270,5 +1279,50 @@ enum ComposerDrop {
             rest.removeSubrange(Range(match.range, in: rest)!)
         }
         return (rest.trimmingCharacters(in: .whitespacesAndNewlines), found)
+    }
+}
+
+
+/// Near the end of the chat's room: one quiet line, "the chat is getting long", with a link to sum it up. No gauge,
+/// no numbers; below the limit nothing shows. The clients also sum up by themselves when the room runs out, and
+/// writing "kompakt" in the chat does the same (isCue).
+struct CompactHint: View {
+    let agent: Agent
+    let usage: Usage
+    @EnvironmentObject private var manager: SessionManager
+    @State private var problem: String?
+
+    static let threshold: Double = 80
+
+    /// The whole message is one of these (any case, without punctuation).
+    static func isCue(_ text: String) -> Bool {
+        let plain = text.lowercased().replacingOccurrences(of: #"[^\p{L}\p{N}/ ]+"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+        return ["kompakt", "kompaktieren", "compact", "/compact", "chat zusammenfassen", "fass den chat zusammen",
+                "fasse den chat zusammen", "chat aufräumen", "räum den chat auf", "summarize the chat", "summarise the chat",
+                "sum up the chat", "tidy up"].contains(plain)
+    }
+
+    var body: some View {
+        let busy = manager.compacting.contains(agent.id)
+        if busy || (usage.percent ?? 0) >= Self.threshold {
+            HStack(spacing: 8) {
+                if busy {
+                    ProgressView().controlSize(.mini)
+                    Text(t("Summing up the chat …", "Fasse den Chat zusammen …"))
+                } else {
+                    Text(problem ?? t("The chat is getting long.", "Der Chat wird lang."))
+                    Button(t("Sum it up", "Zusammenfassen")) {
+                        problem = nil
+                        Task { problem = await manager.compact(agent) }
+                    }
+                    .buttonStyle(.plain).foregroundStyle(Desk.accent)
+                    .help(t("Sums the chat up in a few lines and goes on fresh; the old chat stays under “More chats”.",
+                            "Fasst den Chat in ein paar Zeilen zusammen und macht frisch weiter; der alte Chat bleibt unter „Weitere Chats“."))
+                }
+            }
+            .font(.system(size: 12.5)).foregroundStyle(Desk.dim)
+            .frame(maxWidth: .infinity, alignment: .center).padding(.vertical, 6)
+        }
     }
 }

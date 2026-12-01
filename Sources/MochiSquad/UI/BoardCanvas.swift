@@ -496,6 +496,8 @@ struct BoardCanvas: View {
     @Environment(\.boardResizing) private var splitDragging
     /// The pinch so far, to zoom by each step's change only.
     @State private var pinch: CGFloat?
+    /// The one fit after the room stopped changing.
+    @State private var refit: Task<Void, Never>?
 
     /// Every chosen card.
     private var chosen: Set<String> { var all = group; if let selected { all.insert(selected) }; return all }
@@ -572,12 +574,18 @@ struct BoardCanvas: View {
             .onChange(of: still) { _, now in model.still = now }
             .onChange(of: area.size) { old, size in
                 camera.size = size
-                if splitDragging {
-                    // While the border is dragged: same zoom, the middle stays the middle. Fitting anew for every frame
-                    // made the board shrink and grow under the pointer and settle only afterwards.
-                    camera.pan.width += (size.width - old.width) / 2
-                    camera.pan.height += (size.height - old.height) / 2
-                } else if !camera.moved { camera.fit(model.plan.bounds, animated: false) }
+                // While the room changes (the border dragged, the chat list folding in or out): same zoom, the middle
+                // stays the middle. Fitting anew for every frame made the board shrink and grow and stutter; it fits
+                // once the size has rested for a moment.
+                camera.pan.width += (size.width - old.width) / 2
+                camera.pan.height += (size.height - old.height) / 2
+                refit?.cancel()
+                guard !splitDragging, !camera.moved else { return }
+                refit = Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(220))
+                    guard !Task.isCancelled, !camera.moved else { return }
+                    camera.fit(model.plan.bounds, animated: !still)
+                }
             }
             // Let go: the board fits its new room once, gliding.
             .onChange(of: splitDragging) { _, now in if !now, !camera.moved { camera.fit(model.plan.bounds, animated: !still) } }

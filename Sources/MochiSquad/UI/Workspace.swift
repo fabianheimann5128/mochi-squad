@@ -3,23 +3,12 @@ import SwiftUI
 
 enum Selection: Hashable { case agent(UUID), team, archive(ChatEntry) }
 enum PanelTab: String, CaseIterable, Identifiable {
-    case computer, library, routines, context
+    case activity, library
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .computer: return "Computer"
+        case .activity: return t("Activity", "Aktivität")
         case .library: return t("Library", "Bibliothek")
-        case .routines: return t("Routines", "Routinen")
-        case .context: return t("Chat load", "Auslastung")
-        }
-    }
-    /// The tab's sign, used when the column is too narrow for the words.
-    var symbol: String {
-        switch self {
-        case .computer: return "desktopcomputer"
-        case .library: return "books.vertical"
-        case .routines: return "clock.arrow.circlepath"
-        case .context: return "gauge.with.dots.needle.50percent"
         }
     }
 }
@@ -65,10 +54,10 @@ struct Workspace: View {
     @State private var listBesideBoard = false
     /// The coordinator's Mochi glides between list and strip.
     @Namespace private var hero
-    /// Folding and unfolding the chat list: a soft spring with a little overshoot.
-    static let railSpring = Animation.spring(response: 0.52, dampingFraction: 0.74)
+    /// Folding and unfolding the chat list: smooth, without overshoot (an overshoot re-wrapped the chat several times).
+    static let railSpring = Animation.spring(response: 0.42, dampingFraction: 1.0)
     @State private var showPanel = false
-    @State private var panelTab = PanelTab.computer
+    @State private var panelTab = PanelTab.activity
     @State private var editing: Agent?
     /// The right column on windows too narrow to show it beside the chat: opened on demand, over the chat.
     @State private var narrowPanel = false
@@ -96,7 +85,7 @@ struct Workspace: View {
     }
 
     /// The chat list may be made narrower than the window suggests, never wider (the suggested width is its most).
-    static let narrowestList: CGFloat = 210
+    static let narrowestList: CGFloat = 240
     static func listColumn(_ chosen: Double, window: CGFloat) -> CGFloat {
         let most = Desk.railWidth(window)
         return chosen > 0 ? min(most, max(narrowestList, CGFloat(chosen))) : most
@@ -290,7 +279,7 @@ struct Workspace: View {
             // "Save as routine" in a chat: that agent's chat with its routines panel, the task already filled in.
             guard let draft, agents.agent(draft.agent) != nil else { return }
             nav.selection = .agent(draft.agent); showProcesses = false
-            panelTab = .routines
+            panelTab = .activity
             if width >= Self.panelFrom { showPanel = true } else { narrowPanel = true }
         }
         .sheet(item: $editing) { agent in
