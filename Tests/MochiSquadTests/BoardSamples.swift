@@ -45,3 +45,14 @@ enum BoardSamples {
 
     static func doc(_ json: String) -> BoardDoc { BoardDoc.read(Data(json.utf8))! }
 }
+
+extension BoardSamples {
+    /// Two lanes side by side, each with a chart (340 wide): the lanes make room for them.
+    static let columnsWithCharts = #"""
+    {"title":"Kanäle im Vergleich","layout":"columns","groups":[{"id":"ig","title":"Instagram","color":"pink"},{"id":"gm","title":"Google Maps","color":"blue"}],"nodes":[
+     {"id":"c1","text":"Reichweite","group":"ig","chart":{"type":"bar","labels":["Jul","Aug","Sep"],"values":[1200,1800,2600]}},
+     {"id":"n1","text":"Reels am Abend","group":"ig","shape":"sticky"},
+     {"id":"c2","text":"Aufrufe","group":"gm","chart":{"type":"line","labels":["Jul","Aug","Sep"],"values":[400,650,900]}},
+     {"id":"n2","text":"Neue Fotos hochladen","group":"gm"}]}
+    """#
+}
