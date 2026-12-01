@@ -788,7 +788,7 @@ struct PromptCard: View {
             .multilineTextAlignment(.leading).foregroundStyle(choice.primary ? Color.white : Desk.text)
             .frame(maxWidth: wide ? .infinity : nil, alignment: .leading)
             .padding(.horizontal, 16).padding(.vertical, 9)
-            .background(choice.primary ? (guide.tone == .caution ? Desk.pillSelected : Desk.accent) : Desk.pillSelected.opacity(choice.primary ? 1 : 0.7),
+            .background(choice.primary ? (guide.tone == .caution ? Desk.pillSelected : Desk.accentFill) : Desk.pillSelected.opacity(choice.primary ? 1 : 0.7),
                         in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .contentShape(Rectangle())
         }.buttonStyle(.press)

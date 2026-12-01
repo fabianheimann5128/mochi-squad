@@ -49,9 +49,9 @@ struct IconRail: View {
             }
             .overlay(alignment: .topTrailing) {
                 if manager.runningCount > 0 {
-                    Text("\(manager.runningCount)").font(.system(size: 10, weight: .bold).monospacedDigit()).foregroundStyle(.white)
+                    Text("\(manager.runningCount)").font(.system(size: 10, weight: .bold).monospacedDigit()).foregroundStyle(Desk.onAccentFill)
                         .contentTransition(.numericText())
-                        .padding(.horizontal, 4).frame(minWidth: 16, minHeight: 16).background(Desk.accent, in: Capsule())
+                        .padding(.horizontal, 4).frame(minWidth: 16, minHeight: 16).background(Desk.accentFill, in: Capsule())
                         .offset(x: 3, y: -3).allowsHitTesting(false)
                         .transition(.scale(scale: 0.4).combined(with: .opacity))
                 }

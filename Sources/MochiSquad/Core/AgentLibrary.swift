@@ -1,7 +1,8 @@
 import Foundation
 
 /// What an agent made: the files it created or changed in its squad's folder, found in its own chat histories
-/// (Claude Code's Write/Edit calls, Codex's patches). Only files that still exist inside the squad, newest first;
+/// (Claude Code's Write/Edit calls, Codex's patches). Files a command wrote (a script, a converter) are not seen.
+/// Only files that still exist inside the squad, newest first;
 /// the app's own folders (dot folders such as .mochi-squad, .claude, .git) stay out.
 enum AgentLibrary {
     struct Item: Identifiable, Hashable, Sendable {
@@ -51,7 +52,11 @@ enum AgentLibrary {
         let fm = FileManager.default
         var seen = Set<String>(), items = [Item]()
         for history in histories {
-            guard let handle = FileHandle(forReadingAtPath: history), let data = try? handle.read(upToCount: readLimit) else { continue }
+            // A very long history is read from its end: the newest work is what the library is for.
+            guard let handle = FileHandle(forReadingAtPath: history) else { continue }
+            let size = (try? handle.seekToEnd()) ?? 0
+            try? handle.seek(toOffset: size > UInt64(readLimit) ? size - UInt64(readLimit) : 0)
+            guard let data = try? handle.read(upToCount: readLimit) else { try? handle.close(); continue }
             try? handle.close()
             for path in paths(inHistory: String(decoding: data, as: UTF8.self)) {
                 let url = (path.hasPrefix("/") ? URL(fileURLWithPath: path) : root.appendingPathComponent(path))

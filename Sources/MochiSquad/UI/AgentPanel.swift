@@ -511,6 +511,12 @@ private struct LibraryView: View {
                 }.frame(maxWidth: .infinity).padding(.top, 40)
             } else if let items {
                 ForEach(items) { item in row(item) }
+                // Said plainly, so nobody wonders where a file went.
+                Text(items.count >= AgentLibrary.listLimit
+                     ? t("The newest \(AgentLibrary.listLimit) files. Files made by a command or script may be missing.",
+                         "Die neuesten \(AgentLibrary.listLimit) Dateien. Dateien, die ein Befehl oder Skript erzeugt hat, können fehlen.")
+                     : t("Files made by a command or script may be missing.", "Dateien, die ein Befehl oder Skript erzeugt hat, können fehlen."))
+                    .font(.system(size: 11)).foregroundStyle(Desk.faint).padding(.horizontal, 8).padding(.top, 10)
             } else {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.top, 40)
             }

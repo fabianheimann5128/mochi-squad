@@ -20,8 +20,8 @@ struct UpdateBadge: View {
         }
         .buttonStyle(.press)
         .overlay(alignment: .topTrailing) {
-            Text("1").font(.system(size: 10, weight: .bold).monospacedDigit()).foregroundStyle(.white)
-                .padding(.horizontal, 4).frame(minWidth: 16, minHeight: 16).background(Desk.accent, in: Capsule())
+            Text("1").font(.system(size: 10, weight: .bold).monospacedDigit()).foregroundStyle(Desk.onAccentFill)
+                .padding(.horizontal, 4).frame(minWidth: 16, minHeight: 16).background(Desk.accentFill, in: Capsule())
                 .overlay { Capsule().strokeBorder(Desk.canvas, lineWidth: 2) }
                 .offset(x: 3, y: -3).allowsHitTesting(false)
         }

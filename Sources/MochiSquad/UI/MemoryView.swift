@@ -587,8 +587,8 @@ private struct HowItWorks: View {
                 MochiAvatar(key: team.first ?? MochiLook.coordinator.key, size: 30, round: true)
             }
             step(2, t("Mochi Memory keeps it", "Mochi Memory merkt es"), t("as a note you can edit", "als Notiz zum Bearbeiten")) {
-                Image(systemName: "brain").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
-                    .frame(width: 30, height: 30).background(Desk.accent, in: Circle())
+                Image(systemName: "brain").font(.system(size: 13, weight: .semibold)).foregroundStyle(Desk.onAccentFill)
+                    .frame(width: 30, height: 30).background(Desk.accentFill, in: Circle())
             }
             step(3, t("Every agent knows it", "Alle Agenten wissen es"), t("from their next start", "ab ihrem nächsten Start")) {
                 GroupAvatar(keys: team.isEmpty ? [MochiLook.coordinator.key] : team, size: 30, round: true)
