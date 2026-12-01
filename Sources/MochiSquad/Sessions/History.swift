@@ -249,6 +249,7 @@ struct ActivityEvent: Decodable, Identifiable, Equatable {
     /// is the chat the read is for: once another chat is on screen (reset with another owner), nothing is applied.
     func load(_ path: String, provider: Provider, earlier: [String] = [], more: Bool = false, owner: UUID? = nil) async {
         if let owner, owner != self.owner { return }
+        if file == nil, !more { restore(path) }
         if file == path, busy { again = true; if more { againMore = true }; return }
         await loadOnce(path, provider: provider, earlier: earlier, more: more)
         while again, file == path, !busy, owner == nil || owner == self.owner {
@@ -333,9 +334,45 @@ struct ActivityEvent: Decodable, Identifiable, Equatable {
             lineCount = lines.count
             lastLine = lines.last
             issue = nil
+            keep()
         } catch {
             if generation == token { issue = t("The history could not be loaded.", "Der Verlauf konnte nicht geladen werden.") }
         }
+    }
+
+    // MARK: Switching back to a chat
+
+    /// What a chat showed when it was last read, by agent: switching back shows it at once (no wait for the history
+    /// reader to start), and only what was written since is read. Valid only for the very same file and position.
+    private struct Kept {
+        let file: String, identity: FileIdentity?, position: Int, limit: Int
+        let lines: [ChatLine], bubbles: [Bubble], older: Bool, usage: Usage, turns: [WorkTurn], stepsAfter: [String: WorkTurn]
+        let inTeamRound: Bool, lastShown: ChatLine?
+    }
+    private static var kept = [UUID: Kept]()
+    private static var keptOrder = [UUID]()
+    /// Chats kept for switching back (the most recently read).
+    static let keptChats = 8
+
+    private func keep() {
+        guard let owner, let file else { return }
+        Self.kept[owner] = Kept(file: file, identity: identity, position: position, limit: limit, lines: lines, bubbles: bubbles,
+                                older: older, usage: usage, turns: turns, stepsAfter: stepsAfter, inTeamRound: inTeamRound, lastShown: lastShown)
+        Self.keptOrder.removeAll { $0 == owner }
+        Self.keptOrder.append(owner)
+        while Self.keptOrder.count > Self.keptChats { Self.kept[Self.keptOrder.removeFirst()] = nil }
+    }
+
+    /// Shows the chat as it was last read, if it is still the same file (same identity, not shorter).
+    private func restore(_ path: String) {
+        guard let owner, let saved = Self.kept[owner], saved.file == path,
+              saved.identity == FileIdentity(URL(fileURLWithPath: path)),
+              let size = (try? FileManager.default.attributesOfItem(atPath: path)[.size] as? NSNumber)?.intValue, size >= saved.position
+        else { return }
+        file = saved.file; identity = saved.identity; position = saved.position; limit = saved.limit
+        lines = saved.lines; bubbles = saved.bubbles; older = saved.older; usage = saved.usage
+        turns = saved.turns; stepsAfter = saved.stepsAfter; inTeamRound = saved.inTeamRound; lastShown = saved.lastShown
+        lineCount = lines.count; lastLine = lines.last
     }
 
     /// The user's own message is in the history, written at or after `since` (a little leeway for the clocks).

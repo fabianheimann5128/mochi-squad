@@ -1301,7 +1301,11 @@ import Foundation
             if Mention.addressesEveryone(text) { targets = people }
             if targets.isEmpty { targets = people.filter(\.isCoordinator) }
             guard !targets.isEmpty else {
-                team.notice(t("Address an agent with @name.", "Sprich einen Agenten mit @Name an."), project: project.path)
+                // A squad without agents (its coordinator is still being set up) has nobody to address.
+                team.notice(everyone.isEmpty
+                            ? t("Nobody got this message: the squad has no agent yet. Your coordinator joins in a moment; send it again then.",
+                                "Diese Nachricht hat niemand bekommen: Der Squad hat noch keinen Agenten. Dein Koordinator kommt gleich dazu; schick sie dann noch einmal.")
+                            : t("Address an agent with @name.", "Sprich einen Agenten mit @Name an."), project: project.path)
                 return []
             }
         } else {

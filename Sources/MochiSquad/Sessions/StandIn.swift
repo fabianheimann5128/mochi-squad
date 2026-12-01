@@ -171,7 +171,11 @@ extension SessionManager {
         // numbers confirm the limit; without them the user is asked, never switched on its own.
         let confirmed = (usage.percent ?? 0) >= Self.fullAt
         block(source, until: confirmed ? (usage.resets ?? Date().addingTimeInterval(Self.standInDefault)) : Date().addingTimeInterval(Self.unconfirmedBlock))
-        guard settings.value.fallbackMode != .off else { return }
+        guard settings.value.fallbackMode != .off else {
+            // "Wait": no other plan is looked for, but the chat says why the agent does not answer and until when.
+            notice = Self.waitNotice(agent: agent.name, plan: planName(source), resets: confirmed ? usage.resets : nil, confirmed: confirmed)
+            return
+        }
         Task { await offerStandIn(session: session, agent: id, source: source, resets: usage.resets, confirmed: confirmed) }
     }
 
@@ -180,6 +184,16 @@ extension SessionManager {
         guard let agent = agents.agent(id), agent.archived != true, runningSessionID(id) == session,
               runningPlan(of: agent) == source, !switching.contains(id), limitOffers[id] == nil else { return nil }
         return agent
+    }
+
+    /// What the chat says when an agent waits for its plan ("Wait" chosen for plans at the limit).
+    static func waitNotice(agent: String, plan: String, resets: Date?, confirmed: Bool) -> String {
+        let when = resets.map { " " + t("It starts over \(LimitStore.when($0.timeIntervalSince1970)).", "Es beginnt \(LimitStore.when($0.timeIntervalSince1970)) neu.") } ?? ""
+        let head = confirmed
+            ? t("\(agent)'s plan \(plan) has reached its limit.", "Das Abo \(plan) von \(agent) ist am Limit.")
+            : t("\(agent)'s plan \(plan) seems to have reached its limit.", "Das Abo \(plan) von \(agent) scheint am Limit zu sein.")
+        return head + when + " " + t("\(agent) waits until then, as set for plans at the limit (“Wait”).",
+                                     "\(agent) wartet bis dahin, so wie für Abos am Limit eingestellt („Warten“).")
     }
 
     func offerStandIn(session: UUID, agent id: UUID, source: Plan, resets: Date?, confirmed: Bool) async {
