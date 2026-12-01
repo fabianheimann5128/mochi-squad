@@ -58,14 +58,8 @@ struct WhatsNew: View {
     @State private var showEarlier = false
     /// The entries opened to read in full (by their place in the list).
     @State private var opened = Set<Int>()
-    @State private var contentHeight: CGFloat = 480
     /// Tallest list that still leaves room for header and footer on a small display.
-    private static var tallest: CGFloat { max(320, (NSScreen.main?.visibleFrame.height ?? 800) - 320) }
-
-    private struct ContentHeight: PreferenceKey {
-        static let defaultValue: CGFloat = 0
-        static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
-    }
+    private static var tallest: CGFloat { min(560, max(320, (NSScreen.main?.visibleFrame.height ?? 800) - 320)) }
 
     /// (heading, items) per version, newest first. An indented item ("  - …") belongs to the one above it.
     static func sections(_ text: String) -> [(title: String, items: [String])] {
@@ -159,12 +153,9 @@ struct WhatsNew: View {
                     }
                     if sections.count > 1 { earlier(sections.dropFirst().map { (title: $0.title, items: $0.items.map(\.line)) }) }
                 }.padding(.horizontal, 18).padding(.vertical, 14)
-                    // The window grows with its content, so the latest version is readable without scrolling;
-                    // only very long lists (or unfolded earlier versions) scroll.
-                    .background(GeometryReader { area in Color.clear.preference(key: ContentHeight.self, value: area.size.height) })
             }
-            .frame(height: min(max(contentHeight, 120), Self.tallest))
-            .onPreferenceChange(ContentHeight.self) { contentHeight = $0 }
+            // One fixed height: a sheet that grew and shrank with every opened row left an empty band above the banner.
+            .frame(height: Self.tallest)
             Rectangle().fill(Desk.rule).frame(height: 1)
             HStack {
                 Text(t("You are using Mochi Squad \(Feedback.appVersion).", "Du nutzt Mochi Squad \(Feedback.appVersion)."))
@@ -172,7 +163,7 @@ struct WhatsNew: View {
                 Spacer()
                 Button(t("Done", "Fertig")) { dismiss() }.buttonStyle(.primaryPill).keyboardShortcut(.defaultAction)
             }.padding(.horizontal, 22).padding(.vertical, 14)
-        }.frame(width: 520)
+        }.frame(width: 520).fixedSize(horizontal: false, vertical: true)
     }
 
     private func header(version: String?) -> some View {

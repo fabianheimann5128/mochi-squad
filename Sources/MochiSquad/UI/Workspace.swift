@@ -19,6 +19,8 @@ enum PanelTab: String, CaseIterable, Identifiable {
     @Published var project: URL?
     @Published var selection: Selection?
     @Published var showSettings = false
+    /// The glossary and the documentation, a page of its own.
+    @Published var showGlossary = false
     /// A task from a chat on its way into the routines panel.
     @Published var routineDraft: RoutineDraft?
     /// A message forwarded from another chat, on its way into an agent's input field.
@@ -67,7 +69,7 @@ struct Workspace: View {
     @State private var showMarketplace = false
     @EnvironmentObject private var memory: MemoryStore
     /// A page of its own fills the room of the chat list, the chat and the panel: the marketplace or the memory.
-    private var onPage: Bool { showMarketplace || showMemory || nav.showSettings }
+    private var onPage: Bool { showMarketplace || showMemory || nav.showSettings || nav.showGlossary }
     /// Mochi's first greeting failed; it waits for the user's "Try again" (or the next launch).
     @State private var greetPaused = false
     /// The window's width, so that "Save as routine" opens exactly one of the two panel forms.
@@ -127,8 +129,10 @@ struct Workspace: View {
                          openSkills: { showSkills = true }, openMemory: { showProcesses = false; showMarketplace = false; withAnimation(.easeOut(duration: 0.2)) { showMemory = true } },
                          openMarketplace: {
                              // Leaves "running tasks" so that its button leads back out of the marketplace.
-                             if !showMarketplace { showProcesses = false; showMemory = false }
-                             withAnimation(.easeOut(duration: 0.2)) { showMarketplace.toggle() }
+                             withAnimation(.easeOut(duration: 0.2)) {
+                                 if !showMarketplace { showProcesses = false; showMemory = false }
+                                 showMarketplace.toggle()
+                             }
                          },
                          marketplaceOpen: showMarketplace,
                          // Folded list, the board beside the chat, or a page of its own over everything: the coordinator
@@ -136,11 +140,12 @@ struct Workspace: View {
                          folded: (onPage || showProcesses || !list) && width >= Self.listFrom ? {
                              let wasOnPage = onPage || showProcesses
                              withAnimation(.easeOut(duration: 0.2)) {
-                                 showMemory = false; showMarketplace = false; nav.showSettings = false; showProcesses = false
+                                 showMemory = false; showMarketplace = false; nav.showSettings = false; nav.showGlossary = false; showProcesses = false
                              }
                              if let lead = agents.coordinator(in: current) { nav.selection = .agent(lead.id) }
                              if nav.board == nil, !wasOnPage { withAnimation(Self.railSpring) { showRail = true } }
-                         } : nil)
+                         } : nil,
+                         glides: !(onPage || showProcesses))
                 if nav.showSettings {
                     // Settings: a page of their own, like the memory and the marketplace.
                     Rectangle().fill(Desk.rule).frame(width: 1)
@@ -148,14 +153,21 @@ struct Workspace: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .transition(.opacity)
                 }
-                if showMemory, !showMarketplace, !nav.showSettings {
+                if nav.showGlossary, !nav.showSettings {
+                    // The glossary and the documentation: a page of its own, like the settings.
+                    Rectangle().fill(Desk.rule).frame(width: 1)
+                    Glossary(close: { withAnimation(.easeOut(duration: 0.2)) { nav.showGlossary = false } })
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .transition(.opacity)
+                }
+                if showMemory, !showMarketplace, !nav.showSettings, !nav.showGlossary {
                     // Memory: its own page, like the marketplace.
                     Rectangle().fill(Desk.rule).frame(width: 1)
                     MemoryPage(folder: memory.folder, close: { withAnimation(.easeOut(duration: 0.2)) { showMemory = false } })
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .transition(.opacity)
                 }
-                if showMarketplace, !nav.showSettings {
+                if showMarketplace, !nav.showSettings, !nav.showGlossary {
                     // The marketplace is a page of its own: it takes the room of the chat list, the chat and the panel.
                     Rectangle().fill(Desk.rule).frame(width: 1)
                     MarketplaceView(close: { withAnimation(.easeOut(duration: 0.2)) { showMarketplace = false } }, newAgent: newAgent)
@@ -520,13 +532,15 @@ private struct PageKeeping: ViewModifier {
             .task(id: memory.folder) { MemoryKeeper.shared.watch(memory.folder) }
             // Choosing a chat leaves a page.
             .onChange(of: nav.selection) { _, _ in
-                if showMemory || nav.showSettings || showMarketplace {
-                    withAnimation(.easeOut(duration: 0.2)) { showMemory = false; nav.showSettings = false; showMarketplace = false }
+                if showMemory || nav.showSettings || showMarketplace || nav.showGlossary {
+                    withAnimation(.easeOut(duration: 0.2)) { showMemory = false; nav.showSettings = false; showMarketplace = false; nav.showGlossary = false }
                 }
             }
             // One page at a time.
-            .onChange(of: nav.showSettings) { _, now in if now { showMemory = false; showMarketplace = false; showProcesses = false } }
-            .onChange(of: showMemory) { _, now in if now { nav.showSettings = false } }
-            .onChange(of: showMarketplace) { _, now in if now { nav.showSettings = false } }
+            .onChange(of: nav.showSettings) { _, now in if now { showMemory = false; showMarketplace = false; showProcesses = false; nav.showGlossary = false } }
+            .onChange(of: nav.showGlossary) { _, now in if now { showMemory = false; showMarketplace = false; showProcesses = false; nav.showSettings = false } }
+            .onChange(of: showMemory) { _, now in if now { nav.showSettings = false; nav.showGlossary = false } }
+            .onChange(of: showMarketplace) { _, now in if now { nav.showSettings = false; nav.showGlossary = false } }
+            .onChange(of: showProcesses) { _, now in if now { nav.showGlossary = false; nav.showSettings = false } }
     }
 }

@@ -6,6 +6,10 @@
   - Each one is a calm page of its own, not a pop-up.
   - The Mochi in the left bar always takes you back to your chats.
   - Settings are sorted like on the Mac: General, Plans & programs, Phone & messengers, This Mac, Data.
+- **Glossary and docs in the app.** The help menu opens a page with two views.
+  - "Simply explained" says every word in one or two plain sentences.
+  - "Documentation" is the full documentation, the same as on mochi-squad.com.
+  - "Read more" next to a word opens its page in the documentation.
 - **A library for every agent.** Each agent shows every file it made.
   - You find it next to "Activity".
   - A click opens the file.

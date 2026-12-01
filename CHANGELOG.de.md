@@ -6,6 +6,10 @@
   - Jede ist eine ruhige eigene Seite, kein Pop-up.
   - Der Mochi in der linken Leiste bringt dich immer zurück zu deinen Chats.
   - Die Einstellungen sind sortiert wie am Mac: Allgemein, Abos & Programme, Handy & Messenger, Dieser Mac, Daten.
+- **Glossar und Doku in der App.** Das Hilfe-Menü öffnet eine Seite mit zwei Ansichten.
+  - „Einfach erklärt“ sagt jeden Begriff in ein, zwei einfachen Sätzen.
+  - „Dokumentation“ ist die ganze Dokumentation, genau wie auf mochi-squad.com.
+  - „Mehr lesen“ neben einem Begriff öffnet seine Seite in der Doku.
 - **Eine Bibliothek für jeden Agenten.** Jeder Agent zeigt alle Dateien, die er gemacht hat.
   - Du findest sie neben „Aktivität“.
   - Ein Klick öffnet die Datei.

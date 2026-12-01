@@ -19,6 +19,8 @@ struct IconRail: View {
     var marketplaceOpen = false
     /// The chat list is folded: the coordinator's Mochi sits in the middle of the rail; a click opens its chat.
     var folded: (() -> Void)? = nil
+    /// Whether the Mochi glides from and to the chat list. Not on full pages: switching between them made it drop in from the top.
+    var glides = true
     @Environment(\.mochiHero) private var hero
     @State private var mochiHovered = false
 
@@ -29,7 +31,6 @@ struct IconRail: View {
     @State private var showRequests = false
     @State private var showTools = false
     @State private var showHelp = false
-    @State private var showGlossary = false
     @State private var showWatchers = false
     @ObservedObject private var updates = Updates.shared
     @EnvironmentObject private var nav: Navigation
@@ -93,7 +94,7 @@ struct IconRail: View {
                     // Never swapped for the breathing drawing on hover: that swap made it flicker. Only size and glow change.
                     // The size of the rail's other round buttons, so it sits among them, not above them.
                     MochiAvatar(key: coordinator.avatar, size: 40, round: true)
-                        .coordinatorHero(true, in: hero)
+                        .coordinatorHero(glides, in: hero)
                         .avatarRing(selection == .agent(coordinator.id) && !showProcesses)
                         .scaleEffect(mochiHovered ? 1.07 : 1)
                         .shadow(color: Desk.accent.opacity(mochiHovered ? 0.4 : 0), radius: 12)
@@ -118,8 +119,8 @@ struct IconRail: View {
                 RailMenu(items: [
                     .init(symbol: "sparkles", title: t("What's new?", "Was ist neu?"),
                           text: t("The latest changes in Mochi Squad", "Die neuesten Änderungen in Mochi Squad")) { showHelp = false; showNews = true },
-                    .init(symbol: "book.closed", title: t("Words in brief", "Begriffe kurz erklärt"),
-                          text: t("Squad, coordinator, approval … in one sentence each", "Squad, Koordinator, Freigabe … je in einem Satz")) { showHelp = false; showGlossary = true },
+                    .init(symbol: "book.closed", title: t("Glossary & docs", "Glossar & Doku"),
+                          text: t("Every word simply explained, and the full documentation", "Jeder Begriff einfach erklärt, dazu die ganze Doku")) { showHelp = false; nav.showGlossary = true },
                     .init(symbol: "figure.walk", title: t("Show the tour again", "Tour noch einmal zeigen"),
                           text: t("A short walk through the window", "Ein kurzer Rundgang durchs Fenster")) { showHelp = false; startTour() },
                     .init(symbol: "lightbulb", title: t("Suggest a feature", "Funktion vorschlagen"),
@@ -136,7 +137,6 @@ struct IconRail: View {
         .padding(.top, 52).padding(.bottom, 14)
         .frame(width: Self.width).frame(maxHeight: .infinity).background(Desk.canvas)
         .sheet(isPresented: $showNews) { WhatsNew().dialogStyle() }
-        .sheet(isPresented: $showGlossary) { Glossary().dialogStyle() }
         .sheet(isPresented: $showWatchers) {
             WatchersView(suggest: { text in
                 // Into the coordinator's message field, to change or send.
@@ -148,7 +148,7 @@ struct IconRail: View {
         .onChange(of: nav.place) { _, place in
             switch place {
             case .watchers: showWatchers = true
-            case .glossary: showGlossary = true
+            case .glossary: nav.showGlossary = true
             default: return
             }
             nav.place = nil
