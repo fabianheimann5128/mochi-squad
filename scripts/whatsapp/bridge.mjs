@@ -55,11 +55,18 @@ let stopping = false;
  * 405); the library's own list and its built-in version are the fallbacks. */
 let version;
 let outdated = 0;
+/** A usable version: exactly three whole numbers, none negative, each fitting the uint32 fields WhatsApp's client
+ * payload carries them in, the first at least 1. Anything else is ignored and the next source (in the end the
+ * library's built-in version) is used. */
+function validVersion(value) {
+  return Array.isArray(value) && value.length === 3
+    && value.every((part) => Number.isSafeInteger(part) && part >= 0 && part <= 0xFFFFFFFF) && value[0] >= 1;
+}
 async function currentVersion() {
   for (const ask of [() => fetchLatestWaWebVersion({}), () => fetchLatestBaileysVersion()]) {
     try {
       const found = await ask();
-      if (Array.isArray(found?.version) && found.version.length === 3) return found.version;
+      if (validVersion(found?.version)) return [...found.version];
     } catch {}
   }
   return undefined;

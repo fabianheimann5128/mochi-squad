@@ -37,6 +37,15 @@ enum TourStep: Int, CaseIterable, Hashable {
         }
     }
 
+    /// How long a starting tour waits for the coordinator to come into sight before it shows its card anyway.
+    static let anchorWait = 1.5
+
+    /// May the card show? Once the tour is under way, always (later steps glide or sit in the middle). At its start
+    /// only once no page covers the window and the part it points at is in sight, or after `anchorWait` (`shown`).
+    func canShow(shown: Bool, anchored: Bool, pageOpen: Bool) -> Bool {
+        shown || self == .start || (anchored && !pageOpen)
+    }
+
     /// Shown once per Mac user after setup; Settings can start it again.
     static let doneKey = "tourDone"
     /// Mochi's first greeting, sent once ever: a tour seen again ends without a second one. "Pending" while the
@@ -165,10 +174,11 @@ struct TourOverlay: View {
                         Text(centered ? t("Let's go", "Los geht's") : t("Next", "Weiter"))
                         Image(systemName: "arrow.right").font(.system(size: 11, weight: .bold))
                     }
-                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(.white).lineLimit(1).fixedSize()
+                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(Desk.onAccentFill).lineLimit(1).fixedSize()
                     .padding(.horizontal, centered ? 22 : 16).padding(.vertical, centered ? 10 : 8)
-                    .background(Desk.accent, in: Capsule())
-                    .shadow(color: Desk.accent.opacity(0.45), radius: 10, y: 3)
+                    // The darker blue: white on Desk.accent reaches only 2.8:1, on this one 5.3:1 (WCAG AA asks 4.5:1).
+                    .background(Desk.accentFill, in: Capsule())
+                    .shadow(color: Desk.accentFill.opacity(0.45), radius: 10, y: 3)
                 }
                 .buttonStyle(.press).keyboardShortcut(.defaultAction)
                 .accessibilityIdentifier("tour-next")

@@ -103,6 +103,8 @@ struct IconRail: View {
                 .onHover { inside in withAnimation(.spring(response: 0.32, dampingFraction: 0.72)) { mochiHovered = inside } }
                 .help(t("\(coordinator.name): open the chat", "\(coordinator.name): Chat öffnen"))
                 .accessibilityLabel(coordinator.name)
+                // With the chat list folded (whiteboard open, list hidden), the tour finds the coordinator here.
+                .tourAnchor(.coordinator)
                 .transition(.scale(scale: 0.6).combined(with: .opacity))
                 Spacer(minLength: 0)
             }

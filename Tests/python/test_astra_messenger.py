@@ -87,5 +87,24 @@ console.log(JSON.stringify({ big, bigLeft, bigPulled, small, smallSize }));
         self.assertEqual((out["small"], out["smallSize"]), (3000, 3000))
 
 
+    @unittest.skipUnless(shutil.which("node"), "Node.js is not installed")
+    def test_only_a_sane_three_part_version_is_used(self):
+        """C30: three whole, non-negative numbers within uint32 and a first part of at least 1; otherwise the fallback."""
+        bridge = (WHATSAPP / "bridge.mjs").read_text()
+        function = re.search(r"function validVersion\(.*?\n}\n", bridge, re.S).group(0)
+        cases = [[2, 3000, 1027148436], [1, 0, 0], [2, 3000, 4294967295],
+                 [2, 3000], [2, 3000, 1, 4], "2.3000.1", None, {"0": 2, "1": 3, "2": 4, "length": 3},
+                 [2, "3000", 1], [2, -1, 1], [2, 3000.5, 1], [0, 3000, 1], [2, 3000, 4294967296],
+                 [2, 3000, None], [2, 3000, True], [2, 3000, 1e300]]
+        script = function + "\nconsole.log(JSON.stringify(JSON.parse(process.argv[1]).map(validVersion)));\n"
+        result = subprocess.run(["node", "--input-type=module", "-e", script, json.dumps(cases)],
+                                capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), [True, True, True] + [False] * 13)
+        # The bridge takes only what passes, and keeps the library's own version as the last fallback.
+        self.assertIn("if (validVersion(found?.version)) return [...found.version];", bridge)
+        self.assertIn("...(version ? { version } : {}),", bridge)
+
+
 if __name__ == "__main__":
     unittest.main()
