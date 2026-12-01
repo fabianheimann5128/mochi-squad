@@ -140,13 +140,23 @@ struct SkillsView: View {
         }.frame(maxWidth: .infinity).padding(.vertical, 60)
     }
 
+    /// Where a skill comes from, in a few words: linked, shown once ("Show me"), or added by the user.
+    static func origin(of skill: Skill) -> String {
+        if let origin = skill.origin { return origin }
+        if let day = skill.demonstrated {
+            let date = day.formatted(.dateTime.day().month(.abbreviated).year().locale(L10n.language.locale))
+            return t("shown to the agent on \(date)", "vorgemacht am \(date)")
+        }
+        return t("added by you", "von dir")
+    }
+
     private func row(_ skill: Skill) -> some View {
         HStack(alignment: .center, spacing: 12) {
             badge(skill)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(skill.name).font(.system(size: 13.5, weight: .semibold)).lineLimit(1)
-                    Text(skill.origin ?? t("added by you", "von dir")).font(.system(size: 11)).foregroundStyle(Desk.faint).lineLimit(1)
+                    Text(Self.origin(of: skill)).font(.system(size: 11)).foregroundStyle(Desk.faint).lineLimit(1)
                 }
                 if !skill.description.isEmpty {
                     Text(skill.description).font(.system(size: 12)).foregroundStyle(Desk.dim).lineLimit(1).help(skill.description)

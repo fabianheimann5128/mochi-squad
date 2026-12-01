@@ -170,8 +170,10 @@ struct Bubble: Identifiable, Equatable {
                                      gap: first ? 0 : (follows ? 4 : 14)))
                 continue
             }
-            let parts = paragraphs(line.text)
-            let mentions = FileMentions.candidates(in: line.text)
+            // A skill written after "Show me" stands as a card under the answer, not as a block of text.
+            let answer = DemoBrief.withoutSkill(line.text)
+            let parts = paragraphs(answer)
+            let mentions = FileMentions.candidates(in: answer)
             for (k, part) in parts.enumerated() {
                 let rows = part.code ? [TextRow(id: 0, marker: nil, text: AttributedString(part.text))] : TextRow.rows(part.text)
                 result.append(Bubble(id: "\(line.id).\(k)", kind: part.code ? .code : .agent, rows: rows, plain: part.text,

@@ -14,6 +14,8 @@ struct Skill: Codable, Identifiable, Equatable {
     var stamp: String?
     /// Changes with every copy into the library, so the agents' copy is renewed even when two sources look alike.
     var version: String?
+    /// The user showed the agent this task once ("Show me"): when, so the skill says where it came from.
+    var demonstrated: Date?
 
     /// "Claude Code", "Codex", or nil for a skill added by hand.
     var origin: String? {
@@ -71,7 +73,7 @@ struct Skill: Codable, Identifiable, Equatable {
     func skills(for agent: Agent) -> [Skill] { skills.filter { $0.agents?.contains(agent.id) ?? true } }
 
     /// Name and description from the head of a SKILL.md ("---", "name: …", "description: …", "---").
-    static func parse(_ text: String) -> (name: String, description: String)? {
+    nonisolated static func parse(_ text: String) -> (name: String, description: String)? {
         let lines = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
         guard lines.first?.trimmingCharacters(in: .whitespaces) == "---",
               let end = lines.dropFirst().firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "---" }) else { return nil }
@@ -449,6 +451,25 @@ struct Skill: Codable, Identifiable, Equatable {
     }
 
     /// nil gives the skill to every agent, a list only to those agents.
+    /// A skill an agent wrote after the user showed it a task: kept like an added one, for that agent only, with the
+    /// day it was shown. A skill of the same name is replaced (showing again is how one corrects it).
+    @discardableResult
+    func adoptDemonstrated(_ text: String, agent: UUID, on day: Date = Date()) throws -> Skill {
+        let fm = FileManager.default
+        let folder = fm.temporaryDirectory.appendingPathComponent("mochi-skill-" + UUID().uuidString, isDirectory: true)
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        defer { try? fm.removeItem(at: folder) }
+        try text.write(to: folder.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8)
+        let skill = try add(from: folder)
+        guard let position = skills.firstIndex(where: { $0.id == skill.id }) else { return skill }
+        skills[position].demonstrated = day
+        // Shown to one agent: it is that agent's, until the user gives it to others.
+        if skills[position].agents == nil || skills[position].agents?.isEmpty == true { skills[position].agents = [agent] }
+        else if !(skills[position].agents ?? []).contains(agent) { skills[position].agents?.append(agent) }
+        save()
+        return skills[position]
+    }
+
     func assign(_ skill: Skill, to agents: [UUID]?) {
         guard let position = skills.firstIndex(where: { $0.id == skill.id }) else { return }
         skills[position].agents = agents

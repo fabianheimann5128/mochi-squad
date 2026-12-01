@@ -32,6 +32,8 @@ struct AgentChat: View {
     @State private var shownHistory: String?
     /// Reads the history the moment the client writes to it (see HistoryWatch).
     @State private var watch = HistoryWatch()
+    @ObservedObject private var demo = DemoCenter.shared
+    @EnvironmentObject private var skills: SkillStore
 
     private var session: AgentSession? { manager.latestSession(for: agent.id) }
 
@@ -56,6 +58,7 @@ struct AgentChat: View {
                 if let session {
                     SessionControls(session: session, console: $console, offerConsole: settings.value.showConsole == true) { manager.close(session); console = false }
                 }
+                ShowMeButton(agent: agents.agent(agent.id) ?? agent)
                 WhiteboardButton(project: URL(fileURLWithPath: agent.project))
                 Button {
                     withAnimation(.easeInOut(duration: 0.2)) {
@@ -85,6 +88,8 @@ struct AgentChat: View {
                         ForEach(manager.watcherProposals.filter { $0.coordinator == agent.id }) { WatcherCard(proposal: $0) }
                         ForEach(manager.settingProposals.filter { $0.project == agent.project }) { SettingCard(proposal: $0) }
                     }
+                    // "Show me": while the agent reads the recording, and the skill it wrote.
+                    DemoCards(agent: agents.agent(agent.id) ?? agent)
                     OutdatedNotice(agent: agents.agent(agent.id) ?? agent, session: session)
                     if let session {
                         SessionNotice(session: session, name: agent.name,
@@ -128,6 +133,8 @@ struct AgentChat: View {
         .onChange(of: transcript.lastLine) { _, line in
             guard let line, line.role != "user" else { return }
             Latency.mark("answer", agent.id)
+            // An answer to "Show me" carries the skill the agent wrote.
+            if transcript.owner == agent.id { demo.consider(line.text, written: Timestamp.date(line.timestamp), agent: agent.id, skills: skills) }
             // The preview also reaches group colleagues: it carries the rights of the session that wrote it, or none
             // known for an older chat read without one (see SessionManager.mayReach(writtenBy:)).
             // Only this chat's own history: a line read for another agent never becomes this agent's preview.
@@ -136,6 +143,12 @@ struct AgentChat: View {
             agents.update(agent.id) { $0.lastLine = String(line.text.prefix(160)); $0.lastReach = reach }
         }
         .onDisappear { watch.stop(); manager.pinned.subtract(manager.sessions.filter { $0.agentID == agent.id }.map(\.id)) }
+        .sheet(isPresented: Binding(get: { demo.phase == .ready(agent.id) }, set: { if !$0 { demo.dismissStart() } })) {
+            DemoStartSheet(center: demo, agent: agents.agent(agent.id) ?? agent)
+        }
+        .sheet(isPresented: Binding(get: { demo.phase == .preview(agent.id) }, set: { _ in })) {
+            if let session = demo.recorder?.session { DemoPreviewSheet(center: demo, session: session, agent: agents.agent(agent.id) ?? agent) }
+        }
     }
 
     /// "Send again": the old entry goes only once the message is in the outbox again or a session started with it.
@@ -1133,6 +1146,8 @@ private struct Composer: View {
     private func send() {
         guard !empty else { return }
         hint = nil
+        // "I'll show you", "watch me": the start card of "Show me" instead of a message.
+        if files.isEmpty, DemoCenter.isCue(draft) { draft = ""; DemoCenter.shared.request(agent); return }
         let text: String
         do {
             let staged = try Attachments.stage(files, in: URL(fileURLWithPath: agent.project))
