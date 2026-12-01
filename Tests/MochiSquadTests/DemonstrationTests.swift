@@ -341,6 +341,34 @@ import Testing
         #expect(store.skills.isEmpty)
     }
 
+    @Test func aStepIsChangedOrTakenOutRightOnTheCardAndTheSkillCanBeRenamed() throws {
+        let found = try #require(DemoBrief.skill(in: Self.answer))
+        let changed = DemoBrief.replacingStep(3, with: "Den Betrag in die Zeile des Monats eintragen.", in: found.text)
+        let steps = DemoBrief.skillSteps(changed)
+        #expect(steps.count == 5 && steps[3].text == "Den Betrag in die Zeile des Monats eintragen." && steps[3].mark == "screen")
+        let shorter = DemoBrief.replacingStep(1, with: nil, in: changed)
+        #expect(DemoBrief.skillSteps(shorter).count == 4)
+        #expect(shorter.contains("\n4. [ask]") && !shorter.contains("\n5. "))
+        #expect(DemoBrief.replacingStep(9, with: "x", in: found.text) == found.text)
+
+        let root = try home()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = SkillStore(index: root.appendingPathComponent("skills.json"), library: root.appendingPathComponent("library"),
+                               mirror: root.appendingPathComponent("mirror"), hidden: root.appendingPathComponent("hidden.json"))
+        let agent = UUID()
+        let skill = try store.adoptDemonstrated(found.text, agent: agent)
+        let center = DemoCenter()
+        center.proposals[agent] = .init(agent: agent, skill: skill, text: found.text, trialAsked: true, trial: .passed)
+        center.editStep(agent, index: 1, to: nil, skills: store)
+        #expect(DemoBrief.skillSteps(store.text(of: skill) ?? "").count == 4)
+        // The old trial run was the old way: it has to work again before a routine.
+        #expect(center.proposals[agent]?.trial == nil)
+        let renamed = try #require(store.rename(skill, to: "Rechnungen ablegen"))
+        #expect(renamed.id == skill.id && renamed.name == "Rechnungen ablegen" && renamed.demonstrated != nil)
+        #expect(store.text(of: renamed)?.contains("name: Rechnungen ablegen") == true)
+        #expect(store.rename(skill, to: "  ") == nil)
+    }
+
     // MARK: Narration and the chat cue
 
     @Test func eachSentenceKeepsTheMomentItWasSaid() {

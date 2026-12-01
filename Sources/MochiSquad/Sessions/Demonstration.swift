@@ -411,6 +411,32 @@ enum DemoLimits {
         return (task, notes.joined(separator: " "))
     }
 
+    /// The skill with one of its steps changed (`text`) or taken out (nil); the other steps keep their marks and are
+    /// numbered again.
+    nonisolated static func replacingStep(_ index: Int, with text: String?, in skill: String) -> String {
+        var lines = skill.components(separatedBy: "\n"), inSteps = false, number = 0, found = 0
+        var result = [String]()
+        for line in lines {
+            let bare = line.trimmingCharacters(in: .whitespaces)
+            if bare.hasPrefix("## ") { inSteps = bare.lowercased().hasPrefix("## steps") }
+            if inSteps, let dot = bare.firstIndex(of: "."), !bare[..<dot].isEmpty, bare[..<dot].allSatisfy(\.isNumber) {
+                defer { found += 1 }
+                var body = String(bare[bare.index(after: dot)...]).trimmingCharacters(in: .whitespaces)
+                if found == index {
+                    guard let text = text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { continue }
+                    let mark = ["[alone]", "[screen]", "[ask]"].first { body.lowercased().hasPrefix($0) }
+                    body = (mark.map { $0 + " " } ?? "") + text.components(separatedBy: .newlines).joined(separator: " ")
+                }
+                number += 1
+                result.append("\(number). " + body)
+                continue
+            }
+            result.append(line)
+        }
+        lines = result
+        return lines.joined(separator: "\n")
+    }
+
     /// The text of a "## Name" section of a skill, in one line.
     nonisolated static func section(_ name: String, in text: String) -> String? {
         var inside = false, lines = [String]()

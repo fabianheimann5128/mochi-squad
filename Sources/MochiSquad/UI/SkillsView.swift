@@ -14,6 +14,8 @@ struct SkillsView: View {
     @State private var dropping = false
     @State private var search = ""
     @State private var group = Group.all
+    /// A skill opened to read and rename.
+    @State private var opened: Skill?
 
     enum Group: Hashable { case all, claude, codex, own }
 
@@ -47,6 +49,7 @@ struct SkillsView: View {
         } isTargeted: { dropping = $0 }
         // Opening the library is a good moment to pick up skills that changed in the clients meanwhile.
         .onAppear { store.sync() }
+        .sheet(item: $opened) { SkillReader(skill: $0).environmentObject(store) }
     }
 
     private var header: some View {
@@ -198,6 +201,8 @@ struct SkillsView: View {
                     Label(t("Don't use in Mochi Squad", "In Mochi Squad nicht nutzen"), systemImage: "eye.slash")
                 }
             } else {
+                Button { opened = skill } label: { Label(t("Read and rename …", "Ansehen und umbenennen …"), systemImage: "doc.text") }
+                Divider()
                 Button(role: .destructive) { store.remove(skill) } label: { Label(t("Remove", "Entfernen"), systemImage: "trash") }
             }
         } label: {
@@ -272,5 +277,43 @@ struct SkillsView: View {
         panel.prompt = t("Add", "Hinzufügen")
         panel.message = t("Choose skill folders, .zip archives or SKILL.md files.", "Wähle Skill-Ordner, .zip-Archive oder SKILL.md-Dateien.")
         if panel.runModal() == .OK { panel.urls.forEach(add) }
+    }
+}
+
+/// One of the user's own skills, to read and rename: the name on top, what the skill says below it.
+struct SkillReader: View {
+    let skill: Skill
+    @EnvironmentObject private var store: SkillStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(SkillsView.origin(of: skill)).font(.system(size: 11.5, weight: .medium)).foregroundStyle(Desk.faint)
+            TextField(t("Name", "Name"), text: $name).textFieldStyle(.plain).font(.system(size: 20, weight: .semibold))
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .onSubmit(save)
+            ScrollView {
+                Text(store.text(of: skill) ?? t("The skill's text could not be read.", "Der Text des Skills ließ sich nicht lesen."))
+                    .font(.system(size: 12.5, design: .monospaced)).foregroundStyle(Desk.dim).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(14)
+            }
+            .frame(height: 340)
+            .background(Color.white.opacity(0.03), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            HStack {
+                Spacer()
+                Button(t("Close", "Schließen")) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(t("Save name", "Namen sichern"), action: save).buttonStyle(.primaryPill)
+                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || name == skill.name)
+            }
+        }
+        .padding(24).frame(width: 560).dialogStyle()
+        .onAppear { name = skill.name }
+    }
+
+    private func save() {
+        guard name != skill.name else { return }
+        if store.rename(skill, to: name) != nil { dismiss() }
     }
 }

@@ -121,6 +121,7 @@ Mochi Squad stores everything it keeps on your Mac and runs no server of its own
 - **Dictation** is recognised on the Mac itself: from macOS 26 on with Apple's SpeechAnalyzer (the language model is downloaded once), otherwise, and for languages the analyzer does not offer, with the system's on-device recognition. Apple's speech recognition servers are used only if you switch on "Allow Apple's servers for dictation" in Settings; then the recording and the names of your agents and squads (as hints for the recogniser) go to Apple. With the switch off, which is the default, dictation that cannot run on the Mac does not start and tells you why. The dictation language can be set apart from the interface language in Settings.
 - **Messengers**, if you connect them: what you write and what your squad answers there travels through Telegram or WhatsApp.
 - **Another plan**, if an agent switches plans: its latest conversation goes word for word to the company of the plan that takes over, which can be the other provider. See [Switching plans and tidying up](#switching-plans-and-tidying-up).
+- **"Show me"**, if you use it: the steps you showed (what you clicked and typed, file and page names, what you said) and the pictures of the windows you worked in go to the agent's AI, Anthropic or OpenAI, like attachments in a chat. You see every picture before anything leaves the Mac and can take any of them out; password fields, password apps, the keychain and Mochi Squad itself are never recorded.
 - **The iPhone app**, if you pair it: in the same Wi-Fi the iPhone talks to your Mac directly; elsewhere, with iCloud switched on and a Mac app signed with the iCloud entitlement (see [Build the iPhone app](#build-the-iphone-app)), through your own private iCloud. Messages between the two are end-to-end encrypted, and Mochi Squad runs no server for it. The iPhone keeps the recent conversation, the squad overview and your answers' receipts on the device; dictation there is recognised on the iPhone itself.
 
 | What | Where |
@@ -134,6 +135,7 @@ Mochi Squad stores everything it keeps on your Mac and runs no server of its own
 | Telegram bot token | in your macOS keychain |
 | WhatsApp session | `~/Library/Application Support/Mochi Squad/messengers/` |
 | Files you attach to a message | in the squad's folder, under `.mochi-squad/attachments` |
+| "Show me" recordings | `~/Library/Application Support/Mochi Squad/demos/` until the skill is written, then deleted (unless you keep them); the copy for the agent lies in the squad's `.mochi-squad/attachments` only while it reads |
 | Schedules of the routines | `~/Library/LaunchAgents/dev.mochisquad.app.routine.*.plist` |
 
 ### Resetting

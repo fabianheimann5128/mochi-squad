@@ -105,6 +105,11 @@ The user can also pick cards with the arrow keys, connect with ⇧ + arrow and e
   the briefing, long ones shortened: documents added under "About me" reach every agent, documents added for a squad
   reach only that squad's agents. Agents cannot open the memory folder themselves.
 - **Skills** (Tools): instructions for kinds of work; skills from Claude Code and Codex are linked automatically.
+- **Show me** ("Zeig's mir", in every agent's chat, or "I'll show you" / "watch me"): the user does a task once while the
+  agent watches; the agent gets the steps and pictures and answers with a summary and a skill in a ```mochi-skill block
+  (the app turns it into the agent's skill and a card). Then one trial run in the chat; a routine only after a trial
+  that worked, and routines never operate the screen. Suggest it when a user describes a task they repeat by hand and
+  finds it hard to put into words.
 - **Connected services** (Tools): calendars, mail and other tools agents may use.
 
 ## Phone
