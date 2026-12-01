@@ -30,9 +30,10 @@
 - **Watchers.** Say "Tell me when the price of … falls below 200 €": your coordinator proposes a watcher in one sentence, you press Start. It checks at its interval (15 minutes at the shortest), reports only when it happens, once, then rests; at night it stays quiet. All watchers are under Tools › Watchers with their last check, to pause or remove.
 - **Mochi sees what you see.** In the iPhone app, the "+" takes a photo, picks pictures, scans a document into a PDF or picks a file. It travels encrypted to your Mac, lands in the squad's folder and your coordinator works with it.
 - **Whiteboard.** Say "let's do whiteboard mode" or press the display button: while you talk, the agent draws along beside the chat, as a mind map, rings, a flow, steps, columns or a dashboard with charts. With the board open, the microphone turns into a conversation: each sentence goes out after a pause. Pages, documents, pictures and tables an agent makes open beside the chat too.
-- **Computer view.** Watch live what an agent is working on and which files it touched last.
+- **Activity and Library.** Beside each chat, "Activity" shows live what the agent is working on; "Library" lists every file it made, a click opens it.
+- **Show me once.** Do a task once on your Mac while your Mochi watches; it writes the steps down as a skill and can do it alone afterwards. You see every picture before anything leaves the Mac; password fields, private windows and password apps are left out. A trial run in front of you asks before every step; only after a trial that worked does it become a routine.
 - **Operate the computer.** If you allow it, an agent takes over screen, mouse and keyboard: Codex through its computer control, Claude through its desktop control and the Chrome extension.
-- **Mochi Memory.** Agents remember lasting facts about you and your squads and know them from their next start. The notes are plain Markdown in `~/Mochi Memory`; "Connect to Obsidian" moves them into your vault. You correct or delete anything in the app or in Obsidian, and you decide whether restricted agents may read your other notes there (read only).
+- **Mochi Memory.** Your agents' memory is a page of its own, like Obsidian: notes in folders (inbox, daily notes, one folder per squad, processes, archive), `[[links]]` with suggestions, properties, tags, a net of all notes, ⌘O to jump to any note. Agents read the squad's overview first and write what they did into the daily note; agents allowed to work write the notes directly. Every note keeps its earlier versions, lines that look like a password are taken out, and a change made in Obsidian while you type is never overwritten. The notes are plain Markdown in `~/Mochi Memory`; "Connect to Obsidian" moves them into your vault.
 - **Groups and archive.** Right-click an agent to put it into a group inside the squad (`@group` in the squad chat reaches all members), pass its knowledge to a colleague, start a new chat, or archive it: archived agents and their routines rest until you bring them back.
 - **Plan usage.** A gauge shows how much of your Claude and ChatGPT plans is used and warns at 80 % and 95 %.
 - **Go on when a plan is used up.** An agent whose plan reaches its limit can continue with another plan of yours and comes back once its own plan starts over. It switches on its own only to another plan of the same program, and only when that program's usage numbers confirm the limit; a switch to the other program, and so to another company, is always asked first. Routines stay on the agent's own plan. What goes where: [Switching plans and tidying up](#switching-plans-and-tidying-up).
@@ -41,6 +42,7 @@
 - **Several Claude and ChatGPT plans.** Add more of your own plans in Settings and choose per agent which one it works with.
 - **Routines.** Tasks at fixed times, every few hours or when a folder changes (through the macOS scheduler, even when the app is closed), when you send a keyword such as `#report` from your phone, or from a start link you open in Shortcuts, Raycast or a script. Results arrive as a notification and on your phone; quiet routines speak up only when there is something new.
 - **Clear rights.** Three levels per agent: read only, edit in the folder, or full access. In the first two the agent runs in a sandbox with locked credentials; full access is something you switch on deliberately, and such an agent then works without asking. It is told to ask you before anything that costs money; that is an instruction to the model, not a lock. Details in [SECURITY.md](SECURITY.md).
+- **Help inside the app.** Help › Documentation explains every part of the app step by step; "What's new" shows each change in one sentence, with more on a click.
 - **English and German.** The interface comes in both languages. Agents answer in whatever language you write to them.
 
 ## Requirements
@@ -58,9 +60,9 @@
 
 | What | Where you get it | What it contains |
 |---|---|---|
-| Mac app 0.3.2 | [Download](https://github.com/fabianheimann5128/mochi-squad/releases/latest) | The signed app that updates itself. It contains everything [CHANGELOG.md](CHANGELOG.md) lists up to 0.3.2, including 0.2.1, which never came as a download of its own. |
-| Mac app from source | Build from source on `main` | 0.3.2, the same as the download, but a copy you build yourself without a Developer ID signature does not update itself. |
-| iPhone app 0.3.2 | Build from source on `main` with Xcode | The iPhone app and its widget. It is not in the App Store; see [Build the iPhone app](#build-the-iphone-app). |
+| Mac app 0.3.4 | [Download](https://github.com/fabianheimann5128/mochi-squad/releases/latest) | The signed app that updates itself. It contains everything [CHANGELOG.md](CHANGELOG.md) lists up to 0.3.4, including 0.2.1, which never came as a download of its own. |
+| Mac app from source | Build from source on `main` | 0.3.4, the same as the download, but a copy you build yourself without a Developer ID signature does not update itself. |
+| iPhone app 0.3.3 | Build from source on `main` with Xcode | The iPhone app and its widget. It is not in the App Store; see [Build the iPhone app](#build-the-iphone-app). |
 
 **[Download Mochi Squad](https://github.com/fabianheimann5128/mochi-squad/releases/latest)** (free, macOS 14 or newer, Apple silicon and Intel). Open the disk image, drag Mochi Squad to Applications and start it. The app updates itself: a small button with a "1" in the left rail says when a new version is there, and one "Yes" installs it. "Check for Updates…" is in the app menu too.
 
@@ -69,7 +71,7 @@ On first launch the app checks for Apple's command line tools (its helpers run o
 ### Build from source
 
 ```bash
-git clone https://github.com/fabianheimann5128/mochi-squad.git     # main: 0.3.2
+git clone https://github.com/fabianheimann5128/mochi-squad.git     # main: 0.3.4
 cd mochi-squad
 ./setup.sh
 ```
@@ -88,7 +90,7 @@ The iPhone app is not in the App Store. You build it with Xcode from `Mobile/Moc
   ```
 
   The shared `Mobile/Signing.xcconfig` includes that file. Instead of the file you can also add `DEVELOPMENT_TEAM=<your team ID>` to an `xcodebuild` command line. Never commit your team ID.
-- **Connection:** the connection through iCloud works only with a Mac app signed with Mochi Squad's iCloud entitlement. A copy you build yourself has none, and the downloads so far (up to 0.3.2) were signed without it, so the phone reaches the Mac only in the same local network. The app says which applies: under Settings › Messengers › iPhone it shows whether this copy can use iCloud.
+- **Connection:** the connection through iCloud works only with a Mac app signed with Mochi Squad's iCloud entitlement. A copy you build yourself has none, and the downloads so far (up to 0.3.4) were signed without it, so the phone reaches the Mac only in the same local network. The app says which applies: under Settings › Phone & messengers › Mochi app for iPhone it shows whether this copy can use iCloud.
 
 ## First steps
 
@@ -131,6 +133,7 @@ Mochi Squad stores everything it keeps on your Mac and runs no server of its own
 | Histories of **extra** Claude and ChatGPT plans, and the sign-in of extra ChatGPT plans | `~/Library/Application Support/Mochi Squad/accounts/` (Claude Code keeps the sign-in of an extra Claude plan in your keychain itself) |
 | Sign-in of your main subscriptions | in the respective program; Mochi Squad stores no credentials of them |
 | Mochi Memory | `~/Mochi Memory/` or the folder you chose, as Markdown notes |
+| Earlier versions of memory notes | `~/Library/Application Support/Mochi Squad/memory-history/`, readable by you only (the newest 30 per note, and the last-seen text the password check compares with) |
 | Skills you added | `~/Library/Application Support/Mochi Squad/skills/`, with a copy for the agents in `~/Library/Caches/dev.mochisquad.app/skills/` |
 | Telegram bot token | in your macOS keychain |
 | WhatsApp session | `~/Library/Application Support/Mochi Squad/messengers/` |
