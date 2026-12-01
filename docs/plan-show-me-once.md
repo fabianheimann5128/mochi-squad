@@ -1,6 +1,6 @@
 # Show me once: build plan
 
-Branch `show-me-once`. Nothing is pushed or released without Fabian's OK.
+Branch `show-me-once`. Nothing is pushed or released without the maintainer's OK.
 
 ## Competitors (checked 1 Dec 2026)
 
@@ -97,16 +97,16 @@ So Mochi is not first. It sets itself apart by doing these things together:
 
 ## Order
 
-1. Sample piece: recording, summary in the chat and skill, using the invoice example (no routine). **Shown to Fabian.**
+1. Sample piece: recording, summary in the chat and skill, using the invoice example (no routine). **Shown to the maintainer.**
 2. Trial run and routine.
 3. Polish: overlay, explanation cards, correcting steps, docs, tests.
 4. Later: iPhone, Marketplace.
 
-## Open questions for Fabian
+## Open questions for the maintainer
 
 - Final name. Suggestion: button "Show me" / „Zeig's mir“; feature "Show me once" / „Zeig's mir einmal“.
 - Routines with screen control: keep it off (proposal), or a deliberate exception?
 - Self-testing:
-  - Fabian has to grant Screen Recording and Accessibility once for the test copy in System Settings, since Claude may not approve that.
+  - The maintainer has to grant Screen Recording and Accessibility once for the test copy in System Settings, since Claude may not approve that.
   - Claude needs access to the test copy (computer use) to click through it.
 - Invoice example: which apps? Proposal: Apple Mail + Numbers, with a test mailbox and no real account.

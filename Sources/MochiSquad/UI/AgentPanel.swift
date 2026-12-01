@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Right column of an agent, in two tabs (01.12.2026, after Fabian's "zu nerdig"): what the agent does and how it is set
+/// Right column of an agent, in two tabs (01.12.2026, after the maintainer's "too nerdy"): what the agent does and how it is set
 /// up (Activity), and what it made (Library). No machine numbers, no context gauge: a long chat is summed up by
 /// itself, on request in the chat, or from one quiet line in the chat when it gets full (CompactHint).
 struct AgentPanel: View {
