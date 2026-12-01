@@ -166,6 +166,52 @@ public struct Outbox: Codable, Equatable, Sendable {
 
     /// How long the Mac's word that someone is working counts.
     public static let freshReport: TimeInterval = 10 * 60
+
+    /// How far the latest own message is, under it in the chat.
+    public enum Progress: Int, Equatable, Sendable { case sent, arrived, working, needsYou }
+
+    /// Where the latest own message stands while no answer has come; nil once one came, or while the message itself
+    /// failed (its bubble says so). The message's own state comes first: a question waiting elsewhere does not turn
+    /// an undelivered message into "needs you". A question counts for it only once the Mac has the message and only
+    /// if it was asked after the message was written; an older one keeps its own card (finding B59).
+    public func progress(lines: [ChatLine], approvals: [Approval], coordinatorWorking: Bool, now: Date = Date()) -> Progress? {
+        guard let last = lines.last(where: { $0.kind != .notice }), last.kind == .user else { return nil }
+        switch state(of: last, now: now) {
+        case .failed, .refused, .lost: return nil
+        case .sending: return .sent
+        case .delivered, .read:
+            if approvals.contains(where: { $0.time >= last.time }) { return .needsYou }
+            if case .read = state(of: last, now: now) { return .working }
+            return coordinatorWorking ? .working : .arrived
+        }
+    }
+
+    /// The messages whose files the phone still needs: on their way, or not passed on (they may be sent again).
+    public var needingFiles: Set<UUID> {
+        pending.filter { readAt[$0] == nil && (deliveredAt[$0] == nil || refused.contains($0) || lost.contains($0)) }
+    }
+}
+
+/// What a notification on the phone shows. With the message text switched off, neither its title nor its text names
+/// an agent, a squad or a path: only that something new is there (finding B31).
+public enum NotificationWording {
+    public static let neutralTitle = "Mochi Squad"
+
+    /// An answer or a notice of the Mac.
+    public static func line(_ line: ChatLine, showText: Bool, _ t: PromptWording.Translate) -> (title: String, body: String) {
+        guard showText else { return (neutralTitle, t("New message. Open Mochi to read it.", "Neue Nachricht. Öffne Mochi, um sie zu lesen.")) }
+        return (line.kind == .coordinator ? line.from : neutralTitle, String(line.shown(t).prefix(300)))
+    }
+
+    /// A question that waits.
+    public static func approval(_ approval: Approval, showText: Bool, _ t: PromptWording.Translate) -> (title: String, body: String) {
+        guard showText else { return (neutralTitle, t("A question is waiting. Open Mochi to answer.", "Eine Frage wartet. Öffne Mochi, um zu antworten.")) }
+        let shown = approval.shownContext(t)
+        var body = shown.isEmpty ? approval.subline(t) : shown
+        // A folder question names the whole folder: two folders can share their last part (finding I05).
+        if approval.promptKind == .folder, let folder = approval.folder { body += "\n" + folder }
+        return (approval.headline(t), body.isEmpty ? t("Open Mochi to answer.", "Öffne Mochi, um zu antworten.") : String(body.prefix(Approval.notificationLimit)))
+    }
 }
 
 /// Frames may come late (iCloud after the direct way): a list that replaces the whole state (history, team,

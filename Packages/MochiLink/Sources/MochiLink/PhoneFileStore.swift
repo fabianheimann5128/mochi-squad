@@ -178,9 +178,15 @@ public final class FetchedFiles: @unchecked Sendable {
         try? JSONEncoder().encode(value).write(to: index, options: .atomic)
     }
 
-    /// The files of this pairing that are still on disk, by their key; the others are forgotten.
+    /// The files of this pairing that are still on disk, by their key; the others are forgotten. Files of another
+    /// pairing, or files no list knows (an older version kept none), go from the folder now.
     public func all(pairing: String) -> [String: URL] {
         lock.lock(); defer { lock.unlock() }
+        if saved == nil, let data = try? Data(contentsOf: index) { saved = try? JSONDecoder().decode(Saved.self, from: data) }
+        if saved?.pairing != pairing {
+            clear()
+            store(Saved(pairing: pairing, files: [:]))
+        }
         var value = load(pairing)
         var found = [String: URL]()
         for (key, path) in value.files {
@@ -210,6 +216,10 @@ public final class FetchedFiles: @unchecked Sendable {
     /// Everything fetched goes, files and list (another pairing).
     public func removeAll() {
         lock.lock(); defer { lock.unlock() }
+        clear()
+    }
+
+    private func clear() {
         saved = nil
         if let items = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) {
             items.forEach { try? FileManager.default.removeItem(at: $0) }
