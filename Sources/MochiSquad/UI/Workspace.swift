@@ -157,17 +157,25 @@ struct Workspace: View {
                         .transaction { if listDrag != nil { $0.animation = nil; $0.disablesAnimations = true } }
                         // Above the chat beside it, so the half of the border that lies over the chat can be grabbed.
                         .zIndex(1)
+                        // The list slides in and out by itself; the chat beside it takes its new width at once (below).
+                        .transition(.move(edge: .leading).combined(with: .opacity))
                 }
                 if !showMarketplace {
-                    Rectangle().fill(Desk.rule).frame(width: 1)
-                    if let item = nav.board, !showProcesses, nav.selection != nil {
-                        BoardSplit(nav: nav, item: item) {
-                            content(listShown: list || width < Self.listFrom, wide: false).frame(maxHeight: .infinity)
+                    Group {
+                        Rectangle().fill(Desk.rule).frame(width: 1)
+                        if let item = nav.board, !showProcesses, nav.selection != nil {
+                            BoardSplit(nav: nav, item: item) {
+                                content(listShown: list || width < Self.listFrom, wide: false).frame(maxHeight: .infinity)
+                            }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        } else {
+                            content(listShown: list || width < Self.listFrom, wide: width >= Self.panelFrom).frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    } else {
-                        content(listShown: list || width < Self.listFrom, wide: width >= Self.panelFrom).frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
+                    // When the list folds in or out, the chat gets its new width in one step: growing or shrinking
+                    // along with the list made every message wrap anew in each frame and the text rattle.
+                    .animation(nil, value: list)
+                    .animation(nil, value: listDrag?.now)
                 }
                 if !showMarketplace, nav.board == nil, showPanel, !showProcesses, let agent = selectedAgent, width >= Self.panelFrom {
                     Rectangle().fill(Desk.rule).frame(width: 1)
