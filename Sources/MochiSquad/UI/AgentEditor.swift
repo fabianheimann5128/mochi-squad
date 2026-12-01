@@ -35,7 +35,7 @@ struct AgentEditor: View {
                 VStack(alignment: .leading, spacing: 12) {
                     labelled("Name") { textField(t("e.g. Mira", "z. B. Mira"), $agent.name) }
                     if nameTaken {
-                        Text(AgentWizard.nameTakenText).font(.system(size: 12)).foregroundStyle(Desk.warning).fixedSize(horizontal: false, vertical: true)
+                        Text(AgentWizard.nameText(agents.nameIssue(agent.name, by: agent))).font(.system(size: 12)).foregroundStyle(Desk.warning).fixedSize(horizontal: false, vertical: true)
                     }
                     labelled("Job") { textField(agent.isCoordinator ? agent.jobTitle : AgentWizard.jobPlaceholder, $agent.job).disabled(agent.isCoordinator) }
                 }

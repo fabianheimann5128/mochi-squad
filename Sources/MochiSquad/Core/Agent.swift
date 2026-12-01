@@ -486,22 +486,42 @@ struct AgentTemplate: Identifiable {
     /// A name the squad chat could not tell apart: taken, a word that calls everyone (@all), containing what the chat
     /// reads as structure (@, colons, line breaks, control characters), the start of another name up to a word boundary
     /// ("Fox" next to "Fox Jr" or "Fox-Jr", where "@Fox-Jr" would also call Fox), or the name of a group.
-    func nameTaken(_ name: String, by agent: Agent) -> Bool {
+    func nameTaken(_ name: String, by agent: Agent) -> Bool { nameIssue(name, by: agent) != nil }
+
+    /// Why a name cannot be used, so the user is told the real reason.
+    enum NameIssue: Equatable { case tooLong, characters, everyone, taken }
+
+    func nameIssue(_ name: String, by agent: Agent) -> NameIssue? {
         let wanted = name.trimmingCharacters(in: .whitespaces)
-        if Self.unusable(wanted) { return true }
+        if let issue = Self.issue(wanted) { return issue }
         let project = URL(fileURLWithPath: agent.project)
-        if groups(in: project).contains(where: { Self.clash($0, wanted) }) { return true }
+        if groups(in: project).contains(where: { Self.clash($0, wanted) }) { return .taken }
         return agents.contains { other in
             other.project == agent.project && other.id != agent.id && Self.clash(other.name, wanted)
-        }
+        } ? .taken : nil
     }
 
     /// Words and characters no agent name may have. Longer than 40 characters it would not fit the headers of the
     /// squad chat and the agent post (RelayedMessage.headerName), which cut it there.
-    nonisolated static func unusable(_ name: String) -> Bool {
+    nonisolated static func unusable(_ name: String) -> Bool { issue(name) != nil }
+
+    nonisolated static func issue(_ name: String) -> NameIssue? {
+        guard !name.isEmpty else { return nil }
+        if name.count > 40 { return .tooLong }
         let structure = CharacterSet(charactersIn: "@:").union(.newlines).union(.controlCharacters).union(.illegalCharacters)
-        return !name.isEmpty && (name.count > 40 || name.rangeOfCharacter(from: structure) != nil
-            || Mention.everyone.contains { $0.compare(name, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame })
+        // An emoji made of several parts (🧑🏽‍💻, 🏳️‍🌈) holds joiners and selectors that count as control characters on
+        // their own; inside the emoji they are part of one visible sign.
+        let joiners: Set<UInt32> = [0x200D, 0xFE0E, 0xFE0F]
+        for character in name {
+            let scalars = character.unicodeScalars
+            let emoji = scalars.count > 1 && scalars.contains { $0.properties.isEmojiPresentation || $0.properties.isEmojiModifier || $0.value == 0xFE0F }
+            for scalar in scalars where structure.contains(scalar) {
+                if emoji, joiners.contains(scalar.value) || (0xE0020...0xE007F).contains(scalar.value) { continue }
+                return .characters
+            }
+        }
+        if Mention.everyone.contains(where: { $0.compare(name, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }) { return .everyone }
+        return nil
     }
 
     /// Can every squad's coordinator be called this? The same rules as for any agent, checked in every squad.
