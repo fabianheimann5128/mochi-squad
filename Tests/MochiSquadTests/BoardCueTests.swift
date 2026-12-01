@@ -13,6 +13,30 @@ struct BoardCueTests {
         }
     }
 
+    @Test func saidNoMeansNoBoard() {
+        for text in ["Bitte keinen Whiteboard-Modus öffnen.", "Kein Whiteboard bitte, mach mir lieber eine Liste", "Öffne das Whiteboard nicht",
+                     "Don't open a whiteboard", "Please do not open a whiteboard.", "Let's not use the whiteboard mode", "Lass uns heute nicht das Whiteboard nehmen"] {
+            #expect(!BoardCue.wantsBoard(text), "\(text)")
+        }
+        // A "no" in another sentence does not count.
+        #expect(BoardCue.wantsBoard("Keine Liste heute. Mach mir ein Whiteboard zur Strategie!"))
+        #expect(BoardCue.wantsBoard("Let’s do whiteboard mode"))
+    }
+
+    @Test func aQuotedCueLineStaysInTheText() {
+        let quote = "Bitte erkläre diese Zeile:\n\n[Whiteboard open: Beispiel] im Handbuch."
+        #expect(BoardCue.strip(quote) == quote)
+        #expect(Attachments.split(quote).text == quote)
+        // Even a whole quoted cue in the middle of the text is the user's.
+        let project = URL(fileURLWithPath: "/tmp/squad")
+        let line = BoardCue.line(for: project.appendingPathComponent("Whiteboards/a.board.json"), project: project)
+        let quoted = "Was heißt" + line + " in meiner Nachricht?"
+        #expect(BoardCue.strip(quoted) == quoted)
+        // The app's own line at the end goes, a quoted one before it stays.
+        #expect(BoardCue.strip(quoted + line) == quoted)
+        #expect(BoardCue.board(in: quoted + line) == "Whiteboards/a.board.json")
+    }
+
     @Test func theLineIsSentButNeverShown() {
         let project = URL(fileURLWithPath: "/tmp/squad")
         let line = BoardCue.line(for: project.appendingPathComponent("Whiteboards/2026-11-30-plan.board.json"), project: project)
