@@ -362,9 +362,9 @@ struct PhoneSetup: View {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(url.absoluteString, forType: .string)
                 }.buttonStyle(.pill).padding(.leading, 30)
-                // The code does not expire: it is the pairing's lasting key (review of 30 November, QR finding).
-                Label(t("The code and link are the lasting key of this pairing, not a one-time ticket: they do not expire. Show them only to your iPhone. If someone else may have seen them, show a new code here; that ends the old pairing.",
-                        "Code und Link sind der dauerhafte Schlüssel dieser Kopplung, kein Einmal-Ticket: Sie laufen nicht ab. Zeig sie nur deinem iPhone. Könnte jemand anderes sie gesehen haben, zeig hier einen neuen Code; das beendet die alte Kopplung."),
+                // The code opens the first connection only: right after it, phone and Mac agree on a new secret (B23).
+                Label(t("The code and link open only the first connection: right after it, your iPhone and this Mac agree on a new key, and the code no longer opens anything. Until then, show them only to your iPhone.",
+                        "Code und Link öffnen nur die erste Verbindung: Gleich danach vereinbaren dein iPhone und dieser Mac einen neuen Schlüssel, und der Code öffnet nichts mehr. Bis dahin zeig sie nur deinem iPhone."),
                       systemImage: "lock.fill").explanation(12)
                 Button(t("Cancel", "Abbrechen")) { link.forget() }.buttonStyle(.pill)
             case .paired(let device, let direct):

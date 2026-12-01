@@ -35,6 +35,26 @@ final class AstraPhoneUITests: XCTestCase {
         XCTAssertFalse(draft.exists)
     }
 
+    /// B23: the Mac's answer to the phone's half of a new secret replaces the code's secret; the pairing and its
+    /// conversation stay. A late answer for another key changes nothing, and the code pasted again does not undo it.
+    func testTheCodesSecretIsReplacedAndTheConversationStays() {
+        app.launchArguments = ["-MochiFixture", "-MochiFixtureSteps", "rekey,scan-code-again",
+                               "-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
+        let state = app.descendants(matching: .any)["fixture-state"]
+        launch(expecting: state)
+        XCTAssertTrue(state.label.contains("key:code"), state.label)
+        let message = app.staticTexts["Preise im Shop prüfen"]
+        XCTAssertTrue(message.waitForExistence(timeout: 10))
+        app.buttons["fixture-next"].tap()
+        let agreed = NSPredicate(format: "label CONTAINS 'key:agreed' AND label CONTAINS 'late-ignored'")
+        wait(for: [expectation(for: agreed, evaluatedWith: state)], timeout: 10)
+        XCTAssertTrue(message.exists, "the conversation stays with the new secret")
+        app.buttons["fixture-next"].tap()
+        sleep(1)
+        XCTAssertTrue(state.label.contains("key:agreed"), state.label)
+        XCTAssertTrue(message.exists)
+    }
+
     /// B62: a good code the keychain does not take is not called "no Mochi Squad code"; the same code can be tried again.
     func testAGoodCodeTheKeychainRefusesIsNotCalledInvalid() {
         app.launchArguments = ["-MochiKeychainFails", "-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
@@ -74,10 +94,17 @@ final class AstraPhoneUITests: XCTestCase {
         let paste = app.buttons["Stattdessen Code einfügen"]
         for _ in 0..<6 where !(paste.exists && paste.isHittable) { app.swipeUp() }
         XCTAssertTrue(paste.waitForExistence(timeout: 30))
-        paste.tap()
         let alert = app.alerts["Code einfügen"]
-        XCTAssertTrue(alert.waitForExistence(timeout: 5))
-        alert.textFields.firstMatch.typeText("https://example.com")
+        // The same system-alert hiccup as above (seen once more here: the alert went while typing): pasted once more.
+        for attempt in 0..<2 {
+            paste.tap()
+            XCTAssertTrue(alert.waitForExistence(timeout: 5))
+            alert.textFields.firstMatch.typeText("https://example.com")
+            let connect = alert.buttons["Verbinden"]
+            if connect.waitForExistence(timeout: 2), connect.isHittable { break }
+            XCTAssertEqual(attempt, 0, "the paste alert closed by itself twice")
+            XCTAssertFalse(app.alerts["Das ist kein Mochi-Squad-Code"].exists)
+        }
         alert.buttons["Verbinden"].tap()
         XCTAssertTrue(app.alerts["Das ist kein Mochi-Squad-Code"].waitForExistence(timeout: 5))
     }

@@ -41,6 +41,9 @@ struct Messengers: Codable, Equatable {
         var mac: UUID
         /// The phone's name once it said hello; nil while the code waits to be scanned.
         var device: String?
+        /// The tag of the code the pairing began with, once the phone and the Mac have replaced its secret (finding
+        /// B23); nil while the code's secret is in use.
+        var origin: String? = nil
     }
     var telegram: Telegram?
     var whatsapp: WhatsApp?

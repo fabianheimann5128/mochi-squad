@@ -13,11 +13,21 @@ public struct Pairing: Codable, Equatable, Sendable {
     public let name: String
     /// 32 random bytes. Whoever has them can talk to this Mac's coordinator, so they only ever travel in the QR code.
     public let secret: Data
+    /// The tag of the code this pairing began with, once its secret has been replaced (finding B23): the phone and the
+    /// Mac agree on a new secret right after the first connection, so a photo of the code no longer opens anything.
+    /// Nil while the pairing still uses the secret from the code (and in pairings saved before this existed).
+    public let origin: String?
 
-    public init(mac: UUID = UUID(), name: String, secret: Data? = nil) {
+    public init(mac: UUID = UUID(), name: String, secret: Data? = nil, origin: String? = nil) {
         self.mac = mac
         self.name = String(name.prefix(60))
         self.secret = secret ?? Self.randomSecret()
+        self.origin = origin
+    }
+
+    /// The same pairing with the secret both sides agreed on; it keeps naming the code it began with.
+    public func rekeyed(secret: Data) -> Pairing {
+        Pairing(mac: mac, name: name, secret: secret, origin: origin ?? tag)
     }
 
     public static func randomSecret() -> Data {

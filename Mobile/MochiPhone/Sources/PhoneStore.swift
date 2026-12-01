@@ -87,6 +87,11 @@ import UIKit
     /// UI tests only (`-MochiFixture`): a made-up Mac in memory; what would go to it is noted here instead.
     @Published private(set) var fixtureSent = [String]()
     private(set) var fixture = false
+    #if DEBUG
+    /// The fixture's code, and whether a late answer for another phone key changed nothing (UI tests, finding B23).
+    var fixtureCode: Pairing?
+    var fixtureRekeyIgnored = false
+    #endif
     private var fixtureQueue = [String]()
     private var fixtureOnSheet: String?
     #endif
@@ -213,6 +218,9 @@ import UIKit
     }
 
     private func pair(_ pairing: Pairing) -> PairResult {
+        // The code this pairing began with, scanned again after its secret was replaced: it opens nothing any more,
+        // and the pairing stays as it is (finding B23).
+        if let current = self.pairing, current.mac == pairing.mac, current.origin == pairing.tag, !demo { return .paired }
         // Already paired with another Mac (or the same Mac with a new key): the switch waits for the user's yes.
         if let current = self.pairing, current.identity != pairing.identity, !demo {
             candidate = pairing
@@ -351,8 +359,42 @@ import UIKit
         let device = UIDeviceName.current
         // This phone binds every message to the squad it shows (and sends none before it knows one).
         _ = try? await link.send(.hello(device: device, app: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0",
-                                        binds: true), viaCloud: cloudAllowed)
+                                        binds: true, key: rekeyShare(for: link.pairing)), viaCloud: cloudAllowed)
         await resendUnsent()
+    }
+
+    /// This run's key for replacing the code's secret, made once per pairing that still uses the secret from its code
+    /// (finding B23). Not kept on disk: after a restart the phone sends a new one, and the Mac answers that one.
+    private var rekeyKey: (pairing: String, key: Rekey.Key)?
+
+    private func rekeyShare(for pairing: Pairing) -> Data? {
+        guard pairing.origin == nil, !demo else { return nil }
+        if rekeyKey?.pairing != pairing.identity { rekeyKey = (pairing.identity, Rekey.makeKey()) }
+        return rekeyKey.map { Rekey.share($0.key) }
+    }
+
+    /// The Mac answered this phone's key: both now have the same new secret. Kept in the keychain first; only then
+    /// does the phone use it (the Mac listens on both until it hears from the phone on the new one).
+    private func adoptRekey(_ answer: RekeyAnswer) {
+        guard let pairing, pairing.origin == nil, let mine = rekeyKey, mine.pairing == pairing.identity,
+              answer.phone == Rekey.share(mine.key),
+              let secret = Rekey.secret(mine: mine.key, theirs: answer.mac, pairing: pairing) else { return }
+        let next = pairing.rekeyed(secret: secret)
+        #if DEBUG
+        // The UI tests' made-up Mac: the agreed pairing is taken in memory only (no keychain, no link).
+        if fixture { self.pairing = next; rekeyKey = nil; return }
+        #endif
+        guard Self.savePairing(next) else { return }
+        rekeyKey = nil
+        // After the frame at hand: the link that brought it closes, the one on the new secret says hello.
+        Task { @MainActor in
+            guard self.pairing == pairing else { return }
+            self.link?.stop()
+            UserDefaults.standard.removeObject(forKey: Self.tokenKey)
+            self.open(next)
+            self.cloudHello = nil
+            if self.active { self.wake() } else { await self.introduce(force: true) }
+        }
     }
 
     func unpair() {
@@ -613,7 +655,9 @@ import UIKit
             outbox.receipt(id, read: read, refused: refused == true, failed: failed == true, at: frame.sent)
             if refused != true, failed != true { files.delivered(id) }
             persist()
-        case .welcome(let mac, let owner, let inbox, let cloud):
+        case .welcome(let mac, let owner, let inbox, let cloud, let rekey):
+            // The Mac's half of the new secret for this phone's key: from now on the pairing uses that (finding B23).
+            if let rekey { adoptRekey(rekey) }
             // An older welcome that came the slow way (iCloud, after a newer one directly) does not turn back what the
             // Mac said last, for example whether it reads iCloud.
             guard freshness.accept("welcome", sent: frame.sent, seq: frame.seq) else { break }
@@ -1088,6 +1132,7 @@ extension PhoneStore {
 
     private func fixturePair(_ name: String) {
         pairing = Pairing(name: name)
+        fixtureCode = pairing
         macName = name
         openedAt = Date()
     }
@@ -1108,6 +1153,19 @@ extension PhoneStore {
         // That Mac answers: first its welcome (a contact before any team), then its team.
         // The Mac's app cannot read iCloud: away from home nothing reaches it, and the phone says so at once.
         case "nocloud": handle(Frame(from: .mac, message: .welcome(mac: "Fixture Mac", owner: "Alex", inbox: true, cloud: false)))
+        // The Mac answers the phone's half of a new secret (finding B23): first an answer to a key this phone does not
+        // hold (a late copy from before a restart), which changes nothing, then the answer to its own key.
+        case "rekey":
+            guard let pairing, let phone = rekeyShare(for: pairing) else { break }
+            let mac = Rekey.share(Rekey.makeKey())
+            handle(Frame(from: .mac, message: .welcome(mac: macName, owner: "Alex", inbox: true,
+                                                       rekey: RekeyAnswer(phone: Rekey.share(Rekey.makeKey()), mac: mac))))
+            fixtureRekeyIgnored = self.pairing?.origin == nil && self.pairing == pairing
+            handle(Frame(from: .mac, message: .welcome(mac: macName, owner: "Alex", inbox: true, rekey: RekeyAnswer(phone: phone, mac: mac))))
+        // The code the pairing began with, pasted again after the switch: it changes nothing.
+        case "scan-code-again":
+            guard let pairing, let origin = fixtureCode, pairing.origin == origin.tag else { break }
+            _ = pair(origin)
         case "welcome":
             handle(Frame(from: .mac, message: .welcome(mac: "Other Mac", owner: "Alex", inbox: true)))
             handle(Frame(from: .mac, message: .snapshot(team("Third", "third-squad"))))
@@ -1128,7 +1186,10 @@ extension PhoneStore {
     /// For the UI tests: the last frame that would have gone out, the widget's contact and what is shown.
     var fixtureState: String {
         let heard = Glance.shared.current?.heard != nil ? "heard" : "unheard"
-        return [fixtureSent.last ?? "-", heard, macName, team?.project ?? "-", "\(approvals.count)", "\(lines.count)"].joined(separator: " · ")
+        // The pairing: still on the code's secret, or on the agreed one with the code's identity kept (finding B23).
+        let key = pairing.map { $0.origin == nil ? "code" : $0.identity == fixtureCode?.identity && $0.tag != fixtureCode?.tag ? "agreed" : "other" } ?? "none"
+        let late = fixtureRekeyIgnored ? "late-ignored" : "-"
+        return [fixtureSent.last ?? "-", heard, macName, team?.project ?? "-", "\(approvals.count)", "\(lines.count)", "key:" + key, late].joined(separator: " · ")
     }
     #endif
 }

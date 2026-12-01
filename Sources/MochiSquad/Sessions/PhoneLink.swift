@@ -90,9 +90,20 @@ typealias PhoneLine = MochiLink.ChatLine
     let inbox: PhoneInbox
     private let secrets: Secrets
     private var link: LinkChannel?
+    /// The link on the secret the phone and the Mac agreed on after the code (finding B23), while the phone has not
+    /// used it yet. The first genuine frame on it makes it the link, and the code's secret is dropped.
+    private var nextLink: LinkChannel?
+    /// The link on the code's secret right after the switch: it reads what the phone sent just before, then goes.
+    private var retired: LinkChannel?
     private var poll: Task<Void, Never>?
     private static let secretName = "phone-link-secret"
+    /// The agreed secret and both public halves, until the phone has used it.
+    private static let nextName = "phone-link-secret-next"
     private static let tokenKey = "phoneLinkChangeToken"
+    private static let nextTokenKey = "phoneLinkNextChangeToken"
+
+    /// Which link a frame came on.
+    enum Via { case main, next, retired }
 
     /// Where the shared secret is kept: the keychain, or a stand-in in tests.
     struct Secrets {
@@ -138,8 +149,68 @@ typealias PhoneLine = MochiLink.ChatLine
 
     /// At launch: listen again if a phone was paired, or a code was waiting.
     func start() {
-        guard link == nil, let config, let secret = secrets.read(Self.secretName).flatMap({ Data(base64Encoded: $0) }) else { return }
-        open(Pairing(mac: config.mac, name: Self.macName, secret: secret))
+        guard link == nil, let pairing = storedPairing else { return }
+        open(pairing)
+        // A secret agreed on before a restart that the phone has not used yet: listened for as well.
+        if let pending { openNext(pairing.rekeyed(secret: pending.secret)) }
+    }
+
+    /// The pairing in the keychain: the code's secret, or the agreed one that replaced it.
+    private var storedPairing: Pairing? {
+        guard let config, let secret = secrets.read(Self.secretName).flatMap({ Data(base64Encoded: $0) }), secret.count == 32 else { return nil }
+        return Pairing(mac: config.mac, name: Self.macName, secret: secret, origin: config.origin)
+    }
+
+    /// The replacement of the code's secret the phone has not used yet (finding B23).
+    private var pending: Rekey.Pending? {
+        secrets.read(Self.nextName).flatMap { Data(base64Encoded: $0) }.flatMap { try? JSONDecoder().decode(Rekey.Pending.self, from: $0) }
+    }
+
+    /// The phone sent its half of a new secret: the Mac's half for it, and the new secret listened for from now on.
+    /// Nil (the code's secret stays, as with older apps) if it could not be kept in the keychain.
+    private func answerRekey(_ phoneKey: Data) -> RekeyAnswer? {
+        guard let current = link?.pairing ?? storedPairing,
+              let answer = Rekey.Pending.answer(for: phoneKey, pairing: current, keeping: pending) else { return nil }
+        if answer != pending {
+            guard let data = try? JSONEncoder().encode(answer), secrets.save(data.base64EncodedString(), Self.nextName) else { return nil }
+            UserDefaults.standard.removeObject(forKey: Self.nextTokenKey)
+            openNext(current.rekeyed(secret: answer.secret))
+        } else if nextLink == nil {
+            openNext(current.rekeyed(secret: answer.secret))
+        }
+        return RekeyAnswer(phone: answer.phone, mac: answer.mac)
+    }
+
+    private func openNext(_ pairing: Pairing) {
+        nextLink?.stop()
+        let channel = channel(for: pairing, tokenKey: Self.nextTokenKey)
+        nextLink = channel
+        channel.start()
+    }
+
+    /// The phone has used the agreed secret: it becomes the pairing's secret, and the code's secret is gone, from the
+    /// keychain and from the links. False if the keychain did not take it (both stay then, and this is tried again).
+    private func promote() -> Bool {
+        guard let next = nextLink, pending != nil else { return true }
+        guard secrets.save(next.pairing.secret.base64EncodedString(), Self.secretName) else { return false }
+        settings.messengers.phone?.origin = next.pairing.origin
+        secrets.delete(Self.nextName)
+        let old = link
+        link = next
+        nextLink = nil
+        UserDefaults.standard.set(UserDefaults.standard.data(forKey: Self.nextTokenKey), forKey: Self.tokenKey)
+        UserDefaults.standard.removeObject(forKey: Self.nextTokenKey)
+        // What the phone sent on the code's secret just before is still read once; then that way is closed and its
+        // messages leave iCloud.
+        retired?.stop()
+        retired = old
+        Task { [weak self] in
+            await old?.fetch()
+            old?.stop()
+            await old?.clear()
+            if let self, self.retired === old { self.retired = nil }
+        }
+        return true
     }
 
     /// Shows a fresh code. A phone paired before is replaced once the new one scans it.
@@ -147,29 +218,45 @@ typealias PhoneLine = MochiLink.ChatLine
         stop()
         let pairing = Pairing(name: Self.macName)
         guard secrets.save(pairing.secret.base64EncodedString(), Self.secretName) else { return }
+        secrets.delete(Self.nextName)
         settings.messengers.phone = .init(mac: pairing.mac, device: nil)
         UserDefaults.standard.removeObject(forKey: Self.tokenKey)
+        UserDefaults.standard.removeObject(forKey: Self.nextTokenKey)
         open(pairing)
     }
 
-    private func open(_ pairing: Pairing) {
-        generation += 1
-        let link = LinkChannel(pairing: pairing, side: .mac, useCloud: useCloud, changeToken: UserDefaults.standard.data(forKey: Self.tokenKey))
+    /// A link of this pairing with its callbacks; frames count only from the links the Mac uses now.
+    private func channel(for pairing: Pairing, tokenKey: String) -> LinkChannel {
+        let link = LinkChannel(pairing: pairing, side: .mac, useCloud: useCloud, changeToken: UserDefaults.standard.data(forKey: tokenKey))
         link.onTokenChange = { [weak self, weak link] token in
             DispatchQueue.main.async {
-                guard let self, let link, self.link === link else { return }
-                UserDefaults.standard.set(token, forKey: Self.tokenKey)
+                guard let self, let link else { return }
+                if self.link === link { UserDefaults.standard.set(token, forKey: Self.tokenKey) }
+                else if self.nextLink === link { UserDefaults.standard.set(token, forKey: Self.nextTokenKey) }
             }
         }
         // A frame counts as taken (and leaves iCloud) only once the Mac has noted it on disk where that matters.
         link.accept = { [weak self, weak link] frame in
-            guard let self, let link, self.link === link else { return false }
-            return self.handle(frame)
+            guard let self, let link, let via = self.via(link) else { return false }
+            return self.handle(frame, via: via)
         }
         link.onDirect = { [weak self, weak link] direct in
-            guard let self, let link, self.link === link else { return }
-            self.refreshState(direct: direct)
+            guard let self, let link, self.via(link) != nil else { return }
+            self.refreshState(direct: (self.link?.direct ?? false) || (self.nextLink?.direct ?? false))
         }
+        return link
+    }
+
+    private func via(_ link: LinkChannel) -> Via? {
+        if self.link === link { return .main }
+        if nextLink === link { return .next }
+        if retired === link { return .retired }
+        return nil
+    }
+
+    private func open(_ pairing: Pairing) {
+        generation += 1
+        let link = channel(for: pairing, tokenKey: Self.tokenKey)
         link.start()
         self.link = link
         refreshState(direct: false)
@@ -180,6 +267,7 @@ typealias PhoneLine = MochiLink.ChatLine
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(4))
                 await self?.link?.fetch()
+                await self?.nextLink?.fetch()
             }
         }
     }
@@ -192,15 +280,20 @@ typealias PhoneLine = MochiLink.ChatLine
     /// One frame of the phone (called by the link; internal for tests). False if it could not be noted on disk
     /// (a message or a request that must run once): then it stays in iCloud and is read again later.
     @discardableResult
-    func handle(_ frame: Frame) -> Bool {
+    func handle(_ frame: Frame, via: Via = .main) -> Bool {
+        // The first genuine frame on the agreed secret: the phone has it, the code's secret goes (finding B23).
+        if via == .next, !promote() { return false }
         switch frame.message {
-        case .hello(let device, _, let binds):
+        case .hello(let device, _, let binds, let key):
             let name = String(device.prefix(60))
             if config?.device != name { settings.messengers.phone?.device = name }
             refreshState(direct: link?.direct ?? false)
             // A phone that binds its messages to a squad says so; from then on one without a squad is not passed on.
             if binds == true { phoneBinds = true }
-            send(.welcome(mac: Self.macName, owner: settings.value.owner, inbox: true, cloud: useCloud))
+            // A phone still on the code's secret sends its half of a new one; the Mac answers with its own half. Not
+            // for a hello on the code's way after the switch (that way only reads what was sent before it).
+            let rekey = via == .retired ? nil : key.flatMap(answerRekey)
+            send(.welcome(mac: Self.macName, owner: settings.value.owner, inbox: true, cloud: useCloud, rekey: rekey))
             sendState()
             // Receipts that may have got lost on the way (finding I09): the latest state of the phone's recent messages.
             for entry in inbox.recent(pairing: pairingID) { acknowledge(entry.id, entry.state) }
@@ -449,6 +542,8 @@ typealias PhoneLine = MochiLink.ChatLine
     func stop() {
         poll?.cancel(); poll = nil
         link?.stop(); link = nil
+        nextLink?.stop(); nextLink = nil
+        retired?.stop(); retired = nil
         generation += 1
     }
 
@@ -457,6 +552,8 @@ typealias PhoneLine = MochiLink.ChatLine
         let old = link
         poll?.cancel(); poll = nil
         link = nil
+        nextLink?.stop(); nextLink = nil
+        retired?.stop(); retired = nil
         generation += 1
         if tellPhone, paired, let old {
             // Keep the unpair frame until the phone receives it.
@@ -470,7 +567,9 @@ typealias PhoneLine = MochiLink.ChatLine
             if !tellPhone { Task { await old?.clear() } }
         }
         secrets.delete(Self.secretName)
+        secrets.delete(Self.nextName)
         UserDefaults.standard.removeObject(forKey: Self.tokenKey)
+        UserDefaults.standard.removeObject(forKey: Self.nextTokenKey)
         settings.messengers.phone = nil
         state = .off
     }

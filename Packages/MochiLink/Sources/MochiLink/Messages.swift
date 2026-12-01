@@ -197,12 +197,16 @@ public enum LinkMessage: Codable, Equatable, Sendable {
     /// The phone introduces itself (sent on every connection, so the Mac knows the device's name).
     /// `binds`: this phone binds every message to the squad it shows (newer phones: true). The Mac then passes on no
     /// message without a squad from it; nil from older phones, whose messages go to the current squad as before.
-    case hello(device: String, app: String, binds: Bool? = nil)
+    /// `key`: the phone's public key for replacing the code's secret (finding B23), sent while its pairing still uses
+    /// the secret from the code; nil afterwards and from older phones.
+    case hello(device: String, app: String, binds: Bool? = nil, key: Data? = nil)
     /// The Mac confirms the pairing and says how it is called. `inbox`: it remembers every message of the phone
     /// across restarts, so sending one again is safe (older Macs: nil, and the phone only resends what never went out).
     /// `cloud`: the Mac reads iCloud, so the phone reaches it also away from home; false for a Mac app signed without
     /// iCloud (built from source, or a download up to 0.3.2), nil from older Macs (not known).
-    case welcome(mac: String, owner: String, inbox: Bool? = nil, cloud: Bool? = nil)
+    /// `rekey`: the Mac's half of the new secret, for the phone key named in it; nil from older Macs (the pairing then
+    /// keeps the code's secret, as before).
+    case welcome(mac: String, owner: String, inbox: Bool? = nil, cloud: Bool? = nil, rekey: RekeyAnswer? = nil)
     /// A line of the conversation: from the user on the phone, or from the coordinator on the Mac.
     case chat(ChatLine)
     /// The latest lines, when the phone opens or reconnects.
@@ -258,9 +262,10 @@ extension LinkMessage {
 }
 
 extension Pairing {
-    /// Who the pairing is with, including its key: the Mac's id alone can stay the same while the secret changes, and
-    /// a new secret is a new pairing (a conversation, a queue and the widget belong to exactly one of them).
-    public var identity: String { mac.uuidString + "/" + tag }
+    /// Who the pairing is with, including its code: the Mac's id alone can stay the same while a new code is shown, and
+    /// a new code is a new pairing (a conversation, a queue and the widget belong to exactly one of them). The secret
+    /// agreed on after the code (finding B23) keeps the pairing's identity: it is the same pairing, better locked.
+    public var identity: String { mac.uuidString + "/" + (origin ?? tag) }
 }
 
 /// What a routine's schedule says, worded on each side in its own language (`t` picks English or German), in the
