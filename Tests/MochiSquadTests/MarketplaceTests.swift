@@ -10,12 +10,29 @@ import Testing
         return home
     }
 
-    private var catalogFile: URL {
+    private var root: URL {
         URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("marketplace/drafts/squads.json")
+    }
+    /// The squads being prepared, not yet shipped.
+    private var catalogFile: URL { root.appendingPathComponent("marketplace/drafts/squads.json") }
+
+    /// The catalog that really goes into the app (install.sh copies it). An empty catalog is valid; broken JSON or a
+    /// squad the app would leave out is not.
+    @Test func theShippedCatalogIsValid() throws {
+        let install = try String(contentsOf: root.appendingPathComponent("install.sh"), encoding: .utf8)
+        #expect(install.contains("cp marketplace/catalog.json \"$resources/catalog.json\""))
+        let file = root.appendingPathComponent("marketplace/catalog.json")
+        let raw = try JSONDecoder().decode(SquadCatalog.self, from: Data(contentsOf: file))
+        let squads = try #require(Marketplace.load(file))
+        #expect(squads.count == raw.squads.count, "the app would leave out a shipped squad")
+        for squad in squads {
+            #expect(squad.members.allSatisfy { $0.avatar != nil && $0.handoff != nil && $0.pitch != nil && $0.access != "full" })
+            #expect(squad.promise != nil && squad.outcomes?.count == 3)
+        }
     }
 
-    @Test func theShippedCatalogIsValid() throws {
+    /// The drafts, checked on their own content before they are shipped.
+    @Test func theDraftCatalogIsValid() throws {
         let squads = try #require(Marketplace.load(catalogFile))
         let youtube = try #require(squads.first { $0.id == "youtube-automation" })
         #expect(youtube.members.count == 5)
