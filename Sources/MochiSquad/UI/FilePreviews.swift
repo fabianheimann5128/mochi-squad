@@ -200,26 +200,45 @@ final class PreviewCache: @unchecked Sendable {
 struct FilePreviewList: View {
     let mentions: [String]
     let bases: [URL]
-    @State private var files = [URL]()
+    @State private var files = [Card]()
     @State private var looking: URL?
     @State private var round = 0
     /// How long a list keeps looking for files that are not there yet.
     static let patience: TimeInterval = 120
+    /// How often a shown file is checked for a new version once all were found.
+    static let recheck: TimeInterval = 3
+
+    /// A card is its file in one version: when the file is replaced (another identity) or written again (another
+    /// date or size), the card gets a new identity, and its preview, size and actions are built anew.
+    struct Card: Hashable, Identifiable {
+        let file: URL
+        let revision: String
+        var id: Self { self }
+        init(_ file: URL) {
+            self.file = file
+            var info = stat()
+            revision = lstat(file.path, &info) == 0
+                ? "\(info.st_dev):\(info.st_ino):\(info.st_mtimespec.tv_sec).\(info.st_mtimespec.tv_nsec):\(info.st_size)" : "-"
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            ForEach(files, id: \.self) { file in
-                FilePreview(file: file) { if PreviewCache.shared.verify(file) { looking = file } }
+            ForEach(files) { card in
+                FilePreview(file: card.file) { if PreviewCache.shared.verify(card.file) { looking = card.file } }
             }
         }
-        .quickLookPreview($looking, in: files)
+        .quickLookPreview($looking, in: files.map(\.file))
         .task(id: mentions + bases.map(\.path) + [String(round)]) {
             let started = Date()
             while !Task.isCancelled {
                 let found = await PreviewCache.shared.lookup(mentions, bases: bases)
-                if found.files != files { files = found.files }
-                guard !found.complete, Date().timeIntervalSince(started) < Self.patience else { return }
-                try? await Task.sleep(for: .seconds(PreviewCache.retry + 0.5))
+                let cards = found.files.map(Card.init)
+                if cards != files { files = cards }
+                let waiting = !found.complete && Date().timeIntervalSince(started) < Self.patience
+                // Once everything is found, the shown files are still looked at now and then: a replaced or rewritten
+                // file never keeps showing its old content (a replaced one also fails the cache's identity check).
+                try? await Task.sleep(for: .seconds(waiting ? PreviewCache.retry + 0.5 : Self.recheck))
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: PreviewCache.changed)) { _ in

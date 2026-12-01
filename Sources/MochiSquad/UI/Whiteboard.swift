@@ -70,12 +70,15 @@ struct WhiteboardView: View {
                         Text(t("The file is no longer there.", "Die Datei ist nicht mehr da.")).font(.system(size: 13)).foregroundStyle(Desk.dim)
                     }
                 } else {
-                    content.id(version)
+                    // Bound to the file: choosing another file builds a new view (a web view never keeps the old page).
+                    content.id("\(item.file.path)#\(version)")
                 }
             }
         }
         .background(Desk.dialog)
         .task(id: item.file) { await watch() }
+        // Every file starts offline again; letting the internet in counts for the one page it was given for.
+        .onChange(of: item.file) { allowWeb = false }
     }
 
     private var header: some View {
@@ -186,7 +189,9 @@ private struct WebBoard: NSViewRepresentable {
             // Every request to the network is refused before it leaves the Mac.
             let rules = #"[{"trigger":{"url-filter":"^(https?|wss?|ftp)://"},"action":{"type":"block"}}]"#
             WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "mochi-board-offline", encodedContentRuleList: rules) { list, _ in
-                if let list { view.configuration.userContentController.add(list) }
+                // Fails closed: without a working block the page is not opened at all.
+                guard let list else { view.loadHTMLString(Self.blockFailed, baseURL: nil); return }
+                view.configuration.userContentController.add(list)
                 load()
             }
         }
@@ -194,6 +199,13 @@ private struct WebBoard: NSViewRepresentable {
     }
 
     func updateNSView(_ view: WKWebView, context: Context) {}
+
+    /// Shown instead of the page when the network block could not be set up.
+    static var blockFailed: String {
+        let text = t("The page was not opened: blocking content from the internet did not work. Use the network button above to open it with internet access, or open it again later.",
+                     "Die Seite wurde nicht geöffnet: Inhalte aus dem Internet ließen sich nicht sperren. Mit dem Netz-Knopf oben öffnest du sie mit Internetzugang, oder versuch es später noch einmal.")
+        return "<html><body style=\"font:13px -apple-system;color:#999;padding:24px\">\(text)</body></html>"
+    }
 }
 
 // MARK: - Markdown and code
