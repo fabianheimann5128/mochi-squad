@@ -8,6 +8,11 @@ final class SpeedUITests: XCTestCase {
     func testLongConversationOpensAndTakesABurstQuickly() throws {
         let app = XCUIApplication()
         app.launchArguments = ["-MochiBench", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        // A first launch after installing pays for the simulator's caches (11 s once under load, finding B07): it is
+        // not the app's work. Measured is the next start, as a user meets it.
+        app.launch()
+        _ = app.otherElements["bench-state"].firstMatch.waitForExistence(timeout: 60)
+        app.terminate()
         app.launch()
         let state = app.otherElements["bench-state"].firstMatch
         let done = NSPredicate(format: "label CONTAINS 'lines=' AND NOT (label CONTAINS 'burst=-')")
@@ -19,9 +24,14 @@ final class SpeedUITests: XCTestCase {
             label.split(separator: " ").first { $0.hasPrefix(key + "=") }.flatMap { Double($0.dropFirst(key.count + 1)) }
         }
         let render = try XCTUnwrap(value("render")), burst = try XCTUnwrap(value("burst"))
-        // Generous for a cold simulator; a long conversation must not hold up the first chat for seconds.
+        let root = try XCTUnwrap(value("root")), restore = try XCTUnwrap(value("restore"))
+        // Generous for a simulator; a long conversation must not hold up the first chat for seconds.
         XCTAssertLessThan(render, 3000)
         XCTAssertLessThan(burst, 3000)
+        // The parts apart (finding B07): reading the conversation, the app's way to its first screen, and drawing the chat.
+        XCTAssertLessThan(restore, 500, "reading the saved conversation")
+        XCTAssertLessThan(root, 1000, "from the app's code starting to its first screen")
+        XCTAssertLessThan(render - root, 2000, "drawing the long chat")
         // The conversation keeps its window on the phone.
         XCTAssertTrue(label.contains("lines=300"))
         // Written in the background, and complete.
@@ -30,6 +40,8 @@ final class SpeedUITests: XCTestCase {
         XCTAssertTrue(label.contains("drawn=60"))
     }
 
+    /// The launch as XCTest measures it, for the report. Its numbers include the simulator's own work; the app's part
+    /// of the way is checked against one second above ("root").
     func testColdStart() {
         let options = XCTMeasureOptions()
         options.iterationCount = 3

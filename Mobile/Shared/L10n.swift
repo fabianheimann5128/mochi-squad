@@ -1,5 +1,8 @@
 import Foundation
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// English or German, following the phone's language; the same `t(en, de)` as in the Mac app.
 func t(_ en: String, _ de: String) -> String {
@@ -15,7 +18,11 @@ enum Desk {
     static let bubble = rgb(47, 107, 255)
     static let text = Color(white: 0.96)
     static let dim = Color(white: 0.96).opacity(0.66)
-    static let faint = Color(white: 0.96).opacity(0.45)
+    /// The quietest text: at least 4.5:1 on every ground it stands on (the canvas, cards, the grouped lists' rows),
+    /// also with "Increase Contrast" (finding B58).
+    static let faint = Color(UIColor { traits in
+        UIColor(white: 0.96, alpha: traits.accessibilityContrast == .high ? 0.72 : 0.58)
+    })
     static let edge = Color(white: 0.96).opacity(0.10)
     static let primary = rgb(245, 245, 245)
     static let onPrimary = rgb(18, 18, 18)

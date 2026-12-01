@@ -44,6 +44,54 @@ import Testing
         #expect(FilePart.safeName(String(repeating: "x", count: 500) + ".pdf").count == 120)
     }
 
+    /// Finding B04: a name from the other side is checked when it is read, and again right before the file is written;
+    /// the file lands in a folder of its own made by the assembler, never at a place the name chose.
+    @Test func aDecodedNameIsCheckedLikeAMadeOneAndTheFileStaysInside() throws {
+        let made = try #require(FilePart.pieces(of: bytes(10), name: "Budget:Q4.txt", kind: .document, chat: nil, squad: nil)?.first)
+        #expect(made.name == "BudgetQ4.txt" && made.valid)
+        let encoder = JSONEncoder(), decoder = JSONDecoder()
+        // The same piece with the raw name, as another program could write it: not read at all.
+        var json = try #require(try JSONSerialization.jsonObject(with: encoder.encode(made)) as? [String: Any])
+        for bad in ["Budget:Q4.txt", "../escape.txt", "a/b.txt", "..", ".hidden", "", "x\u{0}y"] {
+            json["name"] = bad
+            let data = try JSONSerialization.data(withJSONObject: json)
+            #expect(throws: (any Error).self) { try decoder.decode(FilePart.self, from: data) }
+        }
+        // A plain name still travels, decoder to file.
+        json["name"] = "Budget Q4.txt"
+        let plain = try decoder.decode(FilePart.self, from: JSONSerialization.data(withJSONObject: json))
+        let root = folder()
+        let assembler = FileAssembler(folder: root)
+        guard case .finished(let done) = assembler.add(plain) else { Issue.record("not finished"); return }
+        #expect(done.name == "Budget Q4.txt" && done.file.lastPathComponent == "Budget Q4.txt")
+        #expect(done.file.deletingLastPathComponent().deletingLastPathComponent().standardizedFileURL == root.standardizedFileURL)
+        #expect(UUID(uuidString: done.file.deletingLastPathComponent().lastPathComponent) != nil)
+        #expect(try Data(contentsOf: done.file) == bytes(10))
+        // Two files of the same name do not meet.
+        let again = try #require(FilePart.pieces(of: bytes(11), name: "Budget Q4.txt", kind: .document, chat: nil, squad: nil)?.first)
+        guard case .finished(let second) = assembler.add(again) else { Issue.record("not finished"); return }
+        let first = try Data(contentsOf: done.file)
+        #expect(second.file != done.file && first == bytes(10))
+        // The last check before writing: a name that is not one safe file name gets no place.
+        #expect(assembler.place("../x") == nil && assembler.place("a:b") == nil && assembler.place("ok.txt") != nil)
+    }
+
+    /// Finding B48: pieces of a file a previous run was putting together do not stay behind.
+    @Test func leftoversOfAnEarlierRunAreClearedAtTheStart() throws {
+        let root = folder()
+        let pieces = try #require(FilePart.pieces(of: bytes(FilePart.pieceSize + 5), name: "a.bin", kind: .photo, chat: nil, squad: nil))
+        #expect(FileAssembler(folder: root).add(pieces[0]) == .partial(received: 1, count: 2))
+        let temp = root.appendingPathComponent(".part-" + pieces[0].transfer.uuidString)
+        #expect(FileManager.default.fileExists(atPath: temp.path))
+        let empty = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
+        let kept = root.appendingPathComponent("keep.txt")
+        try Data([1]).write(to: kept)
+        _ = FileAssembler(folder: root)
+        #expect(!FileManager.default.fileExists(atPath: temp.path) && !FileManager.default.fileExists(atPath: empty.path))
+        #expect(FileManager.default.fileExists(atPath: kept.path))
+    }
+
     @Test func contradictingOrBrokenPiecesDropTheFile() throws {
         let data = bytes(FilePart.pieceSize + 10)
         let id = UUID()

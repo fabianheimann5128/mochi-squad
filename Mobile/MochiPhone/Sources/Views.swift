@@ -23,6 +23,12 @@ struct RootView: View {
         #if DEBUG
         // UI tests read the fixture's state here (debug builds with -MochiFixture only).
         .overlay(alignment: .topLeading) {
+            // The demo's start, for the UI tests: they wait for it and report it if the app did not start as asked.
+            if ProcessInfo.processInfo.arguments.contains("-MochiDemo") {
+                Color.clear.frame(width: 1, height: 1).accessibilityElement()
+                    .accessibilityIdentifier("launch-state")
+                    .accessibilityLabel("demo=\(store.demo) paired=\(store.paired) lines=\(store.lines.count) approvals=\(store.approvals.count)")
+            }
             if store.bench.on {
                 Color.clear.frame(width: 1, height: 1).accessibilityElement()
                     .accessibilityIdentifier("bench-state").accessibilityLabel(store.benchState)
@@ -46,6 +52,22 @@ struct RootView: View {
             Button(t("Keep “\(store.macName)”", "„\(store.macName)“ behalten"), role: .cancel) { store.cancelCandidate() }
         } message: { Text(switchMessage) }
         .sheet(isPresented: $store.askConsent) { ConsentSheet() }
+        // A good code this iPhone could not keep: said as such, with the same code to try again (finding B62).
+        .alert(t("The connection could not be saved", "Die Verbindung ließ sich nicht speichern"),
+               isPresented: Binding(get: { store.unsavedPairing != nil }, set: { if !$0 { store.unsavedPairing = nil } })) {
+            Button(t("Try again", "Nochmal versuchen")) {
+                // Once the alert has closed (closing it clears the code), so a second refusal can show it again.
+                guard let code = store.unsavedPairing else { return }
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(600))
+                    store.connect(code)
+                }
+            }
+            Button(t("Cancel", "Abbrechen"), role: .cancel) { store.unsavedPairing = nil }
+        } message: {
+            Text(t("The code is fine, but this iPhone's keychain did not take the connection. Nothing was changed. Unlock the iPhone and try again; if it keeps failing, restart it.",
+                   "Der Code ist in Ordnung, aber der Schlüsselbund dieses iPhones hat die Verbindung nicht angenommen. Nichts wurde geändert. Entsperre das iPhone und versuch es nochmal; klappt es weiter nicht, starte es neu."))
+        }
         #if DEBUG
         .onAppear { store.benchRoot() }
         #endif
@@ -111,12 +133,12 @@ struct WelcomeView: View {
         .sheet(isPresented: $scanning) {
             ScannerSheet { code in
                 scanning = false
-                if !store.pair(text: code) { wrongCode = true }
+                if store.pair(text: code) == .invalid { wrongCode = true }
             }
         }
         .alert(t("Paste the code", "Code einfügen"), isPresented: $pasting) {
             TextField("mochisquad://pair?…", text: $pasted)
-            Button(t("Connect", "Verbinden")) { if !store.pair(text: pasted) { wrongCode = true }; pasted = "" }
+            Button(t("Connect", "Verbinden")) { if store.pair(text: pasted) == .invalid { wrongCode = true }; pasted = "" }
             Button(t("Cancel", "Abbrechen"), role: .cancel) { pasted = "" }
         } message: {
             Text(t("On the Mac you can copy the code's link instead of scanning it.", "Auf dem Mac kannst du den Link des Codes kopieren, statt ihn zu scannen."))
@@ -320,9 +342,11 @@ struct ChatScreen: View {
                             }
                             ForEach(store.lines.suffix(shown)) { line in
                                 Bubble(line: line, avatar: store.coordinatorAvatar, receipt: line.kind == .user ? store.receipt(for: line) : nil,
-                                       retry: { store.retry(line) }, discard: { store.discard(line) })
+                                       retry: { store.retry(line) }, discard: { store.discard(line) }, sentFiles: store.sentFiles[line.id])
                                     .id(line.id)
                                     .contextMenu { menu(for: line) }
+                                    // The same actions without a long press (VoiceOver, Switch Control; finding B09).
+                                    .accessibilityActions { menu(for: line) }
                             }
                             // Where the latest task stands: arrived → working → done, or "needs you".
                             if let step = store.progress { TaskProgress(step: step).id("progress") }
@@ -705,6 +729,26 @@ struct Bubble: View {
     let receipt: Outbox.State?
     let retry: () -> Void
     var discard: () -> Void = {}
+    /// The names of the files this own message took along (the Mac's copy of the line has none).
+    var sentFiles: [String]? = nil
+
+    /// The text of an own message and the files it took along. The Mac's copy of the line lists the files under a
+    /// marker of its own; they show as files, not as text (finding B30).
+    static func userParts(_ line: ChatLine, sent: [String]?) -> (text: String, files: [String]) {
+        var text = line.text
+        var listed = [String]()
+        for marker in ["\n\n[Attachments in the project folder]\n", "\n\n[Anhänge im Projektordner]\n"] {
+            guard let range = text.range(of: marker) else { continue }
+            listed = text[range.upperBound...].split(separator: "\n").map { line in
+                let path = line.hasPrefix("- ") ? String(line.dropFirst(2)) : String(line)
+                return URL(fileURLWithPath: path).lastPathComponent
+            }.filter { !$0.isEmpty }
+            text = String(text[..<range.lowerBound])
+            break
+        }
+        let names = (line.files ?? []).isEmpty ? (sent ?? []).isEmpty ? listed : sent! : line.files!
+        return (text, names)
+    }
 
     var body: some View {
         switch line.kind {
@@ -714,8 +758,21 @@ struct Bubble: View {
                 .padding(.horizontal, 14).padding(.vertical, 8).background(Desk.card.opacity(0.6), in: Capsule())
                 .frame(maxWidth: .infinity)
         case .user:
+            let parts = Self.userParts(line, sent: sentFiles)
             VStack(alignment: .trailing, spacing: 4) {
-                Text(line.text).font(.callout).foregroundStyle(.white).textSelection(.enabled)
+                // No text selection on own messages: a long press opens their menu ("Save as routine"), also at the
+                // largest text sizes (finding B09); "Copy" is in that menu.
+                VStack(alignment: .trailing, spacing: 6) {
+                    if !parts.text.isEmpty { Text(parts.text).font(.callout).foregroundStyle(.white) }
+                    ForEach(Array(parts.files.prefix(ChatLine.maxFiles).enumerated()), id: \.offset) { _, name in
+                        Label(name, systemImage: "paperclip").font(.footnote.weight(.medium)).foregroundStyle(.white)
+                            .lineLimit(1).truncationMode(.middle)
+                            .padding(.horizontal, 10).padding(.vertical, 6)
+                            .background(.white.opacity(0.16), in: Capsule())
+                            .accessibilityLabel(t("Attachment: \(name)", "Anhang: \(name)"))
+                            .accessibilityIdentifier("sent-file")
+                    }
+                }
                     .padding(.horizontal, 14).padding(.vertical, 10)
                     .background(Desk.bubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                 if receipt == .failed || receipt == .refused || receipt == .lost {

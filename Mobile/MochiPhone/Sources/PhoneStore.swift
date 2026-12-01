@@ -54,6 +54,9 @@ import UIKit
     @Published private(set) var operations = [UUID: Operation]()
     /// Photos, scans and files: what waits in the composer, and files fetched from the Mac.
     let files = PhoneFiles()
+    /// The names of the files each own message took along, so its bubble names them also once the Mac's history has
+    /// replaced the line (finding B30).
+    @Published private(set) var sentFiles = [UUID: [String]]()
     /// Files asked for from the Mac, by the request's id, so a "not sent" answer can stop the progress.
     private var fetches = [UUID: (line: UUID, name: String)]()
     /// The latest start request for each routine, so its button can show what became of it.
@@ -123,25 +126,25 @@ import UIKit
         // The pairing first: the conversation, the queue and the widget are taken only if they belong to it.
         let stored = Self.loadPairing()
         let restored = restore(for: stored)
+        // The files belong to the pairing too: those of another one (or of none) go (finding B15); of this one, only
+        // what messages still on their way need stays (finding B54).
+        if !restored { files.reset() }
+        files.bind(to: stored?.identity)
+        if stored != nil { files.keepOnly(outbox.needingFiles) }
         #if DEBUG
         bench.restore = Date().timeIntervalSince(restoring)
         Self.mark("restored")
         #endif
         // The widget keeps what it showed (the questions waiting, the last contact) until the Mac reports anew, if it
-        // showed this pairing; otherwise it starts empty.
-        if restored { Glance.shared.restore() } else { Glance.shared.reset() }
-        #if DEBUG
-        Self.mark("glanceRestored")
-        #endif
-        Glance.shared.update(team: team, approvals: nil)
-        #if DEBUG
-        Self.mark("glanceUpdated")
-        #endif
-        // The widget learns the last real contact, not the app's start.
-        if let heard { Glance.shared.contact(at: heard) }
-        #if DEBUG
-        Self.mark("contact")
-        #endif
+        // showed this pairing; otherwise it starts empty. Done right after the first screen, not before it: the
+        // widget's files and timelines are no reason to keep the app from appearing (finding B32).
+        // What the store knows by then (also a demo or fixture started below) is what the widget gets.
+        DispatchQueue.main.async { [self] in
+            if restored { Glance.shared.restore() } else { Glance.shared.reset() }
+            Glance.shared.update(team: team, approvals: approvalsKnown || demo ? approvals : nil)
+            // The widget learns the last real contact, not the app's start.
+            if let heard { Glance.shared.contact(at: heard) }
+        }
         writer.onFailing = { failing in
             Task { @MainActor in PhoneStore.shared.storageFailing = failing }
         }
@@ -179,14 +182,8 @@ import UIKit
 
     /// Where the latest own message stands while no answer has come yet: nil once the coordinator answered (or nothing was sent).
     var progress: TaskProgress.Step? {
-        guard let last = lines.last(where: { $0.kind != .notice }), last.kind == .user else { return nil }
-        if !approvals.isEmpty { return .needsYou }
-        switch receipt(for: last) {
-        case .sending: return .sent
-        case .delivered: return coordinatorWorking ? .working : .arrived
-        case .read: return .working
-        case .failed, .refused, .lost: return nil
-        }
+        outbox.progress(lines: lines, approvals: approvals, coordinatorWorking: coordinatorWorking)
+            .flatMap { TaskProgress.Step(rawValue: $0.rawValue) }
     }
     /// "… is thinking": after the user's own message only once the Mac confirmed it; otherwise while the Mac's
     /// latest word, not older than a few minutes, says the coordinator is working.
@@ -196,26 +193,43 @@ import UIKit
 
     // MARK: Pairing
 
-    /// Takes a scanned or pasted code. False if it is no Mochi Squad code.
+    /// What became of a scanned or pasted code: a code that is no Mochi Squad code is told apart from a good one this
+    /// iPhone could not keep (its keychain refused it), which can be tried again (finding B62).
+    enum PairResult: Equatable { case paired, invalid, notSaved }
+    /// A good code the keychain refused, shown with a way to try it again.
+    @Published var unsavedPairing: Pairing?
+
+    /// Takes a scanned or pasted code.
     @discardableResult
-    func pair(text: String) -> Bool {
-        guard let pairing = Pairing(text: text) else { return false }
+    func pair(text: String) -> PairResult {
+        guard let pairing = Pairing(text: text) else { return .invalid }
         return pair(pairing)
     }
 
     @discardableResult
-    func pair(url: URL) -> Bool {
-        guard let pairing = Pairing(url: url) else { return false }
+    func pair(url: URL) -> PairResult {
+        guard let pairing = Pairing(url: url) else { return .invalid }
         return pair(pairing)
     }
 
-    private func pair(_ pairing: Pairing) -> Bool {
+    private func pair(_ pairing: Pairing) -> PairResult {
         // Already paired with another Mac (or the same Mac with a new key): the switch waits for the user's yes.
         if let current = self.pairing, current.identity != pairing.identity, !demo {
             candidate = pairing
-            return true
+            return .paired
         }
-        return switchTo(pairing)
+        return connect(pairing)
+    }
+
+    /// Connects to the code's Mac; a refusal of the keychain is kept so the user can try the same code again.
+    @discardableResult
+    func connect(_ pairing: Pairing) -> PairResult {
+        guard switchTo(pairing) else {
+            unsavedPairing = pairing
+            return .notSaved
+        }
+        unsavedPairing = nil
+        return .paired
     }
 
     /// How many of the user's messages the Mac has not confirmed yet: they would be lost with a switch.
@@ -225,7 +239,8 @@ import UIKit
     func confirmCandidate() {
         guard let candidate else { return }
         self.candidate = nil
-        switchTo(candidate)
+        // Nothing changed if it could not be kept: the app says so and offers to try again (finding B62).
+        connect(candidate)
     }
 
     func cancelCandidate() { candidate = nil }
@@ -243,6 +258,7 @@ import UIKit
         let changed = pairing.identity != self.pairing?.identity
         self.pairing = pairing
         if changed { resetForNewMac(); persist(); writer.flush() }
+        files.bind(to: pairing.identity)
         macName = pairing.name
         open(pairing)
         // A new pairing says hello at once, whichever way works.
@@ -370,7 +386,9 @@ import UIKit
     private func resetForNewMac() {
         lines = []; team = nil; approvals = []; outbox = Outbox(); answering = [:]; direct = false; heard = nil; savedHeard = nil
         macName = ""; owner = ""; macInbox = false; macCloud = nil; cloudHello = nil; freshness = Freshness(); approvalsKnown = false; delivering = []
-        operations = [:]; routineRuns = [:]; settledAt = [:]
+        operations = [:]; routineRuns = [:]; settledAt = [:]; fetches = [:]; sentFiles = [:]
+        // Drafts, files on their way and files fetched belong to the previous Mac as well (finding B15).
+        files.reset()
         // Every notification of the app belongs to the one pairing: questions and answers of the previous Mac leave
         // the lock screen and the notification centre, delivered or still scheduled.
         let center = UNUserNotificationCenter.current()
@@ -441,21 +459,31 @@ import UIKit
     @discardableResult
     func send(_ text: String) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        // A photo or scan alone is a message too.
-        let attached = !demo && !files.draft.isEmpty
+        // A photo or scan alone is a message too, also in the demo (finding B29).
+        let attached = !files.draft.isEmpty
         guard !trimmed.isEmpty || attached, !awaitingSquad, trimmed.count <= ChatLine.maxText else { return false }
         guard !needsConsent else { askConsent = true; return false }
         // Bound to the squad it was written to: a Mac that has switched squads since does not pass it to another team.
-        // Photos and files go first, in pieces; the line names them so the Mac waits for them.
+        // Photos and files go first, in pieces; the line names them so the Mac waits for them. They are kept on disk
+        // until the Mac has the message (finding B06); if that fails, nothing is sent and the draft stays.
         let id = UUID()
-        let names = attached ? files.take(for: id, squad: team?.squad) : []
-        let line = ChatLine(id: id, kind: .user, from: owner, text: trimmed, squad: team?.squad, files: names)
+        let names: [String]
+        if demo { names = files.takeForDemo() } else {
+            guard let kept = files.take(for: id, squad: team?.squad) else { return false }
+            names = kept
+        }
+        enqueue(ChatLine(id: id, kind: .user, from: owner, text: trimmed, squad: team?.squad, files: names))
+        return true
+    }
+
+    /// A new own message: into the chat and on its way.
+    private func enqueue(_ line: ChatLine) {
         lines.append(line)
+        if let names = line.files, !names.isEmpty { sentFiles[line.id] = names }
         if !demo { outbox.pending.insert(line.id) }
         persist()
-        if demo { demoAnswer(to: trimmed); return true }
+        if demo { demoAnswer(to: line.text); return }
         Task { await deliver(line) }
-        return true
     }
 
     private func deliver(_ line: ChatLine) async {
@@ -468,7 +496,18 @@ import UIKit
         // ("not sent") until the phone is in the same Wi-Fi.
         guard let link, reachable else { outbox.sent(line.id, ok: false); persist(); return }
         // Its photos and files go ahead of it; the Mac puts them together and waits for them before it passes the message on.
-        for part in files.pieces(for: line.id) {
+        // They come from disk, so also after a restart; a message whose files are no longer all there does not go
+        // without them (finding B06).
+        var parts = [FilePart]()
+        if !(line.files ?? []).isEmpty {
+            guard let all = files.pieces(for: line.id, squad: line.squad) else {
+                outbox.sent(line.id, ok: false); persist()
+                files.problem = Self.filesGone
+                return
+            }
+            parts = all
+        }
+        for part in parts {
             guard (try? await link.send(.file(part), viaCloud: cloudAllowed)) == true else { outbox.sent(line.id, ok: false); persist(); return }
         }
         let ok = (try? await link.send(.chat(line), viaCloud: cloudAllowed)) ?? false
@@ -482,12 +521,21 @@ import UIKit
     /// "Try again" on a message that failed or got no word from the Mac. A message the Mac refused (it was written
     /// to another squad) goes out as a new message to the squad shown now.
     /// A message the Mac could not pass on (lost) is sent as a new one as well: the Mac remembers the old one's state.
+    /// Sent again as a new message, it takes its own files along, never what waits in the composer now; the old one
+    /// leaves the chat only once the new one is on its way (finding B28).
     func retry(_ line: ChatLine) {
         let state = outbox.state(of: line)
         guard state != .refused, state != .lost else {
             guard !awaitingSquad else { return }
+            guard !needsConsent else { askConsent = true; return }
+            let id = UUID()
+            var names = [String]()
+            if !(line.files ?? sentFiles[line.id] ?? []).isEmpty {
+                guard let moved = files.move(from: line.id, to: id, squad: team?.squad) else { files.problem = Self.filesGone; return }
+                names = moved
+            }
+            enqueue(ChatLine(id: id, kind: .user, from: owner, text: line.text, squad: team?.squad, files: names))
             discard(line)
-            send(line.text)
             return
         }
         // Sent again by hand: it counts as young again for the automatic attempts too (finding I10).
@@ -500,7 +548,14 @@ import UIKit
     func discard(_ line: ChatLine) {
         lines.removeAll { $0.id == line.id }
         outbox.discard(line.id)
+        files.delivered(line.id)
+        sentFiles[line.id] = nil
         persist()
+    }
+
+    static var filesGone: String {
+        t("The attachments of this message are no longer on this iPhone. Discard it and attach them to a new message.",
+          "Die Anhänge dieser Nachricht sind nicht mehr auf diesem iPhone. Verwirf sie und hänge sie an eine neue Nachricht an.")
     }
 
     /// On a new connection: what failed, and, to a Mac that remembers what it has, what went out but was never
@@ -539,7 +594,8 @@ import UIKit
         Glance.shared.contact(at: contact)
         switch frame.message {
         case .file(let part):
-            files.receive(part)
+            // A file that came whole: its request is done (finding B52).
+            if files.receive(part), let line = part.chat { fetches = fetches.filter { $0.value.line != line || $0.value.name != part.name } }
         case .receipt(let id, let read, let refused, let failed):
             // A file asked for: not sent means the progress stops (the Mac says why in the chat).
             if let fetch = fetches[id] {
@@ -663,6 +719,8 @@ import UIKit
     func fetch(_ name: String, of line: ChatLine) {
         guard !demo, files.received[PhoneFiles.key(line.id, name)] == nil, files.fetching[PhoneFiles.key(line.id, name)] == nil else { return }
         let op = UUID()
+        // An earlier request for the same file that never ended is replaced (finding B52).
+        fetches = fetches.filter { $0.value.line != line.id || $0.value.name != name }
         fetches[op] = (line.id, name)
         files.started(line.id, name)
         Task {
@@ -713,14 +771,12 @@ import UIKit
 
     private func notify(_ approval: Approval) {
         let content = UNMutableNotificationContent()
-        content.title = approval.headline
-        let shown = approval.shownContext(t)
-        var body = shown.isEmpty ? approval.subline : shown
-        // A folder question names the whole folder: two folders can share their last part (finding I05).
-        if approval.promptKind == .folder, let folder = approval.folder { body += "\n" + folder }
-        // Without text in notifications: only that a question waits, and no quick answer (nothing to decide on).
-        if !Self.notificationText { body = "" }
-        content.body = body.isEmpty ? t("Open Mochi to answer.", "Öffne Mochi, um zu antworten.") : String(body.prefix(Approval.notificationLimit))
+        // Without text in notifications: only that a question waits, neither the agent's name in the title nor
+        // anything in the text (finding B31), and no quick answer (nothing to decide on).
+        let wording = NotificationWording.approval(approval, showText: Self.notificationText, t)
+        content.title = wording.title
+        content.body = wording.body
+        let body = wording.body
         content.sound = .default
         var info: [String: String] = ["approval": approval.id]
         // Decided from the lock screen only where the notification shows everything there is to decide on: not for a
@@ -761,8 +817,10 @@ import UIKit
 
     private func notify(_ line: ChatLine) {
         let content = UNMutableNotificationContent()
-        content.title = line.kind == .coordinator ? line.from : "Mochi Squad"
-        content.body = Self.notificationText ? String(line.shown(t).prefix(300)) : t("New message. Open Mochi to read it.", "Neue Nachricht. Öffne Mochi, um sie zu lesen.")
+        // Without text in notifications neither the coordinator's name nor its words (finding B31).
+        let wording = NotificationWording.line(line, showText: Self.notificationText, t)
+        content.title = wording.title
+        content.body = wording.body
         content.sound = .default
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "chat-" + line.id.uuidString, content: content, trigger: nil))
     }
@@ -796,15 +854,7 @@ import UIKit
         #if DEBUG
         // Screenshots of the first moment: an empty chat with the start ideas (`-MochiEmpty`, debug builds only).
         if ProcessInfo.processInfo.arguments.contains("-MochiEmpty") { lines = []; approvals = [] }
-        // Screenshots of the composer with a photo waiting (`-MochiDraftPhoto`, debug builds only).
-        if ProcessInfo.processInfo.arguments.contains("-MochiDraftPhoto") {
-            let size = CGSize(width: 800, height: 600)
-            let image = UIGraphicsImageRenderer(size: size).image { context in
-                UIColor(red: 0.95, green: 0.55, blue: 0.3, alpha: 1).setFill(); context.fill(CGRect(origin: .zero, size: size))
-                UIColor.white.setFill(); context.fill(CGRect(x: 250, y: 150, width: 300, height: 300))
-            }
-            files.add(photo: image, name: "Heizung.jpg")
-        }
+        draftPhotoIfAsked()
         #endif
         Glance.shared.update(team: team, approvals: approvals)
     }
@@ -848,6 +898,7 @@ import UIKit
 
     func endDemo() {
         demo = false
+        files.reset()
         lines = []; team = nil; approvals = []; owner = ""; macName = ""
         Glance.shared.update(team: nil, approvals: [])
     }
@@ -875,6 +926,8 @@ import UIKit
         /// The pairing all of this belongs to (`Pairing.identity`). A state of another pairing, or of none, is not
         /// shown, not sent again and not given to the widget. Nil from versions up to 0.3.3 (build 5).
         var pairing: String?
+        /// The names of the files own messages took along (finding B30); optional like the rest.
+        var sentFiles: [UUID: [String]]?
     }
 
     fileprivate static var file: URL {
@@ -895,10 +948,14 @@ import UIKit
         var box = outbox
         box.prune(to: kept)
         if box != outbox { outbox = box }
+        let ids = Set(kept.map(\.id))
+        if sentFiles.keys.contains(where: { !ids.contains($0) }) { sentFiles = sentFiles.filter { ids.contains($0.key) } }
+        // The files of messages the Mac has, or that left the chat, go (finding B54).
+        files.keepOnly(box.needingFiles)
         let saved = Saved(lines: kept, team: team, macName: macName, owner: owner, pending: box.pending, unsent: box.unsent,
                           deliveredAt: box.deliveredAt, readAt: box.readAt, heard: heard,
                           refused: box.refused, macInbox: macInbox, freshness: freshness, lost: box.lost, attempted: box.attempted,
-                          macCloud: macCloud, pairing: pairing?.identity)
+                          macCloud: macCloud, pairing: pairing?.identity, sentFiles: sentFiles.isEmpty ? nil : sentFiles)
         // Encoded and written off the main thread; several changes in a row are written once.
         writer.write(saved, to: Self.file)
         savedHeard = heard
@@ -923,6 +980,7 @@ import UIKit
         lines = saved.lines; team = saved.team; macName = saved.macName; owner = saved.owner
         heard = saved.heard; savedHeard = saved.heard
         macInbox = saved.macInbox ?? false; freshness = saved.freshness ?? Freshness(); macCloud = saved.macCloud
+        sentFiles = saved.sentFiles ?? [:]
         return true
     }
 
@@ -939,6 +997,10 @@ import UIKit
     }
 
     private static func savePairing(_ pairing: Pairing) -> Bool {
+        #if DEBUG
+        // UI tests of a keychain that refuses the pairing (`-MochiKeychainFails`, debug builds only).
+        if ProcessInfo.processInfo.arguments.contains("-MochiKeychainFails") { return false }
+        #endif
         guard let data = try? JSONEncoder().encode(pairing) else { return false }
         let updated = SecItemUpdate(query() as CFDictionary, [kSecValueData as String: data] as CFDictionary)
         if updated == errSecSuccess { return true }
@@ -986,6 +1048,7 @@ extension PhoneStore {
         handle(Frame(from: .mac, message: .history([ChatLine(kind: .user, from: "Alex", text: t("Check the shop's prices", "Preise im Shop prüfen"),
                                                              squad: "first-squad")])))
         handle(Frame(from: .mac, message: .approvals([Self.fixtureApproval])))
+        draftPhotoIfAsked()
         return true
         #else
         return false
@@ -993,6 +1056,17 @@ extension PhoneStore {
     }
 
     #if DEBUG
+    /// Screenshots and tests of the composer with a photo waiting (`-MochiDraftPhoto`, debug builds only).
+    func draftPhotoIfAsked() {
+        guard ProcessInfo.processInfo.arguments.contains("-MochiDraftPhoto") else { return }
+        let size = CGSize(width: 800, height: 600)
+        let image = UIGraphicsImageRenderer(size: size).image { context in
+            UIColor(red: 0.95, green: 0.55, blue: 0.3, alpha: 1).setFill(); context.fill(CGRect(origin: .zero, size: size))
+            UIColor.white.setFill(); context.fill(CGRect(x: 250, y: 150, width: 300, height: 300))
+        }
+        Task { await files.add(photo: image, name: "Heizung.jpg") }
+    }
+
     /// The next step of `-MochiFixtureSteps` (the test taps the invisible "fixture-next" button).
     func fixtureNext() {
         guard fixture, !fixtureQueue.isEmpty else { return }

@@ -52,6 +52,24 @@ public struct FilePart: Codable, Equatable, Sendable {
     public static let maxSize = 25 * 1024 * 1024
     public static var maxPieces: Int { (maxSize + pieceSize - 1) / pieceSize }
 
+    /// Decoded the same way it is made: a piece from the other side whose name is not already one safe file name
+    /// (a folder, a colon, a control character …) is not read at all (finding B04), rather than carried on unchanged.
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        let name = try values.decode(String.self, forKey: .name)
+        guard Self.isSafeName(name) else {
+            throw DecodingError.dataCorruptedError(forKey: .name, in: values, debugDescription: "Not a single safe file name")
+        }
+        self.init(transfer: try values.decode(UUID.self, forKey: .transfer), name: name, kind: try values.decode(Kind.self, forKey: .kind),
+                  index: try values.decode(Int.self, forKey: .index), count: try values.decode(Int.self, forKey: .count),
+                  size: try values.decode(Int.self, forKey: .size), digest: try values.decode(String.self, forKey: .digest),
+                  data: try values.decode(Data.self, forKey: .data), chat: try values.decodeIfPresent(UUID.self, forKey: .chat),
+                  squad: try values.decodeIfPresent(String.self, forKey: .squad))
+    }
+
+    /// True for a name `safeName` leaves as it is: one file name, nothing to strip.
+    public static func isSafeName(_ name: String) -> Bool { !name.isEmpty && safeName(name) == name }
+
     /// A name without folders, control characters or a leading dot, at most 120 characters, never empty.
     public static func safeName(_ name: String) -> String {
         let last = name.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? ""
@@ -62,7 +80,7 @@ public struct FilePart: Codable, Equatable, Sendable {
 
     /// Whether this piece is well formed on its own (the assembler checks that the pieces fit together).
     public var valid: Bool {
-        count >= 1 && count <= Self.maxPieces && (0..<count).contains(index) && size >= 1 && size <= Self.maxSize
+        Self.isSafeName(name) && count >= 1 && count <= Self.maxPieces && (0..<count).contains(index) && size >= 1 && size <= Self.maxSize
             && data.count >= 1 && data.count <= Self.pieceSize && digest.count == 64 && digest.allSatisfy(\.isHexDigit)
             && count == (size + Self.pieceSize - 1) / Self.pieceSize
             && (index < count - 1 ? data.count == Self.pieceSize : data.count == size - Self.pieceSize * (count - 1))
@@ -135,6 +153,28 @@ public final class FileAssembler: @unchecked Sendable {
         self.patience = patience
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
                                                  attributes: [.posixPermissions: 0o700])
+        Self.clearLeftovers(in: folder)
+    }
+
+    /// Pieces of files a previous run of the app was putting together cannot be finished: nobody knows them any more
+    /// (finding B48). They go at the start, with the empty folders finished files leave behind once they are taken
+    /// away. One assembler per folder.
+    static func clearLeftovers(in folder: URL) {
+        let manager = FileManager.default
+        guard let items = try? manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isDirectoryKey]) else { return }
+        for item in items where item.lastPathComponent.hasPrefix(".part-") { try? manager.removeItem(at: item) }
+        removeEmptyBoxes(in: folder)
+    }
+
+    /// The folders of finished files whose file was taken away (moved or deleted) by now.
+    public static func removeEmptyBoxes(in folder: URL) {
+        let manager = FileManager.default
+        guard let items = try? manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isDirectoryKey]) else { return }
+        for item in items where UUID(uuidString: item.lastPathComponent) != nil
+            && (try? item.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+            && (try? manager.contentsOfDirectory(atPath: item.path).isEmpty) == true {
+            try? manager.removeItem(at: item)
+        }
     }
 
     public func add(_ part: FilePart, now: Date = Date()) -> Outcome {
@@ -174,9 +214,15 @@ public final class FileAssembler: @unchecked Sendable {
             try? FileManager.default.removeItem(at: entry.temp)
             return .rejected
         }
-        let target = free(part.name)
+        // Checked again right before it is written, and placed by an id of its own: the folder is named by a random
+        // id made here, the name is only the file's last part inside it (finding B04).
+        guard let target = place(part.name) else {
+            try? FileManager.default.removeItem(at: entry.temp)
+            return .rejected
+        }
         do { try FileManager.default.moveItem(at: entry.temp, to: target) } catch {
             try? FileManager.default.removeItem(at: entry.temp)
+            try? FileManager.default.removeItem(at: target.deletingLastPathComponent())
             return .rejected
         }
         done[part.transfer] = now
@@ -199,16 +245,17 @@ public final class FileAssembler: @unchecked Sendable {
         done = done.filter { now.timeIntervalSince($0.value) < 24 * 3600 }
     }
 
-    /// The name in the folder, numbered when it is taken.
-    private func free(_ name: String) -> URL {
-        let url = folder.appendingPathComponent(name)
-        guard FileManager.default.fileExists(atPath: url.path) else { return url }
-        let stem = (name as NSString).deletingPathExtension, ext = (name as NSString).pathExtension
-        var number = 2
-        while true {
-            let candidate = folder.appendingPathComponent(stem + " \(number)" + (ext.isEmpty ? "" : "." + ext))
-            if !FileManager.default.fileExists(atPath: candidate.path) { return candidate }
-            number += 1
-        }
+    /// Where a finished file goes: `<folder>/<new random id>/<name>`, never anywhere else. Nil for a name that is not
+    /// one safe file name, or a place that would not lie inside the folder.
+    func place(_ name: String) -> URL? {
+        guard FilePart.isSafeName(name) else { return nil }
+        let box = folder.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let target = box.appendingPathComponent(name, isDirectory: false)
+        let root = folder.standardizedFileURL.path + "/"
+        guard target.standardizedFileURL.path.hasPrefix(root),
+              target.deletingLastPathComponent().standardizedFileURL == box.standardizedFileURL,
+              (try? FileManager.default.createDirectory(at: box, withIntermediateDirectories: false,
+                                                       attributes: [.posixPermissions: 0o700])) != nil else { return nil }
+        return target
     }
 }
