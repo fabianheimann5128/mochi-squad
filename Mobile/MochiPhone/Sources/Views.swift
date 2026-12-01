@@ -56,9 +56,12 @@ struct RootView: View {
         .alert(t("The connection could not be saved", "Die Verbindung ließ sich nicht speichern"),
                isPresented: Binding(get: { store.unsavedPairing != nil }, set: { if !$0 { store.unsavedPairing = nil } })) {
             Button(t("Try again", "Nochmal versuchen")) {
-                // After the alert has closed (closing it clears the code), so a second refusal shows it again.
+                // Once the alert has closed (closing it clears the code), so a second refusal can show it again.
                 guard let code = store.unsavedPairing else { return }
-                DispatchQueue.main.async { store.connect(code) }
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(600))
+                    store.connect(code)
+                }
             }
             Button(t("Cancel", "Abbrechen"), role: .cancel) { store.unsavedPairing = nil }
         } message: {
