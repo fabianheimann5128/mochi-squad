@@ -35,7 +35,7 @@ Without Xcode the iPhone suite is skipped with a warning, and the script says so
 
 - **Small and readable.** A clear function beats a clever one. Comments explain the why.
 - **Security first.** An agent's rights are made in `scripts/launcher.py` (rules and sandbox), `Sessions/AgentSession.swift` (session folder, outbox) and `Sessions/SessionManager.swift` (tools, limits). Changes there need tests and a look at [SECURITY.md](SECURITY.md).
-- **No new dependencies** without discussion. The Python helpers use only the standard library (Python 3.9). The one exception is the optional WhatsApp link, which needs Node.js and one pinned library.
+- **No new dependencies** without discussion. The Python helpers use only the standard library (Python 3.9). The one exception is the optional WhatsApp link, which needs Node.js and one pinned library; `scripts/whatsapp/package-lock.json` pins its whole tree and is installed with `npm ci`, so regenerate it (`npm install --package-lock-only`) whenever you update Baileys.
 - **Language.** Code, comments, commit messages and docs are in English. Every text the user sees exists in English and German and sits at the call site: `t("English", "Deutsch")` in Swift, `common.t(...)` in Python. Texts that agents read (briefings, receipts, tool answers) are English only; agents answer in the language they are addressed in.
 - **Interface.** Colours and shapes come from `Sources/MochiSquad/UI/Theme.swift`.
 - **Tests.** New logic gets tests; `./tools/test.sh` must be green, with all four suites.

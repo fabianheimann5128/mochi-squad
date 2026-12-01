@@ -51,6 +51,12 @@ user may have moved, edited, added or deleted cards), keep the ids of cards that
 Positions are optional and best left out: the app arranges and animates everything. Keep `x`/`y` of cards the user
 placed (they have them); remove them only if the user asks for a fresh arrangement.
 
+The app merges the user's edits with yours card by card, by `id`: never rename the id of a card that stays, or the
+user's edit to it is lost. Keep the file under 1 MB (the app saves it compact near the limit and refuses anything
+larger) and write it in one go: while the file is not valid JSON the user cannot edit the board. `open_whiteboard`
+takes the squad's path (only squads of the app; without one, your own squad) and switches the window to that squad.
+The user can also pick cards with the arrow keys, connect with ⇧ + arrow and edit with ↩.
+
 ```json
 {
   "title": "Marketing strategy Café Nordlicht",

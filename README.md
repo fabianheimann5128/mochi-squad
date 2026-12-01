@@ -59,7 +59,7 @@
 | What | Where you get it | What it contains |
 |---|---|---|
 | Mac app 0.3.2 | [Download](https://github.com/fabianheimann5128/mochi-squad/releases/latest) | The signed app that updates itself. It contains everything [CHANGELOG.md](CHANGELOG.md) lists up to 0.3.2, including 0.2.1, which never came as a download of its own. |
-| Mac app from source | Build from source on `main` | 0.3.2, the same as the download, but a copy you build yourself does not update itself. |
+| Mac app from source | Build from source on `main` | 0.3.2, the same as the download, but a copy you build yourself without a Developer ID signature does not update itself. |
 | iPhone app 0.3.2 | Build from source on `main` with Xcode | The iPhone app and its widget. It is not in the App Store; see [Build the iPhone app](#build-the-iphone-app). |
 
 **[Download Mochi Squad](https://github.com/fabianheimann5128/mochi-squad/releases/latest)** (free, macOS 14 or newer, Apple silicon and Intel). Open the disk image, drag Mochi Squad to Applications and start it. The app updates itself: a small button with a "1" in the left rail says when a new version is there, and one "Yes" installs it. "Check for Updates…" is in the app menu too.
@@ -74,7 +74,7 @@ cd mochi-squad
 ./setup.sh
 ```
 
-`setup.sh` checks the requirements, builds the Mac app, puts it into `~/Applications/Mochi Squad.app` and opens it. The first build takes a few minutes. To update, quit the app, pull, and run `./setup.sh` again. A copy you built yourself does not update itself.
+`setup.sh` checks the requirements, builds the Mac app, puts it into `~/Applications/Mochi Squad.app` and opens it. The first build takes a few minutes. To update, quit the app, pull, and run `./setup.sh` again. A copy you built yourself without a Developer ID signature does not update itself.
 
 ### Build the iPhone app
 
