@@ -345,48 +345,48 @@ struct ThinScrollers: NSViewRepresentable {
     func updateNSView(_ view: Probe, context: Context) {}
 }
 
-/// A service's badge in its own colours: a rounded square with its sign, like an app icon, and a small dot when it is
-/// connected. Drawn from system symbols, no foreign image files.
+/// A service's badge like its app icon: the real logo (bundled from Simple Icons, see BrandIcons) on a tile in the
+/// brand's colours, with a small dot when it is connected. Codex has no free logo (OpenAI's was withdrawn from the
+/// collection): it gets a neutral code sign; the iPhone app the phone.
 struct BrandMark: View {
     enum Kind { case telegram, whatsapp, claude, codex, iphone }
     let kind: Kind
     var ready = false
     var size: CGFloat = 30
 
-    private var colours: [Color] {
+    private var slug: String? {
         switch kind {
-        case .telegram: return [Color(red: 0.16, green: 0.67, blue: 0.93), Color(red: 0.13, green: 0.58, blue: 0.85)]
-        case .whatsapp: return [Color(red: 0.15, green: 0.83, blue: 0.40), Color(red: 0.07, green: 0.55, blue: 0.49)]
-        case .claude: return [Color(red: 0.87, green: 0.50, blue: 0.38), Color(red: 0.80, green: 0.42, blue: 0.31)]
-        case .codex: return [Color(white: 0.26), Color(white: 0.10)]
-        case .iphone: return [Color(white: 0.30), Color(white: 0.16)]
+        case .telegram: return "telegram"
+        case .whatsapp: return "whatsapp"
+        case .claude: return "claude"
+        case .codex, .iphone: return nil
         }
     }
 
-    private var symbol: String {
+    private var tile: [Color] {
         switch kind {
-        case .telegram: return "paperplane.fill"
-        case .whatsapp: return "phone.fill"
-        case .claude: return "asterisk"
-        case .codex: return "chevron.left.forwardslash.chevron.right"
-        case .iphone: return "iphone"
+        case .telegram: return [Color(red: 0.16, green: 0.67, blue: 0.93), Color(red: 0.13, green: 0.58, blue: 0.85)]
+        case .whatsapp: return [Color(red: 0.15, green: 0.83, blue: 0.40), Color(red: 0.07, green: 0.65, blue: 0.33)]
+        case .claude: return [Color(red: 0.97, green: 0.95, blue: 0.92), Color(red: 0.93, green: 0.91, blue: 0.87)]
+        case .codex, .iphone: return [Color(white: 0.28), Color(white: 0.12)]
         }
     }
+
+    private var ink: Color { kind == .claude ? Color(red: 0.85, green: 0.47, blue: 0.34) : .white }
+
+    /// How much room the logo leaves to the tile's edge: Telegram's own logo is a full disc, the others need air.
+    private var inset: CGFloat { kind == .telegram ? 0.14 : kind == .claude ? 0.2 : 0.21 }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
         ZStack {
-            shape.fill(LinearGradient(colors: colours, startPoint: .top, endPoint: .bottom))
-            shape.strokeBorder(Color.white.opacity(0.14), lineWidth: 0.75)
-            if kind == .whatsapp {
-                // A speech bubble with the receiver inside, as the service shows it.
-                Image(systemName: "bubble.left.fill").font(.system(size: size * 0.56)).foregroundStyle(.white)
-                    .scaleEffect(x: -1, y: 1)
-                Image(systemName: symbol).font(.system(size: size * 0.24, weight: .bold)).foregroundStyle(colours[1]).offset(y: -size * 0.03)
+            shape.fill(LinearGradient(colors: tile, startPoint: .top, endPoint: .bottom))
+            shape.strokeBorder(Color.white.opacity(kind == .claude ? 0 : 0.14), lineWidth: 0.75)
+            if let slug, let icon = BrandIcons.all.first(where: { $0.slug == slug }), let image = BrandIcons.image(icon) {
+                Image(nsImage: image).resizable().scaledToFit().foregroundStyle(ink).padding(size * inset)
             } else {
-                Image(systemName: symbol).font(.system(size: size * (kind == .claude ? 0.5 : 0.42), weight: kind == .claude ? .heavy : .semibold))
-                    .foregroundStyle(.white)
-                    .offset(x: kind == .telegram ? -size * 0.03 : 0, y: kind == .telegram ? size * 0.02 : 0)
+                Image(systemName: kind == .iphone ? "iphone" : "chevron.left.forwardslash.chevron.right")
+                    .font(.system(size: size * 0.42, weight: .semibold)).foregroundStyle(.white)
             }
         }
         .frame(width: size, height: size)
