@@ -39,32 +39,31 @@ struct MacFollowupTests {
         try #require(home.path == URL(fileURLWithPath: expectedHome, isDirectory: true).resolvingSymlinksInPath().path)
         try #require(expectedHome == env["HOME"])
         let scripts = URL(fileURLWithPath: try #require(env["MOCHI_SCRIPTS"]), isDirectory: true)
-        let previousScripts = AppPaths.scriptFolder
-        AppPaths.scriptFolder = scripts
-        defer { AppPaths.scriptFolder = previousScripts }
+        // The scripts folder for this test's task only, never the shared one (finding C26).
+        try await AppPaths.$scopedScriptFolder.withValue(scripts) {
+            let folder = home.appendingPathComponent(".claude/projects/" + UUID().uuidString, isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let file = folder.appendingPathComponent(UUID().uuidString.lowercased() + ".jsonl")
+            func question(_ number: Int) -> String {
+                "{\"type\":\"user\",\"timestamp\":\"2026-11-30T08:01:00Z\",\"message\":{\"content\":\"Normale Frage \(number)\"}}\n"
+            }
+            try Data((0..<100).map(question).joined().utf8).write(to: file)
+            let owner = UUID()
+            let store = TranscriptStore()
+            store.reset(owner: owner)
+            await store.load(file.path, provider: .claude, owner: owner)
 
-        let folder = home.appendingPathComponent(".claude/projects/" + UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let file = folder.appendingPathComponent(UUID().uuidString.lowercased() + ".jsonl")
-        func question(_ number: Int) -> String {
-            "{\"type\":\"user\",\"timestamp\":\"2026-11-30T08:01:00Z\",\"message\":{\"content\":\"Normale Frage \(number)\"}}\n"
+            let handle = try FileHandle(forWritingTo: file)
+            try handle.seekToEnd()
+            try handle.write(contentsOf: Data((100..<1200).map(question).joined().utf8))
+            try handle.close()
+            await store.load(file.path, provider: .claude, owner: owner)
+            let countBefore = store.lineCount
+            try #require(countBefore == 1040)
+            let oldestBefore = try #require(store.bubbles.first?.plain)
+            await store.load(file.path, provider: .claude, more: true, owner: owner)
+            #expect(store.lineCount > countBefore && store.bubbles.contains { $0.plain == oldestBefore })
         }
-        try Data((0..<100).map(question).joined().utf8).write(to: file)
-        let owner = UUID()
-        let store = TranscriptStore()
-        store.reset(owner: owner)
-        await store.load(file.path, provider: .claude, owner: owner)
-
-        let handle = try FileHandle(forWritingTo: file)
-        try handle.seekToEnd()
-        try handle.write(contentsOf: Data((100..<1200).map(question).joined().utf8))
-        try handle.close()
-        await store.load(file.path, provider: .claude, owner: owner)
-        let countBefore = store.lineCount
-        try #require(countBefore == 1040)
-        let oldestBefore = try #require(store.bubbles.first?.plain)
-        await store.load(file.path, provider: .claude, more: true, owner: owner)
-        #expect(store.lineCount > countBefore && store.bubbles.contains { $0.plain == oldestBefore })
     }
 }

@@ -20,9 +20,8 @@ struct MochiKitTests {
     }
 
     /// MOCHI_SHOTS=<folder> swift test --filter MochiKitTests: every new part on a Mochi, and the studio.
-    @Test func pictures() throws {
+    @Test(.language(.de)) func pictures() throws {
         guard let out = ProcessInfo.processInfo.environment["MOCHI_SHOTS"] else { return }
-        L10n.language = .de
         func save<V: View>(_ view: V, _ name: String, _ size: CGSize) throws {
             let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height).preferredColorScheme(.dark))
             host.frame = CGRect(origin: .zero, size: size)

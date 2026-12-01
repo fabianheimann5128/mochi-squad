@@ -140,7 +140,8 @@ import Testing
         try handle.seekToEnd()
         try handle.write(contentsOf: Data("b\n".utf8))
         try handle.close()
-        let deadline = Date().addingTimeInterval(3)
+        // Generous: under the load of the full run the file event can take seconds (it once missed a 3 s bound).
+        let deadline = Date().addingTimeInterval(20)
         while reads == 0, Date() < deadline { try await Task.sleep(for: .milliseconds(10)) }
         #expect(reads == 1)
     }
@@ -184,17 +185,20 @@ import Testing
 /// The history helper that stays running answers reads and refuses paths outside the client folders.
 @Suite(.serialized) struct HelperServerTests {
     @Test func aRunningHelperAnswersAndRefuses() async throws {
-        AppPaths.scriptFolder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        // The repository's scripts for this test's task only: the shared folder of AppPaths stays untouched, so a
+        // suite running beside it never finds it changed or reset (finding C26).
+        let scripts = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("scripts", isDirectory: true)
-        defer { AppPaths.scriptFolder = nil }
-        let server = HelperServer(script: "history")
-        let empty = try #require(await server.request(["thread", "40"]))
-        let page = try JSONDecoder().decode(ChatPage.self, from: empty)
-        #expect(page.messages.isEmpty)
-        // Outside the client folders: an error answer, and the helper keeps running for the next request.
-        let refused = try #require(await server.request(["read", "/etc/hosts.jsonl", "claude", "0", "40"]))
-        #expect(String(decoding: refused, as: UTF8.self) == "null")
-        #expect(await server.request(["thread", "40"]) != nil)
-        #expect(server.starts == 1)
+        try await AppPaths.$scopedScriptFolder.withValue(scripts) {
+            let server = HelperServer(script: "history")
+            let empty = try #require(await server.request(["thread", "40"]))
+            let page = try JSONDecoder().decode(ChatPage.self, from: empty)
+            #expect(page.messages.isEmpty)
+            // Outside the client folders: an error answer, and the helper keeps running for the next request.
+            let refused = try #require(await server.request(["read", "/etc/hosts.jsonl", "claude", "0", "40"]))
+            #expect(String(decoding: refused, as: UTF8.self) == "null")
+            #expect(await server.request(["thread", "40"]) != nil)
+            #expect(server.starts == 1)
+        }
     }
 }

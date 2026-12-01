@@ -98,12 +98,18 @@ final class StoreFix033UITests: XCTestCase {
         launch(["-MochiDemo", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         // At this size the chat opens at its end (the waiting question): scroll up to the user's message first.
         XCTAssertTrue(app.buttons["approval-allow"].waitForExistence(timeout: 30))
-        let question = app.staticTexts["Wie weit ist die neue Produktseite?"]
-        for _ in 0..<10 where !(question.exists && question.isHittable) { app.swipeDown() }
+        let question = app.staticTexts.matching(identifier: "user-message")
+            .matching(NSPredicate(format: "label == %@", "Wie weit ist die neue Produktseite?")).firstMatch
+        // Slow swipes, one at a time, and only while the message is not in view: a fast swipe that reaches the top
+        // pulls the chat down to refresh, and the chat springs back a moment later.
+        for _ in 0..<10 {
+            if question.exists && question.isHittable { break }
+            app.swipeDown(velocity: .slow)
+        }
         XCTAssertTrue(question.exists && question.isHittable)
-        question.press(forDuration: 1.3)
-        let save = app.buttons["Als Routine speichern"]
-        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        // The menu opens once the line holds still, tried again if it does not come (finding C08, MenuPress.swift).
+        let save = menuItem("menu-save-routine", "Als Routine speichern", in: app)
+        XCTAssertTrue(openMenu(on: question, until: save, in: app), "no menu after three long presses")
         save.tap()
         let monday = app.buttons["Mo"]
         for _ in 0..<8 where !(monday.exists && monday.isHittable) { app.swipeUp() }

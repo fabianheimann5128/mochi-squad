@@ -237,7 +237,7 @@ import Testing
 
     // MARK: I18 · notices the phone words itself
 
-    @Test func noticesForThePhoneCarryTheirKey() throws {
+    @Test(.language(.en)) func noticesForThePhoneCarryTheirKey() throws {
         let w = try world()
         defer { try? FileManager.default.removeItem(at: w.home) }
         let other = PhoneLine(kind: .user, from: "", text: "Deploy", squad: SquadID.of(path: "/tmp/B/Shop"))

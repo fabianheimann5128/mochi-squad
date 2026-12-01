@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import MochiLink
 import Testing
@@ -43,27 +44,33 @@ import Testing
         #expect(settings.messengers.phone?.device == nil && vault.items.count == 1)
 
         let phone = LinkChannel(pairing: try #require(Pairing(url: url)), side: .phone, useCloud: false)
+        // Every step of the handshake with its time, so a failure names the first transition that did not happen.
+        let timeline = Timeline()
         var frames = [LinkMessage]()
-        phone.onMessage = { frames.append($0.message) }
+        phone.onMessage = { frames.append($0.message); timeline.note("phone got \(Self.name(of: $0.message))") }
+        phone.onDirect = { timeline.note("phone direct \($0)") }
+        let watch = mac.$state.sink { timeline.note("mac state \($0)") }
+        defer { watch.cancel() }
+        // Like the app, the phone says hello on every connection it opens (C07). The phone gives up on a connection
+        // the Mac has not answered within 8 s and opens a new one; under the load of the full run the Mac's answer
+        // to a hello can come later than that (its main actor is busy), and the new connection then waited for a
+        // hello that only the app, not this test, used to send: the Mac never trusted it, and nothing went through.
+        phone.onOpen = { [weak phone] in
+            timeline.note("phone open, says hello")
+            Task { _ = try? await phone?.send(.hello(device: "Test iPhone", app: "1.0")) }
+        }
         phone.start()
         defer { phone.stop(); mac.stop() }
         // Open, but not "connected" before the Mac has proved the pairing with its first frame.
-        // Each stage is observed on its own and a failed handshake ends the test with its state, instead of
+        // Each stage is observed on its own and a failed handshake ends the test with its timeline, instead of
         // leaving a row of follow-up failures that say nothing about the cause.
-        guard try await wait(seconds: 30, "link opened", { phone.linked }) else { return }
-        #expect(!phone.direct)
-        // Like the app, the phone says hello again until the Mac answers (a hello sent while the link is still
-        // settling under load may not arrive).
-        let paired = Date().addingTimeInterval(30)
-        while mac.state != .paired(device: "Test iPhone", direct: true), Date() < paired {
-            _ = try await phone.send(.hello(device: "Test iPhone", app: "1.0"))
-            for _ in 0..<40 where mac.state != .paired(device: "Test iPhone", direct: true) { try await Task.sleep(for: .milliseconds(50)) }
-        }
-        guard try await wait(seconds: 1, "pairing confirmed, Mac state \(mac.state)", {
+        guard try await wait(seconds: 30, "link opened", timeline, { phone.linked }) else { return }
+        guard try await wait(seconds: 60, "pairing confirmed, Mac state \(mac.state)", timeline, {
             mac.state == .paired(device: "Test iPhone", direct: true) }) else { return }
         // The welcome says whether this Mac reads iCloud: a phone away from home learns it cannot be reached there.
-        try await wait { frames.contains(.welcome(mac: PhoneLink.macName, owner: settings.value.owner, inbox: true, cloud: false)) }
-        try await wait { phone.direct }
+        guard try await wait(seconds: 60, "welcome on the phone", timeline, {
+            frames.contains(.welcome(mac: PhoneLink.macName, owner: settings.value.owner, inbox: true, cloud: false)) }) else { return }
+        guard try await wait(seconds: 30, "phone direct", timeline, { phone.direct }) else { return }
         try await wait { frames.contains { if case .history(let lines) = $0 { return lines.first?.text == "Hallo, ich bin Mochi." }; return false } }
 
         try await wait { frames.contains { if case .snapshot(let team) = $0 { return team.routines == [routine] }; return false } }
@@ -103,12 +110,33 @@ import Testing
     /// Waits for `condition`; the default bound is generous because the full run shares the main actor with other
     /// suites (the condition is checked every 50 ms, so a passing run is not slower).
     @discardableResult
-    private func wait(seconds: Double = 20, _ what: @autoclosure () -> String = "", sourceLocation: SourceLocation = #_sourceLocation,
-                      _ condition: () -> Bool) async throws -> Bool {
+    private func wait(seconds: Double = 20, _ what: @autoclosure () -> String = "", _ timeline: Timeline? = nil,
+                      sourceLocation: SourceLocation = #_sourceLocation, _ condition: () -> Bool) async throws -> Bool {
         let end = Date().addingTimeInterval(seconds)
         while !condition(), Date() < end { try await Task.sleep(for: .milliseconds(50)) }
         let met = condition()
-        #expect(met, "\(what())", sourceLocation: sourceLocation)
+        if let timeline, !met {
+            timeline.note("MISSING: \(what())")
+            #expect(met, "first missing step: \(what())\n\(timeline.text)", sourceLocation: sourceLocation)
+        } else {
+            #expect(met, "\(what())", sourceLocation: sourceLocation)
+        }
         return met
+    }
+
+    /// The handshake's events, each with the seconds since the test began.
+    final class Timeline: @unchecked Sendable {
+        private let start = Date()
+        private let lock = NSLock()
+        private var lines = [String]()
+        func note(_ event: String) {
+            let line = String(format: "%7.3f s  ", Date().timeIntervalSince(start)) + event
+            lock.withLock { lines.append(line) }
+        }
+        var text: String { lock.withLock { lines.joined(separator: "\n") } }
+    }
+
+    private static func name(of message: LinkMessage) -> String {
+        String(describing: message).prefix(while: { $0 != "(" }).description
     }
 }

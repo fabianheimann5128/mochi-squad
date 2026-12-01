@@ -131,7 +131,7 @@ import Testing
 
     // MARK: M02 and M03 Everything is checked again on the click and before anything leaves the Mac
 
-    @Test func waitingOrAnEndedSessionStopsAPreparedSwitch() async throws {
+    @Test(.language(.en)) func waitingOrAnEndedSessionStopsAPreparedSwitch() async throws {
         let r = try Rig()
         r.settings.value.accounts = [Account(id: "work", name: "Work", provider: .claude)]
         r.settings.value.fallback = Fallback.auto.rawValue
@@ -151,7 +151,7 @@ import Testing
                 || r.manager.notice?.contains("session was ended") == true)
     }
 
-    @Test func aRemovedOrSignedOutPlanIsNotUsedAfterTheClick() async throws {
+    @Test(.language(.en)) func aRemovedOrSignedOutPlanIsNotUsedAfterTheClick() async throws {
         let r = try Rig()
         r.settings.value.accounts = [Account(id: "work", name: "Work", provider: .claude)]
         let ada = r.agent(), session = UUID()
@@ -193,7 +193,7 @@ import Testing
 
     // MARK: M04 The card names who gets what; "always" applies only after a switch that worked
 
-    @Test func theCardNamesThePlanItsCompanyAndWhatIsSent() throws {
+    @Test(.language(.en)) func theCardNamesThePlanItsCompanyAndWhatIsSent() throws {
         let r = try Rig()
         let ada = r.agent()
         let card = offer(r, ada, to: Plan(provider: .codex, account: nil), session: UUID())
@@ -337,7 +337,7 @@ import Testing
         #expect(SessionManager.ownPlanBack(retrying, usage: .init(), now: later.addingTimeInterval(601)))
     }
 
-    @Test func aFailedReturnSaysWhyAndKeepsTheResetTime() async throws {
+    @Test(.language(.en)) func aFailedReturnSaysWhyAndKeepsTheResetTime() async throws {
         let r = try Rig()
         let ada = r.agent()
         let until = Date(timeIntervalSinceNow: -60)

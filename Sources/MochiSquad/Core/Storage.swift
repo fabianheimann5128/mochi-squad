@@ -77,10 +77,13 @@ enum AppPaths {
     /// Python helper in the app bundle (Contents/Resources/*.py). Tests and benchmarks run without a bundle and point
     /// `scriptFolder` at the repository's scripts folder; the app never sets it.
     static func script(_ name: String) -> URL? {
-        if let folder = scriptFolder { return folder.appendingPathComponent(name + ".py") }
+        if let folder = scopedScriptFolder ?? scriptFolder { return folder.appendingPathComponent(name + ".py") }
         return Bundle.main.url(forResource: name, withExtension: "py")
     }
     nonisolated(unsafe) static var scriptFolder: URL?
+    /// The scripts folder for one task only (`AppPaths.$scopedScriptFolder.withValue`): tests run in parallel, and one
+    /// test's folder, set and reset across its awaits, must not reach another's.
+    @TaskLocal static var scopedScriptFolder: URL?
     /// The Python of the Xcode command line tools. Other paths are deliberately not used.
     static let python = URL(fileURLWithPath: "/usr/bin/python3")
     /// Whether the command line tools are installed. Runs a process and waits for it: never call it on the main

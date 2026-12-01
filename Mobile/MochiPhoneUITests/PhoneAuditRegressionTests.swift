@@ -13,12 +13,14 @@ final class PhoneAuditRegressionTests: XCTestCase {
 
     private func openRoutineForm() -> Bool {
         let question = app.staticTexts["How far is the new product page?"]
-        let action = app.buttons["Save as routine"]
+        let action = menuItem("menu-save-routine", "Save as routine", in: app)
         for _ in 0..<3 {
             app.swipeDown()
             guard visible(question, in: app, direction: false) else { break }
+            // The press starts once the chat holds still (finding C08, MenuPress.swift).
+            waitUntilStill(question)
             question.press(forDuration: 1.3)
-            if action.waitForExistence(timeout: 3) {
+            if action.waitForExistence(timeout: 5) {
                 action.tap()
                 return true
             }

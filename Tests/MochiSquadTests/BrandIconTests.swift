@@ -5,10 +5,14 @@ import Testing
 /// Logos for skills and services (0.3.4): the brand a name or description names, never an ordinary word, and only
 /// plain SVG paths from the bundled set.
 @Suite struct BrandIconTests {
-    init() {
+    /// The repository's logos, set once for the whole run (a static `let` runs its initializer exactly once, also
+    /// when the suite's tests start in parallel): each test instance used to write the shared folder again.
+    private static let bundled: Void = {
         BrandIcons.folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Resources/BrandIcons", isDirectory: true)
-    }
+    }()
+
+    init() { Self.bundled }
 
     @Test func namesAndDescriptionsFindTheirBrand() {
         #expect(BrandIcons.match("cloudflare-email-service")?.slug == "cloudflare")

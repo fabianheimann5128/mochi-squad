@@ -18,9 +18,11 @@ enum Language: String, Codable, CaseIterable, Identifiable {
 
 enum L10n {
     /// Set at launch and whenever the user switches language. Views are rebuilt on change (see RootView).
+    /// A write inside a scope (a test that set its own language) changes nothing: the task reads its scoped language
+    /// anyway, and the shared value must not move under the tests that run beside it.
     static var language: Language {
         get { scoped ?? global }
-        set { global = newValue }
+        set { if scoped == nil { global = newValue } }
     }
     nonisolated(unsafe) private static var global = Language.en
     /// A language for one task only (tests run in parallel: one test's language must not reach another's).
