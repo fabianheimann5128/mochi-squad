@@ -288,8 +288,12 @@ enum Keychain {
     let settings: SettingsStore
     private var process: LineProcess?
     private var installer: Process?
+    /// Ids of the messages already taken in, per account, kept on disk: WhatsApp may deliver one again (after a
+    /// reconnect, or after the app restarted) and it must not start the same task twice (B36).
+    private lazy var seen = SeenMessages(file: seenFile ?? AppPaths.file("messengers/whatsapp-seen.json"))
+    private let seenFile: URL?
 
-    init(settings: SettingsStore) { self.settings = settings }
+    init(settings: SettingsStore, seen file: URL? = nil) { self.settings = settings; seenFile = file }
 
     private var home: URL { AppPaths.folder("messengers/whatsapp") }
     private var auth: URL { home.appendingPathComponent("auth", isDirectory: true) }
@@ -389,7 +393,7 @@ enum Keychain {
         }
     }
 
-    private func handle(_ event: [String: Any]) {
+    func handle(_ event: [String: Any]) {
         if let code = event["qr"] as? String {
             state = .code(code)
         } else if let phase = event["state"] as? String {
@@ -407,14 +411,23 @@ enum Keychain {
                 state = .connecting
             }
         } else if let message = event["message"] as? [String: Any], let text = message["text"] as? String {
+            guard firstTime(message["id"]) else { return }
             onMessage?(text)
         } else if let file = event["file"] as? [String: Any], let item = MessengerFile(file) {
+            guard firstTime(file["id"]) else { try? FileManager.default.removeItem(at: item.url); return }
             onFile?(item)
         } else if let failed = event["fileError"] as? [String: Any] {
             onFileError?(failed["reason"] as? String ?? "network")
         } else if event["unsupported"] != nil {
             send(MessengerFile.unsupported)
         }
+    }
+
+    /// True the first time a message id comes in for the linked account (noted before it is passed on); also for
+    /// an older helper that sends no id.
+    private func firstTime(_ id: Any?) -> Bool {
+        guard let id = id as? String, !id.isEmpty else { return true }
+        return seen.first(id, account: settings.messengers.whatsapp?.number ?? "")
     }
 
     func send(_ text: String) {
@@ -473,6 +486,8 @@ enum Keychain {
     static let follow: TimeInterval = 1800
     /// Buttons and numbered answers on the messengers: what a press or a "1" stands for (MessengerExtras).
     var actions = MessengerActions()
+    /// Turns a voice message into text (MessengerExtras); replaceable in tests.
+    var transcriber: Transcriber = { await VoiceNote.transcribe($0, locale: $1, serverAllowed: $2) }
 
     /// The Mochi app on the user's iPhone.
     let phone: PhoneLink
@@ -551,18 +566,23 @@ enum Keychain {
 
     /// A message from the phone; photos or files that came with it are copied into the squad's attachments first.
     private func receiveFromPhone(_ line: PhoneLine) {
-        let files = phone.takeUploads(for: line.id)
-        var text = line.text
-        if !files.isEmpty, let project = settings.messengerProject {
-            do {
-                let staged = try Attachments.stage(files, in: project)
-                text = Attachments.message(text, files: staged)
-            } catch {
-                phone.send(notice: .notSaved)
-            }
-        }
-        files.forEach { try? FileManager.default.removeItem(at: $0) }
+        let text = stagePhoneFiles(phone.takeUploads(for: line.id), of: line)
         receive(text, from: "iPhone", id: line.id, squad: line.squad)
+    }
+
+    /// The message's text with its files copied into the squad's attachments, and the received copies removed. Only
+    /// when the message will go on in this squad (the checks of `receive`): a message written to another squad, or one
+    /// that arrives before the app is set up, is refused there, and none of its files reach the current squad (B03).
+    func stagePhoneFiles(_ files: [URL], of line: PhoneLine) -> String {
+        defer { files.forEach { try? FileManager.default.removeItem(at: $0) } }
+        guard !files.isEmpty, settings.value.onboarded, let project = settings.messengerProject,
+              line.squad.map({ $0 == SquadID.of(path: project.path) }) ?? true else { return line.text }
+        do {
+            return Attachments.message(line.text, files: try Attachments.stage(files, in: project))
+        } catch {
+            phone.send(notice: .notSaved)
+            return line.text
+        }
     }
 
     /// A file a coordinator answer in this squad named, found the way the app finds it (only in the squad's folder,
@@ -1138,7 +1158,7 @@ enum Keychain {
             // In WhatsApp the answer lands in the user's own chat, so it carries the coordinator's name; a Telegram bot speaks for itself.
             let named = channel == "WhatsApp" ? line.from + ": " + line.text : line.text
             send(line.kind == .agent ? named : "ℹ️ " + line.text, to: channel)
-            if !files.isEmpty { offerFiles(files, on: channel) }
+            if !files.isEmpty { offerFiles(files, on: channel, project: project) }
         }
     }
 }

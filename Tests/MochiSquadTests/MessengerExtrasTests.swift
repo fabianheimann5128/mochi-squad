@@ -38,12 +38,12 @@ import Testing
     @Test func tokensStandForWhatTheyWereMadeFor() {
         var actions = MessengerActions()
         let a = actions.token(for: .answer(approval: "q1", option: "1"), prefix: "a")
-        let f = actions.token(for: .file(URL(fileURLWithPath: "/p/report.pdf")), prefix: "f")
+        let f = actions.token(for: .answer(approval: "q2", option: "1"), prefix: "f")
         #expect(a != f && a.utf8.count <= 64)
         #expect(actions.action(for: a) == .answer(approval: "q1", option: "1"))
-        #expect(actions.action(for: "a:999") == nil)
+        #expect(actions.action(for: "a:1") == nil)
         // Only the latest 200 are kept.
-        for _ in 0..<210 { _ = actions.token(for: .file(URL(fileURLWithPath: "/x")), prefix: "f") }
+        for _ in 0..<210 { _ = actions.token(for: .answer(approval: "x", option: "1"), prefix: "a") }
         #expect(actions.action(for: a) == nil)
     }
 
@@ -57,18 +57,19 @@ import Testing
         // Only the everyday question with a clear allow and no; not a careful one, not a suggestion.
         #expect(hub.actions.asked == ["q1"])
         #expect(hub.actions.numbered?.approval == "q1" && hub.actions.numbered?.allow == "1" && hub.actions.numbered?.deny == "3")
+        #expect(hub.actions.queued.isEmpty)
         let before = hub.actions.numbered?.since
         hub.askOnMessengers([approval("q1")])
         #expect(hub.actions.numbered?.since == before)
         // Answered on the Mac meanwhile: forgotten.
         hub.askOnMessengers([])
-        #expect(hub.actions.asked.isEmpty && hub.actions.numbered == nil)
+        #expect(hub.actions.asked.isEmpty && hub.actions.numbered == nil && hub.actions.queued.isEmpty)
     }
 
     @Test func aOneAnswersTheWaitingQuestionOnlyOnce() throws {
         let (hub, home, _) = try hub()
         defer { try? FileManager.default.removeItem(at: home) }
-        hub.actions.numbered = ("q1", "1", "3", Date())
+        hub.actions.numbered = .init(approval: "q1", allow: "1", deny: "3")
         hub.receiveText("1", from: "WhatsApp")
         #expect(hub.actions.numbered == nil)
         // A second "1" is an ordinary message now, not an answer.
