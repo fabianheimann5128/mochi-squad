@@ -437,7 +437,12 @@ enum LaunchError: LocalizedError {
     nonisolated static func waitingForSignIn(_ screen: String) -> Bool {
         guard let marker = screen.range(of: "MOCHI-SIGN-IN") else { return false }
         let after = screen[marker.upperBound...].lowercased()
-        return !["login successful", "successfully logged in", "logged in successfully", "signed in"].contains { after.contains($0) }
+        // Only a line that confirms the sign-in ends the wait; "You are not signed in." says the opposite.
+        let success = ["login successful", "successfully logged in", "logged in successfully", "signed in"]
+        let negation = ["not ", "n't", "no longer", "failed", "error", "unable", "expired"]
+        return !after.split(whereSeparator: \.isNewline).contains { line in
+            success.contains { line.contains($0) } && !negation.contains { line.contains($0) }
+        }
     }
 
     /// The sign-in address the program printed, in case the browser did not open by itself. Only the providers' own hosts.

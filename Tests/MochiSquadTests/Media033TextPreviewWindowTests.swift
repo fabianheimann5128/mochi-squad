@@ -33,22 +33,44 @@ import Vision
         panel.contentView = view
         panel.orderBack(nil)
         let clock = ContinuousClock()
-        let deadline = clock.now.advanced(by: .seconds(15))
+        let deadline = clock.now.advanced(by: .seconds(30))
         var lines = [String]()
+        var last: CGImage?
         repeat {
             try await Task.sleep(for: .milliseconds(160))
+            // Only the snapshot is taken on the main actor; text recognition runs off it, so a slow recognition
+            // under the load of the full run can never hold up the preview it is waiting for (or other suites).
             view.layoutSubtreeIfNeeded()
             let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: frame))
             view.cacheDisplay(in: frame, to: bitmap)
+            let image = try #require(bitmap.cgImage)
+            last = image
+            lines = try await Self.recognize(image)
+            if lines.contains(where: { $0.contains("friendly preview sample") }) { break }
+        } while clock.now < deadline
+        let seen = lines.contains { $0.contains("friendly preview sample") }
+        if !seen, let last { Self.keep(last) }
+        #expect(seen, "recognised: \(lines)")
+    }
+
+    /// Text recognition on a background thread.
+    nonisolated private static func recognize(_ image: CGImage) async throws -> [String] {
+        try await Task.detached(priority: .userInitiated) {
             let request = VNRecognizeTextRequest()
             request.recognitionLevel = .accurate
             request.recognitionLanguages = ["en-US"]
             request.usesLanguageCorrection = false
-            let image = try #require(bitmap.cgImage)
             try VNImageRequestHandler(cgImage: image).perform([request])
-            lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string.lowercased() }
-            if lines.contains(where: { $0.contains("friendly preview sample") }) { break }
-        } while clock.now < deadline
-        #expect(lines.contains { $0.contains("friendly preview sample") })
+            return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string.lowercased() }
+        }.value
+    }
+
+    /// On failure the last picture stays in the temporary folder as evidence.
+    private static func keep(_ image: CGImage) {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("markdown-preview-failure-\(UUID().uuidString).png")
+        if let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) {
+            try? data.write(to: url)
+            print("markdown preview picture kept at", url.path)
+        }
     }
 }

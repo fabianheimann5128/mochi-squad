@@ -40,7 +40,7 @@ struct IconRail: View {
         VStack(spacing: 10) {
             RailButton(label: t("New agent: add someone to your squad", "Neuer Agent: jemanden zum Squad hinzufügen"), action: newAgent) { Image(systemName: "plus") }
                 .keyboardShortcut("n").tourAnchor(.newAgent)
-            RailButton(label: t("Marketplace: ready-made squads, checked by us", "Marketplace: fertige Squads, von uns geprüft"), active: marketplaceOpen, action: openMarketplace) {
+            RailButton(label: t("Marketplace: ready-made squads, coming soon", "Marketplace: fertige Squads, demnächst"), active: marketplaceOpen, action: openMarketplace) {
                 Image(systemName: "storefront")
             }
             RailButton(label: t("Running tasks: what is happening right now", "Laufende Aufgaben: was gerade passiert"), active: showProcesses, action: { showProcesses = true }) {
@@ -859,7 +859,7 @@ private struct AgentActionSheet: View {
                 MochiAvatar(key: action.agent.avatar, size: 48).accessibilityHidden(true)
                     .overlay(alignment: .bottomTrailing) {
                         if warns {
-                            Image(systemName: "exclamationmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(.white)
+                            Image(systemName: "exclamationmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(Desk.onDanger)
                                 .frame(width: 20, height: 20).background(Desk.danger, in: Circle())
                                 .overlay { Circle().strokeBorder(Desk.dialog, lineWidth: 2.5) }
                                 .offset(x: 5, y: 5).accessibilityHidden(true)

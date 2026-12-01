@@ -11,6 +11,10 @@ struct ClientStatus: Decodable {
         var version: String? = nil
         /// How the client is updated (launcher.update_plan).
         var update: UpdateRoute? = nil
+        /// How it is signed in: "subscription", "api" (an API key, billed per use) or empty when unknown.
+        var method: String? = nil
+        /// What went wrong while looking for this program (the other one is looked at all the same).
+        var problem: String? = nil
         var clientVersion: ClientVersion? { version.flatMap(ClientVersion.init) }
     }
     struct UpdateRoute: Decodable, Equatable {
@@ -32,6 +36,10 @@ struct ClientStatus: Decodable {
         return accounts?[account] == true
     }
     var allReady: Bool { claude.loggedIn && codex.loggedIn }
+    /// What the setup shows of the state, to tell whether a look changed anything.
+    var fingerprint: String {
+        [claude, codex].map { "\($0.installed)\($0.loggedIn)\($0.version ?? "")\($0.problem ?? "")" }.joined(separator: "|")
+    }
     static func load() async -> ClientStatus? {
         let status = try? await PythonTool.run("launcher", ["status"], as: ClientStatus.self)
         // Every look also tells the update card which versions are installed now.
@@ -90,10 +98,21 @@ struct ClientRow: View {
 
     private var text: String {
         guard let entry else { return t("checking …", "wird geprüft …") }
+        if let problem = entry.problem, !problem.isEmpty { return problem }
         if !entry.installed { return install == nil ? t("not installed", "nicht installiert") : t("not installed yet · one click", "noch nicht installiert · ein Klick") }
         let plan = provider == .claude ? "Claude" : "ChatGPT"
         let version = (updater.versions[provider] ?? entry.clientVersion).map { " · \($0)" } ?? ""
-        return (entry.loggedIn ? t("signed in", "angemeldet") : t("installed · sign in with your \(plan) plan", "installiert · mit deinem \(plan)-Abo anmelden")) + version
+        return (entry.loggedIn ? Self.signedIn(entry.method, plan: plan)
+                : t("installed · sign in with your \(plan) plan", "installiert · mit deinem \(plan)-Abo anmelden")) + version
+    }
+
+    /// The sign-in a program reports, so a user who wants their plan sees an API key before the first task.
+    static func signedIn(_ method: String?, plan: String) -> String {
+        switch method {
+        case "subscription": return t("signed in with your \(plan) plan", "mit deinem \(plan)-Abo angemeldet")
+        case "api": return t("signed in with an API key (billed per use, not your plan)", "mit API-Schlüssel angemeldet (Abrechnung nach Verbrauch, nicht über dein Abo)")
+        default: return t("signed in", "angemeldet")
+        }
     }
 }
 
@@ -292,6 +311,8 @@ var coordinatorNameRule: String {
 
 /// First setup in four steps: language and name, project, agent programs, and the phone.
 struct Onboarding: View {
+    /// The pause before the next look at the programs: 5 s after a change, then twice as long each time, at most 30 s.
+    static func nextPause(after pause: Double, changed: Bool) -> Double { changed ? 5 : min(30, pause * 2) }
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var agents: AgentStore
     @State private var step = 0
@@ -431,11 +452,21 @@ struct Onboarding: View {
             }
         }
         .task {
-            // While this step is open, detect newly installed or signed-in programs by itself.
+            // While this step is open, detect newly installed or signed-in programs by itself: every 5 seconds while
+            // something changes, then less often (up to 30 s), and not at all while the app is in the background.
+            var pause = 5.0
             while !Task.isCancelled, status?.allReady != true {
-                try? await Task.sleep(for: .seconds(5))
-                if login == nil { status = await ClientStatus.load() }
+                try? await Task.sleep(for: .seconds(pause))
+                guard login == nil, NSApplication.shared.isActive else { continue }
+                let fresh = await ClientStatus.load()
+                pause = Self.nextPause(after: pause, changed: fresh.map(\.fingerprint) != status.map(\.fingerprint))
+                if let fresh { status = fresh }
             }
+        }
+        // Back in front: look at once (something may have been installed meanwhile).
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            guard login == nil, status?.allReady != true else { return }
+            Task { if let fresh = await ClientStatus.load() { status = fresh } }
         }
     }
 

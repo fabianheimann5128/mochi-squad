@@ -511,6 +511,8 @@ struct MicControl: View {
     /// Conversation (while the whiteboard is open): the microphone stays on and every sentence goes out by itself
     /// after a pause in speech.
     var conversation = false
+    /// Asked right before a sentence goes out by itself: is the conversation still on (the whiteboard still open)?
+    var conversing: (@MainActor () -> Bool)? = nil
     var send: (() -> Void)? = nil
     @StateObject private var speech = SpeechInput()
     @EnvironmentObject private var agents: AgentStore
@@ -553,12 +555,17 @@ struct MicControl: View {
         // conversation it goes on: the recogniser starts afresh from the empty field.
         .onChange(of: draft) { _, text in if text.isEmpty && !conversation { speech.stop() } }
         // Conversation: once the words have stood still for a moment and it is quiet, the sentence goes out.
-        .task(id: draft) {
+        // The wait restarts when the conversation ends (the whiteboard gave way to a file), so it never sends then;
+        // the sentence stays in the field.
+        .task(id: [draft, String(conversation)]) {
             guard conversation, send != nil else { return }
             try? await Task.sleep(for: .seconds(ConversationPause.settle))
             while !Task.isCancelled {
                 guard speech.listening, conversation else { return }
-                if ConversationPause.ready(draft, levels: speech.levels) { send?(); return }
+                if ConversationPause.ready(draft, levels: speech.levels) {
+                    if ConversationPause.mayStillSend(cancelled: Task.isCancelled, conversing: conversing?() ?? true) { send?() }
+                    return
+                }
                 try? await Task.sleep(for: .milliseconds(250))
             }
         }
@@ -575,6 +582,10 @@ enum ConversationPause {
     static let settle: Double = 1.5
     /// The newest bars (about half a second) under this level count as quiet.
     static let quiet: CGFloat = 0.12
+
+    /// The last look before a sentence goes out by itself: the wait was not called off and the whiteboard is still
+    /// the one open beside the chat.
+    static func mayStillSend(cancelled: Bool, conversing: Bool) -> Bool { !cancelled && conversing }
 
     static func ready(_ draft: String, levels: [CGFloat]) -> Bool {
         let words = draft.trimmingCharacters(in: .whitespacesAndNewlines)

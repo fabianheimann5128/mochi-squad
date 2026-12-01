@@ -33,6 +33,10 @@ struct TeamChat: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
+                        if team.hasEarlier {
+                            Button(t("Load earlier messages", "Frühere Nachrichten laden")) { team.loadEarlier() }
+                                .buttonStyle(.pill).frame(maxWidth: .infinity).padding(.bottom, 10)
+                        }
                         if team.lines.isEmpty { intro }
                         ForEach(Array(team.lines.enumerated()), id: \.element.id) { index, line in
                             let head = index == 0 || team.lines[index - 1].from != line.from || team.lines[index - 1].kind != line.kind
@@ -56,11 +60,13 @@ struct TeamChat: View {
                     }.frame(maxWidth: 960, alignment: .leading).padding(.horizontal, 24).padding(.vertical, 18).frame(maxWidth: .infinity)
                 }
                 .defaultScrollAnchor(.bottom)
-                .onChange(of: team.lines.count) { _, _ in
+                // A new last line, not earlier ones loaded at the top (those keep the reader where they are).
+                .onChange(of: team.lines.last?.id) { _, _ in
                     // A file a fresh agent message names goes on the whiteboard.
                     if let last = team.lines.last, last.kind == .agent, Date().timeIntervalSince(last.date) < 15 {
                         BoardAutoOpen.consider(FileMentions.candidates(in: last.text), bases: [project], opener: openOnBoard)
                     }
+                    proxy.scrollTo("end", anchor: .bottom)
                     Task { @MainActor in
                         try? await Task.sleep(for: .milliseconds(150))
                         proxy.scrollTo("end", anchor: .bottom)
@@ -83,14 +89,19 @@ struct TeamChat: View {
                     TextField(t("Message the squad, @name brings in an agent", "Nachricht an den Squad, @Name holt einen Agenten dazu"), text: $draft, axis: .vertical)
                         .textFieldStyle(.plain).lineLimit(1...6).font(.system(size: 15)).focused($focused).onSubmit(send)
                         .padding(.vertical, 8).frame(minHeight: 34)
-                    MicControl(draft: $draft, project: project.path, conversation: WhiteboardMode.board(nav, in: project) != nil, send: send)
+                    MicControl(draft: $draft, project: project.path, conversation: WhiteboardMode.board(nav, in: project) != nil,
+                               conversing: { [nav, project] in WhiteboardMode.board(nav, in: project) != nil }, send: send)
                     Button(action: send) { SendGlyph() }.buttonStyle(.press).keyboardShortcut(.return, modifiers: .command)
                         .accessibilityLabel(t("Send", "Senden"))
-                        .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || members.isEmpty)
                 }.composerCapsule()
             }.frame(maxWidth: 960).padding(.horizontal, 24).padding(.top, 6).padding(.bottom, 24).frame(maxWidth: .infinity)
         }.background(Desk.canvas)
         .environment(\.projectFolder, project)
+        // What the user typed and did not send stays with its squad while they look at other chats.
+        .onAppear { if draft.isEmpty { draft = ComposerDrafts.squads[project.path] ?? "" } }
+        .onChange(of: draft) { _, text in ComposerDrafts.squads[project.path] = text.isEmpty ? nil : text }
+        .onChange(of: project) { _, folder in draft = ComposerDrafts.squads[folder.path] ?? "" }
     }
 
     /// Who would do this task again: the one agent it names, otherwise the coordinator (who answers when nobody is
@@ -121,7 +132,22 @@ struct TeamChat: View {
         return members.first { $0.name == line.from }
     }
 
-    private var intro: some View {
+    @ViewBuilder private var intro: some View {
+        if members.isEmpty {
+            // A new squad gets its coordinator in a moment; until then there is nobody to write to.
+            VStack(spacing: 12) {
+                ProgressView().controlSize(.small)
+                Text(t("Your coordinator is joining this squad", "Dein Koordinator kommt gleich in diesen Squad")).font(.system(size: 17, weight: .semibold))
+                Text(t("This squad has no agent yet. You can write already; sending works as soon as your coordinator is here.",
+                       "Dieser Squad hat noch keinen Agenten. Du kannst schon schreiben; senden geht, sobald dein Koordinator da ist."))
+                    .font(.system(size: 14)).foregroundStyle(Desk.dim).multilineTextAlignment(.center)
+            }.frame(maxWidth: 460).frame(maxWidth: .infinity).padding(.top, 110)
+        } else {
+            greeting
+        }
+    }
+
+    private var greeting: some View {
         VStack(spacing: 12) {
             HStack(spacing: -8) { ForEach(members.prefix(4)) { MochiAvatar(key: $0.avatar, size: 44) } }
             Text(t("Just start typing", "Schreib einfach los")).font(.system(size: 17, weight: .semibold))
@@ -146,6 +172,7 @@ struct TeamChat: View {
     }
 
     private func send() {
+        guard !members.isEmpty else { return }
         // The squad chat keeps what the user wrote; the agents also get the whiteboard line while a board is open.
         manager.sendToTeam(draft, project: project, cue: WhiteboardMode.cue(for: draft, project: project, nav: nav))
         draft = ""

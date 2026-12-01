@@ -62,10 +62,20 @@ enum BrandIcons {
     static func image(_ icon: Icon) -> NSImage? {
         if let known = cache[icon.slug] { return known }
         // Bundled first, then one fetched before (BrandIconFetcher).
+        // Every file is read with a size limit and checked like a new download before the image decoder sees it; a
+        // fetched file that fails the check is removed, so it is fetched again.
         let bundled = folder?.appendingPathComponent(icon.slug + ".svg")
         let fetched = BrandIconFetcher.folder.appendingPathComponent(icon.slug + ".svg")
-        guard let file = [bundled, fetched].compactMap({ $0 }).first(where: { FileManager.default.fileExists(atPath: $0.path) }),
-              let image = NSImage(contentsOf: file) else { return nil }
+        var image: NSImage?
+        for file in [bundled, fetched].compactMap({ $0 }) where FileManager.default.fileExists(atPath: file.path) {
+            guard let data = AppPaths.readSmallFile(file, limit: BrandIconFetcher.maxBytes), BrandIconFetcher.plain(data) else {
+                if file == fetched { try? FileManager.default.removeItem(at: file) }
+                continue
+            }
+            image = NSImage(data: data)
+            if image != nil { break }
+        }
+        guard let image else { return nil }
         image.isTemplate = true
         cache[icon.slug] = image
         return image
@@ -108,7 +118,9 @@ struct BrandBadge: View {
 /// a connection nothing changes.
 @MainActor final class BrandIconFetcher {
     static let shared = BrandIconFetcher()
-    init() {}
+    /// This fetcher's cache folder (the app's one; tests give each fetcher its own).
+    let cache: URL
+    init(cache: URL = BrandIconFetcher.folder) { self.cache = cache }
     static let base = "https://cdn.jsdelivr.net/npm/simple-icons@16/"
 
     private struct Entry: Decodable {
@@ -121,7 +133,16 @@ struct BrandBadge: View {
 
     private var catalog: [Entry]?
     private var loading: Task<[Entry], Never>?
-    private var asked = Set<String>()
+    /// Logos that came but were refused: never asked again in this run.
+    private var refused = Set<String>()
+    /// Logos that could not be fetched (no connection): asked again after `retryPause`.
+    private var failed = [String: Date]()
+    private var inFlight = Set<String>()
+    var retryPause: TimeInterval = 60
+    /// Largest logo file that is read or kept.
+    nonisolated static let maxBytes = 64 * 1024
+    /// The network; tests put a stand-in here.
+    var get: @Sendable (URL, Int) async -> Data? = { url, limit in await BrandIconFetcher.download(url, limit: limit) }
 
     /// Where fetched logos and the list are kept.
     nonisolated(unsafe) static var folder: URL = FileManager.default.homeDirectoryForCurrentUser
@@ -137,32 +158,74 @@ struct BrandBadge: View {
                 ?? list.first(where: { $0.slug == first }),
               entry.license?.type == nil || entry.license?.type == "CC0-1.0" else { return nil }
         let icon = BrandIcons.Icon(slug: entry.slug, title: entry.title, hex: entry.hex, aka: [])
-        let file = Self.folder.appendingPathComponent(entry.slug + ".svg")
-        if FileManager.default.fileExists(atPath: file.path) { return icon }
-        guard asked.insert(entry.slug).inserted, let url = URL(string: Self.base + "icons/" + entry.slug + ".svg"),
-              let data = await Self.get(url, limit: 64 * 1024), Self.plain(data) else { return nil }
-        try? FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
+        let file = cache.appendingPathComponent(entry.slug + ".svg")
+        if FileManager.default.fileExists(atPath: file.path) {
+            if let data = AppPaths.readSmallFile(file, limit: Self.maxBytes), Self.plain(data) { return icon }
+            try? FileManager.default.removeItem(at: file)
+        }
+        let slug = entry.slug
+        guard !refused.contains(slug), !inFlight.contains(slug),
+              failed[slug].map({ Date().timeIntervalSince($0) >= retryPause }) ?? true,
+              let url = URL(string: Self.base + "icons/" + slug + ".svg") else { return nil }
+        inFlight.insert(slug)
+        let data = await get(url, Self.maxBytes)
+        inFlight.remove(slug)
+        // A failed connection is tried again later; only a logo that came and was refused is never asked again.
+        guard let data else { failed[slug] = Date(); return nil }
+        failed[slug] = nil
+        guard Self.plain(data) else { refused.insert(slug); return nil }
+        try? FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
         guard (try? data.write(to: file, options: .atomic)) != nil else { return nil }
         return icon
     }
 
-    /// Only an SVG made of paths: no scripts, no links, no embedded images.
+    /// Only an SVG made of paths, checked as XML against a short list: the elements svg, title, path (and g, desc),
+    /// a few drawing attributes, no doctype (so no entities of its own), at most `maxBytes`. Scripts, links, styles, embedded images
+    /// or anything else make it fail.
     nonisolated static func plain(_ data: Data) -> Bool {
-        guard let text = String(data: data, encoding: .utf8), text.hasPrefix("<svg"), text.contains("<path") else { return false }
-        let lower = text.lowercased()
-        return !["<script", "href", "<image", "<foreignobject", "javascript:", "@import", "url("].contains { lower.contains($0) }
+        guard data.count <= maxBytes, let text = String(data: data, encoding: .utf8), text.hasPrefix("<svg"),
+              !text.contains("<!") else { return false }
+        let check = SVGCheck()
+        let parser = XMLParser(data: data)
+        parser.shouldResolveExternalEntities = false
+        parser.delegate = check
+        return parser.parse() && check.ok && check.paths > 0
+    }
+
+    private final class SVGCheck: NSObject, XMLParserDelegate {
+        static let elements: Set<String> = ["svg", "title", "desc", "path", "g"]
+        static let attributes: Set<String> = ["role", "viewBox", "xmlns", "d", "fill", "fill-rule", "clip-rule", "width", "height"]
+        var ok = true, paths = 0, depth = 0
+
+        func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?, qualifiedName: String?,
+                    attributes: [String: String] = [:]) {
+            if depth == 0, name != "svg" { ok = false }
+            depth += 1
+            if name == "path" { paths += 1 }
+            guard Self.elements.contains(name), attributes.keys.allSatisfy(Self.attributes.contains) else { ok = false; parser.abortParsing(); return }
+            if attributes["xmlns"].map({ $0 != "http://www.w3.org/2000/svg" }) == true { ok = false; parser.abortParsing() }
+            // Drawing values only: numbers, path commands and colours, never a url(...) or script.
+            for (key, value) in attributes where key != "xmlns" {
+                if value.contains(where: { !($0.isLetter || $0.isNumber || " .,-#%".contains($0)) }) { ok = false; parser.abortParsing(); return }
+            }
+        }
+        func parser(_ parser: XMLParser, didEndElement name: String, namespaceURI: String?, qualifiedName: String?) { depth -= 1 }
+        func parser(_ parser: XMLParser, foundProcessingInstructionWithTarget target: String, data: String?) { ok = false }
+        func parser(_ parser: XMLParser, foundCDATA block: Data) { ok = false }
     }
 
     private func entries() async -> [Entry] {
         if let catalog { return catalog }
         if let loading { return await loading.value }
         let task = Task { () -> [Entry] in
-            let file = Self.folder.appendingPathComponent("simple-icons.json")
+            let file = self.cache.appendingPathComponent("simple-icons.json")
             let fresh = (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate).map { Date().timeIntervalSince($0) < 30 * 86_400 } ?? false
-            if fresh, let data = try? Data(contentsOf: file), let list = try? JSONDecoder().decode([Entry].self, from: data) { return list }
-            guard let url = URL(string: Self.base + "data/simple-icons.json"), let data = await Self.get(url, limit: 4 * 1024 * 1024),
-                  let list = try? JSONDecoder().decode([Entry].self, from: data) else { return [] }
-            try? FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
+            let kept = AppPaths.readSmallFile(file, limit: 4 * 1024 * 1024).flatMap { try? JSONDecoder().decode([Entry].self, from: $0) }
+            if fresh, let kept { return kept }
+            // An older list is refreshed; without a connection it is still used, so logos kept here stay offline.
+            guard let url = URL(string: Self.base + "data/simple-icons.json"), let data = await get(url, 4 * 1024 * 1024),
+                  let list = try? JSONDecoder().decode([Entry].self, from: data) else { return kept ?? [] }
+            try? FileManager.default.createDirectory(at: self.cache, withIntermediateDirectories: true)
             try? data.write(to: file, options: .atomic)
             return list
         }
@@ -173,7 +236,7 @@ struct BrandBadge: View {
         return list
     }
 
-    private nonisolated static func get(_ url: URL, limit: Int) async -> Data? {
+    nonisolated static func download(_ url: URL, limit: Int) async -> Data? {
         var request = URLRequest(url: url, cachePolicy: .useProtocolCachePolicy, timeoutInterval: 15)
         request.setValue("MochiSquad", forHTTPHeaderField: "User-Agent")
         guard let (data, response) = try? await URLSession.shared.data(for: request),

@@ -7,6 +7,8 @@ import SwiftUI
 @MainActor enum ComposerDrafts {
     static var texts = [UUID: String]()
     static var files = [UUID: [URL]]()
+    /// Unsent text of each squad chat, by squad folder.
+    static var squads = [String: String]()
 }
 
 /// Chat with an agent: header, history or console, input.
@@ -281,7 +283,8 @@ private struct SessionStatus: View {
     var body: some View {
         if session.isRunning {
             let (text, color): (String, SwiftUI.Color) = session.prompt != nil ? (t("waiting for you", "wartet auf dich"), Desk.warning)
-                : session.working ? (t("typing …", "schreibt …"), Desk.success) : ("online", Desk.dim)
+                : session.working ? (t("typing …", "schreibt …"), Desk.success)
+                : session.hitLimit ? (t("plan at its limit", "Abo am Limit"), Desk.warning) : ("online", Desk.dim)
             HStack(spacing: 5) {
                 Circle().fill(color).frame(width: 6, height: 6)
                 Text(text).font(.system(size: 12)).foregroundStyle(color).lineLimit(1)
@@ -355,6 +358,9 @@ struct TranscriptList<Extras: View>: View {
                 known = Set(ids)
             }
             .onChange(of: transcript.lineCount) { _, _ in
+                // At once, so a new answer is in view with the first layout (a long chat used to wait 150 ms first),
+                // and once more after rows that measure late (pictures, previews) have their height.
+                proxy.scrollTo("end", anchor: .bottom)
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(150))
                     proxy.scrollTo("end", anchor: .bottom)
@@ -1106,7 +1112,8 @@ private struct Composer: View {
                         .textFieldStyle(.plain).lineLimit(1...6).font(.system(size: 15)).focused($focused).onSubmit(send)
                         .padding(.vertical, 8).frame(minHeight: 34)
                     MicControl(draft: $draft, project: agent.project,
-                               conversation: WhiteboardMode.board(nav, in: URL(fileURLWithPath: agent.project)) != nil, send: send)
+                               conversation: WhiteboardMode.board(nav, in: URL(fileURLWithPath: agent.project)) != nil,
+                               conversing: { [nav, agent] in WhiteboardMode.board(nav, in: URL(fileURLWithPath: agent.project)) != nil }, send: send)
                     Button(action: send) { SendGlyph() }.buttonStyle(.press)
                         .keyboardShortcut(.return, modifiers: .command).disabled(empty).accessibilityLabel(t("Send", "Senden"))
                 }

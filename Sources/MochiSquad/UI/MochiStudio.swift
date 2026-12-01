@@ -20,17 +20,19 @@ struct MochiStudio: View {
     }
 
     private var look: MochiLook { MochiLook(key: key) }
+    /// With "Reduce motion" the Mochi changes without springing.
+    private var spring: Animation? { still ? nil : .spring(response: 0.35, dampingFraction: 0.7) }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 16) {
                 MochiAvatar(key: key, size: 76, working: true)
                     .id(key)
-                    .transition(.scale(scale: 0.85).combined(with: .opacity))
+                    .transition(still ? .opacity : .scale(scale: 0.85).combined(with: .opacity))
                 VStack(alignment: .leading, spacing: 8) {
                     Text(t("Dress up your Mochi", "Mochi gestalten")).font(.system(size: 15, weight: .semibold))
                     HStack(spacing: 8) {
-                        Button { withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { key = MochiLook.random().key } } label: {
+                        Button { withAnimation(spring) { key = MochiLook.random().key } } label: {
                             Label(t("Surprise me", "Überrasch mich"), systemImage: "dice")
                         }.buttonStyle(.pill)
                         Text("\(Self.variety.formatted()) " + t("combinations", "Kombinationen")).font(.system(size: 11.5)).foregroundStyle(Desk.faint)
@@ -39,7 +41,7 @@ struct MochiStudio: View {
                 Spacer(minLength: 0)
             }
             .padding(18)
-            .animation(.spring(response: 0.35, dampingFraction: 0.7), value: key)
+            .animation(spring, value: key)
             PillPicker(selection: $tab, options: Tab.allCases.map { ($0, $0.title) }).padding(.horizontal, 18)
             ScrollView {
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(66), spacing: 8), count: 6), spacing: 8) {
@@ -56,7 +58,7 @@ struct MochiStudio: View {
                 .transition(.opacity)
             }
             .frame(height: 300)
-            .animation(.easeOut(duration: 0.18), value: tab)
+            .animation(still ? nil : .easeOut(duration: 0.18), value: tab)
         }
         .frame(width: 470)
         .background(Desk.dialog)
@@ -66,7 +68,7 @@ struct MochiStudio: View {
         var next = look
         change(&next)
         let candidate = next.key
-        return Button { withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { key = candidate } } label: {
+        return Button { withAnimation(spring) { key = candidate } } label: {
             VStack(spacing: 4) {
                 MochiAvatar(key: candidate, size: 50)
                 Text(name).font(.system(size: 10)).foregroundStyle(chosen ? Desk.text : Desk.dim).lineLimit(1).minimumScaleFactor(0.8)
@@ -74,9 +76,18 @@ struct MochiStudio: View {
             .frame(width: 66, height: 72)
             .background(chosen ? Desk.accent.opacity(0.16) : Color.clear, in: RoundedRectangle(cornerRadius: 12))
             .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(chosen ? Desk.accent : .clear, lineWidth: 1.5) }
+            // The choice shows without colour too: a tick in the corner.
+            .overlay(alignment: .topTrailing) {
+                if chosen {
+                    Image(systemName: "checkmark.circle.fill").font(.system(size: 13)).foregroundStyle(Desk.onPrimary, Desk.accent)
+                        .padding(4).accessibilityHidden(true)
+                }
+            }
             .contentShape(RoundedRectangle(cornerRadius: 12))
         }
         .buttonStyle(.press).help(name).accessibilityLabel(name)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+        .accessibilityValue(chosen ? t("Chosen", "Ausgewählt") : "")
     }
 
     /// How many different Mochis the kit makes.

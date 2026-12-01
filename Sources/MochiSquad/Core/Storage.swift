@@ -166,14 +166,19 @@ enum JSONFile {
     /// Shows the message to the user; set by the app at launch.
     static var report: (String) -> Void = { _ in }
     private static var failing = [String: () throws -> Void]()
+    /// Writes that failed and wait for the next retry (for tests).
+    static var pending: Int { failing.count }
 
-    static func save(_ what: String, _ write: @escaping () throws -> Void) {
+    /// `file` names the target: each file keeps its own retry, so a store that writes two files (skills: the list
+    /// and the hidden ones) never has one write's success drop the other's pending retry.
+    static func save(_ what: String, file: URL? = nil, _ write: @escaping () throws -> Void) {
+        let key = file.map { "\(what)|\($0.path)" } ?? what
         do {
             try write()
-            failing[what] = nil
+            failing[key] = nil
         } catch {
-            let known = failing[what] != nil
-            failing[what] = write
+            let known = failing.keys.contains { $0 == what || $0.hasPrefix(what + "|") }
+            failing[key] = write
             if !known {
                 report(t("Mochi Squad could not save your \(what). The change is kept only until you quit. Check free disk space and the permissions of the app data folder; Mochi Squad keeps trying.",
                          "Mochi Squad konnte deine \(what) nicht speichern. Die Änderung gilt nur, bis du die App beendest. Prüfe den freien Speicherplatz und die Rechte des App-Datenordners; Mochi Squad versucht es weiter."))

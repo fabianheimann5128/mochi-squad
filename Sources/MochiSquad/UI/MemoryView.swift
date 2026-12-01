@@ -475,16 +475,19 @@ struct MemoryView: View {
         guard url.standardizedFileURL != memory.folder.standardizedFileURL else { return true }
         let result = memory.move(to: url)
         guard result.switched else {
-            notice = t("The memory could not be moved there, so it stays in its folder. Choose a folder you can write to.",
-                       "Das Gedächtnis ließ sich dorthin nicht verschieben und bleibt in seinem Ordner. Wähle einen Ordner, in den du schreiben kannst.")
+            notice = result.stayed == [MemoryDocuments.folderName]
+                ? t("The memory stays in its folder: in the new one, “\(MemoryDocuments.folderName)” is taken by a file or cannot be written, so your documents could not move along. Rename that item and choose the folder again.",
+                    "Das Gedächtnis bleibt in seinem Ordner: Im neuen ist „\(MemoryDocuments.folderName)“ durch eine Datei belegt oder nicht beschreibbar, deine Unterlagen könnten also nicht mitkommen. Benenne das um und wähle den Ordner noch einmal.")
+                : t("The memory could not be moved there, so it stays in its folder. Choose a folder you can write to.",
+                    "Das Gedächtnis ließ sich dorthin nicht verschieben und bleibt in seinem Ordner. Wähle einen Ordner, in den du schreiben kannst.")
             return false
         }
         settings.value.memoryFolder = url.path
         // Reading the other notes was allowed for one vault only: a new place asks again.
         if let allowed = settings.value.obsidianNotes,
            Obsidian.vault(containing: url)?.path != Obsidian.canonical(URL(fileURLWithPath: allowed)).path { settings.value.obsidianNotes = nil }
-        notice = result.stayed.isEmpty ? nil : t("These notes changed while moving and stayed in the old folder: \(result.stayed.joined(separator: ", ")).",
-                                                 "Diese Notizen wurden beim Umzug geändert und sind im alten Ordner geblieben: \(result.stayed.joined(separator: ", ")).")
+        notice = result.stayed.isEmpty ? nil : t("These files could not move (changed while moving, or the name was in the way) and stayed in the old folder: \(result.stayed.joined(separator: ", ")).",
+                                                 "Diese Dateien konnten nicht mit umziehen (beim Umzug geändert oder der Name war belegt) und sind im alten Ordner geblieben: \(result.stayed.joined(separator: ", ")).")
         return true
     }
 

@@ -51,13 +51,10 @@ import Testing
     @Test func aNameThatIsABrandGetsItsLogoFromTheCache() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("brand-" + UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let before = BrandIconFetcher.folder
-        BrandIconFetcher.folder = folder
-        defer { BrandIconFetcher.folder = before }
         let list = #"[{"title":"Linear","slug":"linear","hex":"5E6AD2"},{"title":"Restricted","slug":"restricted","hex":"000000","license":{"type":"CC-BY-NC-4.0"}}]"#
         try Data(list.utf8).write(to: folder.appendingPathComponent("simple-icons.json"))
         try Data(#"<svg viewBox="0 0 24 24"><path d="M0 0h24v24H0z"/></svg>"#.utf8).write(to: folder.appendingPathComponent("linear.svg"))
-        let fetcher = BrandIconFetcher()
+        let fetcher = BrandIconFetcher(cache: folder)
         #expect(await fetcher.icon(for: "linear")?.slug == "linear")
         #expect(await fetcher.icon(for: "Linear Issues")?.slug == "linear")
         // A logo with a restrictive licence, or a name that is no brand, gets nothing.

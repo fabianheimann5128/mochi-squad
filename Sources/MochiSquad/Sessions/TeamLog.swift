@@ -21,7 +21,12 @@ struct TeamLine: Codable, Identifiable, Equatable {
 /// Team chat per project as JSON lines in the app folder, separate from the clients' histories.
 @MainActor final class TeamLog: ObservableObject {
     @Published private(set) var lines = [TeamLine]()
+    /// The file holds lines before the first one shown ("Load earlier messages").
+    @Published private(set) var hasEarlier = false
     private(set) var project = ""
+    /// Lines shown when a squad chat opens; each "Load earlier messages" adds as many.
+    static let page = 400
+    private var shown = TeamLog.page
     /// Called for every appended line (messengers forward answers from here).
     var onAppend: ((TeamLine, String) -> Void)?
     private let folder: URL
@@ -36,7 +41,42 @@ struct TeamLine: Codable, Identifiable, Equatable {
 
     func open(_ project: String) {
         self.project = project
-        lines = Self.tail(of: file(project)).split(separator: 10).suffix(400).compactMap { try? JSONFile.decoder.decode(TeamLine.self, from: Data($0)) }
+        shown = Self.page
+        read()
+    }
+
+    /// Shows the next page of earlier lines of the open squad chat.
+    func loadEarlier() {
+        guard hasEarlier else { return }
+        shown += Self.page
+        read()
+    }
+
+    private func read() {
+        let (raw, more) = Self.lastLines(of: file(project), count: shown)
+        lines = raw.compactMap { try? JSONFile.decoder.decode(TeamLine.self, from: Data($0)) }
+        hasEarlier = more
+    }
+
+    /// The last `count` lines of a file, read backwards in pieces (a long log is never read whole for one page), and
+    /// whether earlier lines are left.
+    static func lastLines(of url: URL, count: Int, chunk: Int = 256 * 1024) -> (lines: [Data.SubSequence], more: Bool) {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return ([], false) }
+        defer { try? handle.close() }
+        var end = (try? handle.seekToEnd()) ?? 0
+        var data = Data()
+        while end > 0 {
+            let start = end > UInt64(chunk) ? end - UInt64(chunk) : 0
+            try? handle.seek(toOffset: start)
+            data = ((try? handle.read(upToCount: Int(end - start))) ?? Data()) + data
+            end = start
+            // One more line than wanted: the first piece may begin inside a line.
+            if data.reduce(0, { $1 == 10 ? $0 + 1 : $0 }) > count + 1 { break }
+        }
+        var all = data.split(separator: 10)
+        // A read that starts mid-file begins inside a line; drop that fragment.
+        if end > 0, !all.isEmpty { all.removeFirst() }
+        return (Array(all.suffix(count)), all.count > count || end > 0)
     }
 
     private static func tail(of url: URL) -> Data {

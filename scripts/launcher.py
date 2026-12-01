@@ -997,23 +997,50 @@ def install(provider, run=subprocess.run, euid=os.geteuid, plan=None, find=None)
     return 1
 
 
-def status():
-    report = {}
-    for provider in common.PROVIDERS:
+def login_method(provider, detail):
+    """How a signed-in client is signed in, from its own status: "subscription" (Claude or ChatGPT plan), "api" (an
+    API key, billed per use) or "" when the client does not say."""
+    text = (detail or "").lower()
+    if ("api" in text and "key" in text) or text in ("api_key", "apikey", "console"):
+        return "api"
+    if provider == "codex":
+        return "subscription" if "chatgpt" in text else ""
+    return "subscription" if any(word in text for word in ("claude.ai", "oauth", "subscription")) else ""
+
+
+def client_report(provider):
+    """One program's entry of the status. A problem while looking (an unreadable folder, a client that fails) is
+    reported for this program alone, with what happened; the other program is looked at all the same."""
+    try:
         binary = common.find_client(provider)
         logged_in, detail = login_state(provider, binary) if binary else (False, "")
         plan = update_plan(provider, binary) if binary else {"how": "", "command": None, "instruction": ""}
         # The absolute path the app shows and binds an update to (update(path=...)).
         binary = os.path.abspath(binary) if binary else binary
-        report[provider] = {"installed": bool(binary), "path": binary or "", "loggedIn": logged_in, "detail": detail,
-                            "version": client_version(binary) if binary else "",
-                            "update": {"how": plan["how"], "automatic": bool(plan["command"]), "instruction": plan["instruction"]}}
+        return {"installed": bool(binary), "path": binary or "", "loggedIn": logged_in, "detail": detail,
+                "method": login_method(provider, detail) if logged_in else "",
+                "version": client_version(binary) if binary else "",
+                "update": {"how": plan["how"], "automatic": bool(plan["command"]), "instruction": plan["instruction"]}}
+    except Exception as error:  # noqa: BLE001 - reported to the user, never fatal for the other program
+        return {"installed": False, "path": "", "loggedIn": False, "detail": "", "method": "",
+                "problem": t(f"Could not check: {error}", f"Prüfung nicht möglich: {error}"),
+                "version": "", "update": {"how": "", "automatic": False, "instruction": ""}}
+
+
+def status():
+    report = {}
+    for provider in common.PROVIDERS:
+        report[provider] = client_report(provider)
     # Extra plans: one sign-in state per folder, by program and id ("codex:work", like the usage numbers). Older data
     # may hold a Claude and a ChatGPT plan with the same id; "accounts" (by id alone) stays for older app versions.
     plans, accounts = {}, {}
     for provider in common.PROVIDERS:
-        binary = common.find_client(provider)
-        for home in common.extra_homes(provider) if binary else []:
+        binary = report[provider]["path"] or None
+        try:
+            homes = common.extra_homes(provider) if binary else []
+        except OSError:
+            homes = []
+        for home in homes:
             env = dict(os.environ, **{common.HOME_VARIABLE[provider]: str(home)})
             plans[provider + ":" + home.name] = login_state(provider, binary, env=env)[0]
             accounts[home.name] = accounts.get(home.name, False) or plans[provider + ":" + home.name]

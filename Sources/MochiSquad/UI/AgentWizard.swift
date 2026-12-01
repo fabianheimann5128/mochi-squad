@@ -83,7 +83,7 @@ struct AgentWizard: View {
             TextField("Name", text: $agent.name).textFieldStyle(.plain).font(.system(size: 15)).multilineTextAlignment(.center)
                 .focused($focus, equals: .name).padding(.horizontal, 14).frame(width: 240, height: 40).field(12)
             if nameTaken {
-                Text(Self.nameTakenText)
+                Text(Self.nameText(agents.nameIssue(agent.name, by: agent)))
                     .font(.system(size: 12.5)).foregroundStyle(Desk.warning).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             }
             Button { agent.avatar = MochiLook.random().key } label: { Label(t("Shuffle look", "Aussehen würfeln"), systemImage: "dice") }.buttonStyle(.pill)
@@ -205,8 +205,18 @@ struct AgentWizard: View {
 
     // Texts shared with the editor.
     static var nameTakenText: String {
-        t("This name does not work here: it exists already as an agent or group, calls everyone (like “all”) or is too close to another name. In the squad chat it would be unclear who is meant.",
-          "Dieser Name geht hier nicht: Es gibt ihn schon als Agent oder Gruppe, er ruft alle (wie „alle“) oder ähnelt einem anderen Namen zu sehr. Im Squad-Chat wäre unklar, wer gemeint ist.")
+        t("This name does not work here: it exists already as an agent or group, or is too close to another name. In the squad chat it would be unclear who is meant.",
+          "Dieser Name geht hier nicht: Es gibt ihn schon als Agent oder Gruppe, oder er ähnelt einem anderen Namen zu sehr. Im Squad-Chat wäre unklar, wer gemeint ist.")
+    }
+    /// The reason a name does not work, said as it is.
+    static func nameText(_ issue: AgentStore.NameIssue?) -> String {
+        switch issue {
+        case .tooLong: return t("This name is too long: at most 40 characters.", "Dieser Name ist zu lang: höchstens 40 Zeichen.")
+        case .characters: return t("This name contains a character the squad chat reads as structure (@, colon, line break or a control character).",
+                                   "Dieser Name enthält ein Zeichen, das der Squad-Chat als Struktur liest (@, Doppelpunkt, Zeilenumbruch oder ein Steuerzeichen).")
+        case .everyone: return t("This name calls everyone (like “all”), so it cannot name one agent.", "Dieser Name ruft alle (wie „alle“) und kann darum keinen einzelnen Agenten bezeichnen.")
+        case .taken, nil: return nameTakenText
+        }
     }
     static var jobPlaceholder: String { t("e.g. researcher, developer, editor", "z. B. Researcherin, Entwickler, Lektor") }
     static var autoEffort: String { t("Reasoning depth: automatic", "Denktiefe automatisch") }

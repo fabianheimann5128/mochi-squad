@@ -14,6 +14,10 @@ import os
     nonisolated static let settle: Duration = .milliseconds(15)
     /// The pause before the read (tests make it longer to stop the watch while a read waits).
     var settleDelay: Duration = HistoryWatch.settle
+    /// When the last write signal arrived (stamped off the main actor) and when its read was handed to the chat.
+    private(set) var lastSignal: Date?
+    private(set) var lastDelivery: Date?
+    private nonisolated static let queue = DispatchQueue(label: "app.mochisquad.history-watch", qos: .userInitiated)
     /// A read is scheduled and has not run yet.
     var scheduled: Bool { pending != nil }
 
@@ -26,19 +30,26 @@ import os
         let started = generation
         let descriptor = open(path, O_EVTONLY)
         guard descriptor >= 0 else { return }
-        let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: descriptor, eventMask: [.write, .extend, .delete, .rename], queue: .main)
+        // The signal arrives on its own queue and is time-stamped there, so the time from the write to the signal is
+        // known apart from how long the main actor (busy with drawing) takes to pick it up.
+        let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: descriptor, eventMask: [.write, .extend, .delete, .rename], queue: Self.queue)
         source.setEventHandler { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                guard self.generation == started else { return }
-                // A file replaced or removed is watched again at the next look; the read below still runs for it.
-                if !source.data.isDisjoint(with: [.delete, .rename]) { self.source?.cancel(); self.source = nil; self.path = nil }
-                guard self.pending == nil else { return }
-                self.pending = Task { @MainActor [weak self] in
-                    try? await Task.sleep(for: self?.settleDelay ?? Self.settle)
-                    guard let self, !Task.isCancelled, self.generation == started else { return }
-                    self.pending = nil
-                    changed()
+            let gone = !source.data.isDisjoint(with: [.delete, .rename])
+            let at = Date()
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self, self.generation == started else { return }
+                    self.lastSignal = at
+                    // A file replaced or removed is watched again at the next look; the read below still runs for it.
+                    if gone { self.source?.cancel(); self.source = nil; self.path = nil }
+                    guard self.pending == nil else { return }
+                    self.pending = Task { @MainActor [weak self] in
+                        try? await Task.sleep(for: self?.settleDelay ?? Self.settle)
+                        guard let self, !Task.isCancelled, self.generation == started else { return }
+                        self.pending = nil
+                        self.lastDelivery = Date()
+                        changed()
+                    }
                 }
             }
         }
