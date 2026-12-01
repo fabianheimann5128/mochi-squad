@@ -6,7 +6,7 @@ app: 0.3.2
 
 ## Edit an agent
 
-Open the agent's chat and click **Edit agent** in the header. You can change:
+Open the agent's chat and click its name at the top (**Edit agent**). You can change:
 
 | Field | What it means |
 |---|---|
@@ -14,10 +14,10 @@ Open the agent's chat and click **Edit agent** in the header. You can change:
 | **Job** | Its job title, shown next to the name. The coordinator's job is fixed. |
 | **Tasks** | What it should do and what it should watch out for. |
 | **Character** | Optional keywords on tone and way of working. |
-| **Provider** | **Anthropic · Claude Code** or **OpenAI · Codex**. |
+| **Provider** | **Claude** (runs in Claude Code) or **ChatGPT** (runs in Codex). |
 | **Model** | The model and the reasoning depth. |
 | **Claude plan** or **ChatGPT plan** | Which of your plans the agent works with, when you added [more plans](chatgpt-plans.md) for its program. |
-| **Rights** | **Read only**, **Edit in the folder** or **Full access**. See [Access levels](access-levels.md). |
+| **Rights** | **Look only**, **Work in its folder** (marked *Recommended*) or **Full access**, each with one sentence on what it means. See [Access levels](access-levels.md). |
 | **Computer** | Whether it may operate the computer. See [Operating the computer](computer-use.md). |
 
 Click **Save**.
@@ -46,15 +46,15 @@ Deeper thinking is slower and uses more of your plan.
 
 ## The look
 
-In **Edit agent**, the dice button gives the Mochi a random look. The brush button opens the parts one by one: **Body**, **Head**, **Eyes**, **Extra** and **Colour**.
+In **Edit agent**, the dice button (**Shuffle look**) gives the Mochi a random look. **Customise look** opens a small studio, **Dress up your Mochi**, with the tabs **Shape**, **Head**, **Eyes**, **Extra** and **Colour**; each choice shows on the Mochi right away, and **Surprise me** picks a random combination.
 
 ## Changes while a session runs
 
-What an agent is set to is fixed when its session starts. If you change it while a session runs, the chat says *The running session still works with the old settings.* Click **Restart session** to apply the change. Codex starts a new chat on restart.
+What an agent is set to is fixed when its session starts. If you change it while a session runs, the chat says *You changed Mira. The running session still works with the old settings.* Click **Restart agent** to apply the change. Codex starts a new chat on restart.
 
 Taking rights away is the exception: the running session ends at once, so the lower rights apply immediately.
 
-You can also switch the model, the access level and **Operate computer** right in the [Computer tab](context-and-computer.md).
+You can also switch the model, the rights and **Use the screen** right in the [Activity tab](context-and-computer.md#activity) of the right column.
 
 ## Remove an agent
 

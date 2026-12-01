@@ -36,7 +36,7 @@ A copy you build yourself does not update itself. For a newer version, pull and 
 
 ## Pair with your Mac
 
-1. On the Mac, open [Settings](settings.md). Under **Your phone**, click **Set up** next to **Mochi app for iPhone**, then **Show the code**.
+1. On the Mac, open [Settings](settings.md). Under **Phone & messengers**, click **Set up** next to **Mochi app for iPhone**, then **Show the code**.
 2. On the iPhone, open the app, tap **Connect to Mac** and scan the code.
 
 The code and the link both contain your pairing key. Keep them private. Settings then shows *connected with …*, with **Connect another iPhone** and **Remove**. Pairing with another Mac clears everything of the previous one on the phone.
@@ -46,6 +46,12 @@ The code and the link both contain your pairing key. Keep them private. Settings
 - **Same Wi-Fi.** A copy you build yourself has no iCloud connection, so the phone reaches the Mac only in the same local network. The Mac says *This build reaches the phone only in the same Wi-Fi.*
 - **Encrypted.** Messages between phone and Mac are encrypted end to end, and no Mochi Squad server is involved.
 - **Mac on.** Mochi Squad must be open on the Mac and the Mac awake. See [Keeping the Mac awake](keep-awake.md).
+
+## Photos, scans and files {#photos-scans-files}
+
+- **Send:** the **+** next to the message field offers **Take a photo**, **Choose photos**, **Scan a document** (made into a PDF; only where the iPhone can scan) and **Choose a file**. Up to six go with one message, each up to 25 MB. The camera is asked for only when you choose it.
+- **Where a task stands:** under your message the phone shows *Sent*, *Arrived*, *Working* or *Needs you*.
+- **Get files from an answer:** a file the answer names shows with **Get it**. Once it is on the phone, **Open** shows it and the share button passes it on.
 
 ## What the receipts mean {#receipts}
 

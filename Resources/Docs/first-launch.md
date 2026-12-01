@@ -52,15 +52,38 @@ Leave **Keep Mochi Squad in the Dock** ticked if you want the icon to stay in yo
 
 ## Step 4: Mochi on your phone
 
-This step offers the [iPhone app](iphone-app.md) (which you build yourself with Xcode), Telegram and WhatsApp. You can also set them up later in Settings under **Your phone**. Click **Let's go**.
+This step offers the [iPhone app](iphone-app.md) (which you build yourself with Xcode), Telegram and WhatsApp. You can also set them up later in [Settings](settings.md) under **Phone & messengers**. Click **Let's go**.
 
 ## What you see next
 
 The main window opens with your coordinator selected. From left to right:
 
-- **The icon bar**: new agent, processes, connectors, skills, Mochi Memory, and at the bottom your plan usage, what's new, feedback and your initial for Settings.
+- **The icon bar**: at the top **+** for a new agent, the **Marketplace**, **Running tasks** and **Tools** (connected services, skills, Mochi Memory and watchers); at the bottom your plan usage, **Help** (the speech bubble with a question mark) and the gear for [Settings](settings.md). See [The icon bar](#the-icon-bar).
 - **The chat list**: the squad menu and the archive symbol at the top, the squad chat, your agents and **More chats**.
 - **The chat** with the selected agent.
-- **The right column** with the tabs **Computer**, **Routines** and **Context**. It starts closed; the screen button at the top right of the chat opens it.
+- **The right column** with the tabs **Activity** and **Library**. It starts closed; the chip button at the top right of the chat (**Under the hood**) opens it.
+
+## The icon bar {#the-icon-bar}
+
+The narrow bar on the far left holds round buttons. Hover over one to see what it does.
+
+At the top:
+
+- **+** (<kbd>⌘N</kbd>): a new agent. See [Your first agent](first-agent.md).
+- **Marketplace**: a page of its own for ready-made squads. They are not there yet: the page says *Coming soon* and offers **Create an agent** until then.
+- **Running tasks**: a page with the sessions of all squads, those waiting for you first, each with what it is doing, its task, **Open chat** or **Answer**, and a button to stop it. A small number on the button counts the running sessions.
+- **Requests**: appears only while your coordinator waits for your word on full access for an agent.
+- **Tools**: a small menu with **Connected services** ([Connectors](connectors.md)), **Skills** ([Skills](skills.md)), **Mochi Memory** ([Mochi Memory](memory.md)) and **Watchers** ([Watchers](watchers.md)).
+
+Settings, Mochi Memory, the marketplace and running tasks open as pages that fill the window. While one of them is open, or while the chat list is folded away, your coordinator's Mochi sits in the bar: a click takes you back to its chat.
+
+At the bottom:
+
+- A round button with a **1** when a new version of Mochi Squad is out. See [Updates](updates.md).
+- The plan gauge. See [Plan usage](plan-usage.md).
+- **Help** (the speech bubble with a question mark): **What's new?**, **Glossary & docs** (a page with two views: **Simply explained** says every word of Mochi Squad in one or two plain sentences, sorted into groups, and **Read more** next to a word opens its page in **Documentation**, these docs inside the app; <kbd>⌘F</kbd> searches), **Show the tour again**, **Suggest a feature** and **Report a bug**. See [Feedback](feedback.md).
+- The gear: [Settings](settings.md).
+
+The tour points at your coordinator, the **+** for new agents, the tools and the settings, then your coordinator asks what you are working on. **Skip tour** ends it early; **Show the tour again** (also in Settings under **General**) starts it anew.
 
 Next: [Meet your coordinator](meet-the-coordinator.md) or [create your first agent](first-agent.md).

@@ -22,11 +22,11 @@ The agent's program is not signed in yet. Click **Show sign-in** and sign in in 
 
 The program lost its sign-in, for example because it expired or you signed out elsewhere. Open [Settings](settings.md): under **Agent programs** the row now says *installed · sign in with your … plan*. Click **Sign in**.
 
-For an extra ChatGPT plan, sign in again next to that plan under **More ChatGPT plans**.
+For an extra ChatGPT plan, sign in again next to that plan under **More plans**.
 
 ### "Claude Code is not installed on this Mac"
 
-Install the program and start the session again. In Settings, **Guide** opens its install page. Mochi Squad finds it in the usual places, such as `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`.
+Install the program and start the session again. In Settings under **Agent programs**, **Install** runs its official installer (see [Signing in](sign-in.md)); where that is not possible, **Guide** opens its install page. Mochi Squad finds it in the usual places, such as `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`.
 
 ## Starting a session
 
@@ -50,7 +50,7 @@ If the update did not work (*The update did not work*):
 
 ### "8 sessions are already running"
 
-At most 8 sessions run at the same time. End one under **Processes** in the icon bar.
+At most 8 sessions run at the same time. End one on the **Running tasks** page in the icon bar.
 
 ### "This Codex version does not know permission profiles"
 
@@ -68,7 +68,7 @@ Wait a few seconds and send the message again.
 
 A sandboxed agent is meant to fail at some things. If an agent says it is not allowed to do something:
 
-- **It cannot change a file in the project.** Its level is **Read only**. Switch it to **Edit in the folder**. See [Access levels](access-levels.md).
+- **It cannot change a file in the project.** Its level is **Look only**. Switch it to **Work in its folder**. See [Access levels](access-levels.md).
 - **`git init`, `git remote add` or a change to `.git/config` fails.** The sandbox locks Git settings and hooks on purpose. Run the command yourself.
 - **It cannot start a development server or run tests that open a port.** Local ports are closed. Start the server yourself, or give the agent full access for this.
 - **It cannot read a file outside the project**, or in `~/.ssh`, `~/Library/Application Support` and similar places. That is the sandbox protecting your credentials.
@@ -133,7 +133,7 @@ Write in the *Message yourself* chat only. Other chats are ignored on purpose.
 - Mochi Squad must be open on your Mac, and the Mac awake.
 - The messenger talks to the squad chat of one project. Check **Squad chat of** in Settings.
 - Answers follow you for 30 minutes after your last phone message.
-- The messenger reads text only. Pictures and files are not passed on.
+- Text, voice messages, photos and files are passed on; anything else gets the answer *I can't read that here. Send text, a voice message, a photo or a file.* A file larger than 20 MB on Telegram or 25 MB on WhatsApp is refused with *That is too large for me (more than … MB). Put it into the squad folder on the Mac instead.*
 
 ## Operating the computer
 
@@ -158,6 +158,7 @@ Codex's computer control comes with the ChatGPT app for Mac. Mochi Squad keeps i
 - *Allow Mochi Squad to use the microphone and speech recognition*: switch both on in System Settings › Privacy & Security.
 - *Loading the speech model for … once …*: on macOS 26 and newer the speech model is downloaded the first time. Wait until the line disappears, then dictate.
 - Dictation recognises the wrong language: set **Dictation** in [Settings](settings.md) to the language you speak.
+- *This Mac cannot recognise this language by itself right now, so dictation did not start.*: the Mac has no speech model of its own for this language. Switch on **Allow Apple's servers** in [Settings](settings.md) if you are fine with the recording and the names of your agents and squads going to Apple. See [Dictation](dictation-and-attachments.md#recognition).
 - *This project is read-only, so files cannot be attached*: the agent's level allows no writing in the project. Your text can still be sent.
 - *… is larger than 100 MB and was not attached*: send a smaller file, or put it into the project yourself.
 

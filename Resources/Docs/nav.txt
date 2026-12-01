@@ -16,6 +16,9 @@ coordinator
 routines
 skills
 memory
+whiteboard
+show-me
+watchers
 messengers
 iphone-app
 computer-use

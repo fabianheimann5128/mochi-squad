@@ -6,7 +6,7 @@ app: 0.3.2
 
 ## Die Anzeige {#the-gauge}
 
-Die runde Anzeige unten in der Symbolleiste zeigt den höchsten Verbrauch über alle deine Abos. Ab 80 % wechselt sie die Farbe, ab 95 % noch einmal.
+Die runde Anzeige unten in der Leiste links zeigt den höchsten Verbrauch über alle deine Abos. Ab 80 % wechselt sie die Farbe, ab 95 % noch einmal.
 
 Ein Klick darauf öffnet **Abo-Verbrauch**. Für jedes Abo (Claude, ChatGPT und jedes weitere Claude- oder ChatGPT-Abo, auch eines, das nur Routinen nutzen) siehst du zwei Balken, jeweils mit der Zeit, zu der er wieder bei null beginnt:
 
@@ -23,8 +23,6 @@ Mochi Squad liest, was Claude Code und Codex mit ihren Antworten mitliefern. Ein
 
 - Die Zahlen erscheinen, sobald deine Agenten zum ersten Mal geantwortet haben.
 - Sie sind immer nur so aktuell wie die letzte Antwort mit diesem Abo. Steht dort *Inzwischen neu gestartet; neue Zahlen kommen mit der nächsten Antwort*, ist der Zeitraum nach der letzten Meldung abgelaufen.
-
-Auch der [Tab Kontext](context-and-computer.md) jedes Agenten zeigt das 5-Stunden- und das Wochenlimit seines Abos.
 
 ## Weniger verbrauchen {#using-less}
 

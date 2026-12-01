@@ -6,7 +6,7 @@ app: 0.3.2
 
 ## Eine Routine anlegen {#create-a-routine}
 
-1. Öffne den Chat des Agenten und rechts den Tab **Routinen**.
+1. Öffne den Chat des Agenten und rechts den Tab **Aktivität**. Die Routinen stehen unter **Routinen**.
 2. Klick auf **Neue Routine**.
 3. Schreib unter **Auftrag**, was der Agent jedes Mal tun soll.
 4. Wähl unter **Wann**, wodurch die Routine startet (siehe unten).
@@ -35,7 +35,7 @@ macOS startet die Routine, sobald sich etwas im Ordner ändert, höchstens alle 
 
 ### Wenn ich ein Stichwort schicke {#keyword}
 
-Schreib das Stichwort deinem Koordinator per [Telegram oder WhatsApp](messengers.md), zum Beispiel `#report what changed in the docs?`. Die Routine startet, und der Rest deiner Nachricht geht als Teil des Auftrags mit. Du bekommst *▶︎ Gestartet: …* zurück und später das Ergebnis.
+Schreib das Stichwort deinem Koordinator aus der gekoppelten [iPhone-App](iphone-app.md) oder per [Telegram oder WhatsApp](messengers.md), zum Beispiel `#report what changed in the docs?`. Die Routine startet, und der Rest deiner Nachricht geht als Teil des Auftrags mit. Du bekommst *▶︎ Gestartet: …* zurück und später das Ergebnis.
 
 - Ein Stichwort ist ein einzelnes Wort mit bis zu 32 Zeichen. Das `#` wird für dich ergänzt.
 - Jedes Stichwort gehört zu genau einer Routine. Zwei Routinen können sich keins teilen.
@@ -78,3 +78,8 @@ Ergebnisse von Läufen, die fertig wurden, während die App geschlossen war, bek
 - **Ein schlafender Mac führt nichts aus.** Ein zugeklapptes MacBook im Akkubetrieb schläft. Mehr dazu unter [Den Mac wach halten](keep-awake.md).
 - Entfernst du einen Agenten, verschwinden auch seine Routinen.
 - Eine Routine des Koordinators läuft als normaler Agent, ohne die Werkzeuge des Koordinators.
+
+## Andere Wege zu einer Routine {#other-ways}
+
+- **Beobachter:** Dein Koordinator kann eine Prüfung in festen Abständen vorschlagen, die sich nur meldet, wenn etwas eintritt. Ein gestarteter Beobachter ist eine Routine des Koordinators. Mehr dazu unter [Beobachter](watchers.md).
+- **Einmal vormachen:** Hat der Probelauf einer Aufgabe geklappt, die du einem Agenten vorgemacht hast, öffnet **Ab jetzt regelmäßig** das Routinen-Formular mit dem Auftrag schon eingetragen. Mehr dazu unter [Einmal vormachen](show-me.md).

@@ -8,7 +8,7 @@ Several apps give you AI agents that work for you. They differ mostly in **where
 
 | | Runs on | Costs | Open source | What a new agent may do by default |
 |---|---|---|---|---|
-| **Mochi Squad** | Your Mac | Free, at work too; you bring a Claude or ChatGPT plan | Yes, Apache-2.0 | Read only; templates such as Developer may edit in the project. Within its level it acts without asking; full access only if you switch it on |
+| **Mochi Squad** | Your Mac | Free, at work too; you bring a Claude or ChatGPT plan | Yes, Apache-2.0 | Look only or Work in its folder (recommended), depending on the template. Within its level it acts without asking; full access only if you switch it on |
 | [OpenBot](compare-openbot.md) | Your computer or a server | Free for personal and noncommercial use; a paid license for commercial use, from €10 a month | Source visible, noncommercial license | Everything, without asking, after one consent at first launch |
 | [Grok Bot](compare-grok-bot.md) | A cloud computer of the maker | Included in X Premium ($30 a month), Super and Ultra, and in paid Cursor plans | No | Most actions run on their own after an automatic review |
 | [Muse](compare-muse.md) | A virtual machine in the cloud | Free tier, paid plans | No | Asks before sensitive actions such as sending an email or buying something |

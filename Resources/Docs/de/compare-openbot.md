@@ -12,7 +12,7 @@ Auch OpenBot ([github.com/nightly-labs/openbot](https://github.com/nightly-labs/
 |---|---|---|
 | Lizenz | Apache-2.0 | seit 20. August 2026 PolyForm Noncommercial 1.0.0, davor Apache-2.0 |
 | Nutzung bei der Arbeit | kostenlos, ohne Gebühr pro Person | kostenlos für private Nutzung und für nichtkommerzielle Einrichtungen wie Vereine und Schulen. Kommerzielle Nutzung braucht eine bezahlte Lizenz: 10 € im Monat für eine Person, 25 € im Monat für ein Team aus zwei; weitere Plätze, jährliche Zahlung und gehostete Server haben eigene Preise auf der Preisseite |
-| Was ein Agent von Haus aus darf | Er arbeitet in einer Sandbox („Nur lesen“ oder „Im Ordner ändern“). Vollzugriff bekommt er nur, wenn du ihn für diesen Agenten einschaltest. | Vollzugriff ohne Rückfrage (`danger-full-access`, Freigabe `never`), nachdem du beim ersten Start einmal zugestimmt hast |
+| Was ein Agent von Haus aus darf | Er arbeitet in einer Sandbox („Nur anschauen“ oder „Im Squad-Ordner arbeiten“). Vollzugriff bekommt er nur, wenn du ihn für diesen Agenten einschaltest. | Vollzugriff ohne Rückfrage (`danger-full-access`, Freigabe `never`), nachdem du beim ersten Start einmal zugestimmt hast |
 | App | native Mac-App (Swift) | Electron-App |
 | Computer | Mac (macOS 14 oder neuer) | macOS, Windows, Linux, Server und Docker |
 | Handy | iPhone-App, die du selbst mit Xcode baust (nicht im App Store); Telegram und WhatsApp | Apps für iPhone und Android, dazu der Browser |

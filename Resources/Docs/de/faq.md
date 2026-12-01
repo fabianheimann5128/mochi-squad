@@ -30,7 +30,7 @@ Nein, denn Mochi Squad betreibt keinen eigenen Server, und deine Dateien liegen 
 
 ## Können Agenten auf meinem Mac etwas kaputt machen? {#can-agents-break-things-on-my-mac}
 
-Mit **Nur lesen** und **Im Ordner ändern** arbeiten sie in einer Sandbox. Dort können sie nichts außerhalb des Projekts schreiben und deine Zugangsdaten nicht lesen. Mit **Vollzugriff** dürfen sie dagegen alles, was auch dein Benutzerkonto darf. Mehr dazu unter [Zugriffsstufen](access-levels.md).
+Mit **Nur anschauen** und **Im Squad-Ordner arbeiten** arbeiten sie in einem geschützten Arbeitsbereich, der Sandbox von Claude Code oder Codex. Dort können sie nichts außerhalb des Projekts schreiben und deine Zugangsdaten nicht lesen. Mit **Vollzugriff** dürfen sie dagegen alles, was auch dein Benutzerkonto darf. Mehr dazu unter [Zugriffsstufen](access-levels.md).
 
 ## Wie viele Agenten kann ich haben? {#how-many-agents-can-i-have}
 
@@ -66,11 +66,11 @@ Nein, denn die Modelle der Agenten laufen bei Anthropic oder OpenAI.
 
 ## Kann ich sehen, was ein Agent gerade tut? {#can-i-see-what-an-agent-does}
 
-Ja. Während er arbeitet, zeigt der Chat seine Schritte live in Klartext, und unter jeder Antwort bleibt eine Zusammenfassung *N Schritte* ([Dem Agenten bei der Arbeit zusehen](chat.md#live-steps)). Dasselbe siehst du im [Tab „Computer“](context-and-computer.md). Das echte Programm siehst du, wenn du **Darstellung › Konsole zeigen** einschaltest ([Die Konsole](chat.md#the-console)).
+Ja. Während er arbeitet, zeigt der Chat seine Schritte live in Klartext, und unter jeder Antwort bleibt eine Zusammenfassung *N Schritte* ([Dem Agenten bei der Arbeit zusehen](chat.md#live-steps)). Was er gerade tut, zeigen auch der Tab **Aktivität** der [rechten Spalte](context-and-computer.md) und die Seite **Laufende Aufgaben**. Das echte Programm siehst du, wenn du **Darstellung › Programmausgabe zeigen** einschaltest ([Chat](chat.md)).
 
 ## Wie bekomme ich Updates? {#how-do-i-update}
 
-Die App aktualisiert sich selbst, fragt dich aber vorher. Mehr dazu unter [Updates](updates.md).
+Die App aktualisiert sich selbst, fragt dich aber vorher: Ein runder Knopf mit einer **1** in der Symbolleiste sagt dir, dass eine neue Version da ist. Mehr dazu unter [Updates](updates.md).
 
 ## Wie entferne ich alles wieder? {#how-do-i-remove-everything}
 

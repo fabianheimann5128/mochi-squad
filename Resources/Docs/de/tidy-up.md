@@ -1,18 +1,21 @@
 ---
 title: Lange Chats aufräumen
-summary: Lange Chats werden langsamer und verbrauchen mehr von deinem Abo. Mit einem Klick fasst du das Gespräch zusammen und machst in einem frischen Chat weiter.
+summary: Lange Chats werden langsamer und verbrauchen mehr von deinem Abo. Mit einem Klick oder einem Wort im Chat fasst du das Gespräch zusammen und machst in einem frischen Chat weiter.
 app: 0.3.2
 ---
 
 ## Zusammenfassen und frisch weitermachen {#summarise-and-start-fresh}
 
-1. Öffne den Chat des Agenten und rechts daneben den Tab **Kontext**.
-2. Klick auf **Zusammenfassen und frisch weitermachen**. Einen Moment lang steht dort *Fasse zusammen …*.
-3. Ein frischer Chat beginnt mit der Zusammenfassung. Der Agent bestätigt sie in einem Satz und wartet dann auf dich.
+Sobald 80 % des Platzes im Chat belegt sind, erscheint am Ende des Chats eine ruhige Zeile: *Der Chat wird lang.* mit **Zusammenfassen**. Darunter erscheint nichts.
+
+1. Klick auf **Zusammenfassen**. Einen Moment lang steht dort *Fasse den Chat zusammen …*.
+2. Ein frischer Chat beginnt mit der Zusammenfassung. Der Agent bestätigt sie in einem Satz und wartet dann auf dich.
+
+Du kannst es auch jederzeit selbst anstoßen: Schick eine Nachricht, die nur aus einem dieser Wörter besteht, zum Beispiel *kompakt*, *Chat zusammenfassen*, *räum den Chat auf* oder (auf Englisch) *compact*. Die App fasst dann zusammen, statt die Nachricht an den Agenten zu schicken.
 
 Das alte Gespräch kannst du in der Chatliste unter **Weitere Chats** weiterhin lesen.
 
-Sobald der Kontext zu 60 % voll ist, schlägt der Tab das von selbst vor: *Der Kontext wird voll.*
+Claude Code und Codex fassen einen Chat außerdem von selbst zusammen, wenn sein Platz ausgeht.
 
 ## Wann es nicht klappt {#when-it-does-not-run}
 

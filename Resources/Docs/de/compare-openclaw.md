@@ -14,8 +14,8 @@ OpenClaw hieß zuerst **Clawdbot** und danach **Moltbot**. Es ist ein kostenlose
 | Lizenz und Kosten | Apache-2.0, kostenlos | MIT, kostenlos |
 | Wo es läuft | auf deinem Mac | auf deinem Computer oder Server: macOS, Linux, Windows (WSL2) |
 | Modelle | Claude Code und Codex, also die offiziellen Programme mit deinem eigenen Abo | viele gehostete und lokale Modelle, darunter Claude und Codex |
-| Was ein Agent von Haus aus darf | Er arbeitet in der Sandbox („Nur lesen“ oder „Im Ordner ändern“). Vollzugriff bekommt er nur, wenn du ihn einschaltest. | Werkzeuge laufen in der Hauptsitzung direkt auf dem Computer, sofern du keine Sandbox einrichtest |
-| So nutzt du es | native Mac-App mit Chat, Konsole und Squad-Chat; iPhone-App, die du selbst mit Xcode baust; Telegram und WhatsApp | über Messenger (WhatsApp, Telegram, iMessage, Signal, Slack, Discord und weitere), dazu Begleit-Apps |
+| Was ein Agent von Haus aus darf | Er arbeitet in der Sandbox („Nur anschauen“ oder „Im Squad-Ordner arbeiten“). Vollzugriff bekommt er nur, wenn du ihn einschaltest. | Werkzeuge laufen in der Hauptsitzung direkt auf dem Computer, sofern du keine Sandbox einrichtest |
+| So nutzt du es | native Mac-App mit Chat, Whiteboard und Squad-Chat; iPhone-App, die du selbst mit Xcode baust; Telegram und WhatsApp | über Messenger (WhatsApp, Telegram, iMessage, Signal, Slack, Discord und weitere), dazu Begleit-Apps |
 | Einrichtung | App installieren, Ordner wählen | Installer über die Befehlszeile (macOS, Linux, WSL2); auf dem Mac auch eine App, die eine lokale Einrichtung ohne Terminal übernimmt |
 
 ## Wo OpenClaw vorne liegt {#where-openclaw-is-ahead}

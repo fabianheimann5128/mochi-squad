@@ -14,8 +14,8 @@ OpenClaw, earlier called **Clawdbot** and then **Moltbot**, is a free, open-sour
 | License and cost | Apache-2.0, free | MIT, free |
 | Where it runs | Your Mac | Your computer or server: macOS, Linux, Windows (WSL2) |
 | Models | Claude Code and Codex, the official programs on your own plan | Many hosted and local models, Claude and Codex among them |
-| What an agent may do by default | Sandbox (read only, or edit in the project). Full access only if you switch it on | Tools run directly on the computer for the main session unless you set up a sandbox |
-| How you use it | Native Mac app with chat, console and squad chat; iPhone app you build yourself with Xcode; Telegram and WhatsApp | Messengers (WhatsApp, Telegram, iMessage, Signal, Slack, Discord and more), plus companion apps |
+| What an agent may do by default | Sandbox (look only, or work in its folder). Full access only if you switch it on | Tools run directly on the computer for the main session unless you set up a sandbox |
+| How you use it | Native Mac app with chat, whiteboard and squad chat; iPhone app you build yourself with Xcode; Telegram and WhatsApp | Messengers (WhatsApp, Telegram, iMessage, Signal, Slack, Discord and more), plus companion apps |
 | Setup | Install the app, choose a folder | An installer on the command line (macOS, Linux, WSL2); on the Mac also an app that sets up a local configuration without Terminal |
 
 ## Where OpenClaw is ahead

@@ -13,7 +13,7 @@ Grok Bot gives you always-on agents ("Bots") that work on a cloud computer assig
 | Where agents work | On your Mac, in your folders | On a cloud computer of the maker |
 | Models | You choose per agent: Claude Code or Codex, and the model | Grok Bot picks the model for each task |
 | Cost | Free; you bring your Claude or ChatGPT plan | Included in X Premium ($30 a month), Super and Ultra, not in Free or Plus, and in paid Cursor plans. Weekly limits, paid usage beyond them |
-| What an agent may do by default | Sandbox (read only, or edit in the project). Full access only if you switch it on | "Most actions run on their own" after an automatic review; commands on your own computer ask every time |
+| What an agent may do by default | Sandbox (look only, or work in its folder). Full access only if you switch it on | "Most actions run on their own" after an automatic review; commands on your own computer ask every time |
 | Your data | Stored on your Mac. Tasks and the files agents read go to Anthropic or OpenAI through their own programs; messengers and dictation only if you use them ([details](data.md)) | Stored in the cloud; deleting Grok Bot means deleting your Cursor account |
 | Open source | Yes, Apache-2.0 | No |
 | Computers and phones | Mac; iPhone app you build yourself with Xcode (not in the App Store) | Desktop app for macOS, Windows and Linux; apps for iPhone, iPad and Android |

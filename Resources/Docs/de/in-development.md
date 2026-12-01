@@ -1,10 +1,27 @@
 ---
-title: Neu in 0.3.2
-summary: Die neuen Funktionen von Mochi Squad 0.3.2, 0.3.1 und 0.3.0 im Überblick, jeweils mit der Seite, die sie erklärt. Was noch in Entwicklung ist, beschreibt diese Doku nicht.
+title: Neu in Mochi Squad
+summary: Die neuen Funktionen der nächsten Version von Mochi Squad und von 0.3.2, 0.3.1 und 0.3.0 im Überblick, jeweils mit der Seite, die sie erklärt. Die nächste Version steht zuerst.
 app: 0.3.2
 ---
 
-Version 0.3.2 ist der signierte [Download](install.md) und der Quellcode auf `main`. Was noch in Entwicklung ist, beschreibt diese Doku nicht.
+Version 0.3.2 ist der signierte [Download](install.md) und der Quellcode auf `main`. Diese Doku beschreibt auch die nächste Version, die es noch nicht als Download gibt: Ihre neuen Funktionen stehen zuerst.
+
+## Neu in der nächsten Version {#new-in-next}
+
+- **Seiten in einem Stil**: Einstellungen, Gedächtnis, Marketplace, laufende Aufgaben und das Glossar sind eigene Seiten; der Mochi in der Leiste links bringt dich zurück zu deinen Chats: [Die Symbolleiste](first-launch.md#the-icon-bar), [Einstellungen](settings.md).
+- **Glossar und Doku in der App**: **Hilfe › Glossar & Doku** mit **Einfach erklärt** und **Dokumentation**: [Die Symbolleiste](first-launch.md#the-icon-bar).
+- **Gedächtnis als Notizordner**: Ordner, `[[Links]]`, Eigenschaften, das Netz, Tagesnotizen, <kbd>⌘O</kbd>, Agenten, die die Notizen selbst schreiben, frühere Versionen und ein Schutz vor Geheimnissen: [Mochi Memory](memory.md).
+- **Aktivität und Bibliothek** in der rechten Spalte, mit jeder Datei, die ein Agent gemacht hat: [Aktivität und Bibliothek](context-and-computer.md).
+- **Whiteboard-Modus** und **Gesprächsmodus**: [Whiteboard](whiteboard.md).
+- **Einmal vormachen**: Mach eine Aufgabe einmal vor, während dein Mochi zuschaut, und er behält sie als Skill: [Einmal vormachen](show-me.md).
+- **Beobachter**: Bitte deinen Koordinator, auf etwas zu achten: [Beobachter](watchers.md).
+- **Vorgeschlagene Einstellungen** und **Fragen zu Mochi Squad**: [Der Koordinator](coordinator.md#suggested-settings).
+- **Dateien direkt im Chat**: [Dateien im Chat](chat.md#files-in-the-chat).
+- **Einstellungen als Seite**, mit **Apples Server erlauben** fürs Diktat und Installation von Claude Code und Codex mit einem Klick: [Einstellungen](settings.md), [Installierte Versionen](sign-in.md#installed-versions).
+- **Sprachnachrichten, Fotos und Dateien** aus Telegram, WhatsApp und der iPhone-App: [Telegram und WhatsApp](messengers.md#voice-photos-files), [iPhone-App](iphone-app.md#photos-scans-files).
+- **Einfachere Wörter**: **Laufende Aufgaben**, **Verbundene Dienste**, **Programmausgabe** und die Rechte **Nur anschauen**, **Im Squad-Ordner arbeiten** und **Vollzugriff**: [Zugriffsstufen](access-levels.md), [Chat](chat.md#running-tasks).
+
+Die vollständige Liste steht im [Änderungsprotokoll](changelog.md#next-version).
 
 ## Neu in 0.3.2 {#new-in-032}
 

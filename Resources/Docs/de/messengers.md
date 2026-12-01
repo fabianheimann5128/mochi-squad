@@ -6,15 +6,25 @@ app: 0.3.2
 
 ## So funktioniert es {#how-it-works}
 
-Beide richtest du in den [Einstellungen](settings.md) unter **Dein Handy** ein, neben der [iPhone-App](iphone-app.md). Ein Messenger verbindet dein Handy mit dem Squad-Chat eines Squads. Du sprichst dabei nur mit dem Koordinator, und er erreicht die anderen Agenten für dich.
+Beide richtest du in den [Einstellungen](settings.md) unter **Handy & Messenger** ein, neben der [iPhone-App](iphone-app.md). Ein Messenger verbindet dein Handy mit dem Squad-Chat eines Squads. Du sprichst dabei nur mit dem Koordinator, und er erreicht die anderen Agenten für dich.
 
 - Auf dein Handy kommen nur die Antworten des Koordinators und die Hinweise der App. Was die anderen Agenten schreiben, bleibt in der App.
 - Nach deiner letzten Nachricht vom Handy folgen dir die Antworten noch 30 Minuten lang dorthin.
 - Auch Ergebnisse von Routinen, Warnungen zu deinem Abo und [Starts per Stichwort](routines.md#keyword) landen auf deinem Handy.
 - Hast du mehrere Squads, wählst du unter **Squad-Chat von** aus, welcher gemeint ist.
-- Der Messenger kann nur Text lesen. Bilder und Dateien schickst du in der App.
+- Außer Text kannst du Sprachnachrichten, Fotos und Dateien schicken. Mehr dazu unter [Sprachnachrichten, Fotos und Dateien](#voice-photos-files).
 
 Für beide muss Mochi Squad auf deinem Mac geöffnet sein, und der Mac darf nicht schlafen.
+
+## Sprachnachrichten, Fotos und Dateien {#voice-photos-files}
+
+- **Sprachnachrichten** werden auf deinem Mac zu Text und gehen wie eine geschriebene Nachricht an den Koordinator.
+- **Fotos und Dateien**, die du schickst, landen in den Anhängen des Squads, wo seine Agenten sie lesen können. Telegram nimmt Dateien bis 20 MB, WhatsApp bis 25 MB.
+- **Dateien aus einer Antwort:** Nennt die Antwort des Koordinators Dateien aus dem Squad-Ordner, bietet Telegram sie als Knöpfe an (*Willst du die Datei aufs Handy?*); bei WhatsApp antwortest du *Datei*, um sie zu bekommen. Ein Angebot gilt einmal und höchstens 12 Stunden, und nur für die Datei, wie sie beim Anbieten war.
+
+## Rückfragen auf dem Handy {#questions}
+
+Alltägliche Rückfragen deiner Agenten, also solche mit einem klaren *Erlauben* und *Nein*, kommen auch in den Messenger, aus dem du in den letzten 30 Minuten geschrieben hast: bei Telegram mit den Knöpfen **Erlauben** und **Nein**, bei WhatsApp als Nachricht, die du mit *1* (erlauben) oder *2* (nein) beantwortest. WhatsApp stellt immer nur eine Frage; die nächste kommt, sobald sie beantwortet ist. Deine Antwort zählt nur, wenn die Frage noch dieselbe ist.
 
 ## Telegram {#telegram}
 

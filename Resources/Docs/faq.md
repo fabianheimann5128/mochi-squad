@@ -30,7 +30,7 @@ No. It runs no server of its own, and your files are stored on your Mac. What yo
 
 ## Can agents break things on my Mac?
 
-With **Read only** and **Edit in the folder** they work in a sandbox: they cannot write outside the project or read your credentials. With **Full access** they can do anything your user account can. See [Access levels](access-levels.md).
+With **Look only** and **Work in its folder** they work in a protected work area, the sandbox of Claude Code or Codex: they cannot write outside the project or read your credentials. With **Full access** they can do anything your user account can. See [Access levels](access-levels.md).
 
 ## How many agents can I have?
 
@@ -66,11 +66,11 @@ No. The agents' models run at Anthropic or OpenAI.
 
 ## Can I see what an agent does?
 
-Yes. While it works, the chat shows its steps live in plain words, and each answer keeps an *N steps* summary ([Watch the agent work](chat.md#live-steps)). The [Computer tab](context-and-computer.md) shows the same. To see the real program, turn on **View › Show console** ([The console](chat.md#the-console)).
+Yes. While it works, the chat shows its steps live in plain words, and each answer keeps an *N steps* summary ([Watch the agent work](chat.md#live-steps)). The **Activity** tab of the [right column](context-and-computer.md) and the **Running tasks** page show what it is doing right now. To see the real program, turn on **View › Show program output** ([Chat](chat.md)).
 
 ## How do I update?
 
-It updates itself, after asking. See [Updates](updates.md).
+It updates itself, after asking: a round button with a **1** in the icon bar says a new version is out. See [Updates](updates.md).
 
 ## How do I remove everything?
 

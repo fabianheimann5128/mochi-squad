@@ -1,27 +1,27 @@
 ---
-title: Konnektoren
-summary: Konnektoren sind Dienste (MCP-Server), die deine Agenten nutzen dürfen. Du siehst und ergänzt sie in Mochi Squad, eingerichtet sind sie aber in Claude Code oder Codex.
+title: Verbundene Dienste
+summary: Verbundene Dienste (Konnektoren, MCP-Server) sind Dienste, die deine Agenten nutzen dürfen. Du siehst und ergänzt sie in Mochi Squad, eingerichtet sind sie aber in Claude Code oder Codex.
 app: 0.3.2
 ---
 
 ## Die Liste öffnen {#open-the-list}
 
-Klick in der Symbolleiste auf das Puzzleteil (**Konnektoren: Dienste, die deine Agenten nutzen dürfen**) oder im [Tab Kontext](context-and-computer.md) auf **Konnektoren verwalten**. Oben wechselst du zwischen **Claude Code** und **Codex**.
+Klick in der Leiste links auf **Werkzeuge** (**Werkzeuge: Dienste, Skills und Gedächtnis deiner Agenten**) und dann auf **Verbundene Dienste**. Die Liste öffnet sich in einem eigenen Fenster; **Fertig** schließt es. Über der Liste wechselst du zwischen **Claude Code** und **Codex**.
 
-Bei jedem Konnektor steht sein Zustand: *verbunden*, *Anmeldung nötig* (mit **Anmelden**), *abgeschaltet*, *Status unbekannt* oder *nicht erreichbar*.
+Bei jedem Dienst stehen sein Logo, sein Name (lange Namen in zwei Zeilen, der ganze Name beim Darüberfahren) und sein Zustand: *verbunden*, *Anmeldung nötig* (mit **Anmelden**), *abgeschaltet*, *Status unbekannt* oder *nicht erreichbar*. Einen Dienst, den du auf claude.ai eingerichtet hast, markiert die App mit *aus claude.ai*.
 
-## Einen Konnektor hinzufügen {#add-a-connector}
+## Einen Dienst hinzufügen {#add-a-connector}
 
-Trag unter **Server hinzufügen** bei **Name** einen Namen und die Adresse (`https://…`) ein und klick dann auf **Hinzufügen**. Angenommen werden nur HTTPS-Adressen oder lokale HTTP-Adressen ohne Zugangsdaten.
+Klapp **Eigenen Dienst hinzufügen (für Profis)** auf, trag bei **Name** einen Namen und bei **Adresse (https://…)** die Adresse ein und klick dann auf **Hinzufügen**. Angenommen werden nur HTTPS-Adressen oder lokale HTTP-Adressen ohne Zugangsdaten.
 
-Konnektoren werden im jeweiligen Programm selbst eingerichtet. Sie gelten deshalb auch, wenn du Claude Code oder Codex außerhalb von Mochi Squad nutzt.
+Diese Dienste werden im jeweiligen Programm selbst eingerichtet. Sie gelten deshalb auch, wenn du Claude Code oder Codex außerhalb von Mochi Squad nutzt.
 
 ## Wer sie nutzen kann {#who-can-use-them}
 
-- **Claude-Agenten** können deine Konnektoren aus Claude Code im Chat nutzen. Ihre Werkzeuge fragen nach, bevor sie laufen.
-- **Codex-Agenten** bekommen deine Konnektoren aus Codex nur mit Vollzugriff.
+- **Claude-Agenten** können deine Dienste aus Claude Code im Chat nutzen. Ihre Werkzeuge fragen nach, bevor sie laufen.
+- **Codex-Agenten** bekommen deine Dienste aus Codex nur mit Vollzugriff.
 - **Der Koordinator** nutzt nur die eigenen Werkzeuge von Mochi Squad.
-- **Routinen** laden keine Konnektoren.
+- **Routinen** laden keine verbundenen Dienste.
 
 > [!WARNING]
-> Konnektoren laufen außerhalb der Sandbox. Füg also nur Dienste hinzu, denen du vertraust.
+> Verbundene Dienste laufen außerhalb des geschützten Arbeitsbereichs. Füg also nur Dienste hinzu, denen du vertraust.

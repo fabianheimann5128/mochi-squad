@@ -22,11 +22,11 @@ Das Programm des Agenten ist noch nicht angemeldet. Klick auf **Anmeldung zeigen
 
 Das Programm hat seine Anmeldung verloren, zum Beispiel weil sie abgelaufen ist oder du dich woanders abgemeldet hast. Öffne die [Einstellungen](settings.md): Unter **Agent-Programme** steht in der Zeile jetzt *installiert · mit deinem …-Abo anmelden*. Klick auf **Anmelden**.
 
-Bei einem zusätzlichen ChatGPT-Abo meldest du dich unter **Weitere ChatGPT-Abos** neben diesem Abo neu an.
+Bei einem zusätzlichen ChatGPT-Abo meldest du dich unter **Weitere Abos** neben diesem Abo neu an.
 
 ### „Claude Code ist auf diesem Mac nicht installiert“ {#claude-code-is-not-installed-on-this-mac}
 
-Installiere das Programm und starte die Sitzung neu. In den Einstellungen öffnet **Anleitung** die Installationsseite. Mochi Squad findet das Programm an den üblichen Orten, etwa in `~/.local/bin`, `/opt/homebrew/bin` und `/usr/local/bin`.
+Installiere das Programm und starte die Sitzung neu. In den Einstellungen unter **Agent-Programme** führt **Installieren** den offiziellen Installer aus (siehe [Anmelden](sign-in.md)); wo das nicht geht, öffnet **Anleitung** die Installationsseite. Mochi Squad findet das Programm an den üblichen Orten, etwa in `~/.local/bin`, `/opt/homebrew/bin` und `/usr/local/bin`.
 
 ## Eine Sitzung starten {#starting-a-session}
 
@@ -50,7 +50,7 @@ Hat das Update nicht geklappt (*Das Update hat nicht geklappt*):
 
 ### „Es laufen bereits 8 Sitzungen“ {#8-sessions-are-already-running}
 
-Gleichzeitig laufen höchstens 8 Sitzungen. Beende eine davon unter **Prozesse** in der Symbolleiste.
+Gleichzeitig laufen höchstens 8 Sitzungen. Beende eine davon auf der Seite **Laufende Aufgaben** in der Symbolleiste.
 
 ### „Diese Codex-Version kennt keine Berechtigungsprofile“ {#this-codex-version-does-not-know-permission-profiles}
 
@@ -68,7 +68,7 @@ Warte ein paar Sekunden und schick die Nachricht noch einmal.
 
 Ein Agent in der Sandbox soll manche Dinge gar nicht können. Sagt dir ein Agent, dass er etwas nicht darf:
 
-- **Er kann keine Datei im Projekt ändern.** Seine Stufe ist **Nur lesen**. Stell ihn auf **Im Ordner ändern** um. Mehr dazu unter [Zugriffsstufen](access-levels.md).
+- **Er kann keine Datei im Projekt ändern.** Seine Stufe ist **Nur anschauen**. Stell ihn auf **Im Squad-Ordner arbeiten** um. Mehr dazu unter [Zugriffsstufen](access-levels.md).
 - **`git init`, `git remote add` oder eine Änderung an `.git/config` scheitert.** Die Sandbox sperrt Git-Einstellungen und Hooks mit Absicht. Führ den Befehl selbst aus.
 - **Er kann keinen Entwicklungsserver starten und keine Tests ausführen, die einen Port öffnen.** Lokale Ports sind gesperrt. Starte den Server selbst oder gib dem Agenten dafür Vollzugriff.
 - **Er kann keine Datei außerhalb des Projekts lesen** oder in `~/.ssh`, `~/Library/Application Support` und ähnlichen Orten. So schützt die Sandbox deine Zugangsdaten.
@@ -133,7 +133,7 @@ Schreib nur im Chat *Nachricht an mich selbst*. Andere Chats werden mit Absicht 
 - Mochi Squad muss auf deinem Mac geöffnet sein, und der Mac muss wach sein.
 - Der Messenger spricht mit dem Squad-Chat eines einzigen Projekts. Prüf in den Einstellungen, was bei **Squad-Chat von** eingestellt ist.
 - Nach deiner letzten Nachricht vom Handy kommen die Antworten 30 Minuten lang auch dort an.
-- Der Messenger liest nur Text. Bilder und Dateien werden nicht weitergegeben.
+- Text, Sprachnachrichten, Fotos und Dateien werden weitergegeben; auf alles andere kommt *Das kann ich hier nicht lesen. Schick Text, eine Sprachnachricht, ein Foto oder eine Datei.* Eine Datei über 20 MB bei Telegram oder 25 MB bei WhatsApp wird abgelehnt: Leg sie dann am Mac in den Squad-Ordner.
 
 ## Den Computer bedienen {#operating-the-computer}
 
@@ -158,6 +158,7 @@ Die Computersteuerung von Codex kommt mit der ChatGPT-App für den Mac. Mochi Sq
 - *Erlaube Mochi Squad … das Mikrofon und die Spracherkennung*: Schalte beides in den Systemeinstellungen unter Datenschutz & Sicherheit ein.
 - *Das Sprachmodell für … wird einmalig geladen …*: Ab macOS 26 wird das Sprachmodell beim ersten Mal heruntergeladen. Warte, bis die Zeile verschwindet, und diktiere dann.
 - Das Diktat erkennt die falsche Sprache: Stell in den [Einstellungen](settings.md) **Diktat** auf die Sprache, die du sprichst.
+- *Dieser Mac kann diese Sprache gerade nicht selbst erkennen, darum startet das Diktat nicht.*: Der Mac hat für diese Sprache kein eigenes Sprachmodell. Schalte in den [Einstellungen](settings.md) **Apples Server erlauben** ein, wenn die Aufnahme und die Namen deiner Agenten und Squads an Apple gehen dürfen. Mehr dazu unter [Diktieren](dictation-and-attachments.md#recognition).
 - *… schreibgeschützt, deshalb lassen sich keine Dateien anhängen*: Die Stufe des Agenten erlaubt kein Schreiben im Projekt. Deinen Text kannst du trotzdem senden.
 - *… ist größer als 100 MB und wurde nicht angehängt*: Schick eine kleinere Datei oder leg sie selbst ins Projekt.
 

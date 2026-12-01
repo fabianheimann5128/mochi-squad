@@ -6,8 +6,8 @@ app: 0.3.2
 
 ## Ein Abo hinzufügen {#add-a-plan}
 
-1. Öffne die [Einstellungen](settings.md).
-2. Gib unter **Weitere Claude-Abos** oder **Weitere ChatGPT-Abos** einen Namen ein, zum Beispiel „Arbeit“.
+1. Öffne [Einstellungen](settings.md) › **Abos & Programme**.
+2. Gib unter **Weitere Abos**, im Teil für Claude oder für ChatGPT, einen Namen in **Name, z. B. Arbeit** ein.
 3. Klick auf **Abo hinzufügen**. Die Anmeldung öffnet sich sofort; melde dich dort mit dem Konto dieses Abos an.
 
 Bei jedem Abo steht dann *angemeldet* oder *noch nicht angemeldet*.
@@ -30,7 +30,7 @@ Wenn das Abo eines Agenten an sein Limit kommt, kann er mit einem anderen Abo vo
 - **Der Chat geht weiter** mit der offenen Aufgabe; die eigenen Einstellungen des Agenten bleiben, wie sie sind.
 - **Deine Inhalte gehen an das andere Abo.** Um die Zusammenfassung zu schreiben, bekommt das übernehmende Abo den jüngsten Teil des Gesprächs im Wortlaut, bis zu etwa 60.000 Zeichen, einmal, beim Wechsel. Gehört dieses Abo zum anderen Anbieter, gehen deine Inhalte an OpenAI statt an Anthropic oder umgekehrt, und zwar unter dem Konto dieses Abos, das auch ein privates sein kann. Die Zusammenfassung hat höchstens 6.000 Zeichen (ein Chat, der zu kurz zum Zusammenfassen ist, geht unverändert mit); der alte Chat bleibt auf deinem Mac lesbar, aber was die Zusammenfassung weglässt, kennt der Agent nicht mehr.
 - **Die Karte sagt es.** Vor einem Wechsel, der gefragt wird, nennt eine Karte im Chat das Abo, seine Firma und das Modell und sagt, dass der Chat im Wortlaut dorthin geht.
-- **Du entscheidest.** In den Einstellungen wählst du unter **Wenn ein Abo am Limit ist**: **Fragen** (voreingestellt), **Selbst wechseln** oder **Warten** (der Agent pausiert, bis sein eigenes Abo wieder von vorn beginnt, und nichts geht an ein anderes Abo). **Selbst wechseln** wechselt ohne Klick nur zu einem anderen Abo desselben Programms, und nur, wenn die Verbrauchszahlen dieses Programms das Limit bestätigen; eine Zeile auf dem Bildschirm allein reicht nicht. Ein Wechsel zum anderen Programm und damit zu einer anderen Firma wird immer vorher gefragt. Das Häkchen „Ab jetzt ohne Nachfrage …“ gibt es nur bei einem Wechsel innerhalb eines Programms, und es gilt für alle Squads. Für vertrauliche Arbeit, oder wenn Firmen- und Privatabos nebeneinander angemeldet sind, wählst du besser **Warten** oder **Fragen**.
+- **Du entscheidest.** In den Einstellungen unter **Abos & Programme** wählst du bei **Wenn ein Abo am Limit ist**: **Fragen** (voreingestellt), **Selbst wechseln** oder **Warten** (der Agent pausiert, bis sein eigenes Abo wieder von vorn beginnt, und nichts geht an ein anderes Abo). **Selbst wechseln** wechselt ohne Klick nur zu einem anderen Abo desselben Programms, und nur, wenn die Verbrauchszahlen dieses Programms das Limit bestätigen; eine Zeile auf dem Bildschirm allein reicht nicht. Ein Wechsel zum anderen Programm und damit zu einer anderen Firma wird immer vorher gefragt. Das Häkchen „Ab jetzt ohne Nachfrage …“ gibt es nur bei einem Wechsel innerhalb eines Programms, und es gilt für alle Squads. Für vertrauliche Arbeit, oder wenn Firmen- und Privatabos nebeneinander angemeldet sind, wählst du besser **Warten** oder **Fragen**.
 - **Zurück von selbst.** Sobald sein eigenes Abo wieder von vorn beginnt, wechselt der Agent auf dieselbe Weise zurück, sofern er nicht gerade mitten in einer Antwort steckt: Der Chat, den er inzwischen geschrieben hat, geht zum Zusammenfassen an sein eigenes Abo. Bis dahin steht im Chat, mit welchem Abo er arbeitet, und daneben **Jetzt zurück**. Ein gestoppter Agent kehrt ohne Lauf zurück; sein nächster Start läuft mit dem eigenen Abo in einem neuen Chat.
 - **Entfernte Abos.** Entfernst du ein Abo, enden alle Wechsel dorthin; der Agent fällt nie still auf deine Hauptanmeldung zurück.
 

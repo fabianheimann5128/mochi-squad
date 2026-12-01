@@ -35,3 +35,4 @@ Agents can mention a colleague in the squad chat, or send one a message with the
 - A very long message is cut: agents receive its first 8,000 characters. Put longer material into a file in the project.
 - Who wrote a line is tracked by the agent itself, not by its name, so renaming an agent moves no lines.
 - Attachments go in an agent's own chat. See [Dictation and attachments](dictation-and-attachments.md).
+- A watcher your coordinator proposes shows up as a card in the squad chat too, with **Start** and **No**. See [Watchers](watchers.md).

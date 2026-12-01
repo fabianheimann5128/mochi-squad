@@ -954,8 +954,8 @@ struct DemoCards: View {
             }
             trialLine(proposal)
             if case .stuck? = proposal.trial, agent.access == .read {
-                Label(t("\(agent.name) may only look in this squad. To file things away, let \(agent.name) change files (Edit agent › Access).",
-                        "\(agent.name) darf in diesem Squad nur anschauen. Damit \(agent.name) Dateien ablegen kann, erlaube Bearbeiten (Agent bearbeiten › Zugriff)."),
+                Label(t("\(agent.name) may only look in this squad. To file things away, let \(agent.name) change files (Edit agent › Rights).",
+                        "\(agent.name) darf in diesem Squad nur anschauen. Damit \(agent.name) Dateien ablegen kann, erlaube Bearbeiten (Agent bearbeiten › Rechte)."),
                       systemImage: "lock").font(.system(size: 12)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 8) {

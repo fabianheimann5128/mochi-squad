@@ -11,11 +11,13 @@ Mochi Squad starts the official Claude Code and Codex programs on your Mac. You 
 ## Sign in
 
 1. Click **Sign in** next to Claude Code or Codex. You find the button during setup and in [Settings](settings.md) under **Agent programs**.
-2. A window **Sign in to Claude Code** (or **Codex**) opens and your browser opens a moment later.
+2. A window **Sign in in your browser** opens with *Waiting for your sign-in …*, and your browser opens a moment later. If it did not, click **Open the browser again**.
 3. Confirm the sign-in with your subscription in the browser.
-4. If the program asks for a code, paste it into the window.
+4. If the browser shows a code, click **The browser shows a code**, paste it into **Paste the code here** and click **Send**.
 
-The window closes by itself once the sign-in worked. **Close** cancels it.
+The window closes by itself once the sign-in worked. **Show program output** shows what the program itself writes; **Close** cancels.
+
+If a program is missing, its row says *not installed yet · one click*: **Install** runs the program's official installer in a small window, without an admin password, and **Continue to sign-in** follows once it is done. Where that is not possible, **Guide** opens the install page.
 
 ## Installed versions {#installed-versions}
 

@@ -16,12 +16,15 @@ Die Aufnahme endet, wenn du die Nachricht abschickst, wenn du auf Stopp klickst 
 
 Was du sagst, erscheint schon beim Sprechen im Feld und wird genau einmal übernommen. Du kannst während des Diktats tippen; dein Getipptes bleibt stehen.
 
+Ist neben dem Chat ein Whiteboard offen, wird das Mikrofon zum Gespräch: Jeder Satz geht nach einer Pause von selbst raus, und das Mikrofon bleibt an. Mehr dazu unter [Whiteboard](whiteboard.md).
+
 ## Erkennung und Sprache {#recognition}
 
 - **Ab macOS 26:** Mochi Squad nutzt Apples SpeechAnalyzer, der direkt auf dem Mac erkennt; der Ton bleibt auf deinem Mac. Beim ersten Diktat in einer Sprache lädt macOS das Sprachmodell einmalig; eine Zeile neben dem Mikrofon sagt dir das (*Das Sprachmodell für … wird einmalig geladen …*). Bietet der SpeechAnalyzer deine Sprache nicht an, übernimmt die ältere Erkennung.
-- **macOS 14 und 15:** Die App nutzt die Spracherkennung des Systems. Ob Apple den Ton dabei auf seinen Servern verarbeitet, entscheidet macOS im Rahmen deiner Systemeinstellungen.
+- **macOS 14 und 15** und Sprachen, die der SpeechAnalyzer nicht anbietet: Die App nutzt die ältere Erkennung, nur auf dem Mac. Von selbst weicht das Diktat nie auf Apples Server aus. Kann der Mac die Sprache nicht selbst erkennen, startet das Diktat nicht und sagt dir, warum.
+- **Apples Server erlauben:** ein Schalter in den [Einstellungen](settings.md) unter **Sprache**, aus, bis du ihn einschaltest. Ist er an, nutzt die ältere Erkennung Apples Server, und die Aufnahme und die Namen deiner Agenten und Squads gehen an Apple.
 - **Squad-Vokabular:** Die Erkennung bekommt die Namen der Agenten deines Squads, deines Koordinators und deiner Squads sowie ein paar feste Begriffe wie Mochi, Claude, Codex und Obsidian, sonst nichts. Wie stark das hilft, dokumentiert Apple nicht eindeutig.
-- **Diktiersprache:** In den [Einstellungen](settings.md) steht **Diktat** direkt unter **Sprache**: **Wie die Oberfläche**, **Deutsch** oder **English**. So kannst du zum Beispiel bei englischer Oberfläche deutsch diktieren.
+- **Diktiersprache:** In den [Einstellungen](settings.md) steht **Diktat** unter **Sprache**, direkt unter **App**: **Wie die App**, **Deutsch** oder **English**. So kannst du zum Beispiel bei englischer Oberfläche deutsch diktieren.
 
 ## Bilder und Dateien anhängen {#attach-images-and-files}
 

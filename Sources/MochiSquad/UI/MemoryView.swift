@@ -333,8 +333,8 @@ struct MemoryView: View {
 
     /// What the switch really does, said plainly, including where it cannot hold (scripts/launcher.py, vault_rules).
     static func notesHelp(squadsInside: [String]) -> String {
-        let base = t("On: agents may read the notes in this notes folder (vault), but never change them. Off: they cannot read it at all. Mochi Memory itself always stays out of their reach. A change applies from each agent's next start. Agents with full access can reach everything on this Mac either way.",
-                     "An: Agenten dürfen die Notizen in diesem Obsidian-Notizordner lesen, aber nie ändern. Aus: Sie können ihn gar nicht lesen. Mochi Memory selbst bleibt für sie immer unzugänglich. Eine Änderung gilt ab dem nächsten Start eines Agenten. Agenten mit Vollzugriff erreichen ohnehin alles auf diesem Mac.")
+        let base = t("On: agents may read the notes in this notes folder (vault), but never change them. Off: they cannot read it at all. Mochi Memory is not affected by this switch: what agents may do there depends on their rights. A change applies from each agent's next start. Agents with full access can reach everything on this Mac either way.",
+                     "An: Agenten dürfen die Notizen in diesem Obsidian-Notizordner lesen, aber nie ändern. Aus: Sie können ihn gar nicht lesen. Mochi Memory betrifft dieser Schalter nicht: Was Agenten dort dürfen, hängt von ihren Rechten ab. Eine Änderung gilt ab dem nächsten Start eines Agenten. Agenten mit Vollzugriff erreichen ohnehin alles auf diesem Mac.")
         guard !squadsInside.isEmpty else { return base }
         let names = squadsInside.joined(separator: ", ")
         return base + "\n\n" + t("This does not hold for squads that lie inside this vault (\(names)): their agents work in the vault, so they can read its other notes, and with editing rights change the notes in their squad's folder.",

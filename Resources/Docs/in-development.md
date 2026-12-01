@@ -1,10 +1,27 @@
 ---
-title: What's new in 0.3.2
-summary: The new features of Mochi Squad 0.3.2, 0.3.1 and 0.3.0 at a glance, each with the page that explains it. Nothing in development is documented in these docs.
+title: What's new
+summary: The new features of the next version of Mochi Squad and of 0.3.2, 0.3.1 and 0.3.0 at a glance, each with the page that explains it. The next version is listed first.
 app: 0.3.2
 ---
 
-Version 0.3.2 is the signed [download](install.md) and the source code on `main`. Nothing in development is documented in these docs.
+Version 0.3.2 is the signed [download](install.md) and the source code on `main`. These docs also describe the next version, which is not a download yet: its new features are listed first.
+
+## New in the next version {#new-in-next}
+
+- **Pages in one look**: settings, memory, marketplace, running tasks and the glossary are pages of their own; the Mochi in the bar on the left takes you back to your chats: [The icon bar](first-launch.md#the-icon-bar), [Settings](settings.md).
+- **Glossary and docs in the app**: **Help › Glossary & docs** with **Simply explained** and **Documentation**: [The icon bar](first-launch.md#the-icon-bar).
+- **Memory as a vault**: folders, `[[links]]`, properties, the net, daily notes, <kbd>⌘O</kbd>, agents that write the notes themselves, earlier versions and a secrets guard: [Mochi Memory](memory.md).
+- **Activity and Library** in the right column, with every file an agent made: [Activity and Library](context-and-computer.md).
+- **Whiteboard mode** and **conversation mode**: [Whiteboard](whiteboard.md).
+- **Show me once**: do a task once while your Mochi watches, and it keeps it as a skill: [Show me once](show-me.md).
+- **Watchers**: ask your coordinator to keep an eye on something: [Watchers](watchers.md).
+- **Suggested settings** and **questions about Mochi Squad**: [The coordinator](coordinator.md#suggested-settings).
+- **Files right in the chat**: [Files in the chat](chat.md#files-in-the-chat).
+- **Settings as a page**, with **Allow Apple's servers** for dictation and one-click installs of Claude Code and Codex: [Settings](settings.md), [Installed versions](sign-in.md#installed-versions).
+- **Voice messages, photos and files** from Telegram, WhatsApp and the iPhone app: [Telegram and WhatsApp](messengers.md#voice-photos-files), [iPhone app](iphone-app.md#photos-scans-files).
+- **Plainer words**: **Running tasks**, **Connected services**, **Program output**, and the rights **Look only**, **Work in its folder** and **Full access**: [Access levels](access-levels.md), [Chat](chat.md#running-tasks).
+
+The full list is in the [changelog](changelog.md#next-version).
 
 ## New in 0.3.2 {#new-in-032}
 

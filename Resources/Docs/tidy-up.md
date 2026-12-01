@@ -1,18 +1,21 @@
 ---
 title: Tidying up long chats
-summary: Long chats get slower and use more of your plan. One click summarises the conversation and continues in a fresh chat.
+summary: Long chats get slower and use more of your plan. One click, or one word in the chat, sums up the conversation and continues in a fresh chat.
 app: 0.3.2
 ---
 
-## Summarise and start fresh
+## Sum up and start fresh {#summarise-and-start-fresh}
 
-1. Open the agent's chat and the **Context** tab in the right column.
-2. Click **Summarise and start fresh**. It shows *Summarising …* for a moment.
-3. A fresh chat starts with the summary. The agent confirms in one sentence and waits for you.
+Once 80 % of the chat's room is used, one quiet line appears at the end of the chat: *The chat is getting long.* with **Sum it up**. Below that mark nothing shows.
+
+1. Click **Sum it up**. The line shows *Summing up the chat …* for a moment.
+2. A fresh chat starts with the summary. The agent confirms in one sentence and waits for you.
+
+You can also ask for it at any time: send a message that is only one of these words, for example *compact*, *sum up the chat*, *tidy up* or (in German) *kompakt*. The app then sums up instead of sending the message to the agent.
 
 The old conversation stays readable under **More chats** in the chat list.
 
-Once the context is 60 % full, the tab suggests it: *The context is getting full.*
+Claude Code and Codex also sum up a chat by themselves when its room runs out.
 
 ## When it does not run
 

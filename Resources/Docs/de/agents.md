@@ -6,7 +6,7 @@ app: 0.3.2
 
 ## Einen Agenten bearbeiten {#edit-an-agent}
 
-Öffne den Chat des Agenten und klick oben im Chat auf **Agent bearbeiten**. Dort kannst du Folgendes ändern:
+Öffne den Chat des Agenten und klick oben auf seinen Namen (**Agent bearbeiten**). Dort kannst du Folgendes ändern:
 
 | Feld | Was es bedeutet |
 |---|---|
@@ -14,10 +14,10 @@ app: 0.3.2
 | **Job** | Seine Jobbezeichnung, die neben dem Namen steht. Beim Koordinator ist sie fest. |
 | **Aufgaben** | Was er tun soll und worauf er achten soll. |
 | **Charakter** | Wenn du willst, ein paar Stichworte dazu, wie er klingen und arbeiten soll. |
-| **Anbieter** | **Anthropic · Claude Code** oder **OpenAI · Codex**. |
+| **Anbieter** | **Claude** (läuft in Claude Code) oder **ChatGPT** (läuft in Codex). |
 | **Modell** | Das Modell und die Denktiefe. |
 | **Claude-Abo** oder **ChatGPT-Abo** | Mit welchem deiner Abos der Agent arbeitet, wenn du für sein Programm [weitere Abos](chatgpt-plans.md) hinzugefügt hast. |
-| **Rechte** | **Nur lesen**, **Im Ordner ändern** oder **Vollzugriff**. Mehr dazu unter [Zugriffsstufen](access-levels.md). |
+| **Rechte** | **Nur anschauen**, **Im Squad-Ordner arbeiten** (mit *Empfohlen* markiert) oder **Vollzugriff**, jeweils mit einem Satz dazu, was das bedeutet. Mehr dazu unter [Zugriffsstufen](access-levels.md). |
 | **Computer** | Ob er den Computer bedienen darf. Mehr dazu unter [Den Computer bedienen](computer-use.md). |
 
 Klick auf **Speichern**.
@@ -46,15 +46,15 @@ Je gründlicher der Agent nachdenkt, desto langsamer ist er und desto mehr verbr
 
 ## Das Aussehen {#the-look}
 
-In **Agent bearbeiten** gibt der Würfel-Knopf dem Mochi ein zufälliges Aussehen. Der Pinsel-Knopf öffnet die einzelnen Teile nacheinander: **Körper**, **Kopf**, **Augen**, **Extra** und **Farbe**.
+In **Agent bearbeiten** gibt der Würfel-Knopf (**Aussehen würfeln**) dem Mochi ein zufälliges Aussehen. **Aussehen anpassen** öffnet ein kleines Studio, **Mochi gestalten**, mit den Tabs **Form**, **Kopf**, **Augen**, **Extra** und **Farbe**; jede Wahl siehst du sofort am Mochi, und **Überrasch mich** würfelt eine Kombination.
 
 ## Änderungen während einer laufenden Sitzung {#changes-while-a-session-runs}
 
-Wie ein Agent eingestellt ist, steht fest, sobald seine Sitzung startet. Änderst du etwas, während eine Sitzung läuft, steht im Chat *Die laufende Sitzung arbeitet noch mit den alten Einstellungen.* Klick auf **Sitzung neu starten**, damit die Änderung gilt. Codex beginnt beim Neustart einen neuen Chat.
+Wie ein Agent eingestellt ist, steht fest, sobald seine Sitzung startet. Änderst du etwas, während eine Sitzung läuft, steht im Chat *Du hast Mira geändert. Die laufende Sitzung arbeitet noch mit den alten Einstellungen.* Klick auf **Agent neu starten**, damit die Änderung gilt. Codex beginnt beim Neustart einen neuen Chat.
 
 Nimmst du einem Agenten Rechte weg, ist das anders: Die laufende Sitzung endet sofort, damit die geringeren Rechte gleich gelten.
 
-Das Modell, die Zugriffsstufe und **Computer bedienen** kannst du auch direkt im [Tab „Computer“](context-and-computer.md) umstellen.
+Das Modell, die Rechte und **Bildschirm bedienen** kannst du auch direkt im [Tab „Aktivität“](context-and-computer.md#activity) der rechten Spalte umstellen.
 
 ## Einen Agenten entfernen {#remove-an-agent}
 

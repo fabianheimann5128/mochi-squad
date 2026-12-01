@@ -6,7 +6,7 @@ app: 0.3.2
 
 ## From the app
 
-At the bottom of the icon bar:
+Click **Help** (the speech bubble with a question mark) at the bottom of the icon bar. The menu has:
 
 - the ladybug, **Report a bug**,
 - the light bulb, **Suggest a feature**.
@@ -18,7 +18,7 @@ Each opens a prepared form on GitHub in your browser. You fill it in and send it
 - [Report a bug](https://github.com/fabianheimann5128/mochi-squad/issues/new?template=bug.md): what happened, what you expected, the steps to get there, and your Mochi Squad version, macOS version and Claude Code or Codex.
 - [Suggest a feature](https://github.com/fabianheimann5128/mochi-squad/issues/new?template=feature.md): which problem it should solve, what the solution could look like, and what else you considered.
 
-Your Mochi Squad version is shown under **What's new?** in the icon bar.
+Your Mochi Squad version is shown under **Help › What's new?** in the icon bar.
 
 > [!WARNING]
 > Issues are public. Do not paste credentials, tokens or private project content.

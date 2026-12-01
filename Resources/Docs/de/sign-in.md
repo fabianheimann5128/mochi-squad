@@ -11,11 +11,13 @@ Mochi Squad startet auf deinem Mac die offiziellen Programme Claude Code und Cod
 ## Anmelden {#sign-in}
 
 1. Klick neben Claude Code oder Codex auf **Anmelden**. Den Knopf findest du bei der Einrichtung und später in den [Einstellungen](settings.md) unter **Agent-Programme**.
-2. Es öffnet sich ein Fenster **Bei Claude Code anmelden** (oder **Codex**), und kurz darauf startet dein Browser.
+2. Es öffnet sich ein Fenster **Melde dich im Browser an** mit *Warte auf deine Anmeldung …*, und kurz darauf startet dein Browser. Falls nicht, klick auf **Browser erneut öffnen**.
 3. Bestätige dort die Anmeldung mit deinem Abo.
-4. Wenn das Programm nach einem Code fragt, füg ihn in das Fenster ein.
+4. Zeigt der Browser einen Code, klick auf **Der Browser zeigt einen Code**, füg ihn in **Code hier einfügen** ein und klick auf **Senden**.
 
-Sobald die Anmeldung geklappt hat, schließt sich das Fenster von allein. Mit **Schließen** brichst du sie ab.
+Sobald die Anmeldung geklappt hat, schließt sich das Fenster von allein. **Programmausgabe zeigen** zeigt, was das Programm selbst schreibt; mit **Schließen** brichst du ab.
+
+Fehlt ein Programm, steht in seiner Zeile *noch nicht installiert · ein Klick*: **Installieren** führt den offiziellen Installer des Programms in einem kleinen Fenster aus, ohne Admin-Passwort, und **Weiter zur Anmeldung** folgt, sobald er fertig ist. Wo das nicht geht, öffnet **Anleitung** die Installationsseite.
 
 ## Installierte Versionen {#installed-versions}
 

@@ -8,7 +8,9 @@ app: 0.3.2
 
 A skill is a folder with a `SKILL.md` file: instructions, and sometimes scripts, for one kind of work. Your agents use a skill on their own when a task fits it. A skill works for Claude and Codex agents alike.
 
-Open the list with the graduation cap in the icon bar (**Skills: what your agents know how to do**).
+Open the list with **Tools › Skills** in the icon bar.
+
+A skill an agent wrote after you showed it a task is kept here too, for that agent only. See [Show me once](show-me.md).
 
 ## Skills from Claude Code and Codex
 

@@ -6,7 +6,7 @@ app: 0.3.2
 
 ## The gauge
 
-The round gauge near the bottom of the icon bar shows the highest usage across all your plans. It changes colour from 80 % and again from 95 %.
+The round gauge near the bottom of the bar on the left shows the highest usage across all your plans. It changes colour from 80 % and again from 95 %.
 
 Click it for **Plan usage**. For each plan (Claude, ChatGPT, and every extra Claude or ChatGPT plan, also one used only by routines) you see two bars, each with the time it starts over:
 
@@ -23,8 +23,6 @@ Mochi Squad reads what Claude Code and Codex report with their answers. It asks 
 
 - Numbers appear after your agents' first answers.
 - They are only as fresh as the last answer on that plan. *Has started over since; new numbers follow with the next answer* means the period ended after the last report.
-
-The [Context tab](context-and-computer.md) of each agent also shows the 5-hour and weekly limit of its plan.
 
 ## Using less
 

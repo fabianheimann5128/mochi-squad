@@ -6,8 +6,8 @@ app: 0.3.2
 
 ## Add a plan
 
-1. Open [Settings](settings.md).
-2. Under **More Claude plans** or **More ChatGPT plans**, type a name, for example "Work".
+1. Open [Settings](settings.md) › **Plans & programs**.
+2. Under **More plans**, in the Claude or the ChatGPT part, type a name into **Name, e.g. Work**.
 3. Click **Add plan**. The sign-in opens at once; sign in with that plan's account.
 
 Each plan shows *signed in* or *not signed in yet*.
@@ -30,7 +30,7 @@ When an agent's plan reaches its limit, it can continue with another plan of you
 - **The chat goes on** with the open task; the agent's own settings stay as they are.
 - **Your content goes to the other plan.** To write the summary, the plan that takes over receives the newest part of the conversation word for word, up to about 60,000 characters, once, when the switch happens. If that plan belongs to the other provider, your content goes to OpenAI instead of Anthropic or the other way round, under the account of that plan, which may be a private one. The summary is at most 6,000 characters (a chat too short to summarise goes over as it is); the old chat stays readable on your Mac, but what the summary left out is no longer in the agent's context.
 - **The card says so.** Before a switch that is asked, a card in the chat names the plan, its company and the model, and says that the chat goes there word for word.
-- **Your choice.** In Settings, under **When a plan reaches its limit**: **Ask me** (the default), **Switch on its own** or **Wait** (the agent pauses until its own plan starts over, and nothing goes to another plan). **Switch on its own** switches without a click only to another plan of the same program, and only when that program's usage numbers confirm the limit; a line on the screen alone is not enough. A switch to the other program, and so to another company, is always asked first. The box "From now on … without asking" appears only for a switch within one program and applies to all squads. For confidential work, or when company and private plans are signed in side by side, choose **Wait** or **Ask me**.
+- **Your choice.** In Settings › **Plans & programs**, under **When a plan reaches its limit**: **Ask me** (the default), **Switch on its own** or **Wait** (the agent pauses until its own plan starts over, and nothing goes to another plan). **Switch on its own** switches without a click only to another plan of the same program, and only when that program's usage numbers confirm the limit; a line on the screen alone is not enough. A switch to the other program, and so to another company, is always asked first. The box "From now on … without asking" appears only for a switch within one program and applies to all squads. For confidential work, or when company and private plans are signed in side by side, choose **Wait** or **Ask me**.
 - **Back on its own.** Once its own plan starts over, the agent switches back the same way, when it is not in the middle of an answer: the chat it wrote meanwhile goes to its own plan to be summarised. Until then the chat says which plan it is working with, with **Back now** beside it. An agent you stopped comes back without any run; its next start is on its own plan with a new chat.
 - **Removed plans.** Removing a plan ends every switch to it; the agent never falls back to your main sign-in silently.
 

@@ -6,7 +6,7 @@ app: 0.3.2
 
 ## So schaltest du es ein {#switch-it-on}
 
-Schalte in **Agent bearbeiten** den Schalter **Darf den Computer bedienen (Bildschirm, Programme und Browser)** ein. Denselben Schalter findest du auch als **Computer bedienen** im [Tab Computer](context-and-computer.md).
+Schalte in **Agent bearbeiten** den Schalter **Darf den Computer bedienen (Bildschirm, Programme und Browser)** ein. Denselben Schalter findest du auch als **Bildschirm bedienen** im [Tab „Aktivität“](context-and-computer.md#activity) der rechten Spalte.
 
 ## Was der Agent damit bekommt {#what-the-agent-gets}
 
@@ -15,7 +15,7 @@ Schalte in **Agent bearbeiten** den Schalter **Darf den Computer bedienen (Bilds
 
 ## Das erste Mal mit Claude {#the-first-time-with-claude}
 
-- Claude Code lässt seine Desktop-Steuerung aus, bis sie einmal pro Projekt eingeschaltet wurde. Das übernimmt Mochi Squad für dich vor der ersten solchen Sitzung, und zwar in einer kurzen eigenen Sitzung, die nichts an das Modell schickt. Ist die [Konsole](chat.md#the-console) eingeschaltet, steht dort *Switching on desktop control for this project*.
+- Claude Code lässt seine Desktop-Steuerung aus, bis sie einmal pro Projekt eingeschaltet wurde. Das übernimmt Mochi Squad für dich vor der ersten solchen Sitzung, und zwar in einer kurzen eigenen Sitzung, die nichts an das Modell schickt. Ist die [Programmausgabe](chat.md#the-console) eingeschaltet, steht dort *Schalte die Bildschirmsteuerung für dieses Projekt ein*.
 - macOS fragt einmal, ob du Mochi Squad in den Systemeinstellungen unter Datenschutz & Sicherheit › **Bedienungshilfen** und **Bildschirmaufnahme** erlaubst.
 - Wenn Chrome installiert ist, wird es für dich geöffnet. Verbindet sich die Erweiterung beim ersten Mal nicht, beende Chrome einmal und öffne es neu.
 
@@ -26,7 +26,7 @@ Die Computer-Steuerung von Codex kommt mit der ChatGPT-App für den Mac. Mochi S
 ## Worauf du achten solltest {#what-to-keep-in-mind}
 
 > [!WARNING]
-> Diese Werkzeuge arbeiten außerhalb der Sandbox. Was der Agent über den Bildschirm oder den Browser tut, ist nicht an die Grenzen für Dateien gebunden, und im Browser handelt er mit deinen Anmeldungen.
+> Diese Werkzeuge arbeiten außerhalb des geschützten Arbeitsbereichs. Was der Agent über den Bildschirm oder den Browser tut, ist nicht an die Grenzen für Dateien gebunden, und im Browser handelt er mit deinen Anmeldungen.
 
 - Der Agent hat die Anweisung, die Steuerung nur zu nutzen, wenn du ihn darum bittest, und darüber nie ohne dein OK etwas zu senden, zu kaufen oder zu löschen.
 - Ein Agent, der den Computer bedienen darf, nimmt Aufträge nur von dir an oder von Kollegen mit denselben Rechten.

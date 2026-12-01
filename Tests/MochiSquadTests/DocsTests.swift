@@ -82,8 +82,7 @@ import Testing
         let pages = Set(DocsLibrary.load(from: bundled, german: false).order)
         for entry in Glossary.entries {
             #expect(entry.text.count < 220, "\(entry.word) is too long")
-            // Pages written for the next version may still be missing; the link then simply does not show.
-            if let doc = entry.doc, !["whiteboard", "show-me", "watchers"].contains(doc) { #expect(pages.contains(doc), "\(entry.word) → \(doc)") }
+            if let doc = entry.doc { #expect(pages.contains(doc), "\(entry.word) → \(doc)") }
         }
     }
 }

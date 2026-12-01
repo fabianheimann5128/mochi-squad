@@ -35,3 +35,4 @@ Agenten können im Squad-Chat einen Kollegen erwähnen oder ihm mit dem [Post-Be
 - Eine sehr lange Nachricht wird gekürzt: Die Agenten bekommen ihre ersten 8.000 Zeichen. Längeres Material legst du am besten als Datei ins Projekt.
 - Wer eine Zeile geschrieben hat, merkt sich die App am Agenten selbst und nicht an seinem Namen. Benennst du einen Agenten um, wandern also keine Zeilen.
 - Anhänge gehören in den eigenen Chat eines Agenten. Mehr dazu unter [Diktieren und Anhänge](dictation-and-attachments.md).
+- Einen Beobachter, den dein Koordinator vorschlägt, siehst du auch im Squad-Chat als Karte mit **Starten** und **Nein**. Mehr dazu unter [Beobachter](watchers.md).

@@ -1,41 +1,39 @@
 ---
-title: Die Tabs Kontext und Computer
-summary: In der rechten Spalte siehst du, was ein Agent gerade tut, was seinen Kontext füllt und wie es deinem Mac dabei geht.
+title: Aktivität und Bibliothek
+summary: Die Spalte rechts neben einem Chat zeigt, was ein Agent gerade tut, wie er eingestellt ist, seine Routinen und jede Datei, die er gemacht hat.
 app: 0.3.2
 ---
 
 ## Die rechte Spalte öffnen {#open-the-right-column}
 
-Die rechte Spalte ist beim Start zu. Du öffnest sie mit dem Bildschirm-Knopf oben rechts im Chat (**Computer des Agenten**); sie hat drei Tabs: **Computer**, **Routinen** und **Kontext**. In einem breiten Fenster steht sie neben dem Chat, in einem schmalen öffnet sie sich darüber. Mit dem **×** oder demselben Knopf blendest du sie wieder aus. Sie bleibt offen, solange die App läuft, und ist nach einem Neustart wieder zu.
+Die rechte Spalte ist beim Start zu. Du öffnest sie mit dem Chip-Knopf oben rechts im Chat (**Unter der Haube: Computer, Routinen und Auslastung des Agenten**). Sie hat zwei Tabs: **Aktivität** und **Bibliothek**. In einem breiten Fenster steht sie neben dem Chat, in einem schmalen öffnet sie sich darüber. Mit dem **×** (**Spalte ausblenden**) oder demselben Knopf blendest du sie wieder aus. Solange neben dem Chat ein [Whiteboard](whiteboard.md) offen ist, wird die Spalte nicht gezeigt.
 
-## Computer {#computer}
+## Aktivität {#activity}
 
-Ein kleiner Bildschirm, *Computer von …*, zeigt dir, was der Agent gerade tut: seine letzten Schritte oder *Schläft*, wenn keine Sitzung offen ist. Der Punkt daneben zeigt *arbeitet*, *bereit* oder *wartet auf dich*.
+### Gerade {#now}
 
-Darunter findest du:
+Solange der Agent eine Sitzung offen hat, steht oben *… arbeitet*, *… bereit* oder *… wartet auf dich*, mit einem farbigen Punkt. Während er arbeitet, stehen darunter seine letzten drei Schritte in einfachen Worten. Die ganze Liste der Schritte steht im Chat, siehe [Dem Agenten bei der Arbeit zusehen](chat.md#live-steps).
 
-- **Im Finder** öffnet das Projekt, **Prozesse** listet alle laufenden Sitzungen auf.
-- **Arbeitsordner**, **Anbieter**, **Modell**, **Zugriff** und **Computer bedienen**. Das Modell, die Zugriffsstufe und die Computer-Bedienung kannst du direkt hier ändern. **Läuft seit** zeigt, wie lange die Sitzung schon offen ist.
-- **Dieser Mac**: **Prozessor** und **Arbeitsspeicher** in Echtzeit und wie warm der Mac läuft (*Kühl*, *Warm*, *Heiß* oder *Sehr heiß*, so wie macOS es meldet).
-- **Zuletzt bearbeitet**: bis zu vier Dateien, die der Agent zuletzt angefasst hat. Mit einem Klick zeigst du eine davon im Finder.
+### Einstellungen {#settings}
 
-## Kontext {#context}
-
-Ein Ring zeigt, was den Kontext des Agenten füllt:
-
-| Teil | Was das ist |
+| Zeile | Was du ändern kannst |
 |---|---|
-| **Anweisungen, Werkzeuge und Skills** | Das Briefing und alles, was das Programm beim Start lädt. |
-| **Gesprächsverlauf** | Deine Nachrichten und die bisherige Arbeit des Agenten. |
-| **Letzte Antwort** | Die neueste Antwort des Agenten. |
-| **Frei** | Was noch übrig ist. |
+| **Modell** | Das Modell, mit dem der Agent denkt. Das Programm (Claude Code oder Codex) steht klein darunter. Siehe [Agenten](agents.md#models). |
+| **Rechte** | **Nur anschauen**, **Im Squad-Ordner arbeiten** oder **Vollzugriff**, mit einem Satz dazu, was die Wahl bedeutet. Siehe [Zugriffsstufen](access-levels.md). |
+| **Bildschirm bedienen** | Ob der Agent den Computer bedienen darf: *Programme, Maus, Tastatur und Chrome* bei Claude, *Programme und Browser* bei Codex. Siehe [Den Computer bedienen](computer-use.md). |
 
-In der Mitte siehst du, wie voll er ist. Darunter stehen **Modell**, **Kontextfenster**, **Aus dem Zwischenspeicher**, die Zahl der **Skills** und **Werkzeuge** sowie das **5-Stunden-Limit** und das **Wochenlimit** seines Abos.
+Wie ein Agent eingestellt ist, steht fest, sobald seine Sitzung startet. Änderst du eine Zeile, während eine Sitzung läuft, erscheint *Gilt nach einem Neustart.* mit **Neu starten**.
 
-Die Zahlen erscheinen mit der ersten Antwort des Agenten.
+### Routinen {#routines}
 
-Unter dem Ring findest du **Zusammenfassen und frisch weitermachen** ([Aufräumen](tidy-up.md)) und **Konnektoren verwalten** ([Konnektoren](connectors.md)).
+Unter den Einstellungen stehen die [Routinen](routines.md) des Agenten: Du legst eine an, änderst sie, startest einen **Testlauf** und liest ihr **Ablaufprotokoll**.
 
-## Routinen {#routines}
+## Bibliothek {#library}
 
-Im mittleren Tab stehen die [Routinen](routines.md) des Agenten.
+Die **Bibliothek** listet jede Datei, die der Agent im Ordner des Squads angelegt oder geändert hat, die neueste zuerst, mit ihrem Ordner und wann sie sich geändert hat. Ein Klick öffnet die Datei mit ihrer üblichen App; mit einem Rechtsklick gibt es **Öffnen** und **Im Finder zeigen**. Die Liste wird neu gelesen, sobald der Agent einen Schritt beendet.
+
+Solange der Agent noch nichts gemacht hat, steht dort *Dateien, die … anlegt oder ändert, erscheinen hier.*
+
+## Keine Zahlen {#context}
+
+Die Spalte zeigt keinen Kontext-Ring und keine Werte zu Prozessor oder Arbeitsspeicher. Wird ein Chat lang, bietet eine einzelne Zeile im Chat an, ihn zusammenzufassen, siehe [Lange Chats aufräumen](tidy-up.md). Wie viel von deinen Abos verbraucht ist, zeigt die [Abo-Anzeige](plan-usage.md).

@@ -26,6 +26,9 @@ In `~/Library/Application Support/Mochi Squad/`:
 | `accounts/codex/<plan>/` | Anmeldung und Verläufe jedes weiteren ChatGPT-Abos |
 | `computer-use.json` | Projekte, in denen die Bedienung des Computers schon eingeschaltet ist |
 | `limits-claude.json`, `limits-codex*.json` | Der zuletzt gemeldete Verbrauch jedes Abos |
+| `memory-history/` | Frühere Versionen deiner Notizen in Mochi Memory, die neuesten 30 pro Notiz |
+| `demos/` | Aufnahmen von [Einmal vormachen](show-me.md), bis sie gesendet oder verworfen sind, und die Bilder, die du behalten wolltest |
+| `Messenger files/` | Sprachnachrichten, Fotos und Dateien aus Telegram und WhatsApp, bevor sie in den Squad kommen |
 
 ## Cache {#cache}
 
@@ -45,6 +48,7 @@ In `~/Library/Caches/dev.mochisquad.app/`:
 | `~/Mochi Memory/` | Deine Notizen in Mochi Memory, sofern du keinen anderen Ordner gewählt hast |
 | `~/Mochi Squad/` | Das erste Projekt, falls du den Vorschlag übernommen hast |
 | `<project>/.mochi-squad/attachments/` | Dateien, die du an Nachrichten angehängt hast |
+| `<project>/Whiteboards/` | Die Whiteboards des Squads (`.board.json`) und die Bilder, die du davon gesichert hast |
 | Dein macOS-Schlüsselbund | Der Token deines Telegram-Bots |
 
 Claude Code und Codex schreiben ihre eigenen Chatverläufe nach `~/.claude` und `~/.codex`. Die gehören zu den Programmen, nicht zu Mochi Squad.

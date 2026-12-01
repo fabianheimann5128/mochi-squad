@@ -12,7 +12,7 @@ OpenBot ([github.com/nightly-labs/openbot](https://github.com/nightly-labs/openb
 |---|---|---|
 | License | Apache-2.0 | PolyForm Noncommercial 1.0.0 since 20 August 2026; Apache-2.0 before |
 | Use at work | Free, no per-seat fee | Free for personal use and for noncommercial organisations such as charities and schools. Commercial use needs a paid license: €10 a month for one person, €25 a month for a team of two, with extra seats, yearly billing and hosted servers priced separately on the pricing page |
-| What an agent may do by default | In a sandbox (read only, or edit in the project). Full access only if you switch it on for an agent | Full access without asking (`danger-full-access`, approval `never`) after a consent at first launch |
+| What an agent may do by default | In a sandbox (look only, or work in its folder). Full access only if you switch it on for an agent | Full access without asking (`danger-full-access`, approval `never`) after a consent at first launch |
 | App | Native Mac app (Swift) | Electron app |
 | Computers | Mac (macOS 14 or newer) | macOS, Windows, Linux, server and Docker |
 | Phone | iPhone app you build yourself with Xcode (not in the App Store); Telegram and WhatsApp | iPhone and Android apps, browser |

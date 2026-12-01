@@ -6,7 +6,7 @@ app: 0.3.2
 
 ## Create a routine
 
-1. Open the agent's chat and the **Routines** tab in the right column.
+1. Open the agent's chat and, in the right column, the **Activity** tab. The routines are under **Routines**.
 2. Click **New routine**.
 3. Under **Task**, write what the agent should do each time.
 4. Under **When**, choose what starts it (see below).
@@ -35,7 +35,7 @@ macOS starts the routine as soon as something in the folder changes, at most eve
 
 ### When I send a keyword {#keyword}
 
-Write the keyword to your coordinator on [Telegram or WhatsApp](messengers.md), for example `#report what changed in the docs?`. The routine starts, and the rest of your message goes along as part of the task. You get *▶︎ Started: …* back, and later the result.
+Write the keyword to your coordinator from the paired [iPhone app](iphone-app.md), [Telegram or WhatsApp](messengers.md), for example `#report what changed in the docs?`. The routine starts, and the rest of your message goes along as part of the task. You get *▶︎ Started: …* back, and later the result.
 
 - A keyword is one word of up to 32 characters. The `#` is added for you.
 - Each keyword belongs to one routine. Two routines cannot share one.
@@ -78,3 +78,8 @@ Results of runs that finished while the app was closed are delivered at the next
 - **A sleeping Mac runs nothing.** A closed MacBook on battery sleeps. See [Keeping the Mac awake](keep-awake.md).
 - Removing an agent removes its routines.
 - A routine of the coordinator runs as a plain agent, without the coordinator's tools.
+
+## Other ways to a routine {#other-ways}
+
+- **Watchers:** your coordinator can propose a check at an interval that reports only when something happens. A started watcher is a routine of the coordinator. See [Watchers](watchers.md).
+- **Show me once:** after a trial run of a task you showed an agent worked, **From now on, regularly** opens the routine form with the task filled in. See [Show me once](show-me.md).

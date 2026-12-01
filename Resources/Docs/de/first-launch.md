@@ -52,15 +52,38 @@ Wenn das Symbol im Dock bleiben soll, lass **Mochi Squad im Dock behalten** ange
 
 ## Schritt 4: Mochi auf deinem Handy {#step-4-mochi-on-your-phone}
 
-Dieser Schritt bietet dir die [iPhone-App](iphone-app.md) (die du selbst mit Xcode baust), Telegram und WhatsApp an. Einrichten kannst du sie auch später in den Einstellungen unter **Dein Handy**. Klick dann auf **Los geht's**.
+Dieser Schritt bietet dir die [iPhone-App](iphone-app.md) (die du selbst mit Xcode baust), Telegram und WhatsApp an. Einrichten kannst du sie auch später in den [Einstellungen](settings.md) unter **Handy & Messenger**. Klick dann auf **Los geht's**.
 
 ## Was du danach siehst {#what-you-see-next}
 
 Jetzt öffnet sich das Hauptfenster, und dein Koordinator ist schon ausgewählt. Von links nach rechts siehst du:
 
-- **Die Symbolleiste** mit diesen Knöpfen: neuer Agent, Prozesse, Konnektoren, Skills und Mochi Memory. Weiter unten folgen dein Abo-Verbrauch, Was ist neu, Feedback und ein Knopf mit deinem Anfangsbuchstaben, der die Einstellungen öffnet.
+- **Die Symbolleiste**: oben **+** für einen neuen Agenten, der **Marketplace**, **Laufende Aufgaben** und **Werkzeuge** (verbundene Dienste, Skills, Mochi Memory und Beobachter); unten dein Abo-Verbrauch, **Hilfe** (die Sprechblase mit Fragezeichen) und das Zahnrad für die [Einstellungen](settings.md). Mehr dazu unter [Die Symbolleiste](#the-icon-bar).
 - **Die Chatliste**: ganz oben das Squad-Menü und das Archiv-Symbol, darunter der Squad-Chat, deine Agenten und **Weitere Chats**.
 - **Den Chat** mit dem Agenten, den du gerade ausgewählt hast.
-- **Die rechte Spalte** mit den Tabs **Computer**, **Routinen** und **Kontext**. Sie ist beim Start zu; der Bildschirm-Knopf oben rechts im Chat öffnet sie.
+- **Die rechte Spalte** mit den Tabs **Aktivität** und **Bibliothek**. Sie ist beim Start zu; der Chip-Knopf oben rechts im Chat (**Unter der Haube**) öffnet sie.
+
+## Die Symbolleiste {#the-icon-bar}
+
+Die schmale Leiste ganz links enthält runde Knöpfe. Fährst du mit der Maus darüber, steht da, was der Knopf tut.
+
+Oben:
+
+- **+** (<kbd>⌘N</kbd>): ein neuer Agent. Mehr dazu unter [Dein erster Agent](first-agent.md).
+- **Marketplace**: eine eigene Seite für fertige Squads. Die gibt es noch nicht: Die Seite sagt *Bald da* und bietet bis dahin **Agenten anlegen** an.
+- **Laufende Aufgaben**: eine Seite mit den Sitzungen aller Squads, wer auf dich wartet zuerst, jeweils mit dem, was gerade passiert, dem Auftrag, **Chat öffnen** oder **Antworten** und einem Knopf zum Anhalten. Eine kleine Zahl am Knopf zählt die laufenden Sitzungen.
+- **Anfragen**: erscheint nur, solange dein Koordinator auf dein Wort zum Vollzugriff für einen Agenten wartet.
+- **Werkzeuge**: ein kleines Menü mit **Verbundene Dienste** ([Konnektoren](connectors.md)), **Skills** ([Skills](skills.md)), **Mochi Memory** ([Mochi Memory](memory.md)) und **Beobachter** ([Beobachter](watchers.md)).
+
+Einstellungen, Mochi Memory, Marketplace und laufende Aufgaben öffnen sich als Seiten, die das ganze Fenster füllen. Solange eine davon offen ist oder die Chatliste eingeklappt ist, sitzt der Mochi deines Koordinators in der Leiste: Ein Klick bringt dich zurück in seinen Chat.
+
+Unten:
+
+- Ein runder Knopf mit einer **1**, wenn eine neue Version von Mochi Squad da ist. Mehr dazu unter [Updates](updates.md).
+- Die Abo-Anzeige. Mehr dazu unter [Abo-Verbrauch](plan-usage.md).
+- **Hilfe** (die Sprechblase mit Fragezeichen): **Was ist neu?**, **Glossar & Doku** (eine Seite mit zwei Ansichten: **Einfach erklärt** sagt jeden Begriff von Mochi Squad in ein, zwei einfachen Sätzen, nach Gruppen sortiert, und **Mehr lesen** neben einem Begriff öffnet seine Seite unter **Dokumentation**, dieser Doku in der App; <kbd>⌘F</kbd> sucht), **Tour noch einmal zeigen**, **Funktion vorschlagen** und **Fehler melden**. Mehr dazu unter [Feedback](feedback.md).
+- Das Zahnrad: die [Einstellungen](settings.md).
+
+Die Tour zeigt dir deinen Koordinator, das **+** für neue Agenten, die Werkzeuge und die Einstellungen, danach fragt dich dein Koordinator, woran du arbeitest. **Tour überspringen** beendet sie vorher; **Tour noch einmal zeigen** (auch in den Einstellungen unter **Allgemein**) startet sie neu.
 
 Als Nächstes kannst du [deinen Koordinator kennenlernen](meet-the-coordinator.md) oder [deinen ersten Agenten anlegen](first-agent.md).

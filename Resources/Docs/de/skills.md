@@ -8,7 +8,9 @@ app: 0.3.2
 
 Ein Skill ist ein Ordner mit einer Datei `SKILL.md`: Darin stehen Anweisungen, manchmal auch Skripte, für eine bestimmte Art von Arbeit. Deine Agenten nutzen einen Skill von selbst, wenn eine Aufgabe dazu passt. Ein Skill funktioniert für Claude- und Codex-Agenten gleichermaßen.
 
-Die Liste öffnest du mit dem Doktorhut in der Symbolleiste (**Skills: was deine Agenten können**).
+Die Liste öffnest du in der Symbolleiste mit **Werkzeuge › Skills**.
+
+Ein Skill, den ein Agent geschrieben hat, nachdem du ihm eine Aufgabe vorgemacht hast, liegt auch hier, nur für diesen Agenten. Mehr dazu unter [Einmal vormachen](show-me.md).
 
 ## Skills aus Claude Code und Codex {#skills-from-claude-code-and-codex}
 

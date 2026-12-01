@@ -36,7 +36,7 @@ Eine selbst gebaute Kopie aktualisiert sich nicht von selbst. Für eine neuere V
 
 ## Mit dem Mac koppeln {#pair-with-your-mac}
 
-1. Öffne am Mac die [Einstellungen](settings.md). Klick unter **Dein Handy** neben **Mochi-App fürs iPhone** auf **Einrichten** und dann auf **Code anzeigen**.
+1. Öffne am Mac die [Einstellungen](settings.md). Klick unter **Handy & Messenger** neben **Mochi-App fürs iPhone** auf **Einrichten** und dann auf **Code anzeigen**.
 2. Öffne auf dem iPhone die App, tippe auf **Mit Mac verbinden** und scanne den Code.
 
 Code und Link enthalten beide deinen Kopplungsschlüssel. Behalte sie für dich. In den Einstellungen steht danach *verbunden mit …*, dazu **Anderes iPhone verbinden** und **Entfernen**. Koppelst du das Handy mit einem anderen Mac, löscht es alles vom vorherigen.
@@ -46,6 +46,12 @@ Code und Link enthalten beide deinen Kopplungsschlüssel. Behalte sie für dich.
 - **Im selben WLAN.** Eine selbst gebaute Kopie hat keine iCloud-Verbindung. Das Handy erreicht den Mac deshalb nur im selben lokalen Netzwerk. Der Mac sagt dazu *Diese Version erreicht das Handy nur im selben WLAN.*
 - **Verschlüsselt.** Nachrichten zwischen Handy und Mac sind Ende-zu-Ende-verschlüsselt, und kein Server von Mochi Squad ist beteiligt.
 - **Mac an.** Mochi Squad muss auf dem Mac offen und der Mac wach sein. Mehr dazu unter [Den Mac wach halten](keep-awake.md).
+
+## Fotos, Scans und Dateien {#photos-scans-files}
+
+- **Schicken:** Das **+** neben dem Nachrichtenfeld bietet **Foto aufnehmen**, **Fotos auswählen**, **Dokument scannen** (wird zu einem PDF; nur wo das iPhone scannen kann) und **Datei auswählen**. Bis zu sechs gehen mit einer Nachricht mit, jede bis 25 MB. Nach der Kamera wird erst gefragt, wenn du sie wählst.
+- **Wo ein Auftrag steht:** Unter deiner Nachricht zeigt das Handy *Gesendet*, *Angekommen*, *Arbeitet* oder *Braucht dich*.
+- **Dateien aus einer Antwort holen:** Eine Datei, die die Antwort nennt, erscheint mit **Holen**. Ist sie auf dem Handy, zeigt **Öffnen** sie an, und der Teilen-Knopf gibt sie weiter.
 
 ## Was die Belege bedeuten {#receipts}
 

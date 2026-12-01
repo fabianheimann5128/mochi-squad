@@ -8,7 +8,7 @@ Es gibt mehrere Apps, in denen KI-Agenten für dich arbeiten. Sie unterscheiden 
 
 | | Läuft auf | Kosten | Open Source | Was ein neuer Agent von Haus aus darf |
 |---|---|---|---|---|
-| **Mochi Squad** | deinem Mac | kostenlos, auch für die Arbeit; du nutzt dein eigenes Claude- oder ChatGPT-Abo | ja, Apache-2.0 | nur lesen; Vorlagen wie Entwickler dürfen im Projekt ändern. Innerhalb seiner Stufe handelt er ohne Rückfrage; Vollzugriff nur, wenn du ihn einschaltest |
+| **Mochi Squad** | deinem Mac | kostenlos, auch für die Arbeit; du nutzt dein eigenes Claude- oder ChatGPT-Abo | ja, Apache-2.0 | Nur anschauen oder Im Squad-Ordner arbeiten (empfohlen), je nach Vorlage. Innerhalb seiner Stufe handelt er ohne Rückfrage; Vollzugriff nur, wenn du ihn einschaltest |
 | [OpenBot](compare-openbot.md) | deinem Computer oder einem Server | kostenlos für private und nichtkommerzielle Nutzung; für kommerzielle Nutzung eine bezahlte Lizenz ab 10 € im Monat | Quellcode einsehbar, nichtkommerzielle Lizenz | alles, ohne Rückfrage, nach einer einmaligen Zustimmung beim ersten Start |
 | [Grok Bot](compare-grok-bot.md) | einem Cloud-Computer des Anbieters | in X Premium (30 $ im Monat), Super und Ultra enthalten, außerdem in bezahlten Cursor-Abos | nein | die meisten Aktionen laufen nach einer automatischen Prüfung von selbst |
 | [Muse](compare-muse.md) | einer virtuellen Maschine in der Cloud | kostenlose Stufe und bezahlte Abos | nein | fragt vor heiklen Aktionen nach, etwa bevor eine E-Mail rausgeht oder etwas gekauft wird |
