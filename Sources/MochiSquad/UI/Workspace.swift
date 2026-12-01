@@ -29,6 +29,8 @@ enum PanelTab: String, CaseIterable, Identifiable {
     /// The file on the whiteboard beside the chat, and the board's share of the room (the user drags the border).
     @Published var board: BoardItem?
     @Published var boardShare: CGFloat = 0.5
+    /// The board file a board screen is drawing right now (set when it appears).
+    @Published var shownBoard: URL?
     /// A sheet of the rail the coordinator asked to open (watchers, glossary).
     @Published var place: AppPlace?
 }
@@ -170,10 +172,27 @@ struct Workspace: View {
         .onChange(of: showProcesses) { _, now in if now { showMarketplace = false } }
         .task(id: current) { await open(current) }
         // The coordinator opened a place of the app while explaining it.
-        .onChange(of: manager.requestedBoard) { _, file in
-            guard let file else { return }
+        .onChange(of: manager.requestedBoard) { _, request in
+            guard let request else { return }
             manager.requestedBoard = nil
-            WhiteboardMode.show(file, nav: nav)
+            showProcesses = false
+            showMarketplace = false
+            WhiteboardMode.show(request, nav: nav, chat: agents.coordinator(in: request.project)?.id)
+            Task { @MainActor in
+                // The board screen says when it is drawn; up to two seconds for the window to get there.
+                var waited = 0
+                while nav.shownBoard != request.file, waited < 40 { try? await Task.sleep(for: .milliseconds(50)); waited += 1 }
+                let chatSquad: URL? = switch nav.selection {
+                case .agent(let id): agents.agent(id).map { URL(fileURLWithPath: $0.project, isDirectory: true) }
+                case .team: current
+                default: nil
+                }
+                let window = NSApp.windows.contains { $0.canBecomeMain && $0.isVisible && !$0.isMiniaturized }
+                let outcome = BoardOutcome.of(request, project: current, chatSquad: chatSquad,
+                                              shown: nav.board?.file == request.file ? nav.shownBoard : nil,
+                                              visible: window && !NSApp.isHidden, active: NSApp.isActive)
+                manager.boardShown(request, outcome)
+            }
         }
         .onChange(of: manager.requestedPlace) { _, place in
             guard let place else { return }
@@ -189,8 +208,10 @@ struct Workspace: View {
             case .watchers, .glossary: nav.place = place
             }
         }
-        // Another squad: its files are not this board's.
-        .onChange(of: current) { _, _ in nav.board = nil }
+        // Another squad: its files are not this board's (a board opened together with the squad stays).
+        .onChange(of: current) { _, now in
+            if let item = nav.board, !Attachments.inside(item.file, now) { nav.board = nil }
+        }
         .animation(.easeInOut(duration: 0.25), value: nav.board)
         .task {
             while !Task.isCancelled {

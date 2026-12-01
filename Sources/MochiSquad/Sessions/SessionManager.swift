@@ -1417,6 +1417,26 @@ import Foundation
 
     // MARK: The coordinator's tools
 
+    /// Tool calls waiting for the window to report what it showed of their board.
+    private var boardWaits: [UUID: CheckedContinuation<BoardOutcome, Never>] = [:]
+
+    /// Hands the board to the window and waits for its report; without one in time (no window), `.noWindow`.
+    func showBoard(_ request: BoardRequest, timeout: Duration = .seconds(4)) async -> BoardOutcome {
+        await withCheckedContinuation { done in
+            boardWaits[request.id] = done
+            requestedBoard = request
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: timeout)
+                self?.boardShown(request, .noWindow)
+            }
+        }
+    }
+
+    /// The window's report: answers the waiting tool call once (later reports are ignored).
+    func boardShown(_ request: BoardRequest, _ outcome: BoardOutcome) {
+        boardWaits.removeValue(forKey: request.id)?.resume(returning: outcome)
+    }
+
     /// The squad open_whiteboard draws in: the one named, or the coordinator's own when none is named. A path that names
     /// no squad (any more, say after a rename) is refused, never replaced by the coordinator's own squad.
     nonisolated static func boardSquad(_ named: String?, own: String, projects: [URL]) -> URL? {
@@ -1448,18 +1468,13 @@ import Foundation
                 return ["error": "Unknown project. Use a path from list_projects."]
             }
             let title = String((args["title"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(120))
-            do {
-                let file = try BoardDoc.create(in: project, title: title.isEmpty ? "Whiteboard" : title)
-                // The window switches to this squad's chat first, so the board never sits beside another squad's chat.
-                requestedBoard = BoardRequest(file: file, project: project)
-                return ["file": file.path, "project": project.path,
-                        "note": "The board is open beside the chat of squad \"\(project.lastPathComponent)\" on the user's Mac (the app switched to "
-                            + "that squad if another one was showing). Draw on it now: write the whole board as JSON into this "
-                            + "file (format: section \"Whiteboard\" in \(BoardCue.guide.path)). Read it again before every change and keep "
-                            + "the ids; the user may move or edit cards. Keep your chat answer short."]
-            } catch {
+            let file: URL
+            do { file = try BoardDoc.create(in: project, title: title.isEmpty ? "Whiteboard" : title) } catch {
                 return ["error": "The board could not be created: \(error.localizedDescription)"]
             }
+            // Squad, chat and board change together; the answer says what the window really showed.
+            let outcome = await showBoard(BoardRequest(file: file, project: project))
+            return outcome.answer(file: file, project: project)
         case "list_models":
             var programs: [[String: Any]] = [["program": Provider.claude.title, "default": ClaudeModels.standard,
                                               "models": ClaudeModels.all.map { ["id": $0.id, "name": $0.label] }]]

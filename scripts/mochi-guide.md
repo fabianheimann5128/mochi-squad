@@ -54,7 +54,8 @@ placed (they have them); remove them only if the user asks for a fresh arrangeme
 The app merges the user's edits with yours card by card, by `id`: never rename the id of a card that stays, or the
 user's edit to it is lost. Keep the file under 1 MB (the app saves it compact near the limit and refuses anything
 larger) and write it in one go: while the file is not valid JSON the user cannot edit the board. `open_whiteboard`
-takes the squad's path (only squads of the app; without one, your own squad) and switches the window to that squad.
+takes the squad's path (only squads of the app; without one, your own squad) and switches the window to that squad's
+chat; its `status` says whether the user really sees the board (`open`) or not, and why: tell them what it says.
 The user can also pick cards with the arrow keys, connect with ⇧ + arrow and edit with ↩.
 
 ```json

@@ -225,6 +225,60 @@ struct BoardFileTests {
         #expect(try Data(contentsOf: foreign) == before)
     }
 
+    /// Any folder on the way from the squad to the board is checked, not only "Whiteboards" (Astra B05).
+    @Test func aLinkedSubfolderOnTheWayIsRefused() throws {
+        let root = try squad(), outside = try squad()
+        defer { try? FileManager.default.removeItem(at: root); try? FileManager.default.removeItem(at: outside) }
+        let target = outside.appendingPathComponent("Whiteboards")
+        try write(BoardDoc(title: "Fremd", nodes: [.init(id: "a", text: "A")]), to: target.appendingPathComponent("x.board.json"))
+        let before = try Data(contentsOf: target.appendingPathComponent("x.board.json"))
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("Docs"), withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: root.appendingPathComponent("Docs/Boards"), withDestinationURL: target)
+        let file = root.appendingPathComponent("Docs/Boards/x.board.json")
+        #expect(BoardDoc.load(file, root: root) == .failure(.outside))
+        #expect(throws: BoardDoc.Failure.outside) { try BoardDoc.save(base: BoardDoc(), mine: BoardDoc(title: "Mine"), to: file, root: root) }
+        #expect(try Data(contentsOf: target.appendingPathComponent("x.board.json")) == before)
+        // A path that leaves the squad by "..", or lies elsewhere, is not even walked.
+        #expect(BoardDoc.load(root.appendingPathComponent("../\(outside.lastPathComponent)/Whiteboards/x.board.json"), root: root) == .failure(.outside))
+        #expect(BoardDoc.load(target.appendingPathComponent("x.board.json"), root: root) == .failure(.outside))
+        // A board created and listed normally still works.
+        let made = try BoardDoc.create(in: root, title: "Plan")
+        #expect(BoardDoc.all(in: root) == [made])
+        #expect(BoardDoc.read(made, root: root)?.title == "Plan")
+        #expect(try BoardDoc.create(in: root, title: "Plan").lastPathComponent.hasSuffix("-plan-2.board.json"))
+    }
+
+    /// The race: the folder is checked, then swapped for a link before the write lands. The held folder and the
+    /// identity check before the rename keep the write from ever reaching the link's target (Astra B05).
+    @Test func aFolderSwappedForALinkBeforeTheRenameIsNotWrittenThrough() throws {
+        for keepInside in [false, true] {
+            let root = try squad(), outside = try squad()
+            defer { try? FileManager.default.removeItem(at: root); try? FileManager.default.removeItem(at: outside) }
+            let folder = root.appendingPathComponent("Whiteboards"), name = "swap-\(UUID().uuidString).board.json"
+            let file = folder.appendingPathComponent(name), target = outside.appendingPathComponent("Whiteboards")
+            let base = BoardDoc(title: "Plan", layout: "free", nodes: [.init(id: "a", text: "A", x: 0, y: 0)])
+            try write(base, to: file)
+            let before = try Data(contentsOf: file)
+            // The old folder goes out of the squad (or aside within it), a link to elsewhere takes its place.
+            let aside = keepInside ? root.appendingPathComponent("Aside") : outside.appendingPathComponent("Moved")
+            BoardDoc.Folder.beforeRename.withLock { $0[name] = {
+                try? FileManager.default.moveItem(at: folder, to: aside)
+                try? FileManager.default.createSymbolicLink(at: folder, withDestinationURL: target)
+            } }
+            defer { BoardDoc.Folder.beforeRename.withLock { $0[name] = nil } }
+            var mine = base
+            mine.title = "Mine"
+            #expect(throws: BoardDoc.Failure.outside) { try BoardDoc.save(base: base, mine: mine, to: file, root: root) }
+            // Nothing new anywhere: the link's target stays empty, the moved folder holds only the old file, unchanged.
+            #expect(try FileManager.default.contentsOfDirectory(atPath: target.path).isEmpty)
+            #expect(try FileManager.default.contentsOfDirectory(atPath: aside.path) == [name])
+            #expect(try Data(contentsOf: aside.appendingPathComponent(name)) == before)
+            // A new board is not created through the link either.
+            #expect(throws: BoardDoc.Failure.outside) { try BoardDoc.create(in: root, title: "Neu") }
+            #expect(try FileManager.default.contentsOfDirectory(atPath: target.path).isEmpty)
+        }
+    }
+
     @Test func aFailedWriteIsShownNotPretendedSaved() async throws {
         let root = try squad()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -309,7 +363,59 @@ struct BoardFileTests {
         BoardModel.writer.resume()
         await model.settle()
         #expect(BoardDoc.read(file)?.nodes[0].x == 5000)
-        print("Board drop with 400 cards, main thread: \(Int(took * 1000)) ms")
+        print("Board change with 400 cards, main thread: \(Int(took * 1000)) ms")
+    }
+
+    /// Letting go of a card on a full board: the main thread only moves that card; arrangement, encoding and writing
+    /// happen elsewhere (Astra B72, budget 33 ms). Median of several drops, so a busy machine does not decide it.
+    @Test func droppingACardOnAFullBoardStaysWithinAFrame() async throws {
+        let root = try squad()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("Whiteboards/full.board.json")
+        // 400 cards, half of them still placed by the arrangement, in groups: the expensive case for a full plan.
+        let nodes: [BoardDoc.Node] = (0..<400).map { i in
+            .init(id: "n\(i)", text: "Karte \(i) mit etwas mehr Text", group: "g\(i % 8)",
+                  x: i.isMultiple(of: 2) ? Double(i % 20) * 230 : nil, y: i.isMultiple(of: 2) ? Double(i / 20) * 120 : nil)
+        }
+        try write(BoardDoc(layout: "free", nodes: nodes, groups: (0..<8).map { .init(id: "g\($0)", title: "Gruppe \($0)") }), to: file)
+        let model = BoardModel(file: file)
+        var times = [Double]()
+        for run in 0..<9 {
+            let id = "n\(run * 41 + 1)"   // an odd card: dropping it takes it out of the arrangement
+            let started = DispatchTime.now().uptimeNanoseconds
+            model.move(id, to: CGPoint(x: 6000 + Double(run) * 10, y: 3000.04))
+            times.append(Double(DispatchTime.now().uptimeNanoseconds - started) / 1e6)
+            // Drawn at once where it was dropped.
+            #expect(model.doc.nodes.first { $0.id == id }?.x == 6000 + Double(run) * 10)
+            #expect(model.plan.frames[id]?.origin == CGPoint(x: 6000 + Double(run) * 10, y: 3000))
+        }
+        let median = times.sorted()[times.count / 2]
+        print("Board drop with 400 cards, main thread: median \(String(format: "%.2f", median)) ms, all \(times.map { String(format: "%.1f", $0) })")
+        #expect(median < 33)
+        // Written and fully arranged afterwards, with the last position.
+        await model.settle()
+        await model.settle()
+        let saved = try #require(BoardDoc.read(file))
+        #expect(saved.nodes.first { $0.id == "n329" }?.x == 6080)
+        #expect(model.unsaved == nil)
+        #expect(model.plan == BoardPlan.make(model.doc))
+    }
+
+    @Test func aStalePlanNeverOverwritesANewerChange() async throws {
+        let root = try squad()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("Whiteboards/plan.board.json")
+        try write(BoardDoc(layout: "free", nodes: [.init(id: "a", text: "A"), .init(id: "b", text: "B")]), to: file)
+        let model = BoardModel(file: file)
+        BoardModel.planner.suspend()
+        model.move("a", to: CGPoint(x: 500, y: 500))
+        // A change right after the drop, arranged at once: the drop's plan (made earlier) must not replace it.
+        model.change { $0.nodes.append(.init(id: "c", text: "C")) }
+        BoardModel.planner.resume()
+        await model.settle()
+        #expect(model.plan.frames["c"] != nil)
+        #expect(model.plan.frames["a"]?.origin == CGPoint(x: 500, y: 500))
+        #expect(BoardDoc.read(file)?.nodes.map(\.id) == ["a", "b", "c"])
     }
 
     @Test func theCoordinatorsBoardGoesToTheSquadItNames() {
@@ -320,22 +426,72 @@ struct BoardFileTests {
         #expect(SessionManager.boardSquad("/tmp/B-old", own: "/tmp/A", projects: [a, b]) == nil)
     }
 
-    @Test func aBoardOfAnotherSquadOpensBesideThatSquadsChat() async throws {
+    @Test func aBoardOfAnotherSquadOpensBesideThatSquadsChat() {
         let a = URL(fileURLWithPath: "/tmp/A", isDirectory: true), b = URL(fileURLWithPath: "/tmp/B", isDirectory: true)
-        let nav = Navigation()
+        let nav = Navigation(), chatA = UUID(), chatB = UUID()
         nav.project = a
+        nav.selection = .agent(chatA)
         let file = b.appendingPathComponent("Whiteboards/x.board.json")
-        WhiteboardMode.show(BoardRequest(file: file, project: b), nav: nav, settle: 0.05)
-        #expect(nav.project == b)
-        // The window closes the old squad's board when the squad changes; the new board follows after that.
-        nav.board = nil
-        try await Task.sleep(for: .milliseconds(300))
-        #expect(nav.board?.file == file)
-        // Same squad: at once.
+        // Squad, its coordinator's chat and the board change in one step: never B's board beside A's chat.
+        WhiteboardMode.show(BoardRequest(file: file, project: b), nav: nav, chat: chatB)
+        #expect(nav.project == b && nav.selection == .agent(chatB) && nav.board?.file == file)
+        // Same squad: the chat the user is in stays.
+        nav.selection = .team
         let other = b.appendingPathComponent("Whiteboards/y.board.json")
-        WhiteboardMode.show(BoardRequest(file: other, project: b), nav: nav)
-        #expect(nav.board?.file == other)
+        WhiteboardMode.show(BoardRequest(file: other, project: b), nav: nav, chat: chatB)
+        #expect(nav.selection == .team && nav.board?.file == other)
         #expect(WhiteboardMode.squad(of: file, in: [a, b]) == b)
+    }
+
+    /// The tool says "open" only for what the window really showed (Astra B35).
+    @Test func theBoardToolReportsWhatTheWindowReallyShows() {
+        let a = URL(fileURLWithPath: "/tmp/A", isDirectory: true), b = URL(fileURLWithPath: "/tmp/B", isDirectory: true)
+        let file = b.appendingPathComponent("Whiteboards/x.board.json"), request = BoardRequest(file: file, project: b)
+        func of(project: URL? = b, chat: URL? = b, shown: URL? = file, visible: Bool = true, active: Bool = true) -> BoardOutcome {
+            BoardOutcome.of(request, project: project, chatSquad: chat, shown: shown, visible: visible, active: active)
+        }
+        #expect(of() == .shown)
+        #expect(of(chat: URL(fileURLWithPath: "/tmp/B")) == .shown)   // the same folder, written without the slash
+        #expect(of(active: false) == .background)
+        #expect(of(visible: false) == .hidden)
+        #expect(of(project: a) == .otherSquad)
+        #expect(of(chat: a) == .notShown)                  // B's board beside A's chat does not count
+        #expect(of(shown: nil) == .notShown)
+        #expect(of(shown: b.appendingPathComponent("Whiteboards/old.board.json")) == .notShown)
+        for outcome in [BoardOutcome.shown, .background, .hidden, .otherSquad, .notShown, .noWindow] {
+            let answer = outcome.answer(file: file, project: b)
+            let note = answer["note"] as? String ?? ""
+            #expect(answer["file"] as? String == file.path && answer["project"] as? String == b.path)
+            #expect(note.contains("\"B\"") && note.contains("Draw on it"))
+            #expect((answer["opened"] as? Bool) == [.shown, .background].contains(outcome))
+            // Only a board on screen is called open beside the chat.
+            #expect(note.contains("is open beside the chat") == (outcome == .shown), "\(outcome)")
+        }
+        #expect(BoardOutcome.shown.answer(file: file, project: b)["status"] as? String == "open")
+        #expect(BoardOutcome.hidden.answer(file: file, project: b)["status"] as? String == "not-visible")
+        #expect(BoardOutcome.noWindow.answer(file: file, project: b)["status"] as? String == "not-shown")
+    }
+
+    @Test func theBoardToolWaitsForTheWindowsReport() async throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("board-wait-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        let settings = SettingsStore(file: home.appendingPathComponent("settings.json"), system: .en)
+        let manager = SessionManager(agents: AgentStore(file: home.appendingPathComponent("agents.json")), settings: settings,
+                                     routines: RoutineStore(file: home.appendingPathComponent("routines.json"), runFile: home.appendingPathComponent("runs.jsonl")),
+                                     team: TeamLog(folder: home))
+        let b = URL(fileURLWithPath: "/tmp/B", isDirectory: true)
+        let request = BoardRequest(file: b.appendingPathComponent("Whiteboards/x.board.json"), project: b)
+        // The window reports: that is the answer, a second report changes nothing.
+        let reported = Task { @MainActor in await manager.showBoard(request, timeout: .seconds(30)) }
+        while manager.requestedBoard == nil { await Task.yield() }
+        #expect(manager.requestedBoard == request)
+        manager.boardShown(request, .background)
+        manager.boardShown(request, .shown)
+        #expect(await reported.value == .background)
+        // No window answers: not called open.
+        let silent = BoardRequest(file: request.file, project: b)
+        #expect(await manager.showBoard(silent, timeout: .milliseconds(50)) == .noWindow)
     }
 
     @Test func largeBoardsFitAndExportWithinLimits() {
