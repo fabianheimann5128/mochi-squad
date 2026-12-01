@@ -135,6 +135,27 @@ import Testing
         #expect(sent.contains(.receipt(chat: young.id, read: false, failed: true)))
     }
 
+    /// B06, Mac side: a message that announced a file and was still waiting for it when the Mac quit goes on after
+    /// the start with the file attached, once the phone has sent it again, not as bare text.
+    @Test func aMessageWaitingForItsFileWhenTheMacQuitGoesOnWithTheFile() throws {
+        let w = try world()
+        defer { try? FileManager.default.removeItem(at: w.home) }
+        let squad = SquadID.of(path: w.shop.path)
+        let line = ChatLine(kind: .user, from: "", text: "Hier die Rechnung", squad: squad, files: ["rechnung.pdf"])
+        w.hub.phone.handle(frame(.chat(line)))
+        #expect(!w.team.recent(project: w.shop.path).contains { $0.id == line.id })
+        let restarted = MessengerHub(manager: w.manager, settings: w.settings, team: w.team, phoneInbox: w.inbox)
+        restarted.routines = w.routines
+        restarted.resumePhoneMessages(only: [line.id])
+        // Not handed on without the file …
+        #expect(!w.team.recent(project: w.shop.path).contains { $0.id == line.id })
+        // … and with it once the phone sends it again.
+        for piece in try #require(FilePart.pieces(of: Data("%PDF-1.4 test".utf8), name: "rechnung.pdf", kind: .document, chat: line.id, squad: squad)) {
+            restarted.phone.handle(frame(.file(piece)))
+        }
+        #expect(w.team.recent(project: w.shop.path).contains { $0.id == line.id && $0.text.contains("rechnung.pdf") })
+    }
+
     // MARK: 15 · messages bound to their squad
 
     @Test func aMessageWrittenToAnotherSquadIsNotPassedOn() throws {

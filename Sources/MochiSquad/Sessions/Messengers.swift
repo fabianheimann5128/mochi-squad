@@ -567,8 +567,12 @@ enum Keychain {
     /// A message from the phone; photos or files that came with it are copied into the squad's attachments first.
     private func receiveFromPhone(_ line: PhoneLine) {
         let text = stagePhoneFiles(phone.takeUploads(for: line.id), of: line)
-        receive(text, from: "iPhone", id: line.id, squad: line.squad)
+        receive(text, from: "iPhone", id: line.id, squad: line.squad, resume: resumingWithFiles.remove(line.id) != nil)
     }
+
+    /// Messages noted before a restart that announced files: they go on through the phone link once their files are
+    /// there, and arrive here marked as resumed.
+    private var resumingWithFiles: Set<UUID> = []
 
     /// The message's text with its files copied into the squad's attachments, and the received copies removed. Only
     /// when the message will go on in this squad (the checks of `receive`): a message written to another squad, or one
@@ -1138,6 +1142,12 @@ enum Keychain {
             guard let text = entry.text, now.timeIntervalSince(entry.time) < PhoneInbox.resumeWithin else {
                 phone.mark(entry.id, .failed)
                 tell(.tooOldAfterRestart, [SessionManager.oneLine(entry.text ?? "", 80)], to: "iPhone")
+                continue
+            }
+            // With files: they are attached as on the first try, waiting for the ones the phone still sends (B06).
+            if entry.files?.isEmpty == false, let line = phone.resumable(entry) {
+                resumingWithFiles.insert(entry.id)
+                phone.handOnAgain(line)
                 continue
             }
             receive(text, from: "iPhone", id: entry.id, squad: entry.squad, resume: true)

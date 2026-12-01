@@ -294,6 +294,10 @@ typealias PhoneLine = MochiLink.ChatLine
         return PhoneLine(id: entry.id, kind: .user, from: "", text: text, time: entry.time, squad: entry.squad, files: entry.files)
     }
 
+    /// A noted message handed on again after a restart: like a fresh one, it waits for the files it announced that
+    /// have not arrived yet (the phone sends them again), then goes on with its receipt.
+    func handOnAgain(_ line: PhoneLine) { pass(line) }
+
     /// A piece of a photo or file from the phone. Only pieces for the squad the Mac is in now, never "results".
     private func take(_ part: FilePart) {
         guard part.kind != .result, let chat = part.chat else { return }
