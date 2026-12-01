@@ -454,6 +454,11 @@ struct MemoryView: View {
         }
         let base = Obsidian.canonical(vault)
         let target = base.appendingPathComponent(Obsidian.memoryFolder, isDirectory: true)
+        // Checked before anything is created there (move checks again).
+        guard !Self.protectedOverlap(target) else {
+            notice = Self.protectedNotice
+            return
+        }
         guard (try? FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)) != nil else {
             notice = t("Mochi could not write into this vault. Choose another one.", "Mochi konnte nicht in diesen Obsidian-Notizordner schreiben. Wähle einen anderen.")
             return
@@ -469,10 +474,43 @@ struct MemoryView: View {
         Obsidian.show(memory.profile?.url ?? target, fallback: target, known: vaults)
     }
 
+    /// Said when a chosen folder overlaps a protected area (protectedOverlap).
+    static var protectedNotice: String {
+        t("This folder cannot hold Mochi Memory: it is, contains or lies inside a protected area (keys and passwords, program settings, app data). Choose another folder.",
+          "Dieser Ordner geht nicht für Mochi Memory: Er ist, enthält oder liegt in einem geschützten Bereich (Schlüssel und Passwörter, Programmeinstellungen, App-Daten). Wähle einen anderen Ordner.")
+    }
+
+    /// Where Mochi Memory may never lie: the launcher's fixed locks (FileMentions.protectedPaths, the same list as
+    /// SECRET_PATHS), client folders moved with CLAUDE_CONFIG_DIR or CODEX_HOME, the app data and the shared folder
+    /// with the post tool and the outboxes. True when `folder` is one of them, lies inside one or contains one, as
+    /// given or with links resolved: the same rule as launcher.memory_allowed, which ignores such a folder anyway.
+    static func protectedOverlap(_ folder: URL, homes: [URL] = [Obsidian.userHome, FileManager.default.homeDirectoryForCurrentUser],
+                                 environment: [String: String] = ProcessInfo.processInfo.environment) -> Bool {
+        var areas = [URL]()
+        for home in homes {
+            areas += FileMentions.protectedPaths.map { home.appendingPathComponent($0, isDirectory: true) }
+            areas.append(home.appendingPathComponent("Library/Caches/dev.mochisquad.app", isDirectory: true))
+        }
+        for key in ["CLAUDE_CONFIG_DIR", "CODEX_HOME"] {
+            if let value = environment[key], value.hasPrefix("/") { areas.append(URL(fileURLWithPath: value, isDirectory: true)) }
+        }
+        func forms(_ url: URL) -> Set<String> { [url.standardizedFileURL.path, Obsidian.canonical(url).path] }
+        func inside(_ child: String, _ parent: String) -> Bool {
+            child == parent || child.hasPrefix(parent.hasSuffix("/") ? parent : parent + "/")
+        }
+        let chosen = forms(folder)
+        return areas.flatMap(forms).contains { area in chosen.contains { inside($0, area) || inside(area, $0) } }
+    }
+
     /// Only Mochi notes move; nothing is lost. The new folder is used only once everything is there.
     @discardableResult
     private func move(to url: URL) -> Bool {
         guard url.standardizedFileURL != memory.folder.standardizedFileURL else { return true }
+        // Never into, around or inside a protected area: agents' rights follow the memory folder (C10).
+        guard !Self.protectedOverlap(url) else {
+            notice = Self.protectedNotice
+            return false
+        }
         let result = memory.move(to: url)
         guard result.switched else {
             notice = result.stayed == [MemoryDocuments.folderName]

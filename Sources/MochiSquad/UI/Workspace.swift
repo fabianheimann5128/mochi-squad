@@ -70,6 +70,9 @@ struct Workspace: View {
     @EnvironmentObject private var memory: MemoryStore
     /// A page of its own fills the room of the chat list, the chat and the panel: the marketplace or the memory.
     private var onPage: Bool { showMarketplace || showMemory || nav.showSettings || nav.showGlossary }
+    /// The tour's first card is shown: set once the coordinator is in sight (or after a short wait), so a tour
+    /// started over a full page never points at a coordinator that is hidden behind it.
+    @State private var tourShown = false
     /// Mochi's first greeting failed; it waits for the user's "Try again" (or the next launch).
     @State private var greetPaused = false
     /// The window's width, so that "Save as routine" opens exactly one of the two panel forms.
@@ -229,9 +232,17 @@ struct Workspace: View {
             withAnimation(.easeInOut(duration: 0.25)) { nav.board = item }
         })
         .overlayPreferenceValue(TourAnchors.self) { anchors in
-            if let step = nav.tour {
+            if let step = nav.tour, step.canShow(shown: tourShown, anchored: anchors[step] != nil, pageOpen: onPage || showProcesses) {
                 TourOverlay(step: step, anchors: anchors, next: { advanceTour(from: step) }, skip: { endTour(start: false) })
+                    .onAppear { tourShown = true }
             }
+        }
+        // However the tour starts (first launch, Help, Settings ▸ General, the coordinator's show_in_app): first the
+        // coordinator's chat, every page and sheet closed, so the part the first card talks about is in sight.
+        .onChange(of: nav.tour) { before, now in
+            if now == nil { tourShown = false; return }
+            guard before == nil else { return }
+            prepareTour()
         }
         // An agent in another chat waits for the user's OK: said at the top of the window, one click away.
         .overlay(alignment: .top) { WaitingBanner(selection: $nav.selection, showProcesses: $showProcesses).padding(.top, 10) }
@@ -409,6 +420,22 @@ struct Workspace: View {
     }
 
     // MARK: Tour
+
+    /// Leaves every page and sheet and opens the coordinator's chat, the first thing the tour points at. If the
+    /// coordinator does not show up (no coordinator in this squad), the tour starts anyway after a short wait.
+    private func prepareTour() {
+        tourShown = false
+        withAnimation(.easeOut(duration: 0.2)) {
+            showMemory = false; showMarketplace = false; nav.showSettings = false; nav.showGlossary = false; showProcesses = false
+        }
+        showConnectors = false; showSkills = false; narrowPanel = false; nav.place = nil
+        if let lead = agents.coordinator(in: current) { nav.selection = .agent(lead.id) }
+        if nav.board == nil, width >= Self.listFrom { withAnimation(Self.railSpring) { showRail = true } }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(TourStep.anchorWait))
+            if nav.tour != nil { tourShown = true }
+        }
+    }
 
     private func advanceTour(from step: TourStep) {
         if let following = TourStep(rawValue: step.rawValue + 1) {

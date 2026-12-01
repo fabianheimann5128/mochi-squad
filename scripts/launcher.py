@@ -218,6 +218,13 @@ def attach_memory(spec, settings=None, home=None, data=None):
     """
     def render(text, author):
         return _line(text, memory.MAX_ENTRY) + (f" (saved by {_line(author, 60)})" if author else "")
+    # A memory folder that is, contains or lies inside a protected area is ignored (fail closed): no notes, no vault,
+    # no rights for it. The app refuses such a folder when it is chosen; this catches older or hand-edited settings.
+    try:
+        if not memory_allowed(memory.folder(settings, home), home):
+            return spec
+    except Exception:  # noqa: BLE001
+        return spec
     # The vault first and on its own: whether its notes are locked must not depend on the notes being readable.
     try:
         spec = dict(spec, obsidianVault=memory.connected_vault(settings, home), notesVault=memory.readable_vault(settings, home))
@@ -247,11 +254,14 @@ def attach_memory(spec, settings=None, home=None, data=None):
 
 
 def memory_lock(settings=None, home=None):
-    """The memory folder, for the sandbox's locks: agents get its content through the briefing, not by reading it."""
+    """The memory folder, for the sandbox's locks: agents get its content through the briefing, not by reading it.
+    A folder that overlaps a protected area (memory_allowed) is ignored: the fixed locks cover that area already, and a
+    folder that contains one (the home folder, say) must not lock everything around it."""
     try:
-        return str(memory.folder(settings, home))
+        chosen = memory.folder(settings, home)
     except Exception:  # noqa: BLE001
         return None
+    return str(chosen) if memory_allowed(chosen, home) else None
 
 
 def _line(value, limit):
@@ -433,12 +443,45 @@ def relocated_homes(home):
     return found
 
 
+def fixed_locks(home):
+    """The locks no setting changes: credentials, client folders (also moved ones), other apps' data. Kept apart
+    from the memory lock, which follows the user's choice and is lifted where agents use the memory directly."""
+    return [str(Path(home) / p) for p in SECRET_PATHS] + relocated_homes(home)
+
+
+def memory_locks(home):
+    """The memory folder's lock: the folder and, if it is reached through a link (a vault in iCloud Drive, for
+    example), its real path too."""
+    lock = memory_lock(None, home) if str(home) == str(common.HOME) else memory_lock({}, home)
+    return sorted({lock, os.path.realpath(lock)}) if lock else []
+
+
 def locked_paths(home):
     """Everything a restricted agent must not read, as absolute paths."""
-    lock = memory_lock(None, home) if str(home) == str(common.HOME) else memory_lock({}, home)
-    # The memory folder may be reached through a link (a vault in iCloud Drive, for example): both paths are locked.
-    locks = sorted({lock, os.path.realpath(lock)}) if lock else []
-    return [str(Path(home) / p) for p in SECRET_PATHS] + relocated_homes(home) + locks
+    return fixed_locks(home) + memory_locks(home)
+
+
+def protected_areas(home):
+    """Where Mochi Memory may never lie: the fixed locks plus the app's own data and the shared folder holding the
+    post tool and the outboxes. Each as given and as its real path."""
+    areas = fixed_locks(home) + [str(common.DATA), str(common.SHARED)]
+    return sorted({form for area in areas for form in (os.path.normpath(area), os.path.realpath(area))})
+
+
+def _overlaps(path, area):
+    """True when `path` is `area`, lies inside it or contains it (plain path comparison, both absolute)."""
+    def inside(child, parent):
+        return child == parent or child.startswith(parent.rstrip("/") + "/")
+    return inside(path, area) or inside(area, path)
+
+
+def memory_allowed(folder, home=None):
+    """May the memory lie in `folder`? Not when it is, contains or lies inside a protected area (protected_areas),
+    neither as given nor after resolving links. The same rule as MemoryView.protectedOverlap in the app."""
+    if not isinstance(folder, (str, Path)) or not str(folder).startswith("/"):
+        return False
+    forms = {os.path.normpath(str(folder)), os.path.realpath(str(folder))}
+    return not any(_overlaps(form, area) for form in forms for area in protected_areas(Path(home or common.HOME)))
 
 
 def vault_rules(spec):
@@ -456,6 +499,16 @@ def vault_rules(spec):
     if any(project == p or project.startswith(p.rstrip("/") + "/") for p in paths + [os.path.realpath(p) for p in paths]):
         return None
     return paths, spec.get("notesVault") == paths[0]
+
+
+def _memory_vault(spec, home):
+    """The memory vault agents use directly, and its real path, or (None, None). A vault that overlaps a protected
+    area gets no rights at all (memory_allowed), whatever the spec says."""
+    memory_vault = spec.get("memoryVault") if isinstance(spec.get("memoryVault"), dict) else None
+    root = memory_vault.get("root") if memory_vault else None
+    if not isinstance(root, str) or not memory_allowed(root, home):
+        return None, None
+    return memory_vault, os.path.realpath(root)
 
 
 def _status_line(spec):
@@ -483,11 +536,10 @@ def build_claude_settings(spec, home=None):
         if spec.get("contextFile"):
             settings["statusLine"] = _status_line(spec)
         return settings
-    memory_vault = spec.get("memoryVault") if isinstance(spec.get("memoryVault"), dict) else None
-    vault_root = os.path.realpath(memory_vault["root"]) if memory_vault and memory_vault.get("root") else None
+    memory_vault, vault_root = _memory_vault(spec, home)
     # The memory vault is no longer locked where agents use it directly (01.12.2026): read by all, written by those
-    # that may work. Everything else that is locked stays locked.
-    locked = [p for p in locked_paths(home) if not (vault_root and os.path.realpath(p) == vault_root)]
+    # that may work. Only the memory's own lock is lifted for it; the fixed locks always stay.
+    locked = fixed_locks(home) + [p for p in memory_locks(home) if not (vault_root and os.path.realpath(p) == vault_root)]
     # A leading double slash marks an absolute path in permission rules.
     allow = [f"Read(/{project}/**)"]
     if vault_root:
@@ -617,9 +669,9 @@ def build_codex_permissions(spec, home=None):
                 roots[inside] = "read"
     # Applied last, so what is locked stays locked also inside a readable vault; the memory vault, where agents use it
     # directly, is read by all and written by those that may work.
-    memory_vault = spec.get("memoryVault") if isinstance(spec.get("memoryVault"), dict) else None
-    vault_root = os.path.realpath(memory_vault["root"]) if memory_vault and memory_vault.get("root") else None
-    files.update({path: "none" for path in locked_paths(home) if not (vault_root and os.path.realpath(path) == vault_root)})
+    memory_vault, vault_root = _memory_vault(spec, home)
+    files.update({path: "none" for path in fixed_locks(home)
+                  + [p for p in memory_locks(home) if not (vault_root and os.path.realpath(p) == vault_root)]})
     if vault_root:
         files[vault_root] = "write" if edit and memory_vault.get("writable", True) else "read"
     if spec.get("outbox"):

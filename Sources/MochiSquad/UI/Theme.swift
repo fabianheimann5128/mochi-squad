@@ -25,6 +25,10 @@ enum Desk {
     static let primary = rgb(245, 245, 245)      // --primary
     static let onPrimary = rgb(18, 18, 18)
     static let accent = rgb(77, 155, 255)        // --link, --unread
+    /// Blue that carries text (filled buttons): the own messages' blue, 5.3:1 with white. Desk.accent stays for links,
+    /// lines, glows and icons, as white text on it reaches only 2.8:1 (WCAG 2.2 asks 4.5:1).
+    static let accentFill = bubble
+    static let onAccentFill = Color.white
     static let success = rgb(0, 186, 105)
     static let working = rgb(14, 159, 90)
     static let warning = rgb(226, 134, 0)
