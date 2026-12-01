@@ -41,8 +41,6 @@ cp Resources/Info.plist "$new/Contents/Info.plist"
 cp Resources/AppIcon.icns "$resources/"
 cp marketplace/catalog.json "$resources/catalog.json"
 cp -R Resources/BrandIcons "$resources/"
-# The documentation of mochi-squad.com (tools/sync-docs.sh), for the docs page.
-cp -R Resources/Docs "$resources/"
 # Language folders: macOS shows its standard menus and permission dialogs in English or German.
 cp -R Resources/en.lproj Resources/de.lproj "$resources/"
 cp scripts/*.py scripts/wake.sh scripts/mochi-guide.md "$resources/"

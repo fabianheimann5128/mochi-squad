@@ -83,7 +83,7 @@ import Testing
             .init(symbol: "eye", title: "Beobachter", text: "Worauf Mochi für dich aufpasst") {}])
         let help = RailMenu(items: [
             .init(symbol: "sparkles", title: "Was ist neu?", text: "Die neuesten Änderungen in Mochi Squad") {},
-            .init(symbol: "book.closed", title: "Glossar & Doku", text: "Jeder Begriff einfach erklärt, dazu die ganze Doku") {},
+            .init(symbol: "book.closed", title: "Dokumentation", text: "Alles über Mochi Squad, Schritt für Schritt") {},
             .init(symbol: "figure.walk", title: "Tour noch einmal zeigen", text: "Ein kurzer Rundgang durchs Fenster") {},
             .init(symbol: "lightbulb", title: "Funktion vorschlagen", text: "Jede Idee wird gelesen") {},
             .init(symbol: "ladybug", title: "Fehler melden", text: "Öffnet ein kurzes Formular auf GitHub") {}])

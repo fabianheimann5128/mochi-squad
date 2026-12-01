@@ -9,9 +9,9 @@ claim you changed a setting yourself unless a tool did it.
 
 - **Left rail, top to bottom:** `+` new agent (Neuer Agent) · Marketplace · Running tasks (Laufende Aufgaben) ·
   Requests (Anfragen, only while a coordinator asked for full access) · Tools (Werkzeuge: Connected services
-  (Verbundene Dienste), Skills, Mochi Memory, Watchers (Beobachter)) · plan gauge · Help (Hilfe: What's new, Glossary
-  & docs (Glossar & Doku: a page with "Simply explained" (Einfach erklärt) and the full "Documentation"
-  (Dokumentation), the same as on mochi-squad.com/docs), Show the tour again, Suggest a feature, Report a bug) · the gear = Settings
+  (Verbundene Dienste), Skills, Mochi Memory, Watchers (Beobachter)) · plan gauge · Help (Hilfe: What's new, Documentation
+  (Dokumentation: a page that explains every part of the app step by step; the full docs are on
+  mochi-squad.com/docs), Show the tour again, Suggest a feature, Report a bug) · the gear = Settings
   (Einstellungen).
 - **Chat list:** the squad chat, the coordinator and every agent. It folds away with the button at its top; then the
   coordinator's Mochi sits in the middle of the rail.

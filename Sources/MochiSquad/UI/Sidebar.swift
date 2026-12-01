@@ -119,8 +119,8 @@ struct IconRail: View {
                 RailMenu(items: [
                     .init(symbol: "sparkles", title: t("What's new?", "Was ist neu?"),
                           text: t("The latest changes in Mochi Squad", "Die neuesten Änderungen in Mochi Squad")) { showHelp = false; showNews = true },
-                    .init(symbol: "book.closed", title: t("Glossary & docs", "Glossar & Doku"),
-                          text: t("Every word simply explained, and the full documentation", "Jeder Begriff einfach erklärt, dazu die ganze Doku")) { showHelp = false; nav.showGlossary = true },
+                    .init(symbol: "book.closed", title: t("Documentation", "Dokumentation"),
+                          text: t("Everything about Mochi Squad, step by step", "Alles über Mochi Squad, Schritt für Schritt")) { showHelp = false; nav.showGlossary = true },
                     .init(symbol: "figure.walk", title: t("Show the tour again", "Tour noch einmal zeigen"),
                           text: t("A short walk through the window", "Ein kurzer Rundgang durchs Fenster")) { showHelp = false; startTour() },
                     .init(symbol: "lightbulb", title: t("Suggest a feature", "Funktion vorschlagen"),
