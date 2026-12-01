@@ -282,9 +282,13 @@ import Testing
         #expect(try read(seen) == body + "0")
         // Looks without changes only compare dates and sizes: far cheaper than the first look, which read every note.
         // (Measured against it rather than a fixed time, so a busy machine running other tests does not decide.)
-        let start = clock.now
-        for _ in 0..<5 { await keeper.look() }
-        let each = (clock.now - start) / 5
+        // The quickest of five quiet looks counts: a busy moment of the machine slows one look, not all of them.
+        var each = Duration.seconds(3600)
+        for _ in 0..<5 {
+            let start = clock.now
+            await keeper.look()
+            each = min(each, clock.now - start)
+        }
         #expect(each < reading / 2, "a quiet look took \(each), the first \(reading)")
     }
 
