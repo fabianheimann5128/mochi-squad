@@ -266,7 +266,11 @@ private struct Rise: ViewModifier {
             .offset(y: shown || still ? 0 : distance)
             .onAppear {
                 guard !shown, !still else { return }
-                withAnimation(.spring(response: 0.5, dampingFraction: 0.86).delay(delay)) { shown = true }
+                // A moment later, not in the very transaction the view appears in: in a sheet that one also lays the
+                // sheet out, and the animation carried the whole content in from the top left corner.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) {
+                    withAnimation(.spring(response: 0.5, dampingFraction: 0.86).delay(delay)) { shown = true }
+                }
             }
     }
 }

@@ -137,7 +137,14 @@ struct IconRail: View {
         .frame(width: Self.width).frame(maxHeight: .infinity).background(Desk.canvas)
         .sheet(isPresented: $showNews) { WhatsNew().dialogStyle() }
         .sheet(isPresented: $showGlossary) { Glossary().dialogStyle() }
-        .sheet(isPresented: $showWatchers) { WatchersView().dialogStyle() }
+        .sheet(isPresented: $showWatchers) {
+            WatchersView(suggest: { text in
+                // Into the coordinator's message field, to change or send.
+                guard let lead = agents.coordinator(in: project) else { return }
+                selection = .agent(lead.id)
+                nav.forwardDraft = ForwardDraft(agent: lead.id, text: text)
+            }).dialogStyle()
+        }
         .onChange(of: nav.place) { _, place in
             switch place {
             case .watchers: showWatchers = true

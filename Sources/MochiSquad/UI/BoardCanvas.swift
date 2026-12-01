@@ -397,15 +397,15 @@ enum BoardMotion {
 
     func attach() {
         guard monitor == nil else { return }
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .magnify]) { [weak self] event in
-            // Only plain values cross into the main actor, never the event itself.
-            let type = event.type, magnification = event.magnification, command = event.modifierFlags.contains(.command)
+        // Pinching is the board's own MagnifyGesture (BoardCanvas); here only the scroll wheel and two-finger scrolling.
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel]) { [weak self] event in
+            // Only plain values cross into the main actor, never the event itself; each read only where it is valid.
+            guard event.type == .scrollWheel else { return event }
+            let command = event.modifierFlags.contains(.command)
             let precise = event.hasPreciseScrollingDeltas, dx = event.scrollingDeltaX, dy = event.scrollingDeltaY
             let used = MainActor.assumeIsolated { () -> Bool in
                 guard let self, self.hovering else { return false }
-                switch type {
-                case .magnify:
-                    self.zoom(by: 1 + magnification, at: self.pointer)
+                switch event.type {
                 case .scrollWheel:
                     if command || !precise {
                         self.zoom(by: 1 + dy * (precise ? 0.012 : 0.1), at: self.pointer)
@@ -494,6 +494,8 @@ struct BoardCanvas: View {
     @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.undoManager) private var undoManager
     @Environment(\.boardResizing) private var splitDragging
+    /// The pinch so far, to zoom by each step's change only.
+    @State private var pinch: CGFloat?
 
     /// Every chosen card.
     private var chosen: Set<String> { var all = group; if let selected { all.insert(selected) }; return all }
@@ -541,6 +543,18 @@ struct BoardCanvas: View {
             .frame(width: area.size.width, height: area.size.height, alignment: .topLeading)
             .clipped()
             .background(Desk.canvas)
+            // Two fingers on the trackpad: zoom around the point between them, step by step, without an animation.
+            .simultaneousGesture(MagnifyGesture(minimumScaleDelta: 0.005)
+                .onChanged { value in
+                    let last = pinch ?? 1
+                    pinch = value.magnification
+                    guard last > 0 else { return }
+                    let anchor = CGPoint(x: value.startAnchor.x * area.size.width, y: value.startAnchor.y * area.size.height)
+                    var quiet = Transaction(); quiet.disablesAnimations = true
+                    withTransaction(quiet) { camera.zoom(by: value.magnification / last, at: anchor) }
+                    camera.moved = true
+                }
+                .onEnded { _ in pinch = nil })
             .onContinuousHover { phase in
                 switch phase {
                 case .active(let point): camera.hovering = true; camera.pointer = point

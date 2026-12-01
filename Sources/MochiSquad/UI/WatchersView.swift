@@ -6,41 +6,82 @@ struct WatchersView: View {
     @EnvironmentObject private var agents: AgentStore
     @Environment(\.dismiss) private var dismiss
     @State private var removing: Routine?
+    /// Puts a sentence into the coordinator's message field (the window then closes); nil: the examples are text only.
+    var suggest: ((String) -> Void)? = nil
 
     private var watchers: [Routine] { store.routines.filter { $0.watch != nil } }
 
+    /// What people ask for most: a price, a page that changes, a mail that comes.
+    private var examples: [(symbol: String, text: String)] {
+        [("tag", t("Tell me when the price of … falls below 200 €.", "Sag mir, wenn der Preis von … unter 200 € fällt.")),
+         ("doc.text.magnifyingglass", t("Tell me when the page … shows something new.", "Sag mir, wenn auf der Seite … etwas Neues steht.")),
+         ("calendar.badge.clock", t("Tell me when appointments at … become free.", "Sag mir, wenn bei … Termine frei werden."))]
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(t("Watchers", "Beobachter")).font(.system(size: 20, weight: .bold))
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .center, spacing: 12) {
+                Image(systemName: "eye.fill").font(.system(size: 15, weight: .semibold)).foregroundStyle(Desk.accent)
+                    .frame(width: 38, height: 38).background(Desk.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(t("Watchers", "Beobachter")).font(.system(size: 18, weight: .bold))
                     Text(t("They check something for you and report only when it happens.",
-                           "Sie prüfen etwas für dich und melden sich nur, wenn es eintritt.")).font(.system(size: 13)).foregroundStyle(Desk.dim)
+                           "Sie prüfen etwas für dich und melden sich nur, wenn es eintritt.")).font(.system(size: 12.5)).foregroundStyle(Desk.dim)
                 }
                 Spacer()
                 Button(t("Done", "Fertig")) { dismiss() }.buttonStyle(.primaryPill).keyboardShortcut(.cancelAction)
             }
+            .padding(.bottom, 18)
+            Rectangle().fill(Desk.rule).frame(height: 1).padding(.horizontal, -22)
             if watchers.isEmpty {
-                VStack(spacing: 10) {
-                    Image(systemName: "eye").font(.system(size: 26, weight: .light)).foregroundStyle(Desk.faint)
-                    Text(t("No watchers yet", "Noch keine Beobachter")).font(.system(size: 14, weight: .semibold))
-                    Text(t("Tell your coordinator, for example: “Tell me when the price of … falls below 200 €.”",
-                           "Sag deinem Koordinator zum Beispiel: „Sag mir, wenn der Preis von … unter 200 € fällt.“"))
-                        .font(.system(size: 12.5)).foregroundStyle(Desk.dim).multilineTextAlignment(.center).frame(maxWidth: 380)
-                }.frame(maxWidth: .infinity).padding(.vertical, 50)
+                empty
             } else {
                 ScrollView {
                     VStack(spacing: 10) {
                         ForEach(watchers) { row($0) }
-                    }
+                    }.padding(.vertical, 18)
                 }
             }
         }
-        .padding(22).frame(width: 600, height: 520)
+        .padding(.horizontal, 22).padding(.top, 22)
+        .frame(width: 600, height: 520, alignment: .top)
         .onAppear { store.readRuns() }
         .confirmationDialog(t("Remove this watcher?", "Diesen Beobachter entfernen?"), isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } })) {
             Button(t("Remove", "Entfernen"), role: .destructive) { if let removing { store.remove(removing) }; removing = nil }
         }
+    }
+
+    /// No watcher yet: what one is good for, and three ideas to start from.
+    private var empty: some View {
+        VStack(spacing: 0) {
+            Spacer(minLength: 20)
+            VStack(spacing: 6) {
+                Text(t("No watchers yet", "Noch keine Beobachter")).font(.system(size: 15, weight: .semibold))
+                Text(suggest == nil ? t("Tell your coordinator what to keep an eye on, for example:", "Sag deinem Koordinator, worauf er achten soll, zum Beispiel:")
+                                    : t("Pick an idea; it lands in your coordinator's message field.", "Wähl eine Idee; sie landet im Nachrichtenfeld deines Koordinators."))
+                    .font(.system(size: 12.5)).foregroundStyle(Desk.dim).multilineTextAlignment(.center)
+            }
+            VStack(spacing: 8) {
+                ForEach(examples, id: \.text) { example in
+                    let line = HStack(spacing: 12) {
+                        Image(systemName: example.symbol).font(.system(size: 13, weight: .medium)).foregroundStyle(Desk.accent).frame(width: 20)
+                        Text(example.text).font(.system(size: 13)).foregroundStyle(Desk.text)
+                        Spacer(minLength: 8)
+                        if suggest != nil { Image(systemName: "arrow.up.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(Desk.faint) }
+                    }
+                    .padding(.horizontal, 14).frame(height: 46).field(12)
+                    if let suggest {
+                        Button { suggest(example.text); dismiss() } label: { line.contentShape(Rectangle()) }.buttonStyle(.press)
+                    } else {
+                        line
+                    }
+                }
+            }
+            .frame(maxWidth: 440).padding(.top, 20)
+            Spacer(minLength: 20)
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func row(_ routine: Routine) -> some View {
