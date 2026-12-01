@@ -73,8 +73,8 @@ struct ClientRow: View {
 
     private var row: some View {
         HStack(spacing: 12) {
-            Image(systemName: entry?.loggedIn == true ? "checkmark.circle.fill" : entry?.installed == true ? "person.crop.circle.badge.exclamationmark" : "circle.dashed")
-                .font(.system(size: 18)).foregroundStyle(entry?.loggedIn == true ? Desk.success : Desk.faint)
+            BrandMark(kind: provider == .claude ? .claude : .codex, ready: entry?.loggedIn == true, size: 30)
+                .opacity(entry?.installed == false ? 0.55 : 1)
             VStack(alignment: .leading, spacing: 2) {
                 Text(provider.title).font(.system(size: 14, weight: .medium))
                 Text(text).font(.system(size: 12.5)).foregroundStyle(Desk.dim)
@@ -653,9 +653,9 @@ struct SettingsView: View {
                 Toggle(t("Allow Apple's servers for dictation", "Für das Diktat Apples Server erlauben"),
                        isOn: Binding(get: { settings.value.serverDictation == true }, set: { settings.value.serverDictation = $0 ? true : nil }))
                     .toggleStyle(.checkbox)
-                Text(t("Only when this Mac cannot recognise the language itself. Then the recording and the names of your agents and squads go to Apple's speech recognition. Off, dictation stays on the Mac or tells you why it cannot start.",
-                       "Nur wenn dieser Mac die Sprache nicht selbst erkennen kann. Dann gehen die Aufnahme und die Namen deiner Agenten und Squads an Apples Spracherkennung. Aus bleibt das Diktat auf dem Mac oder sagt dir, warum es nicht startet."))
-                    .font(.system(size: 12)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+                InfoNote(short: t("Only when this Mac cannot recognise the language itself.", "Nur wenn dieser Mac die Sprache nicht selbst erkennt."),
+                         more: t("Then the recording and the names of your agents and squads go to Apple's speech recognition. Off, dictation stays on the Mac or tells you why it cannot start.",
+                                 "Dann gehen die Aufnahme und die Namen deiner Agenten und Squads an Apples Spracherkennung. Aus bleibt das Diktat auf dem Mac oder sagt dir, warum es nicht startet."))
             }.padding(.leading, 2)
             line(t("Tour", "Tour")) {
                 Button(t("Show the tour again", "Tour noch einmal zeigen")) {
@@ -732,9 +732,9 @@ struct SettingsView: View {
             })) {
                 Text(t("Keep this Mac awake while Mochi Squad is open", "Diesen Mac wach halten, solange Mochi Squad offen ist")).font(.system(size: 13))
             }.toggleStyle(.switch).controlSize(.small)
-            Text(t("While an agent works, the Mac stays awake anyway; the screen may turn off.\n\nSwitch this on for a Mac that runs your agents around the clock, so routines and messages from your phone always find it awake.\n\nA MacBook still sleeps when its lid is closed on battery; plug it in with an external display or use a Mac mini.",
-                   "Solange ein Agent arbeitet, bleibt der Mac ohnehin wach; der Bildschirm darf ausgehen.\n\nSchalte das für einen Mac ein, der deine Agenten rund um die Uhr laufen lässt, damit Routinen und Nachrichten vom Handy ihn immer wach antreffen.\n\nEin zugeklapptes MacBook im Akkubetrieb schläft trotzdem; dafür Netzteil und externen Bildschirm nutzen oder einen Mac mini."))
-                .explanation(12)
+            InfoNote(short: t("For a Mac that runs your agents around the clock.", "Für einen Mac, der rund um die Uhr für dich arbeitet."),
+                     more: t("While an agent works, the Mac stays awake anyway; the screen may turn off.\n\nSwitched on, routines and messages from your phone always find the Mac awake.\n\nA MacBook still sleeps when its lid is closed on battery; plug it in with an external display or use a Mac mini.",
+                             "Solange ein Agent arbeitet, bleibt der Mac ohnehin wach; der Bildschirm darf ausgehen.\n\nEingeschaltet treffen Routinen und Nachrichten vom Handy den Mac immer wach an.\n\nEin zugeklapptes MacBook im Akkubetrieb schläft trotzdem; dafür Netzteil und externen Bildschirm nutzen oder einen Mac mini."))
             Toggle(isOn: Binding(get: { wakeOn }, set: { on in
                 Task {
                     let routines = AppState.shared.routines.routines
@@ -743,9 +743,9 @@ struct SettingsView: View {
             })) {
                 Text(t("Wake this Mac for routines", "Diesen Mac für Routinen aufwecken")).font(.system(size: 13))
             }.toggleStyle(.switch).controlSize(.small).padding(.top, 6)
-            Text(t("A sleeping Mac wakes a minute before each routine at a fixed time and goes back to sleep afterwards.\n\nThe first time, macOS asks for your admin password: only the system may wake the Mac.\n\nWith the lid of a MacBook closed this works only on power with an external display.",
-                   "Ein schlafender Mac wacht eine Minute vor jeder Routine mit fester Uhrzeit auf und schläft danach wieder ein.\n\nBeim ersten Mal fragt macOS nach deinem Admin-Passwort: Nur das System darf den Mac wecken.\n\nBei zugeklapptem MacBook klappt das nur mit Netzteil und externem Bildschirm."))
-                .explanation(12)
+            InfoNote(short: t("Wakes a minute before each routine, then sleeps again.", "Wacht kurz vor jeder Routine auf und schläft danach weiter."),
+                     more: t("A sleeping Mac wakes a minute before each routine at a fixed time and goes back to sleep afterwards.\n\nThe first time, macOS asks for your admin password: only the system may wake the Mac.\n\nWith the lid of a MacBook closed this works only on power with an external display.",
+                             "Ein schlafender Mac wacht eine Minute vor jeder Routine mit fester Uhrzeit auf und schläft danach wieder ein.\n\nBeim ersten Mal fragt macOS nach deinem Admin-Passwort: Nur das System darf den Mac wecken.\n\nBei zugeklapptem MacBook klappt das nur mit Netzteil und externem Bildschirm."))
             if wakeOn, MacWake.outdated {
                 HStack(spacing: 10) {
                     Label(t("The wake helper is from an earlier version.", "Der Weck-Helfer stammt aus einer früheren Version."), systemImage: "exclamationmark.triangle.fill")
@@ -774,9 +774,9 @@ struct SettingsView: View {
                     Button(t("Start again", "Neu starten")) { pulse.setEnabled(false); pulse.setEnabled(true) }.buttonStyle(.pill)
                 }
             }
-            Text(t("Every 15 minutes Mochi checks without AI whether something happened: a routine failed, an agent seems stuck, a question has been waiting for an hour, the squad's folder changed.\n\nOnly then does the coordinator take a look, and it only suggests: nothing happens until you tap “Do it” here or on your iPhone.\n\nQuiet from 10 pm to 7 am, at most 3 suggestions a day, paused from 80 % usage of your plan.",
-                   "Alle 15 Minuten prüft Mochi ohne KI, ob etwas passiert ist: eine Routine ist fehlgeschlagen, ein Agent hängt, eine Frage wartet seit einer Stunde, im Squad-Ordner hat sich etwas geändert.\n\nNur dann schaut der Koordinator hin, und er schlägt nur vor: Es passiert nichts, bis du hier oder auf dem iPhone auf „Mach“ tippst.\n\nRuhe von 22 bis 7 Uhr, höchstens 3 Vorschläge am Tag, Pause ab 80 % Abo-Verbrauch."))
-                .explanation(12)
+            InfoNote(short: t("Checks every 15 minutes and only suggests; nothing happens without you.", "Prüft alle 15 Minuten und schlägt nur vor; ohne dich passiert nichts."),
+                     more: t("Every 15 minutes Mochi checks without AI whether something happened: a routine failed, an agent seems stuck, a question has been waiting for an hour, the squad's folder changed.\n\nOnly then does the coordinator take a look, and it only suggests: nothing happens until you tap “Do it” here or on your iPhone.\n\nQuiet from 10 pm to 7 am, at most 3 suggestions a day, paused from 80 % usage of your plan.",
+                             "Alle 15 Minuten prüft Mochi ohne KI, ob etwas passiert ist: eine Routine ist fehlgeschlagen, ein Agent hängt, eine Frage wartet seit einer Stunde, im Squad-Ordner hat sich etwas geändert.\n\nNur dann schaut der Koordinator hin, und er schlägt nur vor: Es passiert nichts, bis du hier oder auf dem iPhone auf „Mach“ tippst.\n\nRuhe von 22 bis 7 Uhr, höchstens 3 Vorschläge am Tag, Pause ab 80 % Abo-Verbrauch."))
         }
     }
 
@@ -785,17 +785,17 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 18) {
             plans(.claude)
             plans(.codex)
-            Text(t("Add a second or third plan here and choose per agent which one it works with. That spreads the usage across several plans.",
-                   "Lege hier ein zweites oder drittes Abo an und wähle beim Agenten, mit welchem er arbeitet. So verteilst du die Nutzung auf mehrere Abos."))
+            Text(t("Choose per agent which plan it works with, to spread the usage.",
+                   "Beim Agenten wählst du, mit welchem Abo er arbeitet; so verteilt sich die Nutzung."))
                 .explanation(12)
             VStack(alignment: .leading, spacing: 8) {
                 Text(t("When a plan reaches its limit", "Wenn ein Abo am Limit ist")).font(.system(size: 13, weight: .semibold)).foregroundStyle(Desk.dim)
                 PillPicker(selection: Binding(get: { settings.value.fallbackMode },
                                               set: { settings.value.fallback = $0 == .ask ? nil : $0.rawValue }),
                            options: Fallback.allCases.map { ($0, $0.title) }).frame(maxWidth: .infinity, alignment: .leading)
-                Text(t("An agent whose plan is used up can go on with another plan of yours: first another plan of the same program, then the other program. For that, its latest chat goes in its original wording to the plan that takes over, which writes a summary, and the chat continues there. Once its own plan starts over, the agent comes back the same way.\n\n“Switch on its own” applies to all squads, and only to another plan of the same program, once the usage numbers confirm the limit. A switch to the other program, and thus to another company, is always asked first.",
-                       "Ein Agent, dessen Abo aufgebraucht ist, kann mit einem anderen Abo von dir weitermachen: zuerst mit einem weiteren Abo desselben Programms, dann mit dem anderen Programm. Dazu geht sein letzter Chat im Wortlaut an das Abo, das übernimmt; es schreibt eine Zusammenfassung, und der Chat geht dort weiter. Sobald sein eigenes Abo neu beginnt, wechselt der Agent auf dieselbe Weise zurück.\n\n„Selbst wechseln“ gilt für alle Squads und nur für ein anderes Abo desselben Programms, sobald die Verbrauchszahlen das Limit bestätigen. Ein Wechsel zum anderen Programm und damit zu einer anderen Firma wird immer vorher gefragt."))
-                    .explanation(12)
+                InfoNote(short: t("The agent goes on with another plan of yours and comes back later.", "Der Agent macht mit einem anderen Abo von dir weiter und kommt später zurück."),
+                         more: t("An agent whose plan is used up can go on with another plan of yours: first another plan of the same program, then the other program. For that, its latest chat goes in its original wording to the plan that takes over, which writes a summary, and the chat continues there. Once its own plan starts over, the agent comes back the same way.\n\n“Switch on its own” applies to all squads, and only to another plan of the same program, once the usage numbers confirm the limit. A switch to the other program, and thus to another company, is always asked first.",
+                                 "Ein Agent, dessen Abo aufgebraucht ist, kann mit einem anderen Abo von dir weitermachen: zuerst mit einem weiteren Abo desselben Programms, dann mit dem anderen Programm. Dazu geht sein letzter Chat im Wortlaut an das Abo, das übernimmt; es schreibt eine Zusammenfassung, und der Chat geht dort weiter. Sobald sein eigenes Abo neu beginnt, wechselt der Agent auf dieselbe Weise zurück.\n\n„Selbst wechseln“ gilt für alle Squads und nur für ein anderes Abo desselben Programms, sobald die Verbrauchszahlen das Limit bestätigen. Ein Wechsel zum anderen Programm und damit zu einer anderen Firma wird immer vorher gefragt."))
             }
         }
     }

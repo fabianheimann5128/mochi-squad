@@ -493,6 +493,7 @@ struct BoardCanvas: View {
     @State private var exportProblem: String?
     @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.undoManager) private var undoManager
+    @Environment(\.boardResizing) private var splitDragging
 
     /// Every chosen card.
     private var chosen: Set<String> { var all = group; if let selected { all.insert(selected) }; return all }
@@ -555,10 +556,17 @@ struct BoardCanvas: View {
             }
             .onDisappear { camera.detach(); model.stop() }
             .onChange(of: still) { _, now in model.still = now }
-            .onChange(of: area.size) { _, size in
+            .onChange(of: area.size) { old, size in
                 camera.size = size
-                if !camera.moved { camera.fit(model.plan.bounds, animated: false) }
+                if splitDragging {
+                    // While the border is dragged: same zoom, the middle stays the middle. Fitting anew for every frame
+                    // made the board shrink and grow under the pointer and settle only afterwards.
+                    camera.pan.width += (size.width - old.width) / 2
+                    camera.pan.height += (size.height - old.height) / 2
+                } else if !camera.moved { camera.fit(model.plan.bounds, animated: false) }
             }
+            // Let go: the board fits its new room once, gliding.
+            .onChange(of: splitDragging) { _, now in if !now, !camera.moved { camera.fit(model.plan.bounds, animated: !still) } }
             // While the agent draws, the view follows what it adds, unless the user took the camera.
             .onChange(of: model.plan.bounds) { _, bounds in if !camera.moved { camera.fit(bounds, animated: !still) } }
         }

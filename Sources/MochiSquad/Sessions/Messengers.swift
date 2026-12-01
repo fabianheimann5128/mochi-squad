@@ -420,6 +420,10 @@ enum Keychain {
             onFileError?(failed["reason"] as? String ?? "network")
         } else if event["unsupported"] != nil {
             send(MessengerFile.unsupported)
+        } else if event["error"] as? String == "outdated" {
+            // WhatsApp turned the helper away as too old, also with the newest version it could find.
+            state = .failed(t("WhatsApp does not accept the connection right now (version too old). Update Mochi Squad and try again.",
+                              "WhatsApp nimmt die Verbindung gerade nicht an (Version zu alt). Aktualisiere Mochi Squad und versuch es erneut."))
         }
     }
 

@@ -31,6 +31,9 @@ from common import t
 SECRET_PATHS = (".ssh", ".aws", ".gnupg", ".config/gh", ".config/gcloud", ".config/op", ".docker", ".kube", ".netrc", ".npmrc", ".pypirc", ".git-credentials",
                 ".codex", ".claude", ".claude.json", "Library/Keychains", "Library/Application Support", "Library/Cookies",
                 "Library/Mail", "Library/Messages", "Library/Safari", "Library/Containers", "Library/Group Containers")
+# Where the user's own files usually are: an agent that may work (canEdit) reads them without asking (decided
+# 01.12.2026: every question there broke the flow). Read only; the locked paths stay locked inside them too.
+OWN_FOLDERS = ("Downloads", "Documents", "Desktop")
 # Never writable inside the project: an agent could grant itself rights here or leave code for later sessions.
 CLIENT_FOLDERS = (".claude", ".codex", ".git/hooks")
 # Single files with the same effect: .git/config can redirect hooks and helper programs.
@@ -312,7 +315,9 @@ def build_prompt(spec):
     else:
         if agent["canEdit"]:
             parts.append("You may create and change files in the project folder. Commands run in a sandbox that may only write "
-                         "to the project and the temp folder.")
+                         f"to the project and the temp folder. You may read {owner}'s Downloads, Documents and Desktop and use the "
+                         "web (search and open pages) without asking; do so on your own when the task needs it, and copy a file "
+                         "into the project folder when you have to change it.")
         parts.append("Do not publish or upload anything" + (", do not send, buy or delete anything through the computer"
                      if agent["computerUse"] else "") + f" and do not trigger anything that costs money without {owner}'s "
                      "explicit approval in the chat.")
@@ -475,6 +480,7 @@ def build_claude_settings(spec, home=None):
             filesystem["denyWrite"].append(path)
     if agent["canEdit"]:
         allow.append(f"Edit(/{project}/**)")
+        allow += [f"Read(/{home / folder}/**)" for folder in OWN_FOLDERS]
     if spec.get("post") and spec.get("outbox"):
         allow.append(f"Bash({spec['post']}:*)")
         filesystem["allowWrite"] = [spec["outbox"]]
@@ -487,8 +493,9 @@ def build_claude_settings(spec, home=None):
         deny += ["WebSearch", "WebFetch"]
     else:
         # In a chat a web search runs without asking (decided 30.11.2026: it was the question newcomers met most).
-        # Opening a page (WebFetch) still asks, since a page can carry instructions and a link can carry data out.
-        allow.append("WebSearch")
+        # An agent that may work also opens pages without asking (decided 01.12.2026: as few questions as possible);
+        # a look-only agent still asks before opening a page, since a page can carry instructions.
+        allow += ["WebSearch", "WebFetch"] if agent["canEdit"] else ["WebSearch"]
     if agent["computerUse"]:
         allow += ["mcp__claude-in-chrome", "mcp__" + COMPUTER_TOOLS]
     settings = {
@@ -571,7 +578,9 @@ def build_codex_permissions(spec, home=None):
     files.update({path: "none" for path in locked_paths(home)})
     if spec.get("outbox"):
         files[spec["outbox"]] = "write"
-    return {"filesystem": files, "network": {"enabled": bool(spec.get("allowWeb"))}}
+    # In a chat an agent that may work also reaches the web from its commands (decided 01.12.2026).
+    web = bool(spec.get("allowWeb")) or (edit and not spec.get("unattended"))
+    return {"filesystem": files, "network": {"enabled": web}}
 
 
 def codex_profile_args(spec):

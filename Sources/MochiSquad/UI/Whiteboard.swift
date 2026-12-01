@@ -366,43 +366,59 @@ enum BoardLayout {
     static let minBoardHeight: CGFloat = 260
 }
 
+/// True while the border between chat and whiteboard is being dragged: the board then keeps its zoom and only
+/// re-centres, instead of fitting itself anew for every frame of the drag.
+private struct BoardResizingKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    var boardResizing: Bool {
+        get { self[BoardResizingKey.self] }
+        set { self[BoardResizingKey.self] = newValue }
+    }
+}
+
 /// Chat on the left, whiteboard on the right, a handle between them to move the border. The share is kept.
 /// In a narrow window the chat sits above the board instead, so neither is cut off.
 struct BoardSplit<Chat: View>: View {
     @ObservedObject var nav: Navigation
     let item: BoardItem
     @ViewBuilder let chat: () -> Chat
+    /// The board's size when the drag began, and its size now: kept here during the drag and handed to `nav` once
+    /// at the end, so only this split lays out again while the pointer moves.
     @State private var dragStart: CGFloat?
+    @State private var live: CGFloat?
     @State private var hovered = false
+    /// The narrowest the chat may get with its top line whole (ChatMinWidth): the border stops there.
+    @State private var chatMin = BoardLayout.minChat
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         GeometryReader { geometry in
-            let stacked = geometry.size.width < BoardLayout.sideBySide
+            let stacked = geometry.size.width < BoardLayout.minBoard + chatMin + 9
             let total = stacked ? geometry.size.height : geometry.size.width
-            let board = Self.clamp(total * nav.boardShare, total: total, stacked: stacked)
+            let board = live.map { Self.clamp($0, total: total, stacked: stacked, chat: chatMin) } ?? Self.clamp(total * nav.boardShare, total: total, stacked: stacked, chat: chatMin)
             let layout = stacked ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
             layout {
                 chat().frame(width: stacked ? nil : max(0, total - board - 9), height: stacked ? max(0, total - board - 9) : nil)
                 handle(total: total, board: board, stacked: stacked)
-                // While the border is dragged the board keeps the size it had when the drag began and is only cut to
-                // the room it has now: laying out a full board for every frame of the drag made it stutter and leave
-                // copies behind. It settles into its new size once the drag ends.
-                let held = dragStart ?? board
+                // The board follows the border live, frame by frame; it keeps its zoom meanwhile (boardResizing).
                 WhiteboardView(item: item) { withAnimation(BoardMotion.animation(.easeInOut(duration: 0.25), still: still)) { nav.board = nil } }
-                    .frame(width: stacked ? nil : held, height: stacked ? held : nil)
-                    .frame(width: stacked ? nil : board, height: stacked ? board : nil, alignment: .topLeading)
+                    .frame(width: stacked ? nil : board, height: stacked ? board : nil)
                     .background(Desk.dialog)
                     .clipped()
+                    .environment(\.boardResizing, dragStart != nil)
                     .transition(still ? .opacity : .move(edge: stacked ? .bottom : .trailing).combined(with: .opacity))
             }
             // The border follows the pointer directly, without an animation catching up behind it.
-            .transaction { if dragStart != nil { $0.animation = nil } }
+            .transaction { if dragStart != nil { $0.animation = nil; $0.disablesAnimations = true } }
+            .onPreferenceChange(ChatMinWidth.self) { width in
+                let next = max(BoardLayout.minChat, width)
+                if abs(next - chatMin) > 0.5 { chatMin = next }
+            }
         }
     }
 
-    static func clamp(_ size: CGFloat, total: CGFloat, stacked: Bool = false) -> CGFloat {
-        let (board, chat) = stacked ? (BoardLayout.minBoardHeight, BoardLayout.minChatHeight) : (BoardLayout.minBoard, BoardLayout.minChat)
+    static func clamp(_ size: CGFloat, total: CGFloat, stacked: Bool = false, chat minChat: CGFloat = BoardLayout.minChat) -> CGFloat {
+        let (board, chat) = stacked ? (BoardLayout.minBoardHeight, BoardLayout.minChatHeight) : (BoardLayout.minBoard, minChat)
         return min(max(size, board), max(board, total - chat - 9))
     }
 
@@ -419,14 +435,20 @@ struct BoardSplit<Chat: View>: View {
             hovered = inside
             if inside { (stacked ? NSCursor.resizeUpDown : NSCursor.resizeLeftRight).push() } else { NSCursor.pop() }
         }
-        .gesture(DragGesture(minimumDistance: 1)
+        // Measured in the window, not on the border itself: the border moves with the pointer, and a distance measured
+        // on something that moves with it made the drag fight itself and flicker.
+        .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
             .onChanged { value in
                 let start = dragStart ?? board
                 if dragStart == nil { dragStart = board }
                 let moved = stacked ? value.translation.height : value.translation.width
-                nav.boardShare = Self.clamp(start - moved, total: total, stacked: stacked) / max(total, 1)
+                live = Self.clamp(start - moved, total: total, stacked: stacked, chat: chatMin)
             }
-            .onEnded { _ in dragStart = nil })
+            .onEnded { _ in
+                if let live { nav.boardShare = live / max(total, 1) }
+                live = nil
+                dragStart = nil
+            })
         .animation(BoardMotion.animation(.easeOut(duration: 0.12), still: still), value: hovered)
         .help(t("Drag to make the chat or the whiteboard larger", "Ziehen, um Chat oder Whiteboard größer zu machen"))
         .accessibilityLabel(t("Border between chat and whiteboard", "Grenze zwischen Chat und Whiteboard"))

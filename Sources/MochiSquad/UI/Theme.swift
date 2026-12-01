@@ -344,3 +344,87 @@ struct ThinScrollers: NSViewRepresentable {
     func makeNSView(context: Context) -> Probe { Probe() }
     func updateNSView(_ view: Probe, context: Context) {}
 }
+
+/// A service's badge in its own colours: a rounded square with its sign, like an app icon, and a small dot when it is
+/// connected. Drawn from system symbols, no foreign image files.
+struct BrandMark: View {
+    enum Kind { case telegram, whatsapp, claude, codex, iphone }
+    let kind: Kind
+    var ready = false
+    var size: CGFloat = 30
+
+    private var colours: [Color] {
+        switch kind {
+        case .telegram: return [Color(red: 0.16, green: 0.67, blue: 0.93), Color(red: 0.13, green: 0.58, blue: 0.85)]
+        case .whatsapp: return [Color(red: 0.15, green: 0.83, blue: 0.40), Color(red: 0.07, green: 0.55, blue: 0.49)]
+        case .claude: return [Color(red: 0.87, green: 0.50, blue: 0.38), Color(red: 0.80, green: 0.42, blue: 0.31)]
+        case .codex: return [Color(white: 0.26), Color(white: 0.10)]
+        case .iphone: return [Color(white: 0.30), Color(white: 0.16)]
+        }
+    }
+
+    private var symbol: String {
+        switch kind {
+        case .telegram: return "paperplane.fill"
+        case .whatsapp: return "phone.fill"
+        case .claude: return "asterisk"
+        case .codex: return "chevron.left.forwardslash.chevron.right"
+        case .iphone: return "iphone"
+        }
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
+        ZStack {
+            shape.fill(LinearGradient(colors: colours, startPoint: .top, endPoint: .bottom))
+            shape.strokeBorder(Color.white.opacity(0.14), lineWidth: 0.75)
+            if kind == .whatsapp {
+                // A speech bubble with the receiver inside, as the service shows it.
+                Image(systemName: "bubble.left.fill").font(.system(size: size * 0.56)).foregroundStyle(.white)
+                    .scaleEffect(x: -1, y: 1)
+                Image(systemName: symbol).font(.system(size: size * 0.24, weight: .bold)).foregroundStyle(colours[1]).offset(y: -size * 0.03)
+            } else {
+                Image(systemName: symbol).font(.system(size: size * (kind == .claude ? 0.5 : 0.42), weight: kind == .claude ? .heavy : .semibold))
+                    .foregroundStyle(.white)
+                    .offset(x: kind == .telegram ? -size * 0.03 : 0, y: kind == .telegram ? size * 0.02 : 0)
+            }
+        }
+        .frame(width: size, height: size)
+        .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
+        .overlay(alignment: .bottomTrailing) {
+            if ready {
+                Circle().fill(Desk.success).frame(width: size * 0.32, height: size * 0.32)
+                    .overlay { Circle().strokeBorder(Desk.dialog, lineWidth: 2) }
+                    .offset(x: size * 0.1, y: size * 0.1)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// An explanation in one short sentence; the rest behind a small ⓘ that opens it in a bubble. Only for texts that
+/// would otherwise fill the window: short ones stay plain `explanation` text.
+struct InfoNote: View {
+    let short: String
+    let more: String
+    @State private var open = false
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            // The ⓘ right after the sentence, not at the far edge.
+            Text(short).font(.system(size: 12)).foregroundStyle(Desk.dim).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+            Button { open.toggle() } label: {
+                Image(systemName: "info.circle").font(.system(size: 12.5)).foregroundStyle(open ? Desk.text : Desk.faint)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(t("More about this", "Mehr dazu"))
+            .accessibilityLabel(t("More about this", "Mehr dazu"))
+            .popover(isPresented: $open, arrowEdge: .bottom) {
+                Text(more).font(.system(size: 12.5)).lineSpacing(3).foregroundStyle(Desk.text)
+                    .fixedSize(horizontal: false, vertical: true).frame(width: 320, alignment: .leading).padding(16)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+}

@@ -48,6 +48,9 @@ struct Workspace: View {
     @EnvironmentObject private var nav: Navigation
     @State private var showProcesses = false
     @State private var showRail = true
+    /// The chat list's width as the user dragged it (0: as wide as the window suggests, also the most it gets).
+    @AppStorage("chatListWidth") private var listWidth: Double = 0
+    @State private var listDrag: (start: CGFloat, now: CGFloat)?
     /// With the whiteboard open the chat list folds away; the user may open it beside the board all the same.
     @State private var listBesideBoard = false
     /// The coordinator's Mochi glides between list and strip.
@@ -80,6 +83,32 @@ struct Workspace: View {
     private var selectedAgent: Agent? {
         if case .agent(let id) = nav.selection { return agents.agent(id).flatMap { $0.archived == true ? nil : $0 } }
         return nil
+    }
+
+    /// The chat list may be made narrower than the window suggests, never wider (the suggested width is its most).
+    static let narrowestList: CGFloat = 210
+    static func listColumn(_ chosen: Double, window: CGFloat) -> CGFloat {
+        let most = Desk.railWidth(window)
+        return chosen > 0 ? min(most, max(narrowestList, CGFloat(chosen))) : most
+    }
+
+    /// The list's right border, to drag: measured in the window, so the border moving with the pointer cannot make it
+    /// fight itself; the width lives here while dragging and is kept once on letting go.
+    private func listEdge(window: CGFloat) -> some View {
+        Color.clear.frame(width: 9).offset(x: 5).contentShape(Rectangle())
+            .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
+            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                .onChanged { value in
+                    let start = listDrag?.start ?? Self.listColumn(listWidth, window: window)
+                    let most = Desk.railWidth(window)
+                    listDrag = (start, min(most, max(Self.narrowestList, start + value.translation.width)))
+                }
+                .onEnded { _ in
+                    if let listDrag { listWidth = listDrag.now >= Desk.railWidth(window) - 0.5 ? 0 : Double(listDrag.now) }
+                    listDrag = nil
+                })
+            .help(t("Drag to make the chat list narrower", "Ziehen, um die Chatliste schmaler zu machen"))
+            .accessibilityLabel(t("Border of the chat list", "Rand der Chatliste"))
     }
 
     var body: some View {
@@ -124,7 +153,11 @@ struct Workspace: View {
                             chooseProject: choose, addProject: addProject, removeProject: removeProject, newAgent: newAgent,
                             editAgent: { editing = $0 },
                             hide: { withAnimation(Self.railSpring) { if nav.board != nil { listBesideBoard = false } else { showRail = false } } })
-                        .frame(width: Desk.railWidth(width))
+                        .frame(width: listDrag?.now ?? Self.listColumn(listWidth, window: width))
+                        .overlay(alignment: .trailing) { listEdge(window: width) }
+                        .transaction { if listDrag != nil { $0.animation = nil; $0.disablesAnimations = true } }
+                        // Above the chat beside it, so the half of the border that lies over the chat can be grabbed.
+                        .zIndex(1)
                 }
                 if !showMarketplace {
                     Rectangle().fill(Desk.rule).frame(width: 1)

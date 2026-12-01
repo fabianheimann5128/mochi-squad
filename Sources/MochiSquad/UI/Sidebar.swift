@@ -393,14 +393,9 @@ struct Sidebar: View {
                         }
                     }
                     if crew.isEmpty && search.isEmpty {
-                        Button(action: newAgent) {
-                            Label(t("Create agent", "Agent anlegen"), systemImage: "plus").font(.system(size: 13, weight: .medium))
-                                .frame(maxWidth: .infinity).frame(height: 40)
-                                .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Desk.edge) }
-                                .contentShape(Rectangle())
-                        }.buttonStyle(.press).padding(.top, 8)
-                        Text(t("Your coordinator is ready. Create agents for the work you want to hand off.",
-                               "Dein Koordinator ist startklar. Lege Agenten für die Aufgaben an, die du abgeben willst."))
+                        // No button of its own: the + at the top of the rail creates agents.
+                        Text(t("Your coordinator is ready. With + on the left you create agents for the work you want to hand off.",
+                               "Dein Koordinator ist startklar. Mit + links legst du Agenten für die Aufgaben an, die du abgeben willst."))
                             .font(.system(size: 12.5)).foregroundStyle(Desk.dim).padding(.horizontal, 4).padding(.top, 8)
                     }
                     if !archive.isEmpty {

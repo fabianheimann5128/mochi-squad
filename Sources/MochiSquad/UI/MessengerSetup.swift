@@ -14,7 +14,7 @@ struct MessengerSection: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(t("Your phone", "Dein Handy")).font(.system(size: 13, weight: .semibold)).foregroundStyle(Desk.dim)
             PhoneRow(link: hub.phone) { setup = .iphone }
-            Row(title: "Telegram", symbol: "paperplane.fill", link: hub.telegram) { setup = .telegram }
+            Row(title: "Telegram", mark: .telegram, link: hub.telegram) { setup = .telegram }
             WhatsAppRow(link: hub.whatsapp) { setup = .whatsapp }
             if settings.messengers.telegram != nil || settings.messengers.whatsapp != nil || settings.messengers.phone != nil {
                 if settings.projects.count > 1 {
@@ -26,8 +26,8 @@ struct MessengerSection: View {
                     }
                 }
             }
-            Text(t("Write to your coordinator from your phone. It knows what every agent is working on and hands out work for you; its answers come back to the messenger.",
-                   "Schreib deinem Koordinator vom Handy aus. Er weiß, woran jeder Agent arbeitet, und verteilt Aufgaben für dich; seine Antworten kommen im Messenger an."))
+            Text(t("Write to your coordinator from your phone; the answers come back there.",
+                   "Schreib deinem Koordinator vom Handy aus; die Antworten kommen dort an."))
                 .explanation(12)
         }
         .sheet(item: $setup) { channel in
@@ -45,11 +45,11 @@ struct MessengerSection: View {
 
     private struct Row: View {
         let title: String
-        let symbol: String
+        let mark: BrandMark.Kind
         @ObservedObject var link: TelegramLink
         let open: () -> Void
         var body: some View {
-            channelRow(title: title, symbol: symbol, ready: link.paired && link.state == .ready,
+            channelRow(title: title, mark: mark, ready: link.paired && link.state == .ready,
                        detail: link.paired ? (link.state == .ready ? t("connected with \(link.config?.userName ?? "your account")", "verbunden mit \(link.config?.userName ?? "deinem Konto")")
                                                                    : t("not connected right now", "gerade nicht verbunden"))
                                            : (link.config == nil ? t("not set up", "nicht eingerichtet") : t("bot saved, account not linked yet", "Bot gespeichert, Konto noch nicht verknüpft")),
@@ -69,7 +69,7 @@ struct MessengerSection: View {
                     return (true, t("connected with \(device)", "verbunden mit \(device)") + (direct ? t(" · same Wi-Fi", " · im selben WLAN") : ""))
                 }
             }()
-            return channelRow(title: t("Mochi app for iPhone", "Mochi-App fürs iPhone"), symbol: "iphone", ready: ready, detail: detail,
+            return channelRow(title: t("Mochi app for iPhone", "Mochi-App fürs iPhone"), mark: .iphone, ready: ready, detail: detail,
                               action: link.config == nil ? t("Set up", "Einrichten") : t("Manage", "Verwalten"), open: open)
         }
     }
@@ -88,15 +88,15 @@ struct MessengerSection: View {
             }()
             var ready = false
             if case .open = link.state { ready = true }
-            return channelRow(title: "WhatsApp", symbol: "phone.bubble.fill", ready: ready, detail: detail,
+            return channelRow(title: "WhatsApp", mark: .whatsapp, ready: ready, detail: detail,
                               action: link.linked ? t("Manage", "Verwalten") : t("Set up", "Einrichten"), open: open)
         }
     }
 }
 
-@MainActor private func channelRow(title: String, symbol: String, ready: Bool, detail: String, action: String, open: @escaping () -> Void) -> some View {
+@MainActor private func channelRow(title: String, mark: BrandMark.Kind, ready: Bool, detail: String, action: String, open: @escaping () -> Void) -> some View {
     HStack(spacing: 12) {
-        Image(systemName: symbol).font(.system(size: 14)).foregroundStyle(ready ? Desk.success : Desk.faint).frame(width: 22)
+        BrandMark(kind: mark, ready: ready, size: 28)
         VStack(alignment: .leading, spacing: 1) {
             Text(title).font(.system(size: 13.5, weight: .medium))
             Text(detail).font(.system(size: 12)).foregroundStyle(Desk.dim).lineLimit(1)

@@ -271,21 +271,59 @@ struct ChatHeader<Title: View, Trailing: View>: View {
     @Binding var showRail: Bool
     @ViewBuilder let title: () -> Title
     @ViewBuilder let trailing: () -> Trailing
+    @State private var titleWidth: CGFloat = 0
+    @State private var trailingWidth: CGFloat = 0
 
     var body: some View {
-        ZStack {
-            title()
-            HStack(spacing: 8) {
+        HeaderLayout {
+            Group {
                 if !showRail {
                     Button { withAnimation(.easeInOut(duration: 0.2)) { showRail = true } } label: {
                         Image(systemName: "sidebar.left").font(.system(size: 15)).foregroundStyle(Desk.dim).frame(width: 30, height: 30).contentShape(Rectangle())
                     }.buttonStyle(.press).help(t("Show chat list", "Chatliste einblenden")).accessibilityLabel(t("Show chat list", "Chatliste einblenden"))
+                } else {
+                    Color.clear.frame(width: 0, height: 0)
                 }
-                Spacer()
-                trailing()
-            }.padding(.horizontal, 22)
-        }.padding(.top, 8).padding(.bottom, 12).frame(height: 66)
+            }
+            title().onGeometryChange(for: CGFloat.self) { $0.size.width } action: { titleWidth = $0 }
+            HStack(spacing: 8) { trailing() }.onGeometryChange(for: CGFloat.self) { $0.size.width } action: { trailingWidth = $0 }
+        }
+        .padding(.horizontal, 22)
+        // Padding, the chat-list button's room, the title and the buttons, with the gaps between them.
+        .preference(key: ChatMinWidth.self, value: (44 + 42 + titleWidth + HeaderLayout.gap + trailingWidth).rounded(.up))
+        .padding(.top, 8).padding(.bottom, 12).frame(height: 66)
     }
+}
+
+/// The chat's top line: the title in the middle while there is room, otherwise moved aside until it docks against the
+/// buttons (and only then shortened), so it never lies over them. It also tells the window how narrow the chat may get
+/// with the title still whole (ChatMinWidth).
+struct HeaderLayout: Layout {
+    static let gap: CGFloat = 12
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let widths = subviews.map { $0.sizeThatFits(.unspecified).width }
+        let height = subviews.map { $0.sizeThatFits(.unspecified).height }.max() ?? 0
+        return CGSize(width: proposal.width ?? widths.reduce(0, +) + 2 * Self.gap, height: proposal.height ?? height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 3 else { return }
+        let leading = subviews[0].sizeThatFits(.unspecified), trailing = subviews[2].sizeThatFits(.unspecified)
+        subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading, proposal: .unspecified)
+        subviews[2].place(at: CGPoint(x: bounds.maxX, y: bounds.midY), anchor: .trailing, proposal: .unspecified)
+        let left = bounds.minX + leading.width + (leading.width > 0 ? Self.gap : 0), right = bounds.maxX - trailing.width - Self.gap
+        let room = max(0, right - left)
+        let width = min(subviews[1].sizeThatFits(.unspecified).width, room)
+        let centre = min(max(bounds.midX, left + width / 2), right - width / 2)
+        subviews[1].place(at: CGPoint(x: centre, y: bounds.midY), anchor: .center, proposal: ProposedViewSize(width: width, height: nil))
+    }
+}
+
+/// How narrow the chat may get with its top line whole: its title docked against its buttons.
+struct ChatMinWidth: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
 private struct SessionStatus: View {

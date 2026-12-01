@@ -19,7 +19,7 @@ import { randomUUID } from 'node:crypto';
 import { open, readFile, stat, unlink } from 'node:fs/promises';
 import { basename, extname, isAbsolute, join } from 'node:path';
 import { createInterface } from 'node:readline';
-import makeWASocket, { DisconnectReason, downloadMediaMessage, jidNormalizedUser, normalizeMessageContent, useMultiFileAuthState } from '@whiskeysockets/baileys';
+import makeWASocket, { DisconnectReason, downloadMediaMessage, fetchLatestBaileysVersion, fetchLatestWaWebVersion, jidNormalizedUser, normalizeMessageContent, useMultiFileAuthState } from '@whiskeysockets/baileys';
 
 const authFolder = process.argv[2];
 if (!authFolder) {
@@ -50,6 +50,21 @@ const { state, saveCreds } = await useMultiFileAuthState(authFolder);
 let socket;
 let retries = 0;
 let stopping = false;
+/** WhatsApp turns away a client whose version is too old (405), and the version built into the library ages within
+ * weeks: no code was ever shown. So the current WhatsApp Web version is asked for at every start (and again after a
+ * 405); the library's own list and its built-in version are the fallbacks. */
+let version;
+let outdated = 0;
+async function currentVersion() {
+  for (const ask of [() => fetchLatestWaWebVersion({}), () => fetchLatestBaileysVersion()]) {
+    try {
+      const found = await ask();
+      if (Array.isArray(found?.version) && found.version.length === 3) return found.version;
+    } catch {}
+  }
+  return undefined;
+}
+version = await currentVersion();
 
 const ownJids = () => [state.creds.me?.id, state.creds.me?.lid].filter(Boolean).map((jid) => jidNormalizedUser(jid));
 const ownNumber = () => (state.creds.me?.id ?? '').split(':')[0].split('@')[0];
@@ -57,6 +72,7 @@ const ownNumber = () => (state.creds.me?.id ?? '').split(':')[0].split('@')[0];
 function connect() {
   const current = makeWASocket({
     auth: state,
+    ...(version ? { version } : {}),
     logger: silent,
     browser: ['Mochi Squad', 'Chrome', '1.0'],
     syncFullHistory: false,
@@ -76,6 +92,7 @@ function connect() {
     if (update.qr) emit({ qr: update.qr });
     if (update.connection === 'open') {
       retries = 0;
+      outdated = 0;
       emit({ state: 'open', number: ownNumber() });
     }
     if (update.connection === 'close') {
@@ -85,6 +102,14 @@ function connect() {
         process.exit(0);
       }
       if (stopping) return;
+      if (code === 405) {
+        // Turned away as too old: ask for the current version once more; after a few tries say so instead of
+        // showing "connecting" forever.
+        if (++outdated > 3) { emit({ error: 'outdated' }); process.exit(3); }
+        emit({ state: 'connecting' });
+        currentVersion().then((found) => { if (found) version = found; setTimeout(connect, 1000 * outdated); });
+        return;
+      }
       // Right after scanning the code WhatsApp asks for one restart; other drops are retried with a growing pause.
       emit({ state: 'connecting' });
       setTimeout(connect, code === DisconnectReason.restartRequired ? 0 : Math.min(30_000, 1000 * 2 ** retries++));
