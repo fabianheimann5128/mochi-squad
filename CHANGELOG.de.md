@@ -1,6 +1,6 @@
 # Was ist neu
 
-## Nächste Version
+## 0.3.4
 
 - **Noch einmal geprüft.** Eine unabhängige Prüfung hat weitere Probleme in dieser Version gefunden. Sie sind behoben.
   - **Gedächtnis:** Dein Tippen überschreibt nie eine Änderung aus Obsidian oder von einem Agenten. Ein Konflikt bleibt als eigene Notiz erhalten.

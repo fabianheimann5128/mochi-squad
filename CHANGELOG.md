@@ -1,6 +1,6 @@
 # What's new
 
-## Next version
+## 0.3.4
 
 - **Checked again.** An independent review found more problems in this version. They are fixed.
   - **Memory:** your typing never overwrites a change from Obsidian or an agent. A conflict is kept as its own note.
