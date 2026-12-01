@@ -49,7 +49,18 @@ struct MochiLook: Equatable, Hashable {
             }
         }
         var generator = SeededGenerator(seed: Self.stableHash(key))
-        self = Self.random(using: &generator)
+        self = Self.legacy(using: &generator)
+    }
+
+    /// The look derived from a text that is no stored key. It draws from the kit as it was before the studio grew
+    /// (4 shapes, 15 head pieces, 8 eyes, 8 extras, 9 colours), so such a key keeps the face it always had; parts
+    /// added later are only appended and never change it.
+    static func legacy<G: RandomNumberGenerator>(using generator: inout G) -> MochiLook {
+        MochiLook(build: Build.allCases.prefix(4).randomElement(using: &generator)!,
+                  top: Top.allCases.prefix(15).randomElement(using: &generator)!,
+                  eyes: Eyes.allCases.prefix(8).randomElement(using: &generator)!,
+                  extra: Extra.allCases.prefix(8).randomElement(using: &generator)!,
+                  hex: palette.prefix(9).dropFirst().randomElement(using: &generator)!.hex)
     }
 
     /// Random but balanced look for a new agent.
@@ -221,12 +232,14 @@ struct MochiAvatar: View {
     /// Round instead of a tile, for pills and chips.
     var round = false
     @Environment(\.accessibilityReduceMotion) private var still
+    /// The window is in the background (another app in front, the screen locked): the Mochi holds still then.
+    @Environment(\.controlActiveState) private var active
 
     var body: some View {
         let look = MochiLook(key: key)
         Group {
             if working && !still {
-                TimelineView(.animation(minimumInterval: 1 / 20)) { moment in
+                TimelineView(.animation(minimumInterval: 1 / 20, paused: active == .inactive)) { moment in
                     let t = moment.date.timeIntervalSinceReferenceDate
                     let phase = t.truncatingRemainder(dividingBy: 3.6)
                     MochiCanvas(look: look, breathe: (1 - cos(t * 2 * .pi / 2.2)) / 2, blink: phase < 0.16 ? sin(phase / 0.16 * .pi) : 0, round: round)

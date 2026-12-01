@@ -29,6 +29,8 @@ enum Desk {
     static let working = rgb(14, 159, 90)
     static let warning = rgb(226, 134, 0)
     static let danger = rgb(255, 100, 99)
+    /// Writing on the red: dark, as white on it stays below 3:1 (WCAG 2.2 asks 4.5:1 for text).
+    static let onDanger = rgb(18, 18, 18)
 
     static func railWidth(_ width: CGFloat) -> CGFloat { min(340, max(250, width * 0.22)).rounded() }
     static func panelWidth(_ width: CGFloat) -> CGFloat { min(420, max(300, width * 0.25)).rounded() }
@@ -42,7 +44,7 @@ struct PillButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let strong = primary || danger
         return configuration.label.font(.system(size: 13, weight: strong ? .semibold : .medium)).lineLimit(1).fixedSize()
-            .foregroundStyle(danger ? Color.white : (primary ? Desk.onPrimary : Desk.text))
+            .foregroundStyle(danger ? Desk.onDanger : (primary ? Desk.onPrimary : Desk.text))
             .padding(.horizontal, 13).frame(minHeight: 30)
             .background(danger ? Desk.danger : (primary ? Desk.primary : Desk.hover), in: Capsule())
             .overlay { if !strong { Capsule().strokeBorder(Desk.edge) } }
