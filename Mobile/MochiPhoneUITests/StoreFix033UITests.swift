@@ -16,6 +16,17 @@ final class StoreFix033UITests: XCTestCase {
         app.launchArguments = arguments + ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
             + (steps.isEmpty ? [] : ["-MochiFixtureSteps", steps.joined(separator: ",")])
         app.launch()
+        // The first launch of a test class now and then comes up without its arguments (the welcome screen instead
+        // of the demo or fixture; the test runner, not the app, see AstraPhoneUITests): repeated once, with a
+        // screenshot kept for the record.
+        let marker = arguments.contains("-MochiDemo") ? "launch-state" : arguments.contains("-MochiFixture") ? "fixture-state" : nil
+        guard let marker, !app.descendants(matching: .any)[marker].waitForExistence(timeout: 20) else { return }
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "launch without its arguments"; shot.lifetime = .keepAlways
+        add(shot)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.descendants(matching: .any)[marker].waitForExistence(timeout: 30))
     }
 
     private var state: String { app.descendants(matching: .any)["fixture-state"].label }
