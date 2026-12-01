@@ -20,7 +20,9 @@ withdrawn under Mac › Privacy.
 private iCloud database of the user's own Apple account (CloudKit), if the Mac app reads iCloud; a Mac that does not
 is reached only in the same Wi-Fi, and nothing is stored in iCloud for it. Every message is encrypted end to end with
 a key that only the Mac and the iPhone have; Apple stores only the encrypted record. A record is deleted once the
-other device has saved it, at the latest after seven days.
+other device has saved it. One the other device never fetches is no longer used after seven days and is deleted at the
+next clean-up, which runs while Mochi Squad is open on the Mac or the iPhone; until then it stays in the user's iCloud,
+encrypted. There is no deletion that runs while neither app is open.
 
 **What stays on the iPhone.** The key of the pairing (keychain, this device only), the latest 300 lines of the
 conversation, messages not yet confirmed by the Mac (at most seven days), the team, the questions waiting and the
@@ -52,7 +54,10 @@ Mac › Datenschutz widerrufen.
 private iCloud-Datenbank des eigenen Apple-Kontos (CloudKit), wenn die Mac-App iCloud liest; ein Mac, der das nicht
 tut, ist nur im selben WLAN erreichbar, und für ihn wird nichts in iCloud abgelegt. Jede Nachricht ist
 Ende-zu-Ende verschlüsselt, mit einem Schlüssel, den nur Mac und iPhone haben; Apple speichert nur den verschlüsselten
-Datensatz. Ein Datensatz wird gelöscht, sobald das andere Gerät ihn gespeichert hat, spätestens nach sieben Tagen.
+Datensatz. Ein Datensatz wird gelöscht, sobald das andere Gerät ihn gespeichert hat. Einen, den das andere Gerät nie
+abholt, verwendet Mochi nach sieben Tagen nicht mehr und löscht ihn bei der nächsten Bereinigung; die läuft, während
+Mochi Squad auf dem Mac oder dem iPhone geöffnet ist. Bis dahin bleibt er verschlüsselt in der eigenen iCloud. Eine
+Löschung, die ohne geöffnete App läuft, gibt es nicht.
 
 **Was auf dem iPhone bleibt.** Der Schlüssel der Kopplung (Schlüsselbund, nur dieses Gerät), die letzten 300 Zeilen
 des Gesprächs, vom Mac noch nicht bestätigte Nachrichten (höchstens sieben Tage), das Team, die wartenden Fragen und

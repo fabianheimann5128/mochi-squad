@@ -95,7 +95,8 @@ placed (they have them); remove them only if the user asks for a fresh arrangeme
 
 - **Mochi Memory** (Tools): what agents remember about the user and each squad, as Markdown notes (default
   `~/Mochi Memory`, can live in an Obsidian vault). Documents (Unterlagen) dropped in there (PDF, Word, text) reach
-  every agent's briefing, long ones shortened. Agents cannot open the memory folder themselves.
+  the briefing, long ones shortened: documents added under "About me" reach every agent, documents added for a squad
+  reach only that squad's agents. Agents cannot open the memory folder themselves.
 - **Skills** (Tools): instructions for kinds of work; skills from Claude Code and Codex are linked automatically.
 - **Connected services** (Tools): calendars, mail and other tools agents may use.
 
@@ -109,7 +110,10 @@ placed (they have them); remove them only if the user asks for a fresh arrangeme
 ## Plans, programs, sign-in
 
 - Agents run on the user's own Claude or ChatGPT plan, through Claude Code or Codex. Settings › Agent programs shows
-  whether each is installed and signed in, with Install and Sign in buttons.
+  whether each is installed and signed in, with Install and Sign in buttons, and how: "signed in with your plan" or
+  "signed in with an API key". Any sign-in the program has counts; with an API key, use is billed per use by the
+  provider, not through the plan. A user who wants the plan signs the program out in its own terminal
+  (`claude auth logout` or `codex logout`, or removes the API key it was given) and signs in again with Sign in.
 - The plan gauge in the rail shows usage and warns at 80 % and 95 %. More plans: Settings › Plans.
 
 ## What the coordinator can do in the app
@@ -128,7 +132,9 @@ placed (they have them); remove them only if the user asks for a fresh arrangeme
 - **"Program is out of date"**: the update card in the chat, or Settings › Agent programs.
 - **Plan used up**: wait for the reset shown in the gauge, or add another plan (Settings › Plans) and choose it for
   the agent.
-- **An agent hangs**: Running tasks (Laufende Aufgaben) shows it; "Restart agent" in the chat.
+- **An agent hangs**: Running tasks (Laufende Aufgaben) shows it; the stop button there ("Stop <name>") ends the
+  session, and the next message in the agent's chat starts it again. "Restart agent" appears in the chat only after
+  the agent's settings were changed while it ran.
 - **The phone does not reach the Mac**: same Wi-Fi? Mochi Squad open on the Mac? A new QR code if it was paired
   with an old one.
 - **Agents paused after many messages to each other**: they say so; the user's next message or "Let them go on"

@@ -587,7 +587,8 @@ struct ChatScreen: View {
             Image(systemName: "mic.fill").font(.system(size: 18, weight: .bold))
                 .foregroundStyle(active ? Desk.onAccent : Desk.onPrimary)
                 .frame(width: 44, height: 44).background(active ? Desk.accent : Desk.primary, in: Circle())
-                .scaleEffect(holding ? 1.35 : 1)
+                // With "Reduce Motion" the held button does not grow; the colour already says it records.
+                .scaleEffect(holding && !still ? 1.35 : 1)
                 .offset(x: holding ? min(0, drag.width) : 0, y: holding ? min(0, drag.height) : 0)
         }
         .frame(width: 44, height: 44)
@@ -625,8 +626,8 @@ struct ChatScreen: View {
                 }
                 resetHold()
             })
-        .animation(.spring(response: 0.25, dampingFraction: 0.8), value: holding)
-        .animation(.interactiveSpring, value: drag)
+        .animation(still ? nil : .spring(response: 0.25, dampingFraction: 0.8), value: holding)
+        .animation(still ? nil : .interactiveSpring, value: drag)
         // VoiceOver cannot hold and slide: a double tap starts, another one sends. Until then it records like a locked
         // recording: neither a pause nor the recogniser's last word sends anything (it would land in the input field).
         .accessibilityElement()
