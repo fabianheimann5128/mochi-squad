@@ -18,7 +18,13 @@ enum Language: String, Codable, CaseIterable, Identifiable {
 
 enum L10n {
     /// Set at launch and whenever the user switches language. Views are rebuilt on change (see RootView).
-    static var language = Language.en
+    static var language: Language {
+        get { scoped ?? global }
+        set { global = newValue }
+    }
+    nonisolated(unsafe) private static var global = Language.en
+    /// A language for one task only (tests run in parallel: one test's language must not reach another's).
+    @TaskLocal static var scoped: Language?
 }
 
 /// Picks the text for the current interface language. Both versions sit next to each other at the call site,

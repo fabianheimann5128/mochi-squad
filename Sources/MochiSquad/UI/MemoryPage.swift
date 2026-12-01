@@ -19,6 +19,12 @@ struct MemoryPage: View {
     @State private var showSettings = false
     @State private var dropTarget: String?
     @ObservedObject private var keeper = MemoryKeeper.shared
+    @FocusState private var searchFocused: Bool
+    /// The quick switcher (⌘O): a name, the arrow keys, ↩.
+    @State private var switching = false
+    @State private var switchQuery = ""
+    @State private var switchIndex = 0
+    @FocusState private var switchFocused: Bool
 
     enum Mode: String, CaseIterable { case files, graph }
 
@@ -50,7 +56,8 @@ struct MemoryPage: View {
                     Rectangle().fill(Desk.rule).frame(width: 1)
                     if let current, vault.scan.notes[current] != nil || ((try? vault.url(for: current)).map { FileManager.default.fileExists(atPath: $0.path) } ?? false) {
                         NoteEditor(vault: vault, path: current, open: open,
-                                   back: history.isEmpty ? nil : goBack, forward: ahead.isEmpty ? nil : goForward)
+                                   back: history.isEmpty ? nil : goBack, forward: ahead.isEmpty ? nil : goForward,
+                                   searchTag: { tag in query = "#" + tag })
                             .id(current)
                     } else {
                         empty
@@ -61,6 +68,15 @@ struct MemoryPage: View {
             }
         }
         .background(Desk.canvas)
+        .overlay(alignment: .top) { if switching { switcher.padding(.top, 70).transition(.opacity.combined(with: .move(edge: .top))) } }
+        // The keys of a notes app: ⌘O opens any note by name, ⌘F searches, ⇧⌘N starts a note (⌘N is a new agent).
+        .background {
+            Group {
+                Button("") { withAnimation(.easeOut(duration: 0.12)) { switchQuery = ""; switchIndex = 0; switching = true } }.keyboardShortcut("o")
+                Button("") { if mode == .graph { mode = .files }; searchFocused = true }.keyboardShortcut("f")
+                Button("") { newNote(in: currentFolder) }.keyboardShortcut("n", modifiers: [.command, .shift])
+            }.opacity(0).allowsHitTesting(false).accessibilityHidden(true)
+        }
         .task {
             await vault.refresh()
             vault.watch()
@@ -95,6 +111,7 @@ struct MemoryPage: View {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(Desk.faint)
                 TextField(t("Search notes", "Notizen durchsuchen"), text: $query).textFieldStyle(.plain).font(.system(size: 13))
+                    .focused($searchFocused)
                     .onSubmit { if mode == .graph { mode = .files } }
             }.padding(.horizontal, 10).frame(width: 220, height: 30).field(8)
             Menu {
@@ -116,6 +133,79 @@ struct MemoryPage: View {
         }
         .padding(.horizontal, 18).frame(height: 58)
     }
+
+    // MARK: Quick switcher
+
+    /// Notes matching the typed name, best first: names that begin with it, then names that contain it, then paths;
+    /// without a name, the notes changed last.
+    private var switchHits: [String] {
+        let words = switchQuery.lowercased().split(separator: " ").map(String.init)
+        let all = vault.scan.notes.keys
+        guard !words.isEmpty else {
+            let changed = Dictionary(uniqueKeysWithValues: Self.flatten(vault.scan.tree).map { ($0.path, $0.modified) })
+            return Array(all.sorted { (changed[$0] ?? .distantPast) > (changed[$1] ?? .distantPast) }.prefix(12))
+        }
+        func rank(_ path: String) -> Int? {
+            let name = GraphSimulation.name(of: path).lowercased(), lower = path.lowercased()
+            guard words.allSatisfy(lower.contains) else { return nil }
+            if name.hasPrefix(words[0]) { return 0 }
+            return words.allSatisfy(name.contains) ? 1 : 2
+        }
+        return Array(all.compactMap { path in rank(path).map { (path, $0) } }
+            .sorted { ($0.1, GraphSimulation.name(of: $0.0).count, $0.0) < ($1.1, GraphSimulation.name(of: $1.0).count, $1.0) }
+            .map(\.0).prefix(12))
+    }
+
+    private static func flatten(_ items: [VaultItem]) -> [VaultItem] { items.flatMap { [$0] + flatten($0.children ?? []) } }
+
+    private var switcher: some View {
+        let hits = switchHits
+        return VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: "doc.text.magnifyingglass").foregroundStyle(Desk.faint)
+                TextField(t("Open a note …", "Notiz öffnen …"), text: $switchQuery).textFieldStyle(.plain).font(.system(size: 15))
+                    .focused($switchFocused)
+                    .onSubmit { if hits.indices.contains(switchIndex) { pickSwitch(hits[switchIndex]) } }
+                    .onKeyPress(.downArrow) { switchIndex = min(switchIndex + 1, max(hits.count - 1, 0)); return .handled }
+                    .onKeyPress(.upArrow) { switchIndex = max(switchIndex - 1, 0); return .handled }
+                    .onKeyPress(.escape) { closeSwitch(); return .handled }
+                    .onChange(of: switchQuery) { _, _ in switchIndex = 0 }
+            }.padding(.horizontal, 14).frame(height: 46)
+            if !hits.isEmpty { Rectangle().fill(Desk.rule).frame(height: 1) }
+            ForEach(Array(hits.enumerated()), id: \.element) { index, path in
+                Button { pickSwitch(path) } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "doc.text").font(.system(size: 12)).foregroundStyle(Desk.faint)
+                        Text(GraphSimulation.name(of: path)).font(.system(size: 13.5, weight: .medium)).foregroundStyle(Desk.text)
+                        Spacer(minLength: 8)
+                        Text((path as NSString).deletingLastPathComponent).font(.system(size: 11.5)).foregroundStyle(Desk.faint).lineLimit(1)
+                    }
+                    .padding(.horizontal, 14).frame(height: 34)
+                    .background(index == switchIndex ? Desk.selected : .clear).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+            }
+        }
+        .frame(width: 520)
+        .background(Desk.dialog, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Desk.edge) }
+        .shadow(color: .black.opacity(0.45), radius: 24, y: 10)
+        // The caret goes into the switcher once it is on screen (a focus set in the same moment it appears is lost).
+        .task {
+            searchFocused = false
+            try? await Task.sleep(for: .milliseconds(60))
+            switchFocused = true
+        }
+        // A click beside it closes it.
+        .background { Color.black.opacity(0.001).frame(width: 4000, height: 4000).onTapGesture { closeSwitch() } }
+    }
+
+    private func pickSwitch(_ path: String) {
+        closeSwitch()
+        mode = .files
+        open(path)
+    }
+
+    private func closeSwitch() { withAnimation(.easeOut(duration: 0.12)) { switching = false } }
 
     // MARK: Sidebar
 

@@ -9,6 +9,8 @@ struct MarkdownEditor: NSViewRepresentable {
     /// Names of the notes, for the suggestions after "[[".
     let names: [String]
     let open: (String) -> Void
+    /// A click on a #tag: every note with it.
+    var tag: (String) -> Void = { _ in }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -67,9 +69,10 @@ struct MarkdownEditor: NSViewRepresentable {
 
         func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
             // A note link carries its target as text ("note:Name"); web links are URLs and open in the browser.
-            guard let value = link as? String, value.hasPrefix("note:") else { return false }
-            parent.open(String(value.dropFirst(5)))
-            return true
+            guard let value = link as? String else { return false }
+            if value.hasPrefix("note:") { parent.open(String(value.dropFirst(5))); return true }
+            if value.hasPrefix("tag:") { parent.tag(String(value.dropFirst(4))); return true }
+            return false
         }
 
         func textView(_ textView: NSTextView, completions words: [String], forPartialWordRange charRange: NSRange, indexOfSelectedItem index: UnsafeMutablePointer<Int>?) -> [String] {
@@ -116,16 +119,23 @@ final class NoteTextView: NSTextView {
         return NSRange(location: location, length: caret - location)
     }
 
-    /// Right after "[[" is typed: the names show by themselves.
+    /// While the list is open (its suggestion stands in the text): typing does not open it again.
+    private var completing = false
+
+    /// While a "[[" is open on the line: the names show by themselves and follow each letter typed.
     func offerLinksIfOpened() {
-        let caret = selectedRange().location
-        guard caret >= 2, (string as NSString).substring(with: NSRange(location: caret - 2, length: 2)) == "[[" else { return }
-        DispatchQueue.main.async { [weak self] in self?.complete(nil) }
+        guard !completing, selectedRange().length == 0, openLink() != nil else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !self.completing, self.openLink() != nil else { return }
+            self.complete(nil)
+        }
     }
 
     override func insertCompletion(_ word: String, forPartialWordRange charRange: NSRange, movement: Int, isFinal flag: Bool) {
+        completing = !flag
         super.insertCompletion(word, forPartialWordRange: charRange, movement: movement, isFinal: flag)
-        guard flag, movement != NSCancelTextMovement, openLink() != nil else { return }
+        // Only a name really chosen (↩ or ⇥) closes the link; typing on or Esc leaves the text as typed.
+        guard flag, movement == NSReturnTextMovement || movement == NSTabTextMovement, openLink() != nil else { return }
         let caret = selectedRange().location, text = string as NSString
         let closed = caret + 2 <= text.length && text.substring(with: NSRange(location: caret, length: 2)) == "]]"
         if closed { setSelectedRange(NSRange(location: caret + 2, length: 0)) } else { insertText("]]", replacementRange: selectedRange()) }
@@ -190,6 +200,12 @@ enum MarkdownStyle {
                 let target = (storage.string as NSString).substring(with: match.range(at: 1)).trimmingCharacters(in: .whitespaces)
                 storage.addAttribute(.link, value: "note:" + target, range: match.range)
             }),
+            // #tags (not headings, not inside words): coloured, a click finds every note with the tag.
+            (regex(#"(?<![\w#&/])#([\p{L}\d_/-]*\p{L}[\p{L}\d_/-]*)"#), { storage, match in
+                storage.addAttributes([.foregroundColor: NSColor(red: 0.62, green: 0.55, blue: 1, alpha: 1),
+                                       .backgroundColor: NSColor(red: 0.62, green: 0.55, blue: 1, alpha: 0.14)], range: match.range)
+                storage.addAttribute(.link, value: "tag:" + (storage.string as NSString).substring(with: match.range(at: 1)), range: match.range)
+            }),
             // Obsidian comments (where Mochi notes who wrote a line): quiet and small.
             (regex(#"%%.*?%%"#, .dotMatchesLineSeparators), { storage, match in
                 storage.addAttributes([.foregroundColor: NSColor(white: 0.32, alpha: 1), .font: NSFont.systemFont(ofSize: 10.5)], range: match.range)
@@ -214,6 +230,7 @@ struct NoteEditor: View {
     let open: (String) -> Void
     let back: (() -> Void)?
     let forward: (() -> Void)?
+    var searchTag: (String) -> Void = { _ in }
 
     @State private var body_ = ""
     @State private var properties = [(key: String, value: String)]()
@@ -239,10 +256,10 @@ struct NoteEditor: View {
                 if let problem {
                     Label(problem, systemImage: "exclamationmark.triangle.fill").font(.system(size: 12.5)).foregroundStyle(Desk.warning)
                 }
-                MarkdownEditor(text: $body_, names: names) { target in
+                MarkdownEditor(text: $body_, names: names, open: { target in
                     if let found = vault.resolve(target, from: path) { open(found) }
                     else if let made = try? vault.createNote(in: (path as NSString).deletingLastPathComponent, title: target) { open(made) }
-                }
+                }, tag: searchTag)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .frame(maxWidth: 760, maxHeight: .infinity, alignment: .topLeading)

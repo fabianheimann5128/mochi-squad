@@ -334,7 +334,7 @@ struct MemoryNote: Identifiable, Equatable {
         return lines[head.body...].allSatisfy { line in
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             return trimmed.isEmpty || trimmed.hasPrefix("# ") || trimmed == profileIntro || trimmed == projectIntro
-                || earlierIntros.contains(trimmed) || parse(line: line, index: 0) != nil
+                || earlierIntros.contains(trimmed) || appIntro(trimmed) || parse(line: line, index: 0) != nil
         }
     }
 
@@ -414,8 +414,10 @@ struct MemoryNote: Identifiable, Equatable {
             try? fm.moveItem(at: note.url, to: target)
         }
         reload()
-        for project in projects { _ = try? ensureNote(project: project.path) }
+        // The note about the user first: the overview notes link to it by its real name.
         _ = try? ensureNote(project: nil)
+        reload()
+        for project in projects { _ = try? ensureNote(project: project.path) }
         reload()
     }
 
@@ -424,11 +426,27 @@ struct MemoryNote: Identifiable, Equatable {
         reload()
     }
 
+    /// The intros the app writes into new notes since the vault update (in the interface's language).
+    static var newProfileIntro: String { t("What your agents remember about you. You can change or delete any line.",
+                                           "Was deine Agenten sich über dich merken. Du kannst jede Zeile ändern oder löschen.") }
+    static func overviewIntro(_ squad: String, profile: String) -> String {
+        t("Overview of \(squad): agents read this note first. Link every note of this squad here. About the person: [[\(profile)]]",
+          "Übersicht von \(squad): Agenten lesen diese Notiz zuerst. Verlinke hier jede Notiz dieses Squads. Über die Person: [[\(profile)]]")
+    }
+
+    /// A line the app wrote itself as an intro, in either language.
+    static func appIntro(_ line: String) -> Bool {
+        line.hasPrefix("Overview of ") || line.hasPrefix("Übersicht von ")
+            || line == "What your agents remember about you. You can change or delete any line."
+            || line == "Was deine Agenten sich über dich merken. Du kannst jede Zeile ändern oder löschen."
+    }
+
     /// The note for a project (or the user), created with its properties on first use.
     private func ensureNote(project: String?) throws -> URL {
         if let project, let note = note(for: project) { return note.url }
         if project == nil, let profile { return profile.url }
-        let title = project.map { URL(fileURLWithPath: $0).lastPathComponent } ?? Self.profileTitle
+        // A new note about the user is named in the interface's language; an existing one keeps its name (links to it).
+        let title = project.map { URL(fileURLWithPath: $0).lastPathComponent } ?? t(Self.profileTitle, "Über mich")
         // A squad's note is its overview note, in its own folder under "02 Squads"; the note about the user stays on top.
         let home = project == nil ? folder : folder.appendingPathComponent(VaultLayout.squads, isDirectory: true)
             .appendingPathComponent(Self.fileName(title), isDirectory: true)
@@ -438,8 +456,9 @@ struct MemoryNote: Identifiable, Equatable {
         while FileManager.default.fileExists(atPath: url.path) {
             url = home.appendingPathComponent(Self.fileName(title) + " \(number).md"); number += 1
         }
-        let head = project.map { "---\nmochi: project\nproject: \(Self.quoted($0))\n---\n# \(Self.fileName(title))\n\n\(Self.projectIntro)\n\n" }
-            ?? "---\nmochi: profile\n---\n# \(Self.profileTitle)\n\n\(Self.profileIntro)\n\n"
+        let profileName = profile?.url.deletingPathExtension().lastPathComponent ?? t(Self.profileTitle, "Über mich")
+        let head = project.map { "---\nmochi: project\nproject: \(Self.quoted($0))\n---\n# \(Self.fileName(title))\n\n\(Self.overviewIntro(Self.fileName(title), profile: profileName))\n\n" }
+            ?? "---\nmochi: profile\n---\n# \(Self.fileName(title))\n\n\(Self.newProfileIntro)\n\n"
         do { try Data(head.utf8).write(to: url, options: .withoutOverwriting) } catch { throw Failure.unwritable }
         return url
     }

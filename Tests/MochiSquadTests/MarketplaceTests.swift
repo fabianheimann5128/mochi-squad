@@ -127,57 +127,54 @@ import Testing
     // MARK: Approvals in plain words
 
     @Test func aDeleteCommandIsNamedAndMarkedCareful() throws {
-        let before = L10n.language
-        L10n.language = .de
-        defer { L10n.language = before }
-        let summary = try #require(ApprovalSummary.make(["Bash command", "cd ~/x && rm -rf build", "Remove the build folder", "Do you want to proceed?"], agent: "Nora"))
-        #expect(summary.headline == "Nora möchte Dateien löschen")
-        #expect(summary.target == "build")
-        #expect(summary.caution && summary.reason == "Remove the build folder")
-        let guide = PromptGuide.explain(ClientPrompt(context: ["Bash command", "rm -rf build"], options: [
-            .init(key: "1", label: "Yes"), .init(key: "2", label: "Yes, and don't ask again for rm commands in /Users/a/x"),
-            .init(key: "3", label: "No, and tell Claude what to do differently (esc)")]), name: "Nora")
-        #expect(guide.tone == .caution && guide.summary?.headline.contains("löschen") == true)
-        #expect(ApprovalSummary.answerNote("Yes, and don't ask again for rm commands in /Users/a/x", agent: "Nora")?.contains("„rm“") == true)
-        #expect(ApprovalSummary.answerNote("No, and tell Claude what to do differently (esc)", agent: "Nora")?.contains("Nora") == true)
+        try L10n.$scoped.withValue(.de) {
+            let summary = try #require(ApprovalSummary.make(["Bash command", "cd ~/x && rm -rf build", "Remove the build folder", "Do you want to proceed?"], agent: "Nora"))
+            #expect(summary.headline == "Nora möchte Dateien löschen")
+            #expect(summary.target == "build")
+            #expect(summary.caution && summary.reason == "Remove the build folder")
+            let guide = PromptGuide.explain(ClientPrompt(context: ["Bash command", "rm -rf build"], options: [
+                .init(key: "1", label: "Yes"), .init(key: "2", label: "Yes, and don't ask again for rm commands in /Users/a/x"),
+                .init(key: "3", label: "No, and tell Claude what to do differently (esc)")]), name: "Nora")
+            #expect(guide.tone == .caution && guide.summary?.headline.contains("löschen") == true)
+            #expect(ApprovalSummary.answerNote("Yes, and don't ask again for rm commands in /Users/a/x", agent: "Nora")?.contains("„rm“") == true)
+            #expect(ApprovalSummary.answerNote("No, and tell Claude what to do differently (esc)", agent: "Nora")?.contains("Nora") == true)
+        }
     }
 
     @Test func everydayStepsInPlainWords() throws {
-        let before = L10n.language
-        L10n.language = .en
-        defer { L10n.language = before }
-        #expect(ApprovalSummary.make(["Bash command", "npm test"], agent: "Otto")?.headline == "Otto wants to run one of the project's scripts")
-        #expect(ApprovalSummary.make(["Bash command", "ls -la ~/Videos"], agent: "Otto")?.effect == .reads)
-        #expect(ApprovalSummary.make(["Bash command", "git push origin main"], agent: "Otto")?.effect == .online)
-        #expect(ApprovalSummary.make(["Bash command", "sudo rm /etc/hosts"], agent: "Otto")?.effect == .admin)
-        let edit = try #require(ApprovalSummary.make(["Edit file", "skript.md", "Do you want to make this edit to skript.md?"], agent: "Otto"))
-        #expect(edit.action == .editFile && edit.target == "skript.md")
-        let fetch = try #require(ApprovalSummary.make(["Fetch", "https://www.tagesschau.de/inland", "Do you want to allow Claude to fetch this content?"], agent: "Otto"))
-        #expect(fetch.target == "tagesschau.de" && fetch.effect == .online)
-        let codex = try #require(ApprovalSummary.make(["Would you like to run the following command?", "Reason: tidy up", "$ mv a.txt b.txt"], agent: "Otto"))
-        #expect(codex.headline == "Otto wants to move or rename files" && codex.reason == "tidy up")
-        let tool = try #require(ApprovalSummary.make(["Tool use", "gmail - send_message(to: x) (MCP)"], agent: "Otto"))
-        #expect(tool.headline == "Otto wants to use Gmail" && tool.effect == .changes)
-        #expect(ApprovalSummary.make(["Something new", "whatever"], agent: "Otto") == nil)
+        try L10n.$scoped.withValue(.en) {
+            #expect(ApprovalSummary.make(["Bash command", "npm test"], agent: "Otto")?.headline == "Otto wants to run one of the project's scripts")
+            #expect(ApprovalSummary.make(["Bash command", "ls -la ~/Videos"], agent: "Otto")?.effect == .reads)
+            #expect(ApprovalSummary.make(["Bash command", "git push origin main"], agent: "Otto")?.effect == .online)
+            #expect(ApprovalSummary.make(["Bash command", "sudo rm /etc/hosts"], agent: "Otto")?.effect == .admin)
+            let edit = try #require(ApprovalSummary.make(["Edit file", "skript.md", "Do you want to make this edit to skript.md?"], agent: "Otto"))
+            #expect(edit.action == .editFile && edit.target == "skript.md")
+            let fetch = try #require(ApprovalSummary.make(["Fetch", "https://www.tagesschau.de/inland", "Do you want to allow Claude to fetch this content?"], agent: "Otto"))
+            #expect(fetch.target == "tagesschau.de" && fetch.effect == .online)
+            let codex = try #require(ApprovalSummary.make(["Would you like to run the following command?", "Reason: tidy up", "$ mv a.txt b.txt"], agent: "Otto"))
+            #expect(codex.headline == "Otto wants to move or rename files" && codex.reason == "tidy up")
+            let tool = try #require(ApprovalSummary.make(["Tool use", "gmail - send_message(to: x) (MCP)"], agent: "Otto"))
+            #expect(tool.headline == "Otto wants to use Gmail" && tool.effect == .changes)
+            #expect(ApprovalSummary.make(["Something new", "whatever"], agent: "Otto") == nil)
+        }
     }
 
     // MARK: Calm approvals
 
     @Test func everydayStepsAskInOneQuietLineRiskyOnesKeepTheFullCard() {
-        let before = L10n.language
-        L10n.language = .de
-        defer { L10n.language = before }
-        let options: [ClientPrompt.Option] = [.init(key: "1", label: "Yes"), .init(key: "2", label: "Yes, and don't ask again for ls commands in /Users/a/x"),
-                                              .init(key: "3", label: "No, and tell Claude what to do differently (esc)")]
-        let look = PromptGuide.explain(ClientPrompt(context: ["Bash command", "ls -la ~/Videos"], options: options), name: "Nora")
-        #expect(PromptCard.calm(look))
-        let delete = PromptGuide.explain(ClientPrompt(context: ["Bash command", "rm -rf build"], options: options), name: "Nora")
-        #expect(!PromptCard.calm(delete))
-        let edit = PromptGuide.explain(ClientPrompt(context: ["Edit file", "skript.md", "Do you want to make this edit to skript.md?"], options: options), name: "Nora")
-        #expect(!PromptCard.calm(edit))
-        // A question that is not yes/no never becomes a quiet line.
-        let question = PromptGuide.explain(ClientPrompt(context: ["Which file?"], options: [.init(key: "1", label: "a.txt"), .init(key: "2", label: "b.txt")]), name: "Nora")
-        #expect(!PromptCard.calm(question))
+        L10n.$scoped.withValue(.de) {
+            let options: [ClientPrompt.Option] = [.init(key: "1", label: "Yes"), .init(key: "2", label: "Yes, and don't ask again for ls commands in /Users/a/x"),
+                                                  .init(key: "3", label: "No, and tell Claude what to do differently (esc)")]
+            let look = PromptGuide.explain(ClientPrompt(context: ["Bash command", "ls -la ~/Videos"], options: options), name: "Nora")
+            #expect(PromptCard.calm(look))
+            let delete = PromptGuide.explain(ClientPrompt(context: ["Bash command", "rm -rf build"], options: options), name: "Nora")
+            #expect(!PromptCard.calm(delete))
+            let edit = PromptGuide.explain(ClientPrompt(context: ["Edit file", "skript.md", "Do you want to make this edit to skript.md?"], options: options), name: "Nora")
+            #expect(!PromptCard.calm(edit))
+            // A question that is not yes/no never becomes a quiet line.
+            let question = PromptGuide.explain(ClientPrompt(context: ["Which file?"], options: [.init(key: "1", label: "a.txt"), .init(key: "2", label: "b.txt")]), name: "Nora")
+            #expect(!PromptCard.calm(question))
+        }
     }
 
     // MARK: Install a missing program

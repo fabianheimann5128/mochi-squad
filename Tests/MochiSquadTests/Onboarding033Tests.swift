@@ -73,11 +73,11 @@ import Testing
     }
 
     @Test func appCuesHaveAShortLabel() {
-        L10n.language = .de
-        defer { L10n.language = .en }
-        let cue = RelayedMessage.appPrefix + "Alex has just set up Mochi Squad and finished the tour. Greet Alex."
-        #expect(RelayedMessage.cueLabel(cue, agent: "Nori") == "Nori begrüßt dich")
-        #expect(RelayedMessage.cueLabel("Hallo", agent: "Nori") == nil)
+        L10n.$scoped.withValue(.de) {
+            let cue = RelayedMessage.appPrefix + "Alex has just set up Mochi Squad and finished the tour. Greet Alex."
+            #expect(RelayedMessage.cueLabel(cue, agent: "Nori") == "Nori begrüßt dich")
+            #expect(RelayedMessage.cueLabel("Hallo", agent: "Nori") == nil)
+        }
     }
 
     @Test func nestedFoldersShowTheirRealPath() {
