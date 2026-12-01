@@ -46,8 +46,33 @@ typealias PhoneLine = MochiLink.ChatLine
     private lazy var assembler = FileAssembler(folder: filesFolder)
     /// Beside the inbox file: in the app's data, or in a test's own folder.
     private let filesFolder: URL
-    /// Finished files by the chat line they go with.
-    private var uploads = [UUID: [URL]]()
+    /// Finished files by the chat line they go with. On disk beside the files (finding B06): after a restart of the
+    /// Mac a message noted before it still finds the files that had arrived for it.
+    private var uploads: [UUID: [URL]] {
+        get { savedUploads ?? loadUploads() }
+        set { savedUploads = newValue; storeUploads(newValue) }
+    }
+    private var savedUploads: [UUID: [URL]]?
+    private var uploadsFile: URL { filesFolder.appendingPathComponent("uploads.json") }
+
+    private func loadUploads() -> [UUID: [URL]] {
+        let names = JSONFile.load([UUID: [String]].self, from: uploadsFile) ?? [:]
+        // Only files that are still there, inside the folder.
+        let found = names.mapValues { paths in
+            paths.map { filesFolder.appendingPathComponent($0) }.filter { url in
+                url.standardizedFileURL.path.hasPrefix(filesFolder.standardizedFileURL.path + "/")
+                    && FileManager.default.fileExists(atPath: url.path)
+            }
+        }.filter { !$0.value.isEmpty }
+        savedUploads = found
+        return found
+    }
+
+    private func storeUploads(_ value: [UUID: [URL]]) {
+        let root = filesFolder.standardizedFileURL.path + "/"
+        let names = value.mapValues { $0.map(\.standardizedFileURL.path).filter { $0.hasPrefix(root) }.map { String($0.dropFirst(root.count)) } }
+        if names.isEmpty { try? FileManager.default.removeItem(at: uploadsFile) } else { try? JSONFile.save(names, to: uploadsFile) }
+    }
     /// Messages that announced files still on their way: they go on once all are there, or after `fileWait` with what came.
     private var waiting = [UUID: PhoneLine]()
     var fileWait: TimeInterval = 120
@@ -181,7 +206,19 @@ typealias PhoneLine = MochiLink.ChatLine
             for entry in inbox.recent(pairing: pairingID) { acknowledge(entry.id, entry.state) }
         case .chat(let line) where line.kind == .user:
             // The phone sends a message again while no receipt reached it: it gets the state it has, not a second run.
-            if let known = inbox.state(of: line.id, pairing: pairingID) { acknowledge(line.id, known); return true }
+            if let known = inbox.state(of: line.id, pairing: pairingID) {
+                // Its files are still on their way: the receipt follows once they are here (finding B06).
+                if known == .received, waiting[line.id] != nil { return true }
+                // Noted before a restart of the Mac and never handed on; the phone sends it again with its files,
+                // since it got no receipt: handed on now, the same way as a new one.
+                if known == .received, !arrived.contains(line.id), !(line.files ?? []).isEmpty {
+                    arrived.insert(line.id)
+                    pass(line)
+                    return true
+                }
+                acknowledge(line.id, known)
+                return true
+            }
             let text = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
             // A photo alone is a message too.
             guard !text.isEmpty || !(line.files ?? []).isEmpty else { return true }
@@ -199,7 +236,6 @@ typealias PhoneLine = MochiLink.ChatLine
                 send(Self.notice(.unbound))
                 return true
             }
-            sendReceipt(line.id, read: false)
             pass(line)
         case .refresh:
             sendState()
@@ -233,9 +269,11 @@ typealias PhoneLine = MochiLink.ChatLine
 
     // MARK: Files
 
-    /// A message goes on once the files it announced are there; otherwise it waits for them a while.
+    /// A message goes on once the files it announced are there; otherwise it waits for them a while. Its receipt
+    /// goes out when it goes on: the phone keeps the files until then and sends them again if needed (finding B06).
     private func pass(_ line: PhoneLine) {
         guard let announced = line.files, !announced.isEmpty, (uploads[line.id]?.count ?? 0) < announced.count else {
+            sendReceipt(line.id, read: false)
             onMessage?(line)
             return
         }
@@ -244,8 +282,16 @@ typealias PhoneLine = MochiLink.ChatLine
             try? await Task.sleep(for: .seconds(self?.fileWait ?? 120))
             guard let self, let line = self.waiting.removeValue(forKey: line.id) else { return }
             self.send(Self.notice(.filesMissing, ["\(self.uploads[line.id]?.count ?? 0)", "\(announced.count)"]))
+            self.sendReceipt(line.id, read: false)
             self.onMessage?(line)
         }
+    }
+
+    /// A message noted before a restart, as the phone sent it, with the names of the files it announced: for the
+    /// resume after the start, which hands it on with the files that had arrived (finding B06).
+    func resumable(_ entry: PhoneInbox.Entry) -> PhoneLine? {
+        guard entry.operation != true, let text = entry.text else { return nil }
+        return PhoneLine(id: entry.id, kind: .user, from: "", text: text, time: entry.time, squad: entry.squad, files: entry.files)
     }
 
     /// A piece of a photo or file from the phone. Only pieces for the squad the Mac is in now, never "results".
@@ -256,12 +302,19 @@ typealias PhoneLine = MochiLink.ChatLine
         uploads[chat, default: []].append(done.file)
         if let line = waiting[chat], (uploads[chat]?.count ?? 0) >= (line.files?.count ?? 0) {
             waiting[chat] = nil
+            sendReceipt(chat, read: false)
             onMessage?(line)
         }
     }
 
     /// The photos and files that came with a message, handed over once (the hub copies them into the squad).
-    func takeUploads(for id: UUID) -> [URL] { uploads.removeValue(forKey: id) ?? [] }
+    /// The folders of files taken before are emptied by then; they go now.
+    func takeUploads(for id: UUID) -> [URL] {
+        FileAssembler.removeEmptyBoxes(in: filesFolder)
+        guard let files = uploads[id] else { return [] }
+        uploads[id] = nil
+        return files
+    }
 
     /// Sends a file an answer named, in pieces, if the hub finds it in the squad's folders and it is small enough.
     private func sendFile(named name: String, of line: UUID, op: UUID) {
@@ -445,6 +498,8 @@ typealias PhoneLine = MochiLink.ChatLine
         /// Kept only until the message is handed on: then the squad chat has it.
         var text: String?
         var squad: String?
+        /// The names of the files the message announced, kept like its text until it is handed on (finding B06).
+        var files: [String]?
         /// True for a request that must run once (a routine started or saved), noted by its own id; nil for a message.
         var operation: Bool?
     }
@@ -503,7 +558,7 @@ typealias PhoneLine = MochiLink.ChatLine
         let before = load(pairing)
         guard !before.entries.contains(where: { $0.id == line.id }) else { return true }
         var value = before
-        value.entries.append(Entry(id: line.id, state: .received, time: now, text: line.text, squad: line.squad))
+        value.entries.append(Entry(id: line.id, state: .received, time: now, text: line.text, squad: line.squad, files: line.files))
         guard store(value, now: now) else {
             saved = before
             return false
@@ -516,7 +571,7 @@ typealias PhoneLine = MochiLink.ChatLine
         let before = load(pairing)
         guard !before.entries.contains(where: { $0.id == id }) else { return true }
         var value = before
-        value.entries.append(Entry(id: id, state: .received, time: now, text: nil, squad: nil, operation: true))
+        value.entries.append(Entry(id: id, state: .received, time: now, text: nil, squad: nil, files: nil, operation: true))
         guard store(value, now: now) else {
             saved = before
             return false
@@ -535,7 +590,7 @@ typealias PhoneLine = MochiLink.ChatLine
         if old == .handed || (old == .passed && state == .received) { return .unchanged }
         var value = before
         value.entries[index].state = state
-        if state != .received { value.entries[index].text = nil }
+        if state != .received { value.entries[index].text = nil; value.entries[index].files = nil }
         guard store(value) else {
             saved = before
             return .notSaved
@@ -558,7 +613,7 @@ typealias PhoneLine = MochiLink.ChatLine
         let old = value.entries[index].state
         if old == .handed || (old == .passed && state == .received) { return false }
         value.entries[index].state = state
-        if state != .received { value.entries[index].text = nil }
+        if state != .received { value.entries[index].text = nil; value.entries[index].files = nil }
         // Memory has the new state for this run in any case; the receipt follows what really happened.
         store(value)
         return true
