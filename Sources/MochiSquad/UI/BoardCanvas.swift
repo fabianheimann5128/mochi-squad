@@ -108,29 +108,32 @@ import UniformTypeIdentifiers
         edit(&next)
         next.clean()
         guard next != doc else { return }
-        remember()
+        remember(from: doc, to: next)
         set(next, animated: true)
         save()
     }
 
     // MARK: Undo
 
-    /// The user's own changes, to take back (⌘Z) and bring again (⇧⌘Z). What the agent draws is not on the list: taking
-    /// back goes to the board as it was before the user's step, with the agent's later changes merged in on saving.
-    @Published private(set) var undoable = [BoardDoc]()
-    @Published private(set) var redoable = [BoardDoc]()
+    /// The user's own changes, to take back (⌘Z) and bring again (⇧⌘Z). What the agent draws is not on the list. Each
+    /// entry holds only what the user's step touched (BoardDoc.Step); taking it back puts those cards, links and groups
+    /// as they were onto the board as it is now, so a card the agent drew meanwhile is not lost.
+    @Published private(set) var undoable = [BoardDoc.Step]()
+    @Published private(set) var redoable = [BoardDoc.Step]()
 
     /// The window's own list, so Edit ▸ Undo and ⌘Z take back a board step instead of the last typing elsewhere.
     weak var undoManager: UndoManager?
 
-    private func remember() {
-        undoable.append(doc)
+    private func remember(from old: BoardDoc, to new: BoardDoc) {
+        let step = BoardDoc.Step(from: old, to: new)
+        guard !step.isEmpty else { return }
+        undoable.append(step)
         if undoable.count > 100 { undoable.removeFirst() }
         redoable = []
         register(redo: false)
     }
 
-    /// Tells the window's list about the step, so the menu offers it; the board keeps the boards themselves.
+    /// Tells the window's list about the step, so the menu offers it; the board keeps the steps themselves.
     private func register(redo: Bool) {
         guard let undoManager else { return }
         undoManager.registerUndo(withTarget: self) { model in
@@ -140,20 +143,27 @@ import UniformTypeIdentifiers
     }
 
     func undo() {
-        guard editable, let previous = undoable.popLast() else { return }
-        redoable.append(doc)
-        set(previous, animated: true)
-        save()
+        guard editable, let step = undoable.popLast() else { return }
+        redoable.append(step)
+        apply(step, undo: true)
         // Registered while undoing, it lands on the window's redo list.
         register(redo: true)
     }
 
     func redo() {
-        guard editable, let next = redoable.popLast() else { return }
-        undoable.append(doc)
+        guard editable, let step = redoable.popLast() else { return }
+        undoable.append(step)
+        apply(step, undo: false)
+        register(redo: false)
+    }
+
+    private func apply(_ step: BoardDoc.Step, undo: Bool) {
+        var next = doc
+        next.apply(step, undo: undo)
+        next.clean()
+        guard next != doc else { return }
         set(next, animated: true)
         save()
-        register(redo: false)
     }
 
     /// Several cards moved together (a selection of more than one), by the same distance.
@@ -224,7 +234,7 @@ import UniformTypeIdentifiers
         var next = doc
         next.nodes[index].x = x
         next.nodes[index].y = y
-        remember()
+        remember(from: doc, to: next)
         var quick = plan
         let size = quick.frames[id]?.size ?? BoardPlan.size(of: next.nodes[index])
         quick.frames[id] = CGRect(x: x, y: y, width: size.width, height: size.height)
@@ -260,16 +270,28 @@ import UniformTypeIdentifiers
 
     /// Writes what the board shows (again, after a failure).
     func save() {
-        let base = origin, mine = doc, file = file, root = root
+        let base = origin, mine = doc, file = file, root = root, chain = chain
         pending += 1
         Self.writer.async {
-            let result = Result { try BoardDoc.save(base: base, mine: mine, to: file, root: root) }
+            // While earlier writes are on their way, `origin` is older than the file: what the last write sent is the
+            // base, so a step taken back quickly (⌘Z right after a change) is not merged away as "unchanged".
+            let result = Result { try BoardDoc.save(base: chain.base ?? base, mine: mine, to: file, root: root) }
+            if case .success = result { chain.base = mine }
             DispatchQueue.main.async { MainActor.assumeIsolated { self.saved(result) } }
         }
     }
 
+    /// What the last successful write sent; read and written on the writer queue only.
+    private final class Chain: @unchecked Sendable { var base: BoardDoc? }
+    private let chain = Chain()
+
     private func saved(_ result: Result<(doc: BoardDoc, clashes: Int), Error>) {
         pending -= 1
+        if pending == 0 {
+            // Nothing is on its way any more: the next write is based on `origin` again.
+            let chain = chain
+            Self.writer.async { chain.base = nil }
+        }
         stamp = Self.stamp(file)
         missing = stamp == nil
         switch result {
