@@ -2,6 +2,15 @@
 
 ## Next version
 
+- **Checked again.** An independent review found more problems in this version. They are fixed.
+  - **Memory:** your typing never overwrites a change from Obsidian or an agent. A conflict is kept as its own note.
+  - **Memory:** opening a note never changes it. Moving or renaming keeps links and earlier versions.
+  - **Memory:** new notes are checked for passwords too. A protected folder can't become the memory folder.
+  - **Memory:** the net and the search stay fast with thousands of notes, and the net works with the keyboard and VoiceOver.
+  - **Whiteboard:** ⌘Z takes back only your own step and keeps what the agent drew.
+  - **Show me:** a picture with a password field or a private window is left out. The trial run really asks before every step.
+  - **Show me:** a later answer never replaces a learned skill. "Go on" after a pause keeps listening.
+  - **Easier to read:** blue buttons and badges have stronger contrast. The tour first closes open pages.
 - **Pages in one look.** Settings, memory, marketplace and running tasks now look the same.
   - Each one is a calm page of its own, not a pop-up.
   - The Mochi in the left bar always takes you back to your chats.

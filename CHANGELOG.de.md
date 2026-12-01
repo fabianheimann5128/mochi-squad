@@ -2,6 +2,15 @@
 
 ## Nächste Version
 
+- **Noch einmal geprüft.** Eine unabhängige Prüfung hat weitere Probleme in dieser Version gefunden. Sie sind behoben.
+  - **Gedächtnis:** Dein Tippen überschreibt nie eine Änderung aus Obsidian oder von einem Agenten. Ein Konflikt bleibt als eigene Notiz erhalten.
+  - **Gedächtnis:** Eine Notiz zu öffnen ändert sie nie. Verschieben und Umbenennen behalten Links und frühere Versionen.
+  - **Gedächtnis:** Auch neue Notizen werden auf Passwörter geprüft. Ein geschützter Ordner kann nicht zum Gedächtnis werden.
+  - **Gedächtnis:** Netz und Suche bleiben auch mit Tausenden Notizen schnell, und das Netz geht mit Tastatur und VoiceOver.
+  - **Whiteboard:** ⌘Z nimmt nur deinen eigenen Schritt zurück und behält, was der Agent gezeichnet hat.
+  - **Zeig's mir:** Ein Bild mit Passwortfeld oder privatem Fenster wird ausgelassen. Der Probelauf fragt wirklich vor jedem Schritt.
+  - **Zeig's mir:** Eine spätere Antwort ersetzt nie einen gelernten Skill. „Weiter“ nach einer Pause hört wieder zu.
+  - **Besser lesbar:** Blaue Knöpfe und Zahlen haben mehr Kontrast. Die Tour schließt zuerst offene Seiten.
 - **Seiten in einem Stil.** Einstellungen, Gedächtnis, Marketplace und laufende Aufgaben sehen jetzt gleich aus.
   - Jede ist eine ruhige eigene Seite, kein Pop-up.
   - Der Mochi in der linken Leiste bringt dich immer zurück zu deinen Chats.
