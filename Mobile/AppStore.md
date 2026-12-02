@@ -23,7 +23,7 @@ Scanne einmal den QR-Code in den Mac-Einstellungen. Du brauchst kein Mochi-Konto
 
 Auf dem Startbildschirm „Erst mal umschauen“ antippen. Die Demo zeigt ein Beispiel-Squad mit festen, simulierten Antworten: Im Chat eine Frage schreiben (Antwort ist ein Demo-Hinweis), die Frage von Otto mit „Erlauben“ oder „Ablehnen“ beantworten, unter „Squad“ die Agenten ansehen und unter „Routinen“ eine Routine starten; nach einigen Sekunden erscheint ein als Demo gekennzeichnetes Ergebnis im Chat. Eine eigene Nachricht lange drücken › „Als Routine speichern“ legt eine Routine mit den gewählten Tagen an, die danach unter „Routinen“ steht. Unter „Mac“ stehen die Datenschutzerklärung und „Demo beenden“. Kopplung, echte Zustellung, iCloud und Dateien des Macs lassen sich in der Demo nicht nachvollziehen. Die Demo funktioniert ohne Mac, Anmeldung und Kamerazugriff.
 
-Für die echte Verbindung erzeugt Mochi Squad auf dem Mac unter Einstellungen › Dein Handy einen Kopplungscode. Die Kamera liest diesen QR-Code. Das lokale Netzwerk dient der Erkennung des Macs über Bonjour und dem direkten Nachrichtenaustausch.
+Für die echte Verbindung erzeugt Mochi Squad auf dem Mac unter Einstellungen › Handy & Messenger › Mochi-App fürs iPhone › Einrichten einen Kopplungscode. Die Kamera liest diesen QR-Code. Das lokale Netzwerk dient der Erkennung des Macs über Bonjour und dem direkten Nachrichtenaustausch.
 
 ## English
 
@@ -46,7 +46,7 @@ Scan the QR code in the Mac app’s settings to pair. There’s no Mochi account
 
 Tap “Look around first” on the welcome screen. The demo shows a sample squad with fixed, simulated answers: send a chat message (the reply is a demo note), answer Otto’s question with “Allow” or “Deny”, open Squad to see the agents, and run a routine under Routines; after a few seconds a result marked as demo appears in the chat. Touch and hold one of your own messages › “Save as routine” saves a routine with the chosen days, which then shows under Routines. Mac holds the privacy policy and “End the demo”. Pairing, real delivery, iCloud and the Mac’s files cannot be tried in the demo. No Mac, sign-in or camera permission is needed for the demo.
 
-For live use, Settings › Your phone on the Mac generates a pairing code. Camera access lets the iPhone scan that QR code. Local network access lets it discover the Mac using Bonjour and exchange messages directly.
+For live use, Settings › Phone & messengers › Mochi app for iPhone › Set up on the Mac generates a pairing code. Camera access lets the iPhone scan that QR code. Local network access lets it discover the Mac using Bonjour and exchange messages directly.
 
 ## App Store Connect
 

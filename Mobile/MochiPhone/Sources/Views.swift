@@ -87,39 +87,31 @@ struct WelcomeView: View {
     var body: some View {
         NavigationStack {
         ScrollView {
-            VStack(spacing: 26) {
-                MochiCanvas(look: .coordinator).accessibilityHidden(true).frame(width: 120, height: 120).padding(.top, 50)
+            VStack(spacing: 30) {
+                SquadHero().padding(.top, 44)
                 VStack(spacing: 10) {
-                    Text("Mochi Squad").font(.largeTitle.weight(.bold))
-                    Text(t("Talk to your AI squad on your Mac, from anywhere.", "Sprich mit deinem KI-Squad auf dem Mac, von überall."))
-                        .font(.body).foregroundStyle(Desk.dim).multilineTextAlignment(.center)
+                    Text("Mochi Squad").font(.system(size: 38, weight: .bold))
+                    Text(t("Your AI squad on your Mac.\nWithin reach, wherever you are.", "Dein KI-Squad auf dem Mac.\nVon überall erreichbar."))
+                        .font(.title3).foregroundStyle(Desk.dim).multilineTextAlignment(.center)
                 }
                 if store.unpairedByMac {
                     Label(t("Your Mac removed this iPhone. Scan a new code to connect again.", "Dein Mac hat dieses iPhone entfernt. Scanne einen neuen Code, um dich wieder zu verbinden."),
                           systemImage: "info.circle").font(.subheadline).foregroundStyle(Desk.warning).padding(.horizontal, 8)
                 }
-                VStack(alignment: .leading, spacing: 16) {
-                    step(1, t("Open Mochi Squad on your Mac.", "Öffne Mochi Squad auf deinem Mac."))
-                    step(2, t("Settings › Your phone › Mochi app for iPhone › Show the code.", "Einstellungen › Dein Handy › Mochi-App fürs iPhone › Code anzeigen."))
-                    step(3, t("Scan the code here. Done: no account, no sign-in.", "Scanne den Code hier. Fertig: kein Konto, keine Anmeldung."))
+                VStack(alignment: .leading, spacing: 18) {
+                    step(1, t("Open Mochi Squad on your Mac", "Mochi Squad am Mac öffnen"), nil)
+                    step(2, t("Show the code", "Code anzeigen"),
+                         t("Settings › Phone & messengers › Mochi app for iPhone › Set up",
+                           "Einstellungen › Handy & Messenger › Mochi-App fürs iPhone › Einrichten"))
+                    step(3, t("Scan it here", "Hier scannen"), t("No account, no sign-in.", "Kein Konto, keine Anmeldung."))
                 }
-                .padding(20).frame(maxWidth: .infinity, alignment: .leading)
-                .background(Desk.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                VStack(spacing: 12) {
-                    Button { scanning = true } label: {
-                        Label(t("Connect to Mac", "Mit Mac verbinden"), systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity)
-                    }.buttonStyle(PrimaryButton())
-                    // The demo is the second way in: for everyone without a Mac at hand (and for App Review).
-                    Button { store.startDemo() } label: {
-                        Text(t("Look around first", "Erst mal umschauen")).frame(maxWidth: .infinity)
-                    }.buttonStyle(SecondaryButton())
-                    Button(t("Paste a code instead", "Stattdessen Code einfügen")) { pasting = true }
-                        .font(.subheadline).foregroundStyle(Desk.dim).padding(.top, 4)
-                }
+                .padding(.horizontal, 6).frame(maxWidth: .infinity, alignment: .leading)
                 VStack(spacing: 6) {
                     Link(t("No Mochi Squad on your Mac yet? Get it free", "Noch kein Mochi Squad auf dem Mac? Kostenlos holen"),
                          destination: URL(string: "https://mochi-squad.com/")!)
                         .font(.subheadline.weight(.medium)).multilineTextAlignment(.center)
+                    Button(t("Paste a code instead", "Stattdessen Code einfügen")) { pasting = true }
+                        .font(.subheadline).foregroundStyle(Desk.dim)
                 }
                 VStack(spacing: 6) {
                     Label(t("Encrypted, no Mochi server. Your Mac hands messages to your AI program.",
@@ -127,9 +119,24 @@ struct WelcomeView: View {
                           systemImage: "lock.shield").font(.footnote).foregroundStyle(Desk.faint).multilineTextAlignment(.center)
                     NavigationLink(t("Privacy", "Datenschutz")) { PrivacyView() }.font(.footnote.weight(.medium))
                         .accessibilityIdentifier("privacy-link")
-                }.padding(.bottom, 30)
+                }.padding(.bottom, 16)
             }
             .padding(.horizontal, 24)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        // The two ways in stay at the thumb, whatever the text size.
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 10) {
+                Button { scanning = true } label: {
+                    Label(t("Connect to Mac", "Mit Mac verbinden"), systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity)
+                }.buttonStyle(PrimaryButton())
+                // The demo is the second way in: for everyone without a Mac at hand (and for App Review).
+                Button { store.startDemo() } label: {
+                    Text(t("Look around first", "Erst mal umschauen")).frame(maxWidth: .infinity)
+                }.buttonStyle(SecondaryButton())
+            }
+            .padding(.horizontal, 24).padding(.top, 12).padding(.bottom, 8)
+            .background(Desk.canvas.opacity(0.94).ignoresSafeArea())
         }
         .background(Desk.canvas)
         .toolbar(.hidden, for: .navigationBar)
@@ -150,17 +157,41 @@ struct WelcomeView: View {
         .alert(t("That is not a Mochi Squad code", "Das ist kein Mochi-Squad-Code"), isPresented: $wrongCode) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text(t("Show the code in Mochi Squad on your Mac: Settings › Your phone › Mochi app for iPhone.",
-                   "Zeig den Code in Mochi Squad auf deinem Mac: Einstellungen › Dein Handy › Mochi-App fürs iPhone."))
+            Text(t("Show the code in Mochi Squad on your Mac: Settings › Phone & messengers › Mochi app for iPhone › Set up.",
+                   "Zeig den Code in Mochi Squad auf deinem Mac: Einstellungen › Handy & Messenger › Mochi-App fürs iPhone › Einrichten."))
         }
     }
 
-    private func step(_ number: Int, _ text: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text("\(number)").font(.system(size: 14, weight: .bold).monospacedDigit()).foregroundStyle(Desk.onPrimary)
-                .frame(width: 26, height: 26).background(Desk.primary, in: Circle())
-            Text(text).font(.callout).fixedSize(horizontal: false, vertical: true)
+    private func step(_ number: Int, _ title: String, _ detail: String?) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 14) {
+            Text("\(number)").font(.system(size: 15, weight: .bold).monospacedDigit()).foregroundStyle(Desk.onPrimary)
+                .frame(width: 28, height: 28).background(Desk.primary, in: Circle())
+                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 6 }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.body.weight(.semibold))
+                if let detail { Text(detail).font(.subheadline).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true) }
+            }
         }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Three of the squad side by side, the coordinator in front, floating gently.
+private struct SquadHero: View {
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var up = false
+    private let mira = MochiLook(build: .classic, top: .bunny, eyes: .happy, extra: .glasses, hex: "FFC43D")
+    private let otto = MochiLook(build: .chubby, top: .propeller, eyes: .wink, extra: .none, hex: "9B7BFF")
+
+    var body: some View {
+        HStack(spacing: -22) {
+            MochiCanvas(look: mira, showsPlate: false).frame(width: 84, height: 84).offset(y: up ? -3 : 3)
+            MochiCanvas(look: .coordinator, showsPlate: false).frame(width: 118, height: 118).zIndex(1)
+                .shadow(color: .black.opacity(0.45), radius: 18, y: 10).offset(y: up ? 3 : -3)
+            MochiCanvas(look: otto, showsPlate: false).frame(width: 84, height: 84).offset(y: up ? -2 : 4)
+        }
+        .accessibilityHidden(true)
+        .onAppear { if !still { withAnimation(.easeInOut(duration: 2.4).repeatForever()) { up = true } } }
     }
 }
 
@@ -916,6 +947,28 @@ struct ApprovalCard: View {
     /// Redrawn when the wait for the Mac's word on a sent answer ends (two minutes), without any other event (I15).
     @State private var clock = Date()
 
+    @ViewBuilder private func answerButton(_ option: Approval.Option, centered: Bool) -> some View {
+        // The main answer is blue as on the Mac. A careful decision has no highlighted answer: both are read
+        // before one is chosen, and its "yes" is drawn in the warning colour.
+        let primary = !caution && (option.allow == true || (approval.allowOption == nil && option.id == approval.options.first?.id))
+        Button { send(option.key) } label: {
+            HStack {
+                VStack(alignment: centered ? .center : .leading, spacing: 1) {
+                    Text(option.label).font(.body.weight(.semibold))
+                    if let detail = option.detail { Text(detail).font(.caption2).opacity(0.7).lineLimit(2) }
+                }
+                if !centered { Spacer(minLength: 0) }
+                if sending == option.key { ProgressView().controlSize(.small) }
+            }
+            .foregroundStyle(primary ? Desk.onAccent : (caution && option.id == approval.options.first?.id ? Desk.warning : Desk.text))
+            .padding(.horizontal, 16).padding(.vertical, 13).frame(maxWidth: .infinity, alignment: centered ? .center : .leading)
+            .background(primary ? Desk.accent : Desk.field, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .opacity(sending != nil && sending != option.key ? 0.45 : 1)
+        }
+        .buttonStyle(.press).disabled(sending != nil || store.isAnswering(approval))
+        .accessibilityIdentifier("approval-\(option.allow == true ? "allow" : option.allow == false ? "deny" : option.key)")
+    }
+
     private func send(_ key: String) {
         sending = key
         lastKey = key
@@ -973,25 +1026,14 @@ struct ApprovalCard: View {
                     Text(t("Your answer is on its way to your Mac …", "Deine Antwort ist unterwegs zu deinem Mac …")).font(.subheadline).foregroundStyle(Desk.dim)
                 }
             }
-            ForEach(approval.complete ? approval.options : []) { option in
-                // The main answer is blue as on the Mac. A careful decision has no highlighted answer: both are read
-                // before one is chosen, and its "yes" is drawn in the warning colour.
-                let primary = !caution && (option.allow == true || (approval.allowOption == nil && option.id == approval.options.first?.id))
-                Button { send(option.key) } label: {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(option.label).font(.body.weight(.semibold))
-                            if let detail = option.detail { Text(detail).font(.caption2).opacity(0.7).lineLimit(2) }
-                        }
-                        Spacer(minLength: 0)
-                        if sending == option.key { ProgressView().controlSize(.small) }
-                    }
-                    .foregroundStyle(primary ? Desk.onAccent : (caution && option.id == approval.options.first?.id ? Desk.warning : Desk.text))
-                    .padding(.horizontal, 16).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(primary ? Desk.accent : Desk.field, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            let options = approval.complete ? approval.options : []
+            // Two short answers sit side by side, the main one on the right as in iOS; anything longer stacks.
+            let paired = options.count == 2 && options.allSatisfy { $0.detail == nil && $0.label.count <= 18 }
+            let layout = paired ? AnyLayout(HStackLayout(spacing: 10)) : AnyLayout(VStackLayout(spacing: 10))
+            layout {
+                ForEach(paired ? options.reversed() : options) { option in
+                    answerButton(option, centered: paired)
                 }
-                .buttonStyle(.press).disabled(sending != nil || store.isAnswering(approval))
-                .accessibilityIdentifier("approval-\(option.allow == true ? "allow" : option.allow == false ? "deny" : option.key)")
             }
         }
         .padding(16)
@@ -1152,7 +1194,10 @@ struct TeamScreen: View {
             List {
                 if let team = store.team {
                     Section {
-                        ForEach(team.members) { member in
+                        // The coordinator on top, then whoever waits for you, then who is working, then the rest.
+                        let waiting = Set(store.approvals.map(\.agent))
+                        let order: (TeamSnapshot.Member) -> Int = { $0.coordinator ? -1 : waiting.contains($0.name) ? 0 : $0.working ? 1 : 2 }
+                        ForEach(team.members.enumerated().sorted { (order($0.element), $0.offset) < (order($1.element), $1.offset) }.map(\.element)) { member in
                             let layout = typeSize.isAccessibilitySize
                                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
                                 : AnyLayout(HStackLayout(spacing: 14))
