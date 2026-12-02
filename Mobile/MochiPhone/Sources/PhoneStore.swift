@@ -645,6 +645,8 @@ import UIKit
     /// confirmed (it may have gone through iCloud the Mac does not read, or into a connection that was already gone).
     /// Older than half an hour, nothing goes again by itself: the message says so and offers "try again".
     private func resendUnsent() async {
+        // Consent withdrawn: messages still on their way stay here (with their files) until the user agrees again.
+        guard !needsConsent else { return }
         for line in outbox.toResend(lines, inbox: macInbox) { await deliver(line) }
     }
 
@@ -856,7 +858,8 @@ import UIKit
     func setConsent(_ yes: Bool) {
         consented = yes
         UserDefaults.standard.set(yes, forKey: Self.consentKey)
-        if yes { askConsent = false }
+        // Agreed again: what waited here goes on now.
+        if yes { askConsent = false; if paired, !demo { Task { await resendUnsent() } } }
     }
 
     private func notify(_ approval: Approval) {

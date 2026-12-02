@@ -1548,8 +1548,8 @@ struct SettingsScreen: View {
                             .accessibilityIdentifier("consent-toggle")
                     }
                 } header: { Text(t("Privacy", "Datenschutz")) } footer: {
-                    Text(t("Your Mac hands your messages to Claude Code (Anthropic) or Codex (OpenAI). Off: nothing new is sent; answers to waiting questions still are.",
-                           "Dein Mac gibt deine Nachrichten an Claude Code (Anthropic) oder Codex (OpenAI). Aus: Nichts Neues wird gesendet, nur Antworten auf wartende Fragen."))
+                    Text(t("Your Mac hands your messages and attachments to Claude Code (Anthropic) or Codex (OpenAI). Off: nothing new is sent, and unsent messages wait here; answers to waiting questions still go.",
+                           "Dein Mac gibt deine Nachrichten und Anhänge an Claude Code (Anthropic) oder Codex (OpenAI). Aus: Nichts Neues wird gesendet, nicht gesendete Nachrichten warten hier; nur Antworten auf wartende Fragen gehen noch."))
                 }
                 Section {
                     Text(t("Same Wi-Fi: direct to your Mac. Elsewhere: through your own iCloud, a few seconds slower. Always encrypted.",
