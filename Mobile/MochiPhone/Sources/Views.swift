@@ -79,6 +79,7 @@ struct RootView: View {
 /// The first screen: what the app is, and the one step to connect it.
 struct WelcomeView: View {
     @EnvironmentObject private var store: PhoneStore
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var scanning = false
     @State private var pasting = false
     @State private var pasted = ""
@@ -87,8 +88,8 @@ struct WelcomeView: View {
     var body: some View {
         NavigationStack {
         ScrollView {
-            VStack(spacing: 30) {
-                SquadHero().padding(.top, 44)
+            VStack(spacing: 26) {
+                SquadHero().padding(.top, 28)
                 VStack(spacing: 10) {
                     Text("Mochi Squad").font(.system(size: 38, weight: .bold))
                     Text(t("Your AI squad on your Mac.\nWithin reach, wherever you are.", "Dein KI-Squad auf dem Mac.\nVon überall erreichbar."))
@@ -120,23 +121,23 @@ struct WelcomeView: View {
                     NavigationLink(t("Privacy", "Datenschutz")) { PrivacyView() }.font(.footnote.weight(.medium))
                         .accessibilityIdentifier("privacy-link")
                 }.padding(.bottom, 16)
+                if typeSize.isAccessibilitySize { ways.padding(.bottom, 16) }
             }
             .padding(.horizontal, 24)
         }
         .scrollBounceBehavior(.basedOnSize)
-        // The two ways in stay at the thumb, whatever the text size.
+        // The two ways in stay at the thumb; with very large text they close the page instead of covering half of it.
         .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 10) {
-                Button { scanning = true } label: {
-                    Label(t("Connect to Mac", "Mit Mac verbinden"), systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity)
-                }.buttonStyle(PrimaryButton())
-                // The demo is the second way in: for everyone without a Mac at hand (and for App Review).
-                Button { store.startDemo() } label: {
-                    Text(t("Look around first", "Erst mal umschauen")).frame(maxWidth: .infinity)
-                }.buttonStyle(SecondaryButton())
+            if !typeSize.isAccessibilitySize {
+                ways
+                    .padding(.horizontal, 24).padding(.top, 12).padding(.bottom, 8)
+                    // Opaque, with a short fade above: text scrolling below never shows through the buttons.
+                    .background(Desk.canvas.ignoresSafeArea())
+                    .background(alignment: .top) {
+                        LinearGradient(colors: [Desk.canvas.opacity(0), Desk.canvas], startPoint: .top, endPoint: .bottom)
+                            .frame(height: 24).offset(y: -24).allowsHitTesting(false)
+                    }
             }
-            .padding(.horizontal, 24).padding(.top, 12).padding(.bottom, 8)
-            .background(Desk.canvas.opacity(0.94).ignoresSafeArea())
         }
         .background(Desk.canvas)
         .toolbar(.hidden, for: .navigationBar)
@@ -159,6 +160,18 @@ struct WelcomeView: View {
         } message: {
             Text(t("Show the code in Mochi Squad on your Mac: Settings › Phone & messengers › Mochi app for iPhone › Set up.",
                    "Zeig den Code in Mochi Squad auf deinem Mac: Einstellungen › Handy & Messenger › Mochi-App fürs iPhone › Einrichten."))
+        }
+    }
+
+    /// Connect, or look around in the demo first (for everyone without a Mac at hand, and for App Review).
+    private var ways: some View {
+        VStack(spacing: 10) {
+            Button { scanning = true } label: {
+                Label(t("Connect to Mac", "Mit Mac verbinden"), systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity)
+            }.buttonStyle(PrimaryButton())
+            Button { store.startDemo() } label: {
+                Text(t("Look around first", "Erst mal umschauen")).frame(maxWidth: .infinity)
+            }.buttonStyle(SecondaryButton())
         }
     }
 
@@ -361,6 +374,24 @@ struct ChatScreen: View {
     private static let lockDistance: CGFloat = 70
     private static let cancelDistance: CGFloat = 100
 
+    /// Read out on the squad button: who waits for an answer, otherwise how many are at work.
+    private var squadSummary: String {
+        let waiting = Array(Set(store.approvals.map(\.agent))).sorted()
+        if !waiting.isEmpty {
+            return waiting.count == 1 ? t("\(waiting[0]) waits for you", "\(waiting[0]) wartet auf dich")
+                                      : t("\(waiting.count) wait for you", "\(waiting.count) warten auf dich")
+        }
+        let busy = store.team?.members.filter(\.working).count ?? 0
+        return busy == 0 ? "" : busy == 1 ? t("1 working", "1 arbeitet") : t("\(busy) working", "\(busy) arbeiten")
+    }
+
+    /// An empty chat shows one example in the field; after that, whom the message goes to.
+    private var fieldPrompt: String {
+        if typeSize.isAccessibilitySize { return t("Message", "Nachricht") }
+        if store.lines.isEmpty { return t("e.g. What is my squad up to?", "z. B. Was macht mein Squad?") }
+        return t("Message \(store.coordinator)", "Nachricht an \(store.coordinator)")
+    }
+
     /// An agent's name handed over from the squad: into the field (once), with the keyboard up.
     private func takePrefill() {
         guard let text = store.prefill else { return }
@@ -483,7 +514,8 @@ struct ChatScreen: View {
                 ToolbarItem(placement: .topBarLeading) {
                     // The squad at a glance: its faces, with a dot when someone waits for you.
                     Button { store.path = [.squad] } label: { SquadFaces() }
-                        .accessibilityLabel(t("Squad and routines", "Squad und Routinen")).accessibilityIdentifier("open-squad")
+                        .accessibilityLabel(t("Squad and routines", "Squad und Routinen")).accessibilityValue(squadSummary)
+                        .accessibilityIdentifier("open-squad")
                 }
             }
             .navigationDestination(for: PhoneStore.Page.self) { page in
@@ -537,33 +569,17 @@ struct ChatScreen: View {
         }
     }
 
+    /// A first chat stays calm: who answers, one sentence, and an example waiting grey in the field below.
     private var empty: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 10) {
             MochiAvatar(key: store.coordinatorAvatar, size: 64).accessibilityHidden(true)
-            Text(t("Ask \(store.coordinator) anything", "Frag \(store.coordinator) irgendwas")).font(.headline.weight(.semibold))
-            Text(t("It knows what every agent is working on and hands out work for you.", "Er weiß, woran jeder Agent arbeitet, und verteilt Aufgaben für dich."))
+            Text(t("Tell \(store.coordinator) what to get done.", "Schreib \(store.coordinator), was erledigt werden soll."))
+                .font(.headline.weight(.semibold)).multilineTextAlignment(.center)
+            Text(t("It hands the work to your squad on the Mac.", "Er gibt die Arbeit an dein Squad auf dem Mac weiter."))
                 .font(.subheadline).foregroundStyle(Desk.dim).multilineTextAlignment(.center)
-            // Six things that work from anywhere; a tap puts the start into the field to finish it.
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
-                ForEach(StartIdeas.all, id: \.text) { idea in
-                    Button {
-                        draft = idea.text
-                        typing = true
-                    } label: {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Image(systemName: idea.symbol).font(.subheadline.weight(.semibold)).foregroundStyle(Desk.accent)
-                            Text(idea.title).font(.subheadline.weight(.medium)).foregroundStyle(Desk.text).multilineTextAlignment(.leading)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 74, alignment: .topLeading).padding(12)
-                        .background(Desk.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    }
-                    .buttonStyle(.press)
-                    .accessibilityIdentifier("start-idea")
-                }
-            }
-            .padding(.top, 8)
-        }.padding(.top, 80).padding(.horizontal, 20)
+        }
+        .frame(maxWidth: .infinity).padding(.top, 120).padding(.horizontal, 28)
+        .accessibilityElement(children: .combine).accessibilityIdentifier("empty-chat")
     }
 
     /// Paired a while ago and not a single word from the Mac since.
@@ -626,7 +642,7 @@ struct ChatScreen: View {
                     Text(t("Hold the microphone to talk", "Mikrofon zum Sprechen gedrückt halten")).foregroundStyle(Desk.dim)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
-                    TextField(typeSize.isAccessibilitySize ? t("Message", "Nachricht") : t("Message \(store.coordinator)", "Nachricht an \(store.coordinator)"), text: $draft, axis: .vertical)
+                    TextField(fieldPrompt, text: $draft, axis: .vertical)
                         .lineLimit(1...6).focused($typing)
                 }
             }
@@ -983,7 +999,7 @@ struct Thinking: View {
             Spacer()
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(t("\(name) is thinking", "\(name) denkt nach"))
+        .accessibilityLabel(steps.isEmpty ? t("\(name) is thinking", "\(name) denkt nach") : t("\(name) is working", "\(name) arbeitet"))
     }
 }
 
@@ -1038,6 +1054,7 @@ struct MacSilentLine: View {
 
 struct ApprovalCard: View {
     let approval: Approval
+    @Environment(\.dynamicTypeSize) private var typeSize
     @EnvironmentObject private var store: PhoneStore
     @State private var sending: String?
     @State private var failed = false
@@ -1072,8 +1089,11 @@ struct ApprovalCard: View {
     private func send(_ key: String) {
         sending = key
         lastKey = key
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
         Task {
-            if await !store.answer(approval.id, option: key) { failed = true }
+            let ok = await store.answer(approval.id, option: key)
+            UINotificationFeedbackGenerator().notificationOccurred(ok ? .success : .error)
+            if !ok { failed = true }
             sending = nil
         }
     }
@@ -1173,7 +1193,7 @@ struct ApprovalCard: View {
             }
             let options = approval.complete ? approval.options : []
             // Two short answers sit side by side, the main one on the right as in iOS; anything longer stacks.
-            let paired = options.count == 2 && options.allSatisfy { $0.detail == nil && $0.label.count <= 18 }
+            let paired = !typeSize.isAccessibilitySize && options.count == 2 && options.allSatisfy { $0.detail == nil && $0.label.count <= 18 }
             let layout = paired ? AnyLayout(HStackLayout(spacing: 10)) : AnyLayout(VStackLayout(spacing: 10))
             layout {
                 ForEach(paired ? options.reversed() : options) { option in
@@ -1184,6 +1204,7 @@ struct ApprovalCard: View {
         .padding(16)
         .background(Desk.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .overlay { RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(caution ? Desk.warning.opacity(0.4) : tint.opacity(0.18)) }
+        .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
         .task(id: store.answering[approval.id]) {
             guard let sent = store.answering[approval.id] else { return }
             try? await Task.sleep(for: .seconds(max(1, PhoneStore.answerWait - Date().timeIntervalSince(sent) + 0.5)))
@@ -1333,9 +1354,9 @@ struct TeamScreen: View {
             List {
                 if let team = store.team {
                     Section {
-                        // The coordinator on top, then whoever waits for you, then who is working, then the rest.
+                        // Whoever waits for you on top, then the coordinator, then who is working, then the rest.
                         let waiting = Set(store.approvals.map(\.agent))
-                        let order: (TeamSnapshot.Member) -> Int = { $0.coordinator ? -1 : waiting.contains($0.name) ? 0 : $0.working ? 1 : 2 }
+                        let order: (TeamSnapshot.Member) -> Int = { waiting.contains($0.name) ? -2 : $0.coordinator ? -1 : $0.working ? 1 : 2 }
                         ForEach(team.members.enumerated().sorted { (order($0.element), $0.offset) < (order($1.element), $1.offset) }.map(\.element)) { member in
                             let layout = typeSize.isAccessibilitySize
                                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
@@ -1348,7 +1369,7 @@ struct TeamScreen: View {
                                 else { store.write(to: member.name) }
                             } label: {
                                 layout {
-                                    MochiAvatar(key: member.avatar, size: 44, working: member.working).accessibilityHidden(true)
+                                    MochiAvatar(key: member.avatar, size: 36, working: member.working).accessibilityHidden(true)
                                     VStack(alignment: .leading, spacing: 3) {
                                         Text(member.name).font(.body.weight(.semibold))
                                         if member.working, let step = member.steps?.last {
@@ -1366,9 +1387,10 @@ struct TeamScreen: View {
                                         Text(t("idle", "frei")).font(.footnote).foregroundStyle(Desk.faint)
                                     }
                                 }
-                                .padding(.vertical, 4).contentShape(Rectangle())
+                                .padding(.vertical, 1).contentShape(Rectangle())
                             }
                             .buttonStyle(.press).foregroundStyle(Desk.text)
+                            .listRowBackground(waits ? Desk.warning.opacity(0.14) : nil)
                             .accessibilityHint(waits ? t("Opens the question in the chat", "Öffnet die Frage im Chat")
                                                : t("Writes to \(member.name) in the chat", "Schreibt \(member.name) im Chat"))
                             .accessibilityIdentifier("member-\(member.name)")

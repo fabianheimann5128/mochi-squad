@@ -4,11 +4,11 @@ Das hier kannst nur du machen, weil es dein Apple-Konto braucht.
 Der Code ist fertig. Arbeite die Schritte der Reihe nach ab. Hake ab, was erledigt ist.
 
 **Zeichen:**
-- ⏳ = geht erst, wenn Mochi Squad 0.3.3 für den Mac veröffentlicht ist (mit iCloud).
+- ⏳ = geht erst, wenn eine Mac-Version von Mochi Squad **mit iCloud** veröffentlicht ist (0.3.4 ist es noch nicht).
 - 🌐 = im Browser auf developer.apple.com oder appstoreconnect.apple.com.
 - 🖥 = in Xcode auf deinem Mac.
 
-**Wichtig vorab:** Unterwegs (über iCloud) klappt erst, wenn die Mac-App **mit iCloud signiert** ist. Bis 0.3.2 ist sie das nicht.
+**Wichtig vorab:** Unterwegs (über iCloud) klappt erst, wenn die Mac-App **mit iCloud signiert** ist. Bis einschließlich 0.3.4 ist sie das nicht (geprüft am 02.12.2026).
 Und: Eine iPhone-App, die du direkt aus Xcode startest, nutzt die **Entwicklungs**-Datenbank von iCloud. Die fertige Mac-App nutzt die **Produktions**-Datenbank. Die beiden sehen sich nicht. Teste „unterwegs" deshalb nur mit einer **TestFlight**-Version auf dem iPhone.
 
 ---
@@ -25,7 +25,7 @@ Und: Eine iPhone-App, die du direkt aus Xcode startest, nutzt die **Entwicklungs
 5. 🌐 **App-ID Widget:** Bundle ID `dev.mochisquad.phone.widget`. Haken nur bei **App Groups** › `group.dev.mochisquad.phone`.
 6. 🌐 **App-ID Mac-App:** Bundle ID `dev.mochisquad.app` (falls es sie schon gibt: bearbeiten). Haken nur bei **iCloud** (CloudKit, „Include CloudKit support") › Container `iCloud.dev.mochisquad.link`. Kein Push nötig: der Mac schaut alle paar Sekunden selbst nach.
 
-## Teil B: Mac-App mit iCloud (für 0.3.3)
+## Teil B: Mac-App mit iCloud (für die nächste Mac-Version)
 
 7. 🌐 Profiles › Plus › **Developer ID** (unter „Distribution") › App ID `dev.mochisquad.app` › dein Developer-ID-Zertifikat › Name „Mochi Squad iCloud" › Generate › **Download**.
 8. Benenne die Datei um in `MochiSquad.provisionprofile` und lege sie in den Ordner `Resources/` des Projekts.
@@ -92,10 +92,10 @@ Und: Eine iPhone-App, die du direkt aus Xcode startest, nutzt die **Entwicklungs
 30. 🌐 App Store Connect › Version 0.3.3 › Bildschirmfotos und Texte (macht gerade eine andere Sitzung) › Build 6 auswählen.
 31. **Hinweise für die Prüfung (Review Notes)** – diesen Text einfügen:
 
-    > Mochi is the companion app for Mochi Squad, a free Mac app (mochi-squad.com). It pairs with the user's own Mac by scanning a QR code; there is no account and no server. To try the app without a Mac, tap "Look around first" on the start screen: a demo with a sample squad and fixed, simulated answers opens. You can chat (the reply is a demo note), answer a sample question, start a routine (a result marked as demo follows after a few seconds) and save one of your messages as a routine (touch and hold it); the new routine then shows under Routines. Pairing, real delivery and iCloud cannot be tried in the demo. Before the first real message the app explains that the Mac hands it to the AI program set up there (Claude Code or Codex) and asks for consent; the privacy policy is in the app (welcome screen and Mac › Privacy). Messages travel directly in the local network or, away from home, end-to-end encrypted through the private database of the user's own iCloud account. The camera is used only to scan the pairing code. The microphone records while the user speaks a message: until they let go of the microphone button, or, after sliding it up or with VoiceOver, until they tap Send or Discard. Speech recognition runs on the device.
+    > Mochi is the companion app for Mochi Squad, a free Mac app (mochi-squad.com). It pairs with the user's own Mac by scanning a QR code; there is no account and no server. To try the app without a Mac, tap "Look around first" on the start screen: a demo with a sample squad and fixed, simulated answers opens. You can chat (the reply is a demo note), answer Otto's sample question with "Allow" or "Deny", tap the faces at the top left to open the squad and its routines, start a routine there (a result marked as demo follows after a few seconds) and save one of your messages as a routine (touch and hold it). The gear at the top right opens Settings with the privacy policy and "End the demo and connect a Mac". Pairing, real delivery and iCloud cannot be tried in the demo. Before the first real message the app explains that the Mac hands it to the AI program set up there (Claude Code or Codex) and asks for consent; the privacy policy is in the app (welcome screen and Settings › Privacy). Messages travel directly in the local network or, away from home, end-to-end encrypted through the private database of the user's own iCloud account. The camera is used only to scan the pairing code. The microphone records while the user speaks a message: until they let go of the microphone button, or, after sliding it up or with VoiceOver, until they tap Send or Discard. Speech recognition runs on the device.
 
 32. **Anmeldedaten für die Prüfung:** „Keine Anmeldung nötig" ankreuzen (die Demo reicht).
-33. ⏳ Erst einreichen, wenn Mochi Squad 0.3.3 für den Mac online ist. Sonst funktioniert „unterwegs" für echte Nutzer noch nicht.
+33. ⏳ Am besten erst einreichen, wenn die Mac-Version mit iCloud online ist. Sonst funktioniert „unterwegs" für echte Nutzer noch nicht; zu Hause im selben WLAN geht es schon.
 34. **Zur Prüfung einreichen.** Fertig.
 
 ---

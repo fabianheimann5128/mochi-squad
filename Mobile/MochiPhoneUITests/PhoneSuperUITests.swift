@@ -1,6 +1,6 @@
 import XCTest
 
-/// The phone features of 0.3.4 as a person meets them: the start ideas in an empty chat, the "+" with photo, library,
+/// The phone features of 0.3.4 as a person meets them: the calm empty chat, the "+" with photo, library,
 /// scan and file. Screenshots go to the folder in SHOTS when the run sets it. Demo only: nothing leaves the phone.
 final class PhoneSuperUITests: XCTestCase {
     private func launch(_ extra: [String] = []) -> XCUIApplication {
@@ -16,21 +16,15 @@ final class PhoneSuperUITests: XCTestCase {
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: folder).appendingPathComponent(name + ".png"))
     }
 
-    func testEmptyChatOffersSixStartIdeasThatFillTheField() {
+    /// An empty chat stays calm: one sentence, no cards, and an example waiting grey in the field.
+    func testEmptyChatIsCalmWithAnExampleInTheField() {
         let app = launch(["-MochiEmpty"])
-        let ideas = app.buttons.matching(identifier: "start-idea")
-        XCTAssertTrue(ideas.firstMatch.waitForExistence(timeout: 60))
-        XCTAssertEqual(ideas.count, 6)
-        shot("super-01-start-ideas")
-        app.buttons["Sag mir, wenn …"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["empty-chat"].firstMatch.waitForExistence(timeout: 60))
+        XCTAssertEqual(app.buttons.matching(identifier: "start-idea").count, 0)
         let field = app.textViews.firstMatch.exists ? app.textViews.firstMatch : app.textFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
-        // The idea's start is in the field, ready to finish (finding B55: the value, not only the field).
-        let filled = NSPredicate(format: "value BEGINSWITH %@", "Sag mir Bescheid, wenn")
-        expectation(for: filled, evaluatedWith: field)
-        waitForExpectations(timeout: 5)
-        XCTAssertTrue(app.buttons["Senden"].exists)
-        shot("super-02-idea-in-field")
+        XCTAssertTrue((field.placeholderValue ?? "").hasPrefix("z. B."), field.placeholderValue ?? "none")
+        shot("super-01-empty-chat")
     }
 
     /// The menu offers the scanner exactly where the iPhone can scan (finding B55: a controlled switch, since a

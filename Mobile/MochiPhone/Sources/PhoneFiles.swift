@@ -554,24 +554,3 @@ struct TaskProgress: View {
         }
     }
 }
-
-// MARK: - Start ideas
-
-/// Six things that work from anywhere: tapped, their start lands in the field to be finished.
-enum StartIdeas {
-    struct Idea { let symbol: String; let title: String; let text: String }
-    static var all: [Idea] { [
-        Idea(symbol: "chart.bar.xaxis", title: t("Status of my squad", "Stand in meinem Squad"),
-             text: t("What is the status in my squad?", "Wie ist der Stand in meinem Squad?")),
-        Idea(symbol: "doc.on.doc", title: t("Send me a file", "Schick mir eine Datei"),
-             text: t("Put the newest PDF from Downloads into the squad folder and send it to me", "Leg die neueste PDF aus Downloads in den Squad-Ordner und schick sie mir")),
-        Idea(symbol: "bell.badge", title: t("Tell me when …", "Sag mir, wenn …"),
-             text: t("Tell me when ", "Sag mir Bescheid, wenn ")),
-        Idea(symbol: "magnifyingglass", title: t("Research something", "Etwas recherchieren"),
-             text: t("Research for me: ", "Recherchiere für mich: ")),
-        Idea(symbol: "square.and.pencil", title: t("Draft a text", "Einen Text entwerfen"),
-             text: t("Write me a draft for ", "Schreib mir einen Entwurf für ")),
-        Idea(symbol: "camera", title: t("Explain a photo", "Ein Foto erklären"),
-             text: t("What do you see in this photo? ", "Was siehst du auf diesem Foto? ")),
-    ] }
-}

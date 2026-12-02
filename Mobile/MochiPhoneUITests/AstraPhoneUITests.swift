@@ -99,7 +99,10 @@ final class AstraPhoneUITests: XCTestCase {
         for attempt in 0..<2 {
             paste.tap()
             XCTAssertTrue(alert.waitForExistence(timeout: 5))
-            alert.textFields.firstMatch.typeText("https://example.com")
+            // Under load the field gets its focus a moment late: a tap first, so typing never misses it.
+            let input = alert.textFields.firstMatch
+            if input.waitForExistence(timeout: 5) { input.tap() }
+            input.typeText("https://example.com")
             let connect = alert.buttons["Verbinden"]
             if connect.waitForExistence(timeout: 2), connect.isHittable { break }
             XCTAssertEqual(attempt, 0, "the paste alert closed by itself twice")

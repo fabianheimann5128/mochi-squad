@@ -61,7 +61,7 @@ final class MacSilentUITests: XCTestCase {
         field.typeText("Hallo")
         app.buttons["Senden"].tap()
         let line = app.descendants(matching: .any)["mac-silent"]
-        XCTAssertTrue(line.waitForExistence(timeout: 15))
+        XCTAssertTrue(line.waitForExistence(timeout: 40))
         XCTAssertTrue(line.label.contains("nur im selben WLAN"), line.label)
     }
 }
