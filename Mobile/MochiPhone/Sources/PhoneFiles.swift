@@ -519,22 +519,30 @@ struct TaskProgress: View {
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
-        HStack(spacing: 6) {
-            dot(t("Sent", "Gesendet"), reached: true, current: step == .sent)
-            bar(step.rawValue >= Step.arrived.rawValue)
-            dot(t("Arrived", "Angekommen"), reached: step.rawValue >= Step.arrived.rawValue, current: step == .arrived)
-            bar(step.rawValue >= Step.working.rawValue)
-            if step == .needsYou {
-                dot(t("Needs you", "Braucht dich"), reached: true, current: true, tint: Desk.warning)
-            } else {
-                dot(t("Working", "Arbeitet"), reached: step == .working, current: step == .working)
-            }
+        // One quiet line with the current step only; the question card itself shows when the Mac needs you.
+        HStack(spacing: 5) {
+            Circle().fill(step == .needsYou ? Desk.warning : Desk.accent).frame(width: 7, height: 7)
+                .opacity(pulse && step != .needsYou ? 0.35 : 1)
+            Text(word).foregroundStyle(Desk.dim)
         }
         .font(.caption2).frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 4)
-        .animation(still ? nil : .spring(response: 0.4, dampingFraction: 0.8), value: step)
+        .contentTransition(.opacity)
+        .animation(still ? nil : .easeInOut(duration: 0.25), value: step)
+        .onAppear { if !still { withAnimation(.easeInOut(duration: 0.8).repeatForever()) { pulse = true } } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
         .accessibilityIdentifier("task-progress")
+    }
+
+    @State private var pulse = false
+
+    private var word: String {
+        switch step {
+        case .sent: return t("Sent", "Gesendet")
+        case .arrived: return t("On your Mac", "Auf dem Mac")
+        case .working: return t("Working …", "Arbeitet …")
+        case .needsYou: return t("Needs you", "Braucht dich")
+        }
     }
 
     private var label: String {
@@ -544,18 +552,6 @@ struct TaskProgress: View {
         case .working: return t("Your coordinator is working on it", "Dein Koordinator arbeitet daran")
         case .needsYou: return t("Needs your answer", "Braucht deine Antwort")
         }
-    }
-
-    private func dot(_ text: String, reached: Bool, current: Bool, tint: Color = Desk.accent) -> some View {
-        HStack(spacing: 4) {
-            Circle().fill(reached ? tint : Desk.edge).frame(width: 7, height: 7)
-                .scaleEffect(current && !still ? 1.25 : 1)
-            Text(text).foregroundStyle(current ? Desk.text : Desk.dim)
-        }
-    }
-
-    private func bar(_ filled: Bool) -> some View {
-        Capsule().fill(filled ? Desk.accent.opacity(0.7) : Desk.edge).frame(width: 14, height: 2)
     }
 }
 

@@ -109,17 +109,21 @@ struct WelcomeView: View {
                     Button { scanning = true } label: {
                         Label(t("Connect to Mac", "Mit Mac verbinden"), systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity)
                     }.buttonStyle(PrimaryButton())
-                    Button(t("Paste a code instead", "Stattdessen Code einfügen")) { pasting = true }.font(.subheadline).foregroundStyle(Desk.dim)
+                    // The demo is the second way in: for everyone without a Mac at hand (and for App Review).
+                    Button { store.startDemo() } label: {
+                        Text(t("Look around first", "Erst mal umschauen")).frame(maxWidth: .infinity)
+                    }.buttonStyle(SecondaryButton())
+                    Button(t("Paste a code instead", "Stattdessen Code einfügen")) { pasting = true }
+                        .font(.subheadline).foregroundStyle(Desk.dim).padding(.top, 4)
                 }
-                VStack(spacing: 8) {
-                    Text(t("No Mochi Squad on your Mac yet?", "Noch kein Mochi Squad auf dem Mac?")).font(.subheadline).foregroundStyle(Desk.faint)
-                    Link(t("Get it free at mochi-squad.com", "Kostenlos auf mochi-squad.com"), destination: URL(string: "https://mochi-squad.com/")!)
-                        .font(.subheadline.weight(.medium))
-                    Button(t("Look around first", "Erst mal umschauen")) { store.startDemo() }.font(.subheadline).foregroundStyle(Desk.dim).padding(.top, 6)
+                VStack(spacing: 6) {
+                    Link(t("No Mochi Squad on your Mac yet? Get it free", "Noch kein Mochi Squad auf dem Mac? Kostenlos holen"),
+                         destination: URL(string: "https://mochi-squad.com/")!)
+                        .font(.subheadline.weight(.medium)).multilineTextAlignment(.center)
                 }
-                VStack(spacing: 8) {
-                    Label(t("Between your Mac and your iPhone, encrypted; Mochi Squad has no server. On the Mac, your messages go to the AI program you set up there.",
-                            "Zwischen deinem Mac und deinem iPhone, verschlüsselt; Mochi Squad hat keinen Server. Auf dem Mac gehen deine Nachrichten an das KI-Programm, das du dort eingerichtet hast."),
+                VStack(spacing: 6) {
+                    Label(t("Encrypted, no Mochi server. Your Mac hands messages to your AI program.",
+                            "Verschlüsselt, ohne Mochi-Server. Dein Mac gibt Nachrichten an dein KI-Programm."),
                           systemImage: "lock.shield").font(.footnote).foregroundStyle(Desk.faint).multilineTextAlignment(.center)
                     NavigationLink(t("Privacy", "Datenschutz")) { PrivacyView() }.font(.footnote.weight(.medium))
                         .accessibilityIdentifier("privacy-link")
@@ -190,6 +194,17 @@ struct ScannerSheet: View {
             }
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(t("Cancel", "Abbrechen")) { dismiss() } } }
         }
+    }
+}
+
+/// The quieter second choice next to a primary button: same shape, outlined.
+struct SecondaryButton: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.font(.body.weight(.semibold)).foregroundStyle(Desk.text)
+            .padding(.vertical, 15)
+            .background(Desk.card.opacity(configuration.isPressed ? 0.7 : 1), in: Capsule())
+            .overlay(Capsule().strokeBorder(Desk.edge, lineWidth: 1))
+            .pressFeel(configuration.isPressed)
     }
 }
 
@@ -1315,8 +1330,8 @@ struct SettingsScreen: View {
                     Toggle(t("Message text in notifications", "Nachrichtentext in Mitteilungen"), isOn: Binding(
                         get: { notificationText }, set: { notificationText = $0; UserDefaults.standard.set($0, forKey: PhoneStore.notificationTextKey) }))
                 } header: { Text(t("On this iPhone", "Auf diesem iPhone")) } footer: {
-                    Text(t("Off: notifications only say that something new is there, without names, paths or quick answers.",
-                           "Aus: Mitteilungen sagen nur, dass es etwas Neues gibt, ohne Namen, Pfade oder Schnellantworten."))
+                    Text(t("Off: notifications only say that something new is there.",
+                           "Aus: Mitteilungen sagen nur, dass es etwas Neues gibt."))
                 }
                 Section {
                     NavigationLink(t("Privacy policy", "Datenschutzerklärung")) { PrivacyView() }.accessibilityIdentifier("settings-privacy")
@@ -1326,12 +1341,12 @@ struct SettingsScreen: View {
                             .accessibilityIdentifier("consent-toggle")
                     }
                 } header: { Text(t("Privacy", "Datenschutz")) } footer: {
-                    Text(t("Your messages and routines go to Mochi Squad on your Mac, which hands them to Claude Code (Anthropic) or Codex (OpenAI). Off: no new message or routine is sent; answers to waiting questions still are.",
-                           "Deine Nachrichten und Routinen gehen an Mochi Squad auf deinem Mac, der sie an Claude Code (Anthropic) oder Codex (OpenAI) weitergibt. Aus: Keine neue Nachricht und keine Routine wird gesendet; Antworten auf wartende Fragen schon."))
+                    Text(t("Your Mac hands your messages to Claude Code (Anthropic) or Codex (OpenAI). Off: nothing new is sent; answers to waiting questions still are.",
+                           "Dein Mac gibt deine Nachrichten an Claude Code (Anthropic) oder Codex (OpenAI). Aus: Nichts Neues wird gesendet, nur Antworten auf wartende Fragen."))
                 }
                 Section {
-                    Text(t("In the same Wi-Fi your iPhone talks to your Mac directly. Elsewhere, messages go through your own iCloud and take a few seconds. Everything is encrypted; Mochi Squad has no server.",
-                           "Im selben WLAN spricht dein iPhone direkt mit deinem Mac. Unterwegs gehen Nachrichten über deine eigene iCloud und brauchen ein paar Sekunden. Alles ist verschlüsselt; Mochi Squad hat keinen Server."))
+                    Text(t("Same Wi-Fi: direct to your Mac. Elsewhere: through your own iCloud, a few seconds slower. Always encrypted.",
+                           "Im selben WLAN direkt zum Mac. Unterwegs über deine eigene iCloud, ein paar Sekunden langsamer. Immer verschlüsselt."))
                         .font(.subheadline).foregroundStyle(Desk.dim)
                 } header: { Text(t("How it works", "So funktioniert's")) }
                 Section {

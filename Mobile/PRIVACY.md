@@ -25,7 +25,7 @@ next clean-up, which runs while Mochi Squad is open on the Mac or the iPhone; un
 encrypted. There is no deletion that runs while neither app is open.
 
 **What stays on the iPhone.** The key of the pairing (keychain, this device only), the latest 300 lines of the
-conversation, messages not yet confirmed by the Mac (at most seven days), the team, the questions waiting and the
+conversation, messages not yet confirmed by the Mac (at most seven days), the squad, the questions waiting and the
 widget's state. All of it is protected until the first unlock and bound to one pairing; a switch to another Mac
 removes it. “Disconnect” or deleting the app removes everything.
 
@@ -60,7 +60,7 @@ Mochi Squad auf dem Mac oder dem iPhone geöffnet ist. Bis dahin bleibt er versc
 Löschung, die ohne geöffnete App läuft, gibt es nicht.
 
 **Was auf dem iPhone bleibt.** Der Schlüssel der Kopplung (Schlüsselbund, nur dieses Gerät), die letzten 300 Zeilen
-des Gesprächs, vom Mac noch nicht bestätigte Nachrichten (höchstens sieben Tage), das Team, die wartenden Fragen und
+des Gesprächs, vom Mac noch nicht bestätigte Nachrichten (höchstens sieben Tage), das Squad, die wartenden Fragen und
 der Stand des Widgets. Alles ist bis zur ersten Entsperrung geschützt und an eine Kopplung gebunden; ein Wechsel zu
 einem anderen Mac entfernt es. „Trennen“ oder das Löschen der App entfernt alles.
 

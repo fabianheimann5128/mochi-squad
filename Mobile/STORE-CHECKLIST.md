@@ -56,7 +56,10 @@ Und: Eine iPhone-App, die du direkt aus Xcode startest, nutzt die **Entwicklungs
     - Bundle ID: `dev.mochisquad.phone` · SKU: z. B. `mochi-phone`
 16. **App-Datenschutz** › „Daten erheben" › **Nein, wir erheben keine Daten** („Data Not Collected").
     - Warum das stimmt: Nachrichten gehen nur zwischen deinem iPhone und deinem Mac, direkt im WLAN oder verschlüsselt über die private iCloud des Nutzers. Du als Entwickler siehst nichts davon. Kein Tracking, keine Analyse.
-17. **Datenschutz-URL** eintragen (Pflicht). Vorher eine eigene Seite für die iPhone-App veröffentlichen, mit dem Text aus `Mobile/PRIVACY.md` (DE und EN). `https://mochi-squad.com/privacy` gibt es nicht (404), und `datenschutz.html` beschreibt nur die Website. Danach die Adresse im Browser öffnen und prüfen. In der App selbst steht die Erklärung schon (Startbildschirm › Datenschutz, Mac › Datenschutzerklärung).
+17. **Datenschutz-URL** eintragen (Pflicht):
+    - Englisch: `https://mochi-squad.com/iphone-privacy.html`
+    - Deutsch: `https://mochi-squad.com/de/iphone-datenschutz.html`
+    - Beide Seiten enthalten den Text aus `Mobile/PRIVACY.md`. Vorher im Browser öffnen und prüfen, dass sie online sind.
 18. Kategorie: **Produktivität**. Altersfreigabe: Fragebogen Frage für Frage nach dem ausgelieferten Build beantworten, nicht pauschal. Zu bedenken: Die App gibt frei formulierten Text an eine KI auf dem eigenen Mac und zeigt deren Antworten (keine Moderation in der App); es gibt keinen Chat mit anderen Menschen, keinen Web-Browser in der App, keine Käufe. Die Antworten und die Einstufung legst du fest. [Apples Definitionen](https://developer.apple.com/help/app-store-connect/reference/app-information/age-ratings-values-and-definitions)
 19. Nur iPhone: Die App ist **nur fürs iPhone** gebaut (kein iPad). Du brauchst nur iPhone-Bildschirmfotos.
 
@@ -67,7 +70,7 @@ Und: Eine iPhone-App, die du direkt aus Xcode startest, nutzt die **Entwicklungs
     - Xcode nimmt dein Team aus `Mobile/Signing.local.xcconfig`. Diese Datei bleibt nur bei dir.
 22. 🖥 Im Fenster „Organizer": **Distribute App** › **App Store Connect** › **Upload** › alles bestätigen.
     - Xcode stellt Push und iCloud dabei automatisch auf „Production" um. Das ist richtig.
-23. Version ist **0.3.3**, Build **5**. Beim nächsten Upload muss die Build-Nummer höher sein.
+23. Version ist **0.3.3**, Build **6**. Beim nächsten Upload muss die Build-Nummer höher sein.
 
 ## Teil F: TestFlight (selbst testen)
 
@@ -86,7 +89,7 @@ Und: Eine iPhone-App, die du direkt aus Xcode startest, nutzt die **Entwicklungs
 
 ## Teil G: Zur Prüfung einreichen
 
-30. 🌐 App Store Connect › Version 0.3.3 › Bildschirmfotos und Texte (macht gerade eine andere Sitzung) › Build 5 auswählen.
+30. 🌐 App Store Connect › Version 0.3.3 › Bildschirmfotos und Texte (macht gerade eine andere Sitzung) › Build 6 auswählen.
 31. **Hinweise für die Prüfung (Review Notes)** – diesen Text einfügen:
 
     > Mochi is the companion app for Mochi Squad, a free Mac app (mochi-squad.com). It pairs with the user's own Mac by scanning a QR code; there is no account and no server. To try the app without a Mac, tap "Look around first" on the start screen: a demo with a sample squad and fixed, simulated answers opens. You can chat (the reply is a demo note), answer a sample question, start a routine (a result marked as demo follows after a few seconds) and save one of your messages as a routine (touch and hold it); the new routine then shows under Routines. Pairing, real delivery and iCloud cannot be tried in the demo. Before the first real message the app explains that the Mac hands it to the AI program set up there (Claude Code or Codex) and asks for consent; the privacy policy is in the app (welcome screen and Mac › Privacy). Messages travel directly in the local network or, away from home, end-to-end encrypted through the private database of the user's own iCloud account. The camera is used only to scan the pairing code. The microphone records while the user speaks a message: until they let go of the microphone button, or, after sliding it up or with VoiceOver, until they tap Send or Discard. Speech recognition runs on the device.
