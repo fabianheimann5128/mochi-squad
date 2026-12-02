@@ -23,7 +23,8 @@ import Testing
             var bent = genuine
             let flips = Int.random(in: 1...4, using: &random)
             for _ in 0..<flips { bent[Int.random(in: 0..<bent.count, using: &random)] ^= UInt8.random(in: 1...255, using: &random) }
-            #expect(throws: (any Error).self) { try mac.open(bent) }
+            // Two flips of the same byte by the same value cancel out: that is the genuine frame again, which opens.
+            if bent != genuine { #expect(throws: (any Error).self) { try mac.open(bent) } }
             #expect(throws: (any Error).self) { try mac.open(Data(genuine.prefix(Int.random(in: 0..<genuine.count, using: &random)))) }
         }
         #expect(throws: (any Error).self) { try mac.open(Data(count: Sealer.maxFrame + 1)) }
