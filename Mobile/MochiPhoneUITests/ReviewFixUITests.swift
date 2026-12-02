@@ -63,13 +63,17 @@ final class ReviewFixUITests: XCTestCase {
         XCTAssertTrue(allow.waitForExistence(timeout: 30))
         allow.tap()
         waitFor("answer|fixture-approval|1")
-        XCTAssertTrue(app.staticTexts["Deine Antwort ist unterwegs zu deinem Mac …"].waitForExistence(timeout: 5))
-        XCTAssertFalse(allow.isEnabled)
+        // On its way: the card has shrunk to its one-line confirmation, nothing to tap twice.
+        let answered = app.descendants(matching: .any)["approval-answered"]
+        XCTAssertTrue(answered.waitForExistence(timeout: 5))
+        XCTAssertFalse(allow.exists)
         step()
+        // Not taken: the whole card is back and answerable.
+        XCTAssertTrue(allow.waitForExistence(timeout: 10))
         let deadline = Date().addingTimeInterval(10)
         while Date() < deadline, !allow.isEnabled { RunLoop.current.run(until: Date().addingTimeInterval(0.2)) }
         XCTAssertTrue(allow.isEnabled)
-        XCTAssertFalse(app.staticTexts["Deine Antwort ist unterwegs zu deinem Mac …"].exists)
+        XCTAssertFalse(answered.exists)
     }
 
     /// I12, I11, I06: paired with another Mac, nothing of the first one stays (chat, question, team, contact); nothing

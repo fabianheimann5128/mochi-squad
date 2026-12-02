@@ -80,10 +80,11 @@ final class MochiPhoneUITests: XCTestCase {
         // Mochi answers in writing only: there is no speaker switch.
         XCTAssertFalse(app.buttons["Antworten vorlesen"].exists)
         shot("ui-06-chat")
-        app.tabBars.buttons["Squad"].tap()
+        app.openPage("open-squad")
         XCTAssertTrue(app.staticTexts["wartet auf dich"].waitForExistence(timeout: 5))
         shot("ui-07-team")
-        app.tabBars.buttons["Mac"].tap()
+        app.backToChat()
+        app.openPage("open-settings")
         XCTAssertTrue(app.switches["Live-Aktivität, solange Agenten arbeiten"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.switches["Antworten vorlesen"].exists)
         shot("ui-08-settings")

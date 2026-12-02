@@ -126,15 +126,14 @@ final class StoreFix033UITests: XCTestCase {
     /// A demo routine that was started finishes after a moment with a result marked as made up.
     func testADemoRoutineFinishes() {
         launch(["-MochiDemo"])
-        XCTAssertTrue(app.tabBars.buttons["Routinen"].waitForExistence(timeout: 30))
-        app.tabBars.buttons["Routinen"].tap()
+        app.openPage("open-squad")
         let run = app.buttons["run-demo1"]
         XCTAssertTrue(run.waitForExistence(timeout: 5))
         run.tap()
         let again = NSPredicate(format: "label CONTAINS %@ AND isEnabled == true", "Jetzt ausführen")
         expectation(for: again, evaluatedWith: run)
         waitForExpectations(timeout: 10)
-        app.tabBars.buttons.element(boundBy: 0).tap()
+        app.backToChat()
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Demo-Ergebnis")).firstMatch.waitForExistence(timeout: 5))
     }
 }

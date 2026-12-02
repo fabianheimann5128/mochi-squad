@@ -279,19 +279,7 @@ extension View {
 // MARK: Main
 
 struct MainView: View {
-    @EnvironmentObject private var store: PhoneStore
-    /// `-MochiTab <0…3>` opens a tab at launch (for the App Store screenshots).
-    @State private var tab = ProcessInfo.processInfo.arguments.firstIndex(of: "-MochiTab")
-        .flatMap { index in ProcessInfo.processInfo.arguments.dropFirst(index + 1).first.flatMap { Int($0) } } ?? 0
-
-    var body: some View {
-        TabView(selection: $tab) {
-            ChatScreen().tabItem { Label(store.coordinator, systemImage: "bubble.left.and.bubble.right.fill") }.tag(0)
-            TeamScreen().tabItem { Label(t("Squad", "Squad"), systemImage: "person.3.fill") }.tag(1)
-            RoutinesScreen().tabItem { Label(t("Routines", "Routinen"), systemImage: "clock.arrow.circlepath") }.tag(2)
-            SettingsScreen().tabItem { Label(t("Mac", "Mac"), systemImage: "laptopcomputer") }.tag(3)
-        }
-    }
+    var body: some View { ChatScreen() }
 }
 
 /// Where the connection stands, in a few words under the title.
@@ -373,9 +361,17 @@ struct ChatScreen: View {
     private static let lockDistance: CGFloat = 70
     private static let cancelDistance: CGFloat = 100
 
+    /// An agent's name handed over from the squad: into the field (once), with the keyboard up.
+    private func takePrefill() {
+        guard let text = store.prefill else { return }
+        store.prefill = nil
+        if !draft.hasPrefix(text) { draft = text + draft }
+        DispatchQueue.main.async { typing = true }
+    }
+
     var body: some View {
         let _ = clock
-        NavigationStack {
+        NavigationStack(path: $store.path) {
             VStack(spacing: 0) {
                 ScrollViewReader { scroller in
                     ScrollView {
@@ -397,9 +393,13 @@ struct ChatScreen: View {
                             // Where the latest task stands: arrived → working → done, or "needs you".
                             if let step = store.progress { TaskProgress(step: step).id("progress") }
                             if store.thinking {
-                                Thinking(avatar: store.coordinatorAvatar, name: store.coordinator).id("thinking")
+                                Thinking(avatar: store.coordinatorAvatar, name: store.coordinator, steps: store.coordinatorSteps).id("thinking")
                             }
                             ForEach(store.approvals) { approval in ApprovalCard(approval: approval).id(approval.id) }
+                            // Said in the chat, where the waiting message is: the Mac gives no sign of life.
+                            TimelineView(.periodic(from: .now, by: 5)) { context in
+                                if store.macSilent(now: context.date) { MacSilentLine().id("silent") }
+                            }
                             Color.clear.frame(height: 1).id("end")
                                 .onAppear { atEnd = true; newBelow = false }
                                 .onDisappear { atEnd = false }
@@ -434,7 +434,18 @@ struct ChatScreen: View {
                     .onChange(of: store.thinking) { _, on in if on, atEnd { move { scroller.scrollTo("thinking", anchor: .bottom) } } }
                     // A new question is always brought into view: it waits for the user.
                     .onChange(of: store.approvals.last?.id) { _, id in if let id { move { scroller.scrollTo(id, anchor: .bottom) } } }
+                    // A tap on "waits for you" in the squad: that question, in view.
+                    .onChange(of: store.focusApproval) { _, id in
+                        guard let id else { return }
+                        store.focusApproval = nil
+                        move { scroller.scrollTo(id, anchor: .center) }
+                    }
+                    // A tap on an agent in the squad: the name in the field, the keyboard up.
+                    .onChange(of: store.prefill) { _, _ in takePrefill() }
                     .onAppear {
+                        // The chat drawn for the first time by a tap in the squad: the name and the question count too.
+                        takePrefill()
+                        if let focus = store.focusApproval { store.focusApproval = nil; scroller.scrollTo(focus, anchor: .center); return }
                         // Opened at the very end: a question that waits (below the last line) is in view at once.
                         if let waiting = store.approvals.last?.id { scroller.scrollTo(waiting, anchor: .bottom) }
                         else { scroller.scrollTo(store.lines.last?.id, anchor: .bottom) }
@@ -463,7 +474,22 @@ struct ChatScreen: View {
                     if typing {
                         Button { typing = false } label: { Image(systemName: "keyboard.chevron.compact.down") }
                             .accessibilityLabel(t("Hide keyboard", "Tastatur ausblenden"))
+                    } else {
+                        // The Mac, notifications, privacy: everything that is set once.
+                        Button { store.path = [.settings] } label: { Image(systemName: "gearshape") }
+                            .accessibilityLabel(t("Settings", "Einstellungen")).accessibilityIdentifier("open-settings")
                     }
+                }
+                ToolbarItem(placement: .topBarLeading) {
+                    // The squad at a glance: its faces, with a dot when someone waits for you.
+                    Button { store.path = [.squad] } label: { SquadFaces() }
+                        .accessibilityLabel(t("Squad and routines", "Squad und Routinen")).accessibilityIdentifier("open-squad")
+                }
+            }
+            .navigationDestination(for: PhoneStore.Page.self) { page in
+                switch page {
+                case .squad: TeamScreen()
+                case .settings: SettingsScreen()
                 }
             }
             // The squad is taken when the menu is used and handed to the form as it was then: a report of the Mac that
@@ -909,9 +935,34 @@ enum RenderedText {
 struct Thinking: View {
     let avatar: String
     var name = "Mochi"
+    /// What the coordinator is doing right now, newest last (from Macs that send it).
+    var steps: [String] = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            dots
+            // The latest steps as a quiet list, as on the Mac: the newest one bright, the older ones fading.
+            if !steps.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Array(steps.suffix(3).enumerated()), id: \.offset) { index, step in
+                        let latest = index == min(steps.count, 3) - 1
+                        HStack(spacing: 8) {
+                            Circle().fill(latest ? Desk.accent : Desk.edge).frame(width: 6, height: 6)
+                            Text(step).font(.footnote).foregroundStyle(latest ? Desk.text : Desk.dim).lineLimit(1)
+                        }
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                    }
+                }
+                .padding(.leading, 40)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: steps)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("work-steps")
+            }
+        }
+    }
+
+    private var dots: some View {
         HStack(alignment: .bottom, spacing: 8) {
             MochiAvatar(key: avatar, size: 28, working: true, round: true).accessibilityHidden(true)
             // Driven by the clock, so the dots keep bouncing for as long as the answer takes.
@@ -927,7 +978,8 @@ struct Thinking: View {
                 }
                 .padding(.horizontal, 16).padding(.vertical, 14).background(Desk.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             }
-            Text(t("\(name) is thinking …", "\(name) denkt nach …")).font(.caption).foregroundStyle(Desk.dim).padding(.bottom, 12)
+            Text(steps.isEmpty ? t("\(name) is thinking …", "\(name) denkt nach …") : t("\(name) is working …", "\(name) arbeitet …"))
+                .font(.caption).foregroundStyle(Desk.dim).padding(.bottom, 12)
             Spacer()
         }
         .accessibilityElement(children: .ignore)
@@ -936,6 +988,54 @@ struct Thinking: View {
 }
 
 /// A question of an agent's program, answered right here.
+/// Up to three faces of the squad, overlapping, with an orange dot when someone waits for an answer.
+struct SquadFaces: View {
+    @EnvironmentObject private var store: PhoneStore
+    var body: some View {
+        let members = Array((store.team?.members ?? []).prefix(3))
+        HStack(spacing: -9) {
+            if members.isEmpty {
+                Image(systemName: "person.3").font(.body)
+            } else {
+                ForEach(Array(members.enumerated()), id: \.element.id) { index, member in
+                    MochiAvatar(key: member.avatar, size: 26, round: true)
+                        .overlay(Circle().strokeBorder(Desk.canvas, lineWidth: 2))
+                        .zIndex(Double(3 - index))
+                }
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            if !store.approvals.isEmpty {
+                Circle().fill(Desk.warning).frame(width: 9, height: 9).overlay(Circle().strokeBorder(Desk.canvas, lineWidth: 1.5))
+                    .offset(x: 3, y: -2)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+/// In the chat when a message waits and the Mac gives no sign of life: what is going on, and that nothing is lost.
+struct MacSilentLine: View {
+    @EnvironmentObject private var store: PhoneStore
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "moon.zzz.fill").font(.subheadline).foregroundStyle(Desk.warning)
+            Text(text).font(.footnote).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(12).background(Desk.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .accessibilityElement(children: .combine).accessibilityIdentifier("mac-silent")
+    }
+    private var text: String {
+        if store.macCloud == false {
+            return t("\(store.macName) can only be reached in the same Wi-Fi. Your message waits and goes out when you are back there.",
+                     "\(store.macName) ist nur im selben WLAN erreichbar. Deine Nachricht wartet und geht raus, sobald du wieder dort bist.")
+        }
+        return t("\(store.macName) is asleep or offline. Your message waits and goes out as soon as it is back.",
+                 "\(store.macName) schläft oder ist offline. Deine Nachricht wartet und geht raus, sobald er wieder da ist.")
+    }
+}
+
 struct ApprovalCard: View {
     let approval: Approval
     @EnvironmentObject private var store: PhoneStore
@@ -984,14 +1084,59 @@ struct ApprovalCard: View {
     private var context: String { approval.shownContext(t) }
     private var long: Bool { context.count > 600 || context.split(separator: "\n", omittingEmptySubsequences: false).count > 10 }
 
+    /// What the user chose, in a few words, while the answer is on its way: the card has done its job.
+    private var answered: (text: String, allowed: Bool?)? {
+        guard approval.complete, store.isAnswering(approval) else { return nil }
+        guard let key = lastKey, let option = approval.options.first(where: { $0.key == key }) else {
+            return (t("Answer sent", "Antwort gesendet"), nil)
+        }
+        if option.allow == true { return (t("Allowed · \(approval.agent) goes on", "Erlaubt · \(approval.agent) macht weiter"), true) }
+        if option.allow == false { return (t("Denied · \(approval.agent) does not do it", "Abgelehnt · \(approval.agent) lässt es"), false) }
+        return (option.label + " · " + t("sent to your Mac", "an deinen Mac gesendet"), nil)
+    }
+
     var body: some View {
         let _ = clock
-        return VStack(alignment: .leading, spacing: 14) {
+        return Group {
+            if let answered { answeredLine(answered) } else { card }
+        }
+        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: answered?.text)
+        .alert(t("Couldn’t send to your Mac", "Mac nicht erreicht"), isPresented: $failed) {
+            Button(t("Send again", "Nochmal senden")) { if let key = lastKey { send(key) } }
+            // The question stays open here and on the Mac; it can be answered once the Mac is back.
+            Button(t("Not now", "Später"), role: .cancel) {}
+        } message: { Text(t("Your answer did not arrive, your Mac is not reachable right now.", "Deine Antwort kam nicht an, dein Mac ist gerade nicht erreichbar.")) }
+    }
+
+    private func answeredLine(_ answered: (text: String, allowed: Bool?)) -> some View {
+        HStack(spacing: 10) {
+            MochiAvatar(key: approval.avatar, size: 26, round: true)
+            Image(systemName: answered.allowed == false ? "xmark.circle.fill" : "checkmark.circle.fill")
+                .foregroundStyle(answered.allowed == false ? Desk.dim : Desk.success)
+            Text(answered.text).font(.subheadline.weight(.medium)).lineLimit(2)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 11)
+        .background(Desk.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+        .accessibilityElement(children: .combine).accessibilityIdentifier("approval-answered")
+        .task(id: store.answering[approval.id]) {
+            guard let sent = store.answering[approval.id] else { return }
+            try? await Task.sleep(for: .seconds(max(1, PhoneStore.answerWait - Date().timeIntervalSince(sent) + 0.5)))
+            if !Task.isCancelled { clock = Date() }
+        }
+    }
+
+    private var card: some View {
+        VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 12) {
                 MochiAvatar(key: approval.avatar, size: 38, round: true)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(approval.headline).font(.headline).fixedSize(horizontal: false, vertical: true)
-                    Text(approval.subline).font(.subheadline).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+                    // The command below says what is asked; only a suggestion keeps its line ("nothing happens until …").
+                    if approval.isIdea {
+                        Text(approval.subline).font(.subheadline).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 Spacer(minLength: 0)
             }
@@ -1044,11 +1189,6 @@ struct ApprovalCard: View {
             try? await Task.sleep(for: .seconds(max(1, PhoneStore.answerWait - Date().timeIntervalSince(sent) + 0.5)))
             if !Task.isCancelled { clock = Date() }
         }
-        .alert(t("Couldn’t send to your Mac", "Mac nicht erreicht"), isPresented: $failed) {
-            Button(t("Send again", "Nochmal senden")) { if let key = lastKey { send(key) } }
-            // The question stays open here and on the Mac; it can be answered once the Mac is back.
-            Button(t("Not now", "Später"), role: .cancel) {}
-        } message: { Text(t("Your answer did not arrive, your Mac is not reachable right now.", "Deine Antwort kam nicht an, dein Mac ist gerade nicht erreichbar.")) }
     }
 }
 
@@ -1190,7 +1330,6 @@ struct TeamScreen: View {
     @EnvironmentObject private var store: PhoneStore
 
     var body: some View {
-        NavigationStack {
             List {
                 if let team = store.team {
                     Section {
@@ -1201,46 +1340,51 @@ struct TeamScreen: View {
                             let layout = typeSize.isAccessibilitySize
                                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
                                 : AnyLayout(HStackLayout(spacing: 14))
-                            layout {
-                                MochiAvatar(key: member.avatar, size: 44, working: member.working).accessibilityHidden(true)
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(member.name).font(.body.weight(.semibold))
-                                    Text(member.job).font(.subheadline).foregroundStyle(Desk.dim)
+                            let waits = waiting.contains(member.name)
+                            Button {
+                                // Who waits: to the question. Anyone else: to the chat, the name already in the field.
+                                if waits { store.showQuestion(of: member.name) }
+                                else if member.coordinator { store.path = [] }
+                                else { store.write(to: member.name) }
+                            } label: {
+                                layout {
+                                    MochiAvatar(key: member.avatar, size: 44, working: member.working).accessibilityHidden(true)
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(member.name).font(.body.weight(.semibold))
+                                        if member.working, let step = member.steps?.last {
+                                            Text(step).font(.subheadline).foregroundStyle(Desk.dim).lineLimit(1)
+                                        } else {
+                                            Text(member.job).font(.subheadline).foregroundStyle(Desk.dim)
+                                        }
+                                    }
+                                    if !typeSize.isAccessibilitySize { Spacer() }
+                                    if waits {
+                                        Label(t("waits for you", "wartet auf dich"), systemImage: "hand.raised.fill").labelStyle(StatusLabel()).foregroundStyle(Desk.warning)
+                                    } else if member.working {
+                                        Label(t("working", "arbeitet"), systemImage: "circle.fill").labelStyle(StatusLabel()).foregroundStyle(Desk.working)
+                                    } else {
+                                        Text(t("idle", "frei")).font(.footnote).foregroundStyle(Desk.faint)
+                                    }
                                 }
-                                if !typeSize.isAccessibilitySize { Spacer() }
-                                if store.approvals.contains(where: { $0.agent == member.name }) {
-                                    Label(t("waits for you", "wartet auf dich"), systemImage: "hand.raised.fill").labelStyle(StatusLabel()).foregroundStyle(Desk.warning)
-                                } else if member.working {
-                                    Label(t("working", "arbeitet"), systemImage: "circle.fill").labelStyle(StatusLabel()).foregroundStyle(Desk.working)
-                                } else {
-                                    Text(t("idle", "frei")).font(.footnote).foregroundStyle(Desk.faint)
-                                }
+                                .padding(.vertical, 4).contentShape(Rectangle())
                             }
-                            .padding(.vertical, 4)
+                            .buttonStyle(.press).foregroundStyle(Desk.text)
+                            .accessibilityHint(waits ? t("Opens the question in the chat", "Öffnet die Frage im Chat")
+                                               : t("Writes to \(member.name) in the chat", "Schreibt \(member.name) im Chat"))
+                            .accessibilityIdentifier("member-\(member.name)")
                         }
                     } header: {
                         Text(team.project)
                     } footer: {
-                        Text(t("Write to \(team.coordinator) to give someone a task.", "Schreib \(team.coordinator), um jemandem eine Aufgabe zu geben."))
+                        Text(t("Tap someone to write to them. \(team.coordinator) hands the task on.", "Tipp jemanden an, um ihm zu schreiben. \(team.coordinator) gibt die Aufgabe weiter."))
                     }
-                    let running = team.routines.filter(\.running)
-                    if !running.isEmpty {
-                        Section(t("Running routines", "Laufende Routinen")) {
-                            ForEach(running) { routine in
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(routine.agent).font(.headline)
-                                    Text(routine.task).font(.body)
-                                }
-                            }
-                        }
-                    }
+                    RoutinesSection()
                 } else {
                     waiting
                 }
             }
             .refreshable { await store.refresh() }
             .navigationTitle(t("Squad", "Squad"))
-        }
     }
 
     private var waiting: some View {
@@ -1262,15 +1406,15 @@ struct StatusLabel: LabelStyle {
 
 // MARK: Routines
 
-struct RoutinesScreen: View {
+/// The squad's routines, below its members: started from here, set up on the Mac or from a message in the chat.
+struct RoutinesSection: View {
     @EnvironmentObject private var store: PhoneStore
     @State private var starting = Set<String>()
     @State private var failed = false
     @State private var notRun: String?
 
     var body: some View {
-        NavigationStack {
-            List {
+            Section(t("Routines", "Routinen")) {
                 if let routines = store.team?.routines, !routines.isEmpty {
                     ForEach(routines) { routine in
                         VStack(alignment: .leading, spacing: 8) {
@@ -1303,11 +1447,9 @@ struct RoutinesScreen: View {
                         Text(t("Routines are tasks your agents do on a schedule. Set them up on your Mac, or here: touch and hold one of your messages in the chat and choose “Save as routine”. You can start them from here.",
                                "Routinen sind Aufgaben, die deine Agenten nach Plan erledigen. Richte sie auf dem Mac ein oder hier: Halte im Chat eine deiner Nachrichten gedrückt und wähle „Als Routine speichern“. Starten kannst du sie hier."))
                             .font(.subheadline).foregroundStyle(Desk.dim).multilineTextAlignment(.center)
-                    }.frame(maxWidth: .infinity).padding(.vertical, 40).listRowBackground(Color.clear)
+                    }.frame(maxWidth: .infinity).padding(.vertical, 24)
                 }
             }
-            .refreshable { await store.refresh() }
-            .navigationTitle(t("Routines", "Routinen"))
             .alert(t("Couldn’t send to your Mac", "Mac nicht erreicht"), isPresented: $failed) {
                 Button("OK") {}
             } message: {
@@ -1325,7 +1467,6 @@ struct RoutinesScreen: View {
                     notRun = store.team?.routines.first { $0.id == id }?.task
                 }
             }
-        }
     }
 
     /// What the button says: on its way, taken by the Mac, started, or ready to run (again).
@@ -1351,7 +1492,6 @@ struct SettingsScreen: View {
     @State private var notificationText = PhoneStore.notificationText
 
     var body: some View {
-        NavigationStack {
             List {
                 Section(t("Connected Mac", "Verbundener Mac")) {
                     HStack(spacing: 14) {
@@ -1406,7 +1546,7 @@ struct SettingsScreen: View {
                     LabeledContent(t("Version", "Version"), value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0")
                 }
             }
-            .navigationTitle(t("Mac", "Mac"))
+            .navigationTitle(t("Settings", "Einstellungen"))
             .confirmationDialog(t("Disconnect from \(store.macName)?", "Von \(store.macName) trennen?"), isPresented: $confirm, titleVisibility: .visible) {
                 Button(t("Disconnect", "Trennen"), role: .destructive) { store.unpair() }
                 Button(t("Cancel", "Abbrechen"), role: .cancel) {}
@@ -1414,7 +1554,6 @@ struct SettingsScreen: View {
                 Text(t("The conversation on this iPhone is deleted. To connect again, scan a new code on your Mac.",
                        "Der Verlauf auf diesem iPhone wird gelöscht. Um dich wieder zu verbinden, scanne einen neuen Code auf deinem Mac."))
             }
-        }
     }
 }
 

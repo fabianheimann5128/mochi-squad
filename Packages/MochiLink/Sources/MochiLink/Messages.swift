@@ -75,9 +75,15 @@ public struct TeamSnapshot: Codable, Equatable, Sendable {
         public let avatar: String
         public let working: Bool
         public let coordinator: Bool
-        public init(id: UUID, name: String, job: String, avatar: String, working: Bool, coordinator: Bool) {
+        /// While working: the latest steps of the round, in a few words each ("reads Package.swift"), newest last.
+        /// Optional: older Macs send none, older phones ignore them.
+        public let steps: [String]?
+        public init(id: UUID, name: String, job: String, avatar: String, working: Bool, coordinator: Bool, steps: [String]? = nil) {
             self.id = id; self.name = name; self.job = job; self.avatar = avatar; self.working = working; self.coordinator = coordinator
+            let kept = (steps ?? []).suffix(Self.maxSteps).map { String($0.prefix(120)) }
+            self.steps = kept.isEmpty ? nil : Array(kept)
         }
+        public static let maxSteps = 5
     }
     public struct Routine: Codable, Equatable, Identifiable, Sendable {
         public let id: String

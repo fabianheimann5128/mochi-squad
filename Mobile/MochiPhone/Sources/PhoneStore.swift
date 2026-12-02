@@ -42,6 +42,45 @@ import UIKit
     @Published private(set) var answering = [String: Date]()
     /// The Mac removed this phone; shown once on the start screen.
     @Published var unpairedByMac = false
+    /// The pages on top of the chat (Squad, settings); empty is the chat. `-MochiTab <1…3>` opens one at launch
+    /// (1 and 2: the squad with its routines, 3: the settings), for the App Store screenshots.
+    @Published var path: [Page] = {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: "-MochiTab"), let tab = arguments.dropFirst(index + 1).first.flatMap({ Int($0) }) else { return [] }
+        return tab == 3 ? [.settings] : tab >= 1 ? [.squad] : []
+    }()
+    enum Page: Hashable { case squad, settings }
+
+    /// Text the chat's input field takes over once (a tap on an agent in the squad: "Mira: ").
+    @Published var prefill: String?
+    /// A waiting question the chat brings into view once (a tap on "waits for you" in the squad).
+    @Published var focusApproval: String?
+
+    /// To the chat, with the agent's name in the input field.
+    func write(to agent: String) { prefill = "\(agent): "; path = [] }
+    /// To the chat, at the agent's waiting question.
+    func showQuestion(of agent: String) {
+        focusApproval = approvals.last(where: { $0.agent == agent })?.id
+        path = []
+    }
+
+    /// A message of the user that waits for the Mac longer than it should, while the Mac gives no sign of life.
+    func macSilent(now: Date = Date()) -> Bool {
+        guard !demo, !direct else { return false }
+        let mine = lines.filter { $0.kind == .user }
+        // A Mac reached only in the same Wi-Fi, away from it: recent messages go out by themselves once back there.
+        if macCloud == false, mine.contains(where: { line in
+            if case .failed = outbox.state(of: line) { return now.timeIntervalSince(line.time) < Outbox.resendWindow }
+            return false
+        }) { return true }
+        // Otherwise: a message waits longer than it should, and the Mac has given no sign of life for a minute.
+        let waiting = mine.contains { line in
+            if case .sending = outbox.state(of: line) { return now.timeIntervalSince(line.time) > 15 }
+            return false
+        }
+        return waiting && (heard.map { now.timeIntervalSince($0) > 60 } ?? true)
+    }
+
     /// A look around without a Mac (for people who just installed the app, and for App Review).
     @Published private(set) var demo = false
     /// A code of another Mac that was scanned or opened while this phone is paired: nothing changes until the user
@@ -184,6 +223,8 @@ import UIKit
     var coordinator: String { team?.coordinator ?? "Mochi" }
     var coordinatorAvatar: String { team?.members.first(where: \.coordinator)?.avatar ?? MochiLook.coordinator.key }
     var coordinatorWorking: Bool { team?.members.first(where: \.coordinator)?.working == true }
+    /// The coordinator's latest steps while it works (empty from Macs that do not send them).
+    var coordinatorSteps: [String] { team?.members.first(where: { $0.coordinator && $0.working })?.steps ?? [] }
 
     /// Where the latest own message stands while no answer has come yet: nil once the coordinator answered (or nothing was sent).
     var progress: TaskProgress.Step? {
@@ -728,6 +769,11 @@ import UIKit
             return await transmit(.answer(approval: approval, option: option))
         }
         if demo {
+            // As with a real Mac: the answer is on its way for a moment (the card shows the short confirmation), then
+            // the question closes.
+            answering[approval] = Date()
+            try? await Task.sleep(for: .seconds(1.6))
+            answering[approval] = nil
             approvals.removeAll { $0.id == approval }
             let title = item.options.first { $0.key == option }?.label ?? option
             lines.append(ChatLine(kind: .notice, from: "", text: t("📱 \(item.agent): “\(title)” from the iPhone", "📱 \(item.agent): „\(title)“ vom iPhone")))
@@ -879,7 +925,8 @@ import UIKit
         let now = Date()
         team = TeamSnapshot(project: "Shop", coordinator: "Mochi", members: [
             .init(id: UUID(), name: "Mochi", job: t("Coordinator", "Koordinator"), avatar: MochiLook.coordinator.key, working: false, coordinator: true),
-            .init(id: UUID(), name: "Mira", job: t("Research", "Recherche"), avatar: MochiLook(build: .classic, top: .bunny, eyes: .happy, extra: .glasses, hex: "FFC43D").key, working: true, coordinator: false),
+            .init(id: UUID(), name: "Mira", job: t("Research", "Recherche"), avatar: MochiLook(build: .classic, top: .bunny, eyes: .happy, extra: .glasses, hex: "FFC43D").key, working: true, coordinator: false,
+                  steps: [t("reads the product page", "liest die Produktseite"), t("compares 3 competitors", "vergleicht 3 Konkurrenten")]),
             .init(id: UUID(), name: "Otto", job: t("Developer", "Entwickler"), avatar: MochiLook(build: .chubby, top: .propeller, eyes: .wink, extra: .none, hex: "9B7BFF").key, working: false, coordinator: false),
         ], routines: [
             .init(id: "demo1", agent: "Mira", summary: t("daily at 08:00", "täglich um 08:00"), task: t("Check the competitors' prices", "Preise der Konkurrenz prüfen"), running: false),

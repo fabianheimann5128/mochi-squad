@@ -35,7 +35,7 @@ final class PhoneAuditRegressionTests: XCTestCase {
         XCTAssertTrue(visible(demo, in: app, direction: true))
         demo.tap()
         XCTAssertTrue(app.buttons["approval-allow"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.tabBars.buttons["Squad"].exists)
+        XCTAssertTrue(app.buttons["open-squad"].exists)
     }
 
     func testWeekdaySelectionIsExposedToVoiceOver() {
@@ -59,7 +59,7 @@ final class PhoneAuditRegressionTests: XCTestCase {
         let confirmed = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "New routine")).firstMatch
         XCTAssertTrue(confirmed.waitForExistence(timeout: 10))
         XCTAssertFalse(confirmed.label.contains("daily"), "Monday was deselected")
-        app.tabBars.buttons["Routines"].tap()
+        app.openPage("open-squad")
         XCTAssertTrue(app.staticTexts["How far is the new product page?"].waitForExistence(timeout: 5), "A saved demo routine should appear in the demo list")
     }
 

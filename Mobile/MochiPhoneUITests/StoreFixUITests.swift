@@ -33,7 +33,7 @@ final class StoreFixUITests: XCTestCase {
         app.buttons["approval-allow"].tap()
         XCTAssertTrue(app.alerts["Mac nicht erreicht"].waitForExistence(timeout: 10))
         app.alerts.buttons["Später"].tap()
-        app.tabBars.buttons["Mac"].tap()
+        app.openPage("open-settings")
         XCTAssertTrue(app.descendants(matching: .any)["connection-advice"].waitForExistence(timeout: 5))
     }
 
