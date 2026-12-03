@@ -40,7 +40,7 @@ struct TeamWidget: Widget {
         StaticConfiguration(kind: "MochiTeam", provider: GlanceProvider()) { entry in
             TeamWidgetView(entry: entry).containerBackground(Desk.canvas, for: .widget)
         }
-        .configurationDisplayName(t("Your squad", "Dein Squad"))
+        .configurationDisplayName(t("Your Mochi", "Dein Mochi"))
         .description(t("Who is working right now, and whether a question waits for you.", "Wer gerade arbeitet und ob eine Frage auf dich wartet."))
         .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular, .accessoryCircular])
     }
@@ -80,7 +80,7 @@ struct TeamWidgetView: View {
             return data.waiting == 1 ? t("\(agent) waits for you", "\(agent) wartet auf dich") : t("\(data.waiting) questions wait", "\(data.waiting) Fragen warten")
         }
         switch data.working.count {
-        case 0: return t("Everyone is free", "Alle sind frei")
+        case 0: return t("Nothing is running", "Gerade läuft nichts")
         case 1: return t("\(data.working[0].name) is working", "\(data.working[0].name) arbeitet")
         default: return t("\(data.working.count) are working", "\(data.working.count) arbeiten")
         }
@@ -149,7 +149,7 @@ struct TeamWidgetView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(data.stale(at: entry.date) ? t("No contact with the Mac", "Kein Kontakt zum Mac")
                             : data.waiting > 0 ? t("\(data.waiting) questions wait", "\(data.waiting) Fragen warten")
-                            : t("\(data.working.count) agents working", "\(data.working.count) Agenten arbeiten"))
+                            : t("\(data.working.count) working", "\(data.working.count) arbeiten"))
     }
 }
 
@@ -233,7 +233,7 @@ enum ActivityText {
         case 0: return state.waiting > 0 ? t("A question waits", "Eine Frage wartet") : t("All done", "Alles erledigt")
         case 1: return t("\(state.working[0]) is working", "\(state.working[0]) arbeitet")
         case 2: return t("\(state.working[0]) and \(state.working[1]) are working", "\(state.working[0]) und \(state.working[1]) arbeiten")
-        default: return t("\(state.working.count) agents are working", "\(state.working.count) Agenten arbeiten")
+        default: return t("\(state.working.count) are working", "\(state.working.count) arbeiten")
         }
     }
 

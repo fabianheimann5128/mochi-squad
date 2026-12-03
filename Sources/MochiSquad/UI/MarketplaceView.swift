@@ -1,38 +1,34 @@
 import AppKit
 import SwiftUI
 
-/// The marketplace: ready-made squads, checked and published by the Mochi Squad project. A page of its own in the
-/// main window, like an app store: a featured squad, categories, a grid, a page per squad. One click puts a whole
-/// team into a folder; every agent stays editable afterwards.
+/// The marketplace: skills for Mochi, checked and published by the Mochi Squad project. A page of its own in the
+/// main window, like an app store: a featured skill, categories, a grid, a page per skill. One click and Mochi has
+/// learned it; Mochi then says in the chat what it can do now and asks what it needs to start.
 struct MarketplaceView: View {
     let close: () -> Void
-    /// Opens the wizard for a new agent (offered while the marketplace has no squads yet).
-    var newAgent: (() -> Void)?
 
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var agents: AgentStore
-    @EnvironmentObject private var team: TeamLog
+    @EnvironmentObject private var library: SkillStore
+    @EnvironmentObject private var manager: SessionManager
     @EnvironmentObject private var nav: Navigation
     @StateObject private var market: Marketplace
     @State private var shown: String?
     @State private var query = ""
-    @State private var category: SquadListing.Category?
-    @State private var adding: SquadListing?
-    @State private var arrived: Arrival?
+    @State private var category: SkillListing.Category?
+    @State private var arrived: SkillListing?
+    @State private var problem: String?
 
-    struct Arrival: Identifiable {
-        let squad: SquadListing
-        let done: Marketplace.Installed
-        var id: String { squad.id }
-    }
-
-    init(close: @escaping () -> Void, newAgent: (() -> Void)? = nil, market: Marketplace? = nil) {
+    init(close: @escaping () -> Void, market: Marketplace? = nil) {
         self.close = close
-        self.newAgent = newAgent
         _market = StateObject(wrappedValue: market ?? Marketplace())
     }
 
-    private var detail: SquadListing? { shown.flatMap { id in market.squads.first { $0.id == id } } }
+    /// The name the user gave the coordinator: the one who learns.
+    private var mochi: String { settings.value.coordinatorName }
+    private func state(_ skill: SkillListing) -> LearnState { LearnState(learned: library.learned(skill.id), offered: skill.version) }
+
+    private var detail: SkillListing? { shown.flatMap { id in market.skills.first { $0.id == id } } }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -40,7 +36,7 @@ struct MarketplaceView: View {
             Rectangle().fill(Desk.rule).frame(height: 1)
             ZStack {
                 if let detail {
-                    SquadPage(squad: detail, add: { adding = detail })
+                    SkillPage(skill: detail, mochi: mochi, state: state(detail), learn: { learn(detail) })
                         .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .opacity))
                 } else {
                     home.transition(.opacity)
@@ -51,62 +47,60 @@ struct MarketplaceView: View {
         .background(Desk.canvas)
         .overlay {
             if let arrived {
-                ArrivalView(arrival: arrived, open: {
-                    nav.project = arrived.done.folder
-                    close()
-                }, stay: { withAnimation(.easeOut(duration: 0.2)) { self.arrived = nil } })
+                ArrivalView(skill: arrived, mochi: mochi, coordinator: agents.coordinator(in: project)?.avatar ?? MochiLook.coordinator.key,
+                            open: close, stay: { withAnimation(.easeOut(duration: 0.2)) { self.arrived = nil } })
                 .transition(.opacity)
             }
         }
-        .sheet(item: $adding) { squad in
-            AddSquadSheet(squad: squad, cancel: { adding = nil }) { folder in
-                install(squad, into: folder)
-            }
-            .dialogStyle()
-        }
+        .alert(AppPaths.appName, isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+            Button("OK") { problem = nil }
+        } message: { Text(problem ?? "") }
         .task { await market.refresh() }
     }
+
+    /// The folder whose Mochi is told about a new skill: the open one.
+    private var project: URL { nav.project ?? settings.projects.first ?? URL(fileURLWithPath: NSHomeDirectory()) }
 
     // MARK: Top bar
 
     private var topBar: some View {
-        PageHeader(symbol: "storefront.fill", title: "Marketplace",
+        PageHeader(symbol: "storefront.fill", title: t("Skills", "Skills"),
                    back: detail != nil ? { withAnimation(.easeOut(duration: 0.22)) { shown = nil } } : nil,
-                   backHelp: t("Back to all squads", "Zurück zu allen Squads"),
-                   close: close, closeHelp: t("Close the marketplace", "Marketplace schließen")) {
-            if detail == nil, !market.squads.isEmpty {
-                PageSearchField(prompt: t("Search squads", "Squads suchen"), text: $query)
+                   backHelp: t("Back to all skills", "Zurück zu allen Skills"),
+                   close: close, closeHelp: t("Close the skills", "Skills schließen")) {
+            if detail == nil, !market.skills.isEmpty {
+                PageSearchField(prompt: t("Search skills", "Skills suchen"), text: $query)
             }
         }
     }
 
     // MARK: Home
 
-    private var filtered: [SquadListing] {
+    private var filtered: [SkillListing] {
         let words = query.trimmingCharacters(in: .whitespaces).lowercased()
-        return market.squads.filter { squad in
-            (category == nil || squad.kind == category)
-                && (words.isEmpty || ([squad.name.text, squad.tagline.text] + squad.members.flatMap { [$0.name, $0.job.text] })
+        return market.skills.filter { skill in
+            (category == nil || skill.kind == category)
+                && (words.isEmpty || ([skill.name.text, skill.tagline.text] + skill.members.flatMap { [$0.name, $0.job.text] })
                     .contains { $0.lowercased().contains(words) })
         }
     }
 
     private var home: some View {
         Group {
-            if market.squads.isEmpty { ComingSoon(newAgent: newAgent.map { action in { close(); action() } }) } else { shop }
+            if market.skills.isEmpty { ComingSoon(mochi: mochi) } else { shop }
         }
     }
 
     private var shop: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 30) {
-                if query.isEmpty, category == nil, let star = market.squads.first(where: { $0.featured == true }) ?? market.squads.first {
-                    FeaturedBanner(squad: star, open: { open(star) }, add: { adding = star }).rise(0, distance: 18)
+                if query.isEmpty, category == nil, let star = market.skills.first(where: { $0.featured == true }) ?? market.skills.first {
+                    FeaturedBanner(skill: star, mochi: mochi, state: state(star), open: { open(star) }, learn: { learn(star) }).rise(0, distance: 18)
                 }
                 categories.rise(0.08)
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(alignment: .firstTextBaseline) {
-                        Text(category?.title ?? t("All squads", "Alle Squads")).font(.system(size: 19, weight: .semibold))
+                        Text(category?.title ?? t("All skills", "Alle Skills")).font(.system(size: 19, weight: .semibold))
                         Text("\(filtered.count)").font(.system(size: 13, weight: .medium).monospacedDigit()).foregroundStyle(Desk.faint)
                         Spacer()
                     }
@@ -114,8 +108,8 @@ struct MarketplaceView: View {
                         empty
                     } else {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 270, maximum: 420), spacing: 18)], alignment: .leading, spacing: 18) {
-                            ForEach(Array(filtered.enumerated()), id: \.element.id) { index, squad in
-                                SquadTile(squad: squad) { open(squad) }
+                            ForEach(Array(filtered.enumerated()), id: \.element.id) { index, skill in
+                                SkillTile(skill: skill, state: state(skill)) { open(skill) }
                                     .transition(.opacity.combined(with: .scale(scale: 0.97)))
                             }
                         }
@@ -132,7 +126,7 @@ struct MarketplaceView: View {
     }
 
     private var categories: some View {
-        let present = SquadListing.Category.allCases.filter { kind in market.squads.contains { $0.kind == kind } }
+        let present = SkillListing.Category.allCases.filter { kind in market.skills.contains { $0.kind == kind } }
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 chip(t("All", "Alle"), symbol: "square.grid.2x2", on: category == nil) { category = nil }
@@ -156,7 +150,7 @@ struct MarketplaceView: View {
     private var empty: some View {
         VStack(spacing: 10) {
             MochiAvatar(key: MochiLook.coordinator.key, size: 56)
-            Text(t("No squad fits that search.", "Kein Squad passt zu dieser Suche."))
+            Text(t("No skill fits that search.", "Kein Skill passt zu dieser Suche."))
                 .font(.system(size: 13)).foregroundStyle(Desk.dim)
         }.frame(maxWidth: .infinity).padding(.vertical, 50)
     }
@@ -165,48 +159,64 @@ struct MarketplaceView: View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: "checkmark.seal.fill").font(.system(size: 16)).foregroundStyle(Desk.accent)
             VStack(alignment: .leading, spacing: 3) {
-                Text(t("Every squad is checked by the Mochi Squad team", "Jeder Squad ist vom Mochi-Squad-Team geprüft"))
+                Text(t("Every skill is checked by the Mochi Squad team", "Jeder Skill ist vom Mochi-Squad-Team geprüft"))
                     .font(.system(size: 13, weight: .semibold))
-                Text(t("We put the squads together and test them before they appear here. Agents start with limited rights, and nothing is published or bought without your OK.",
-                       "Wir stellen die Squads zusammen und testen sie, bevor sie hier erscheinen. Die Agenten starten mit begrenzten Rechten, und ohne dein OK wird nichts veröffentlicht oder gekauft."))
+                Text(t("We write the skills and test them before they appear here. A skill is a text \(mochi) reads, nothing that runs by itself: helpers work with limited rights, and nothing is published or bought without your OK.",
+                       "Wir schreiben die Skills und testen sie, bevor sie hier erscheinen. Ein Skill ist ein Text, den \(mochi) liest, nichts, das von selbst läuft: Helfer arbeiten mit begrenzten Rechten, und ohne dein OK wird nichts veröffentlicht oder gekauft."))
                     .explanation(12.5)
             }
         }
         .padding(16).frame(maxWidth: .infinity, alignment: .leading).field(16)
     }
 
-    private func open(_ squad: SquadListing) {
-        withAnimation(.easeOut(duration: 0.25)) { shown = squad.id }
+    private func open(_ skill: SkillListing) {
+        withAnimation(.easeOut(duration: 0.25)) { shown = skill.id }
     }
 
-    // MARK: Adding
+    // MARK: Learning
 
-    private func install(_ squad: SquadListing, into folder: URL) -> String? {
-        switch Marketplace.install(squad, into: folder, settings: settings, agents: agents) {
+    /// One click: the skill goes into the library, and Mochi is told so that it can say what it can do now and ask
+    /// what it needs. No folder to choose and nothing to set up.
+    private func learn(_ skill: SkillListing) {
+        switch Marketplace.learn(skill, store: library) {
         case .failure(let error):
-            return error.message
-        case .success(let done):
-            var line = t("🧩 \(squad.name.text) from the marketplace: \(done.added.joined(separator: ", ")) joined the squad. Tell your coordinator what you have in mind, and the team gets going.",
-                         "🧩 \(squad.name.text) aus dem Marketplace: \(done.added.joined(separator: ", ")) sind im Squad. Schreib deinem Koordinator, was du vorhast, dann legt das Team los.")
-            if !done.skipped.isEmpty {
-                line += t(" Already here, so left out: \(done.skipped.joined(separator: ", ")).",
-                          " Schon da und darum ausgelassen: \(done.skipped.joined(separator: ", ")).")
+            problem = error.message
+        case .success(let saved):
+            if let lead = agents.coordinator(in: project) {
+                nav.selection = .agent(lead.id)
+                manager.learned(saved, listing: skill, file: library.file(of: saved), by: lead)
             }
-            team.notice(line, project: done.folder.path)
-            adding = nil
-            withAnimation(.easeOut(duration: 0.25)) { arrived = Arrival(squad: squad, done: done) }
-            return nil
+            withAnimation(.easeOut(duration: 0.25)) { arrived = skill }
         }
     }
 }
 
+/// Where a listing stands for this user: not learned yet, learned, or learned in an older version.
+enum LearnState: Equatable {
+    case new, learned, update
+
+    init(learned: Int?, offered: Int) {
+        guard let learned else { self = .new; return }
+        self = learned < offered ? .update : .learned
+    }
+
+    func label(_ mochi: String) -> String {
+        switch self {
+        case .new: return t("Teach \(mochi)", "\(mochi) beibringen")
+        case .learned: return t("Learned", "Gelernt")
+        case .update: return t("Update", "Aktualisieren")
+        }
+    }
+    var symbol: String { self == .learned ? "checkmark" : self == .update ? "arrow.triangle.2.circlepath" : "graduationcap.fill" }
+}
+
 // MARK: - Artwork
 
-/// The squad's colours as a soft, glowing surface: two tones, light from the top left, a faint grid.
-private struct SquadArt: View {
-    let squad: SquadListing
+/// The skill's colours as a soft, glowing surface: two tones, light from the top left, a faint grid.
+private struct SkillArt: View {
+    let skill: SkillListing
     var body: some View {
-        let (a, b) = squad.palette
+        let (a, b) = skill.palette
         ZStack {
             LinearGradient(colors: [Mochi.color(a, factor: 0.55), Mochi.color(b, factor: 0.42)], startPoint: .topLeading, endPoint: .bottomTrailing)
             RadialGradient(colors: [Mochi.color(a).opacity(0.75), .clear], center: UnitPoint(x: 0.18, y: 0.05), startRadius: 0, endRadius: 360)
@@ -223,7 +233,7 @@ private struct SquadArt: View {
     }
 }
 
-/// The squad's mochis standing side by side on the artwork. `lively` lets them breathe, blink and bob a little.
+/// The skill's mochis standing side by side on the artwork. `lively` lets them breathe, blink and bob a little.
 private struct MochiTroupe: View {
     let keys: [String]
     let size: CGFloat
@@ -270,8 +280,8 @@ private struct MochiTroupe: View {
 }
 
 extension MochiTroupe {
-    init(squad: SquadListing, size: CGFloat, lively: Bool = false) {
-        self.init(keys: squad.members.map { squad.avatar(of: $0) }, size: size, lively: lively)
+    init(skill: SkillListing, size: CGFloat, lively: Bool = false) {
+        self.init(keys: skill.members.map { skill.avatar(of: $0) }, size: size, lively: lively)
     }
 }
 
@@ -341,15 +351,26 @@ private struct CheckedSeal: View {
     }
 }
 
+/// On a tile of a skill Mochi has: "Learned", or that a newer version is there.
+private struct LearnedSeal: View {
+    let update: Bool
+    var body: some View {
+        Label(update ? t("Update", "Update") : t("Learned", "Gelernt"), systemImage: update ? "arrow.triangle.2.circlepath" : "checkmark")
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(update ? Desk.warning : Desk.success).padding(.horizontal, 8).frame(height: 20)
+            .background((update ? Desk.warning : Desk.success).opacity(0.14), in: Capsule())
+    }
+}
+
 // MARK: - Home pieces
 
-/// While there are no squads yet: what is coming, with a few mochis waiting for their team.
+/// While the catalog is empty: what is coming, with Mochi and two helpers waiting.
 private struct ComingSoon: View {
-    let newAgent: (() -> Void)?
+    let mochi: String
 
-    /// The coordinator in the middle, two friends beside it.
+    /// Mochi in the middle, two helpers beside it.
     private static let crew = ["mochi:3.8.1.2:4C8DFF", MochiLook.coordinator.key, "mochi:1.12.5.3:FF7EB6"]
-    private static let colors = SquadListing(id: "soon", version: 1, symbol: "sparkles", folder: "Soon",
+    private static let colors = SkillListing(id: "soon", version: 1, symbol: "sparkles",
                                              name: .init(en: "", de: ""), tagline: .init(en: "", de: ""), description: .init(en: "", de: ""),
                                              members: [], colors: ["2A6BFF", "9B5CFF"])
 
@@ -357,7 +378,7 @@ private struct ComingSoon: View {
         ScrollView {
             VStack(spacing: 0) {
                 ZStack(alignment: .bottom) {
-                    SquadArt(squad: Self.colors)
+                    SkillArt(skill: Self.colors)
                     MochiTroupe(keys: Self.crew, size: 132, lively: true).padding(.bottom, 26)
                 }
                 .frame(height: 280)
@@ -369,9 +390,9 @@ private struct ComingSoon: View {
                 VStack(spacing: 12) {
                     Text(t("Coming soon", "Bald da")).font(.system(size: 11.5, weight: .bold)).textCase(.uppercase).tracking(1)
                         .foregroundStyle(Desk.accent).padding(.horizontal, 10).frame(height: 24).background(Desk.accent.opacity(0.14), in: Capsule())
-                    Text(t("Ready-made squads", "Fertige Squads")).font(.system(size: 34, weight: .bold))
-                    Text(t("Soon you'll find whole teams here, each made for one job and checked by us. One click, and the team is in your app.",
-                           "Bald findest du hier ganze Teams, jedes für eine Aufgabe gemacht und von uns geprüft. Ein Klick, und das Team ist in deiner App."))
+                    Text(t("Skills for \(mochi)", "Skills für \(mochi)")).font(.system(size: 34, weight: .bold))
+                    Text(t("Soon you'll find skills here, each for one kind of work and checked by us. One click, and \(mochi) knows how to do it.",
+                           "Bald findest du hier Skills, jeder für eine Art von Arbeit und von uns geprüft. Ein Klick, und \(mochi) weiß, wie es geht."))
                         .font(.system(size: 15)).foregroundStyle(Desk.dim).multilineTextAlignment(.center).lineSpacing(3)
                         .fixedSize(horizontal: false, vertical: true).frame(maxWidth: 480)
                 }
@@ -379,26 +400,17 @@ private struct ComingSoon: View {
                 .rise(0.1)
 
                 HStack(spacing: 12) {
-                    point("person.3.fill", t("One team per job", "Ein Team je Aufgabe"))
+                    point("graduationcap.fill", t("One skill per job", "Ein Skill je Aufgabe"))
                     point("checkmark.seal.fill", t("Checked by us", "Von uns geprüft"))
-                    point("bolt.fill", t("Ready in one click", "Mit einem Klick startklar"))
+                    point("bolt.fill", t("Learned in one click", "Mit einem Klick gelernt"))
                 }
                 .padding(.top, 26)
                 .rise(0.18)
 
-                if let newAgent {
-                    // A clear step down from the points above, then the sentence and its button with room between them.
-                    VStack(spacing: 16) {
-                        Text(t("Until then, put your squad together yourself.", "Bis dahin stellst du dir deinen Squad selbst zusammen."))
-                            .font(.system(size: 13.5)).foregroundStyle(Desk.dim)
-                        Button(action: newAgent) {
-                            Label(t("Create an agent", "Agenten anlegen"), systemImage: "plus").font(.system(size: 13.5, weight: .semibold))
-                                .foregroundStyle(Desk.onPrimary).padding(.horizontal, 18).frame(height: 38).background(Desk.primary, in: Capsule())
-                        }.buttonStyle(.press)
-                    }
-                    .padding(.top, 52)
+                Text(t("Until then, just tell \(mochi) what you need.", "Bis dahin sagst du \(mochi) einfach, was du brauchst."))
+                    .font(.system(size: 13.5)).foregroundStyle(Desk.dim)
+                    .padding(.top, 44)
                     .rise(0.26)
-                }
             }
             .padding(.horizontal, 32).padding(.top, 30).padding(.bottom, 48)
             .frame(maxWidth: 820).frame(maxWidth: .infinity)
@@ -415,26 +427,45 @@ private struct ComingSoon: View {
     }
 }
 
+/// The button that teaches Mochi a skill, in the three places it stands. Once learned it says so and does nothing.
+private struct LearnButton: View {
+    let mochi: String
+    let state: LearnState
+    var onArt = false
+    var large = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label(state.label(mochi), systemImage: state.symbol).font(.system(size: large ? 14 : 13.5, weight: .semibold))
+                .foregroundStyle(state == .learned ? (onArt ? Color.white : Desk.success) : Desk.onPrimary)
+                .padding(.horizontal, large ? 22 : 18).frame(height: large ? 42 : 38)
+                .background(state == .learned ? AnyShapeStyle((onArt ? Color.white : Desk.success).opacity(0.16)) : AnyShapeStyle(onArt ? Color.white : Desk.primary), in: Capsule())
+        }
+        .buttonStyle(.press).disabled(state == .learned)
+        .accessibilityIdentifier("learn-skill")
+    }
+}
+
 private struct FeaturedBanner: View {
-    let squad: SquadListing
+    let skill: SkillListing
+    let mochi: String
+    let state: LearnState
     let open: () -> Void
-    let add: () -> Void
+    let learn: () -> Void
 
     var body: some View {
         ZStack(alignment: .leading) {
-            SquadArt(squad: squad)
+            SkillArt(skill: skill)
             HStack(alignment: .bottom, spacing: 0) {
                 VStack(alignment: .leading, spacing: 14) {
-                    Label(t("Featured squad", "Empfohlener Squad"), systemImage: "star.fill").font(.system(size: 11.5, weight: .bold))
+                    Label(t("Featured skill", "Empfohlener Skill"), systemImage: "star.fill").font(.system(size: 11.5, weight: .bold))
                         .textCase(.uppercase).tracking(0.8).foregroundStyle(.white.opacity(0.85))
-                    Text(squad.name.text).font(.system(size: 38, weight: .bold)).foregroundStyle(.white).lineLimit(2).minimumScaleFactor(0.7)
-                    Text(squad.tagline.text).font(.system(size: 15)).foregroundStyle(.white.opacity(0.86)).lineSpacing(3)
+                    Text(skill.name.text).font(.system(size: 38, weight: .bold)).foregroundStyle(.white).lineLimit(2).minimumScaleFactor(0.7)
+                    Text(skill.tagline.text).font(.system(size: 15)).foregroundStyle(.white.opacity(0.86)).lineSpacing(3)
                         .fixedSize(horizontal: false, vertical: true).frame(maxWidth: 400, alignment: .leading)
                     HStack(spacing: 10) {
-                        Button(action: add) {
-                            Label(t("Get squad", "Squad holen"), systemImage: "plus").font(.system(size: 13.5, weight: .semibold))
-                                .foregroundStyle(Desk.onPrimary).padding(.horizontal, 18).frame(height: 38).background(.white, in: Capsule())
-                        }.buttonStyle(.press)
+                        LearnButton(mochi: mochi, state: state, onArt: true, action: learn)
                         Button(action: open) {
                             Text(t("Learn more", "Mehr erfahren")).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(.white)
                                 .padding(.horizontal, 18).frame(height: 38).background(.white.opacity(0.16), in: Capsule())
@@ -445,8 +476,8 @@ private struct FeaturedBanner: View {
                 .padding(.leading, 36).padding(.vertical, 34)
                 Spacer(minLength: 20)
                 ViewThatFits(in: .horizontal) {
-                    MochiTroupe(squad: squad, size: 108, lively: true).padding(.trailing, 36).padding(.bottom, 26)
-                    MochiTroupe(squad: squad, size: 80, lively: true).padding(.trailing, 24).padding(.bottom, 26)
+                    MochiTroupe(skill: skill, size: 108, lively: true).padding(.trailing, 36).padding(.bottom, 26)
+                    MochiTroupe(skill: skill, size: 80, lively: true).padding(.trailing, 24).padding(.bottom, 26)
                     Color.clear.frame(width: 0)
                 }
             }
@@ -460,8 +491,9 @@ private struct FeaturedBanner: View {
     }
 }
 
-private struct SquadTile: View {
-    let squad: SquadListing
+private struct SkillTile: View {
+    let skill: SkillListing
+    let state: LearnState
     let open: () -> Void
     @State private var hovered = false
 
@@ -469,29 +501,29 @@ private struct SquadTile: View {
         Button(action: open) {
             VStack(alignment: .leading, spacing: 0) {
                 ZStack(alignment: .bottom) {
-                    SquadArt(squad: squad)
+                    SkillArt(skill: skill)
                     // As big as the tile allows: the troupe fills most of the width, the mochis overlap a little.
                     GeometryReader { geometry in
-                        let count = CGFloat(max(1, squad.members.count))
+                        let count = CGFloat(max(1, skill.members.count))
                         let size = min(112, (geometry.size.width - 36) / (count * 0.88 + 0.12))
-                        MochiTroupe(squad: squad, size: size, lively: hovered)
+                        MochiTroupe(skill: skill, size: size, lively: hovered)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).padding(.bottom, 8)
                     }
                 }
                 .frame(height: 170).clipped()
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 8) {
-                        Text(squad.name.text).font(.system(size: 15.5, weight: .semibold)).foregroundStyle(Desk.text).lineLimit(1)
-                        CheckedSeal()
+                        Text(skill.name.text).font(.system(size: 15.5, weight: .semibold)).foregroundStyle(Desk.text).lineLimit(1)
+                        if state == .new { CheckedSeal() } else { LearnedSeal(update: state == .update) }
                         Spacer(minLength: 0)
                     }
-                    Text(squad.tagline.text).font(.system(size: 12.5)).foregroundStyle(Desk.dim).lineSpacing(2).lineLimit(2)
+                    Text(skill.tagline.text).font(.system(size: 12.5)).foregroundStyle(Desk.dim).lineSpacing(2).lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true).frame(minHeight: 34, alignment: .topLeading)
                     HStack(spacing: 14) {
-                        if let kind = squad.kind {
+                        if let kind = skill.kind {
                             Label(kind.title, systemImage: kind.symbol)
                         }
-                        Label(t("\(squad.members.count) agents", "\(squad.members.count) Agenten"), systemImage: "person.2.fill")
+                        Label(t("\(skill.members.count) steps", "\(skill.members.count) Schritte"), systemImage: "list.number")
                         Spacer(minLength: 0)
                         Text(t("Free", "Kostenlos")).fontWeight(.semibold).foregroundStyle(Desk.success)
                     }
@@ -511,11 +543,13 @@ private struct SquadTile: View {
     }
 }
 
-// MARK: - A squad's page
+// MARK: - A skill's page
 
-private struct SquadPage: View {
-    let squad: SquadListing
-    let add: () -> Void
+private struct SkillPage: View {
+    let skill: SkillListing
+    let mochi: String
+    let state: LearnState
+    let learn: () -> Void
     @State private var width: CGFloat = 1000
 
     var body: some View {
@@ -544,34 +578,32 @@ private struct SquadPage: View {
     private var hero: some View {
         VStack(alignment: .leading, spacing: 22) {
             ZStack(alignment: .bottom) {
-                SquadArt(squad: squad)
-                MochiTroupe(squad: squad, size: 118, lively: true).padding(.bottom, 22)
+                SkillArt(skill: skill)
+                MochiTroupe(skill: skill, size: 118, lively: true).padding(.bottom, 22)
             }
             .frame(height: 250)
             .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
             .overlay { RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(.white.opacity(0.12)) }
 
             HStack(alignment: .center, spacing: 18) {
-                Image(systemName: squad.symbol).font(.system(size: 26, weight: .semibold)).foregroundStyle(.white)
+                Image(systemName: skill.symbol).font(.system(size: 26, weight: .semibold)).foregroundStyle(.white)
                     .frame(width: 68, height: 68)
-                    .background(LinearGradient(colors: [Mochi.color(squad.palette.0), Mochi.color(squad.palette.1)], startPoint: .topLeading, endPoint: .bottomTrailing),
+                    .background(LinearGradient(colors: [Mochi.color(skill.palette.0), Mochi.color(skill.palette.1)], startPoint: .topLeading, endPoint: .bottomTrailing),
                                 in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.white.opacity(0.2)) }
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 10) {
-                        Text(squad.name.text).font(.system(size: 28, weight: .bold))
+                        Text(skill.name.text).font(.system(size: 28, weight: .bold))
                         CheckedSeal()
                     }
-                    Text(squad.tagline.text).font(.system(size: 14)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+                    Text(skill.tagline.text).font(.system(size: 14)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
                     Text(t("by Mochi Squad", "von Mochi Squad")).font(.system(size: 12, weight: .medium)).foregroundStyle(Desk.faint)
                 }
                 Spacer(minLength: 16)
                 VStack(alignment: .trailing, spacing: 6) {
-                    Button(action: add) {
-                        Label(t("Get squad", "Squad holen"), systemImage: "plus").font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(Desk.onPrimary).padding(.horizontal, 22).frame(height: 42).background(Desk.primary, in: Capsule())
-                    }.buttonStyle(.press).keyboardShortcut(.defaultAction)
-                    Text(t("Free · \(squad.members.count) agents", "Kostenlos · \(squad.members.count) Agenten"))
+                    LearnButton(mochi: mochi, state: state, large: true, action: learn).keyboardShortcut(.defaultAction)
+                    Text(state == .learned ? t("\(mochi) knows this. Just ask for it.", "\(mochi) kann das schon. Frag einfach danach.")
+                                           : t("Free · learned in one click", "Kostenlos · mit einem Klick gelernt"))
                         .font(.system(size: 11.5, weight: .medium)).foregroundStyle(Desk.faint)
                 }
             }
@@ -581,15 +613,17 @@ private struct SquadPage: View {
     private var main: some View {
         VStack(alignment: .leading, spacing: 40) {
             outcome
-            section(t("Your team", "Dein Team")) {
+            section(t("How \(mochi) does it", "So macht \(mochi) das"), note: t("\(mochi) leads and talks to you. For each step it starts a helper, checks the result and passes it on.",
+                                                                                 "\(mochi) führt und spricht mit dir. Für jeden Schritt startet er einen Helfer, prüft das Ergebnis und gibt es weiter.")) {
                 // The whole team in one row where it fits; otherwise rows of equal cards.
-                let perRow = width >= 1100 ? squad.members.count : width >= 700 ? min(3, squad.members.count) : 2
-                let rows = stride(from: 0, to: squad.members.count, by: max(1, perRow)).map { Array(squad.members[$0..<min($0 + max(1, perRow), squad.members.count)]) }
+                let perRow = width >= 1100 ? skill.members.count : width >= 700 ? min(3, skill.members.count) : 2
+                let rows = stride(from: 0, to: skill.members.count, by: max(1, perRow)).map { Array(skill.members[$0..<min($0 + max(1, perRow), skill.members.count)]) }
                 VStack(alignment: .leading, spacing: 14) {
                     ForEach(Array(rows.enumerated()), id: \.offset) { rowIndex, members in
                         HStack(alignment: .top, spacing: 14) {
                             ForEach(Array(members.enumerated()), id: \.element.name) { index, member in
-                                MemberCard(squad: squad, member: member).frame(maxWidth: .infinity, maxHeight: .infinity)
+                                MemberCard(skill: skill, member: member, step: rowIndex * max(1, perRow) + index + 1)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                                     .rise(0.3 + Double(rowIndex * perRow + index) * 0.06, distance: 14)
                             }
                             ForEach(members.count..<max(1, perRow), id: \.self) { _ in Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
@@ -601,26 +635,29 @@ private struct SquadPage: View {
         }
     }
 
-    private func section<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
+    private func section<Content: View>(_ title: String, note: String? = nil, @ViewBuilder _ content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(title).font(.system(size: 18, weight: .semibold))
+            VStack(alignment: .leading, spacing: 5) {
+                Text(title).font(.system(size: 18, weight: .semibold))
+                if let note { Text(note).explanation(13) }
+            }
             content()
         }
     }
 
     /// The dream outcome: the result in one big sentence, then what exactly the user ends up with.
     private var outcome: some View {
-        let (a, b) = squad.palette
+        let (a, b) = skill.palette
         return VStack(alignment: .leading, spacing: 22) {
             VStack(alignment: .leading, spacing: 10) {
                 Text(t("What you get", "Was du bekommst")).font(.system(size: 12, weight: .bold)).textCase(.uppercase).tracking(0.8)
                     .foregroundStyle(Mochi.color(a, factor: 1.15))
-                Text((squad.promise ?? squad.tagline).text).font(.system(size: 30, weight: .bold)).lineSpacing(2)
+                Text((skill.promise ?? skill.tagline).text).font(.system(size: 30, weight: .bold)).lineSpacing(2)
                     .foregroundStyle(LinearGradient(colors: [Desk.text, Mochi.color(b, factor: 1.35)], startPoint: .leading, endPoint: .trailing))
                     .fixedSize(horizontal: false, vertical: true)
             }
             .rise(0.08)
-            if let outcomes = squad.outcomes, !outcomes.isEmpty {
+            if let outcomes = skill.outcomes, !outcomes.isEmpty {
                 HStack(alignment: .top, spacing: 14) {
                     ForEach(Array(outcomes.enumerated()), id: \.offset) { index, item in
                         let tint = Mochi.color(index % 2 == 0 ? a : b, factor: 1.15)
@@ -642,21 +679,22 @@ private struct SquadPage: View {
 
     private var facts: some View {
         VStack(alignment: .leading, spacing: 18) {
-            factBox(t("What the agents may do", "Was die Agenten dürfen")) {
-                fact("folder.fill", t("Work only inside the squad's folder", "Arbeiten nur im Ordner des Squads"))
+            factBox(t("What the helpers may do", "Was die Helfer dürfen")) {
+                fact("folder.fill", t("Work only inside your project's folder", "Arbeiten nur im Ordner deines Projekts"))
                 fact("hand.raised.fill", t("Ask before anything goes online or costs money", "Fragen, bevor etwas online geht oder Geld kostet"))
-                fact("lock.fill", t("No full access; you decide that per agent", "Kein Vollzugriff; das entscheidest du je Agent"))
+                fact("lock.fill", t("The same rights as \(mochi): full access only if you gave it to \(mochi)", "Dieselben Rechte wie \(mochi): Vollzugriff nur, wenn du ihn \(mochi) gegeben hast"))
             }
-            if let needs = squad.needs, !needs.isEmpty {
+            if let needs = skill.needs, !needs.isEmpty {
                 factBox(t("What you need", "Was du brauchst")) {
                     ForEach(Array(needs.enumerated()), id: \.offset) { _, need in fact("checkmark.circle.fill", need.text) }
                 }
             }
             factBox(t("Details", "Details")) {
-                row(t("Category", "Kategorie"), squad.kind?.title ?? "–")
-                row(t("Agents", "Agenten"), "\(squad.members.count) + " + t("your coordinator", "dein Koordinator"))
+                row(t("Category", "Kategorie"), skill.kind?.title ?? "–")
+                row(t("Steps", "Schritte"), "\(skill.members.count)")
+                row(t("Runs on", "Läuft mit"), t("your own plan", "deinem eigenen Abo"))
                 row(t("Price", "Preis"), t("Free", "Kostenlos"))
-                row(t("Version", "Version"), "\(squad.version)")
+                row(t("Version", "Version"), "\(skill.version)")
                 row(t("Publisher", "Herausgeber"), "Mochi Squad")
             }
         }
@@ -686,16 +724,17 @@ private struct SquadPage: View {
     }
 }
 
-/// A member as a character card: the mochi on its own colour, name, job, one sentence and what it delivers.
-/// The full instruction stays one click away.
+/// A step as a character card: the helper's mochi on its own colour, the step's number and role, one sentence and
+/// what it hands on. The full brief stays one click away.
 private struct MemberCard: View {
-    let squad: SquadListing
-    let member: SquadListing.Member
+    let skill: SkillListing
+    let member: SkillListing.Member
+    let step: Int
     @State private var showsBrief = false
     @State private var hovered = false
 
     var body: some View {
-        let look = MochiLook(key: squad.avatar(of: member))
+        let look = MochiLook(key: skill.avatar(of: member))
         VStack(alignment: .leading, spacing: 0) {
             ZStack(alignment: .bottom) {
                 LinearGradient(colors: [look.color.opacity(0.32), look.color.opacity(0.08)], startPoint: .top, endPoint: .bottom)
@@ -709,12 +748,12 @@ private struct MemberCard: View {
                         .frame(width: 26, height: 26).background(.black.opacity(0.3), in: Circle())
                 }
                 .buttonStyle(.press).padding(8).opacity(hovered || showsBrief ? 1 : 0.55)
-                .help(t("What \(member.name) is told", "Was \(member.name) gesagt bekommt"))
+                .help(t("What the helper is told", "Was der Helfer gesagt bekommt"))
                 .popover(isPresented: $showsBrief, arrowEdge: .bottom) { brief(look) }
             }
             VStack(alignment: .leading, spacing: 6) {
-                Text(member.name).font(.system(size: 15, weight: .bold))
-                Text(member.job.text).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(look.color).lineLimit(1)
+                Text(t("Step \(step)", "Schritt \(step)")).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(look.color).lineLimit(1)
+                Text(member.job.text).font(.system(size: 15, weight: .bold)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 if let pitch = member.pitch {
                     Text(pitch.text).font(.system(size: 12.5)).foregroundStyle(Desk.dim).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 2)
@@ -740,150 +779,68 @@ private struct MemberCard: View {
             HStack(spacing: 10) {
                 MochiAvatar(key: look.key, size: 36)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(member.name).font(.system(size: 13.5, weight: .semibold))
+                    Text(member.job.text).font(.system(size: 13.5, weight: .semibold))
                     Text(member.access == "read" ? t("Reads only, changes no files", "Liest nur, ändert keine Dateien")
-                                                 : t("Works inside the squad's folder", "Arbeitet im Ordner des Squads"))
+                                                 : t("Works inside your project's folder", "Arbeitet im Ordner deines Projekts"))
                         .font(.system(size: 11.5)).foregroundStyle(Desk.faint)
                 }
             }
             Text(member.instructions.text).font(.system(size: 12.5)).foregroundStyle(Desk.dim).lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
-            Text(t("You can change this at any time in the agent's settings.", "Das kannst du jederzeit in den Einstellungen des Agenten ändern."))
+            Text(t("You can read and change the whole skill under Tools ▸ Learned skills.", "Den ganzen Skill kannst du unter Werkzeuge ▸ Gelernte Skills lesen und ändern."))
                 .font(.system(size: 11)).foregroundStyle(Desk.faint)
         }
         .padding(16).frame(width: 340).preferredColorScheme(.dark)
     }
 }
 
-// MARK: - Adding a squad
+// MARK: - Learned
 
-private struct AddSquadSheet: View {
-    let squad: SquadListing
-    let cancel: () -> Void
-    /// Installs into the folder; returns a problem to show, or nil when it worked.
-    let install: (URL) -> String?
-    @State private var folder: URL
-    @State private var problem: String?
-
-    init(squad: SquadListing, cancel: @escaping () -> Void, install: @escaping (URL) -> String?) {
-        self.squad = squad
-        self.cancel = cancel
-        self.install = install
-        _folder = State(initialValue: Marketplace.suggestedFolder(for: squad))
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ZStack(alignment: .bottom) {
-                SquadArt(squad: squad)
-                MochiTroupe(squad: squad, size: 72, lively: true).padding(.bottom, 12)
-            }
-            .frame(height: 150)
-            VStack(alignment: .leading, spacing: 18) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(t("Add “\(squad.name.text)”", "„\(squad.name.text)“ hinzufügen")).font(.system(size: 20, weight: .bold))
-                    Text(t("The squad gets its own folder. Your agents save everything they make there.",
-                           "Der Squad bekommt einen eigenen Ordner. Dort legen deine Agenten alles ab, was sie machen."))
-                        .explanation(13)
-                }
-                HStack(spacing: 10) {
-                    Image(systemName: "folder.fill").foregroundStyle(Desk.accent)
-                    Text(display(folder)).font(.system(size: 13, weight: .medium)).lineLimit(1).truncationMode(.middle)
-                    Spacer()
-                    Button(t("Change …", "Ändern …")) { chooseFolder() }.buttonStyle(.pill)
-                }
-                .padding(.horizontal, 12).frame(height: 46).field(12)
-                VStack(alignment: .leading, spacing: 8) {
-                    bullet("person.3.fill", t("\(squad.members.count) agents join: \(squad.members.map(\.name).joined(separator: ", ")). Your coordinator leads them.",
-                                              "\(squad.members.count) Agenten kommen dazu: \(squad.members.map(\.name).joined(separator: ", ")). Dein Koordinator leitet sie an."))
-                    bullet("lock.fill", t("They may only work inside this folder. Nothing is published or bought without your OK.",
-                                          "Sie dürfen nur in diesem Ordner arbeiten. Ohne dein OK wird nichts veröffentlicht oder gekauft."))
-                    bullet("slider.horizontal.3", t("Name, job, model and rights of every agent can be changed at any time.",
-                                                    "Name, Aufgabe, Modell und Rechte jedes Agenten kannst du jederzeit ändern."))
-                }
-                if let problem {
-                    Label(problem, systemImage: "exclamationmark.triangle.fill").font(.system(size: 12.5)).foregroundStyle(Desk.warning)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                HStack {
-                    Button(t("Cancel", "Abbrechen"), action: cancel).buttonStyle(.pill).keyboardShortcut(.cancelAction)
-                    Spacer()
-                    Button(t("Add squad", "Squad hinzufügen")) { problem = install(folder) }.buttonStyle(.primaryPill).keyboardShortcut(.defaultAction)
-                }
-            }
-            .padding(24)
-        }
-        .frame(width: 520)
-    }
-
-    private func bullet(_ symbol: String, _ text: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: symbol).font(.system(size: 12)).foregroundStyle(Desk.faint).frame(width: 18)
-            Text(text).font(.system(size: 13)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private func display(_ folder: URL) -> String {
-        let home = NSHomeDirectory()
-        return folder.path.hasPrefix(home + "/") ? "~" + folder.path.dropFirst(home.count) : folder.path
-    }
-
-    private func chooseFolder() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.canCreateDirectories = true
-        panel.prompt = t("Choose", "Auswählen")
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        folder = url
-    }
-}
-
-/// The little moment after adding: the mochis hop in one after another, then the squad opens.
+/// The little moment after learning: the helpers of the skill hop in beside Mochi, then the chat opens, where Mochi
+/// says what it can do now.
 private struct ArrivalView: View {
-    let arrival: MarketplaceView.Arrival
+    let skill: SkillListing
+    let mochi: String
+    /// The user's own Mochi (its look), in front of the helpers.
+    let coordinator: String
     let open: () -> Void
     let stay: () -> Void
     @State private var landed = 0
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
-        let squad = arrival.squad
-        let members = squad.members.filter { arrival.done.added.contains($0.name) }
+        let members = Array(skill.members.prefix(5))
         ZStack {
             Color.black.opacity(0.55).ignoresSafeArea().onTapGesture(perform: stay)
             VStack(spacing: 22) {
                 ZStack(alignment: .bottom) {
-                    SquadArt(squad: squad)
-                    HStack(alignment: .bottom, spacing: 4) {
+                    SkillArt(skill: skill)
+                    HStack(alignment: .bottom, spacing: 2) {
                         ForEach(Array(members.enumerated()), id: \.offset) { index, member in
-                            VStack(spacing: 6) {
-                                MochiAvatar(key: squad.avatar(of: member), size: 70)
-                                Text(member.name).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                            if index == members.count / 2 {
+                                MochiAvatar(key: coordinator, size: 96, working: !still).padding(.horizontal, 6)
                             }
-                            .opacity(index < landed ? 1 : 0)
-                            .offset(y: index < landed ? 0 : -60)
-                            .scaleEffect(index < landed ? 1 : 0.6, anchor: .bottom)
+                            MochiAvatar(key: skill.avatar(of: member), size: 58)
+                                .opacity(index < landed ? 1 : 0)
+                                .offset(y: index < landed ? 0 : -60)
+                                .scaleEffect(index < landed ? 1 : 0.6, anchor: .bottom)
                         }
                     }
-                    .padding(.bottom, 20)
+                    .padding(.bottom, 18)
                 }
                 .frame(height: 190)
                 .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                 VStack(spacing: 8) {
-                    Text(t("Your squad is here", "Dein Squad ist da")).font(.system(size: 22, weight: .bold))
-                    Text(t("\(members.map(\.name).joined(separator: ", ")) are ready. Tell your coordinator what you have in mind, and the team gets going.",
-                           "\(members.map(\.name).joined(separator: ", ")) sind bereit. Schreib deinem Koordinator, was du vorhast, dann legt das Team los."))
+                    Text(t("\(mochi) learned “\(skill.name.text)”", "\(mochi) hat „\(skill.name.text)“ gelernt")).font(.system(size: 22, weight: .bold))
+                        .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    Text(t("\(mochi) is telling you in the chat what it can do now and what it needs from you to start.",
+                           "\(mochi) schreibt dir gerade im Chat, was er jetzt kann und was er von dir braucht, um loszulegen."))
                         .font(.system(size: 13.5)).foregroundStyle(Desk.dim).multilineTextAlignment(.center).lineSpacing(3)
                         .fixedSize(horizontal: false, vertical: true)
-                    if !arrival.done.skipped.isEmpty {
-                        Text(t("Already in the squad, so left out: \(arrival.done.skipped.joined(separator: ", ")).",
-                               "Schon im Squad und darum ausgelassen: \(arrival.done.skipped.joined(separator: ", ")).")).font(.system(size: 12)).foregroundStyle(Desk.faint)
-                    }
                 }
                 HStack(spacing: 10) {
-                    Button(t("Stay in the marketplace", "Im Marketplace bleiben"), action: stay).buttonStyle(.pill)
-                    Button(t("Open squad", "Zum Squad"), action: open).buttonStyle(.primaryPill).keyboardShortcut(.defaultAction)
+                    Button(t("More skills", "Weitere Skills"), action: stay).buttonStyle(.pill)
+                    Button(t("To the chat", "Zum Chat"), action: open).buttonStyle(.primaryPill).keyboardShortcut(.defaultAction)
                 }
             }
             .padding(22).frame(width: 520)
@@ -905,8 +862,12 @@ private struct ArrivalView: View {
 /// compile against the optimised release build).
 @MainActor enum MarketplacePreview {
     static func home(_ catalog: URL, cache: URL) -> some View {
-        MarketplaceView(close: {}, newAgent: {}, market: Marketplace(cache: cache, bundled: catalog))
+        MarketplaceView(close: {}, market: Marketplace(cache: cache, bundled: catalog))
     }
-    static func page(_ squad: SquadListing) -> some View { SquadPage(squad: squad, add: {}).background(Desk.canvas) }
-    static func add(_ squad: SquadListing) -> some View { AddSquadSheet(squad: squad, cancel: {}, install: { _ in nil }) }
+    static func page(_ skill: SkillListing, state: LearnState = .new) -> some View {
+        SkillPage(skill: skill, mochi: "Mochi", state: state, learn: {}).background(Desk.canvas)
+    }
+    static func learned(_ skill: SkillListing) -> some View {
+        ArrivalView(skill: skill, mochi: "Mochi", coordinator: MochiLook.coordinator.key, open: {}, stay: {})
+    }
 }

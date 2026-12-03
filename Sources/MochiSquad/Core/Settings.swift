@@ -68,6 +68,8 @@ struct AppSettings: Codable, Equatable {
     /// Off (nil) by default: then dictation runs on the Mac only, or says why it cannot.
     var serverDictation: Bool?
     /// For power users: the switch between chat and the client's console in the chat header (View menu). Off by default.
+    /// From the time the client's terminal could be shown beside the chat (View › Show console, until 0.3.4). Kept so
+    /// old settings files read; nothing uses it.
     var showConsole: Bool?
     var messengers: Messengers?
     /// Keeps the Mac from going to sleep on its own while the app is open (for a Mac that serves as the agents' computer).

@@ -1,27 +1,26 @@
 import SwiftUI
 
-/// Narrow bar on the far left with round buttons. Top: new agent, marketplace, processes, open requests (only when
-/// there are some), tools (connectors, skills, memory).
-/// Bottom: plan usage, help (what's new, tour, idea, bug), and the gear for the settings.
-/// It holds functions only; while the chat list is hidden, the agents get a strip of their own beside it (AgentStrip).
+/// Narrow bar on the far left with round buttons, the only navigation of the window. Top: Mochi (home: the one chat),
+/// the skill marketplace, running tasks, open requests (only when there are some), tools (services, skills, memory,
+/// watchers, helpers and chats). Bottom: plan usage, help (what's new, tour, idea, bug), and the gear for the settings.
 struct IconRail: View {
     static let width: CGFloat = 76
 
     let project: URL
     @Binding var selection: Selection?
     @Binding var showProcesses: Bool
-    let newAgent: () -> Void
+    /// Opens the drawer with helpers, permanent agents, earlier chats and the projects.
+    let openHelpers: () -> Void
     let openSettings: () -> Void
     let openConnectors: () -> Void
     let openSkills: () -> Void
     let openMemory: () -> Void
     let openMarketplace: () -> Void
     var marketplaceOpen = false
-    /// The chat list is folded: the coordinator's Mochi sits in the middle of the rail; a click opens its chat.
-    var folded: (() -> Void)? = nil
-    /// Whether the Mochi glides from and to the chat list. Not on full pages: switching between them made it drop in from the top.
-    var glides = true
-    @Environment(\.mochiHero) private var hero
+    /// Back to Mochi's chat, out of whatever page or other chat is open.
+    let home: () -> Void
+    /// Mochi's chat is what the window shows right now.
+    var atHome = false
     @State private var mochiHovered = false
 
     @EnvironmentObject private var settings: SettingsStore
@@ -39,11 +38,26 @@ struct IconRail: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            RailButton(label: t("New agent: add someone to your squad", "Neuer Agent: jemanden zum Squad hinzufügen"), action: newAgent) { Image(systemName: "plus") }
-                .keyboardShortcut("n").tourAnchor(.newAgent)
-            RailButton(label: t("Marketplace: ready-made squads, coming soon", "Marketplace: fertige Squads, demnächst"), active: marketplaceOpen, action: openMarketplace) {
+            if let coordinator = agents.coordinator(in: project) {
+                Button(action: home) {
+                    // Never swapped for the breathing drawing on hover: that swap made it flicker. Only size and glow change.
+                    MochiAvatar(key: coordinator.avatar, size: 44, round: true)
+                        .avatarRing(atHome)
+                        .scaleEffect(mochiHovered ? 1.07 : 1)
+                        .shadow(color: Desk.accent.opacity(mochiHovered ? 0.4 : 0), radius: 12)
+                }
+                .buttonStyle(.press)
+                .onHover { inside in withAnimation(.spring(response: 0.32, dampingFraction: 0.72)) { mochiHovered = inside } }
+                .help(t("\(coordinator.name): back to your chat", "\(coordinator.name): zurück zu deinem Chat"))
+                .accessibilityLabel(coordinator.name)
+                .keyboardShortcut("1")
+                .tourAnchor(.coordinator)
+                .padding(.bottom, 6)
+            }
+            RailButton(label: t("Skills: teach \(settings.value.coordinatorName) something new", "Skills: \(settings.value.coordinatorName) etwas Neues beibringen"), active: marketplaceOpen, action: openMarketplace) {
                 Image(systemName: "storefront")
             }
+            .tourAnchor(.skills)
             RailButton(label: t("Running tasks: what is happening right now", "Laufende Aufgaben: was gerade passiert"), active: showProcesses, action: { showProcesses = true }) {
                 Image(systemName: "waveform.path.ecg")
             }
@@ -60,7 +74,7 @@ struct IconRail: View {
 
             // Only while a coordinator waits for the user's word on full access; no request gets lost behind a notice.
             if !manager.accessRequests.isEmpty {
-                RailButton(label: t("Requests: full access your coordinator asked for", "Anfragen: Vollzugriff, den dein Koordinator angefragt hat"),
+                RailButton(label: t("Requests: full access your Mochi asked for", "Anfragen: Vollzugriff, den dein Mochi angefragt hat"),
                            active: showRequests, action: { showRequests = true }) {
                     Image(systemName: "hand.raised")
                 }
@@ -71,43 +85,26 @@ struct IconRail: View {
                 }
             }
             // What is needed only later is gathered behind one button each, so a newcomer sees few choices.
-            RailButton(label: t("Tools: services, skills and memory of your agents", "Werkzeuge: Dienste, Skills und Gedächtnis deiner Agenten"),
+            RailButton(label: t("Tools: services, memory, helpers and earlier chats", "Werkzeuge: Dienste, Gedächtnis, Helfer und frühere Chats"),
                        active: showTools, action: { showTools = true }) {
                 Image(systemName: "square.grid.2x2")
             }
             .tourAnchor(.tools)
             .popover(isPresented: $showTools, arrowEdge: .trailing) {
                 RailMenu(items: [
-                    .init(symbol: "puzzlepiece.extension", title: t("Connected services", "Verbundene Dienste"),
-                          text: t("Calendar, e-mail and more that your agents may use", "Kalender, E-Mail und mehr, was deine Agenten nutzen dürfen")) { showTools = false; openConnectors() },
-                    .init(symbol: "graduationcap", title: "Skills",
-                          text: t("What your agents know how to do", "Was deine Agenten können")) { showTools = false; openSkills() },
                     .init(symbol: "brain", title: "Mochi Memory",
-                          text: t("What your agents remember about you", "Was deine Agenten sich über dich merken")) { showTools = false; openMemory() },
+                          text: t("What \(settings.value.coordinatorName) knows and remembers about you", "Was \(settings.value.coordinatorName) über dich weiß und sich merkt")) { showTools = false; openMemory() },
+                    .init(symbol: "puzzlepiece.extension", title: t("Connected services", "Verbundene Dienste"),
+                          text: t("Calendar, e-mail and more that \(settings.value.coordinatorName) may use", "Kalender, E-Mail und mehr, was \(settings.value.coordinatorName) nutzen darf")) { showTools = false; openConnectors() },
+                    .init(symbol: "graduationcap", title: t("Learned skills", "Gelernte Skills"),
+                          text: t("What \(settings.value.coordinatorName) knows how to do", "Was \(settings.value.coordinatorName) schon kann")) { showTools = false; openSkills() },
                     .init(symbol: "eye", title: t("Watchers", "Beobachter"),
-                          text: t("What Mochi keeps an eye on for you", "Worauf Mochi für dich aufpasst")) { showTools = false; showWatchers = true },
+                          text: t("What \(settings.value.coordinatorName) keeps an eye on for you", "Worauf \(settings.value.coordinatorName) für dich aufpasst")) { showTools = false; showWatchers = true },
+                    .init(symbol: "person.2", title: t("Helpers and chats", "Helfer und Chats"),
+                          text: t("Who works for \(settings.value.coordinatorName), earlier chats, your folders", "Wer für \(settings.value.coordinatorName) arbeitet, frühere Chats, deine Ordner")) { showTools = false; openHelpers() },
                 ])
             }
             Spacer(minLength: 0)
-            if let folded, let coordinator = agents.agents(in: project).first(where: \.isCoordinator) {
-                Button(action: folded) {
-                    // Never swapped for the breathing drawing on hover: that swap made it flicker. Only size and glow change.
-                    // The size of the rail's other round buttons, so it sits among them, not above them.
-                    MochiAvatar(key: coordinator.avatar, size: 40, round: true)
-                        .coordinatorHero(glides, in: hero)
-                        .avatarRing(selection == .agent(coordinator.id) && !showProcesses)
-                        .scaleEffect(mochiHovered ? 1.07 : 1)
-                        .shadow(color: Desk.accent.opacity(mochiHovered ? 0.4 : 0), radius: 12)
-                }
-                .buttonStyle(.press)
-                .onHover { inside in withAnimation(.spring(response: 0.32, dampingFraction: 0.72)) { mochiHovered = inside } }
-                .help(t("\(coordinator.name): open the chat", "\(coordinator.name): Chat öffnen"))
-                .accessibilityLabel(coordinator.name)
-                // With the chat list folded (whiteboard open, list hidden), the tour finds the coordinator here.
-                .tourAnchor(.coordinator)
-                .transition(.scale(scale: 0.6).combined(with: .opacity))
-                Spacer(minLength: 0)
-            }
             // A new version: a round button with a "1" above the gauge, gone again once it is installed.
             if updates.waiting {
                 UpdateBadge().transition(.scale(scale: 0.4).combined(with: .opacity))
@@ -158,70 +155,6 @@ struct IconRail: View {
         .sheet(isPresented: $showRequests) { AccessRequestsView().dialogStyle() }
         .sheet(isPresented: $updates.showSheet) { UpdateSheet().dialogStyle() }
         .animation(.spring(response: 0.4, dampingFraction: 0.7), value: updates.waiting)
-    }
-}
-
-/// While the chat list is hidden: the squad and its Mochis as a strip of avatars beside the icon rail, so every chat
-/// stays one click away without crowding the rail's functions. The chat's own header brings the chat list back.
-/// Lets the coordinator's Mochi glide between the chat list and the folded strip.
-private struct MochiHeroKey: EnvironmentKey { static let defaultValue: Namespace.ID? = nil }
-extension EnvironmentValues {
-    var mochiHero: Namespace.ID? {
-        get { self[MochiHeroKey.self] }
-        set { self[MochiHeroKey.self] = newValue }
-    }
-}
-
-extension View {
-    /// Marks the coordinator's avatar so it flies from one place to the other when the list folds or unfolds.
-    @ViewBuilder func coordinatorHero(_ isCoordinator: Bool, in space: Namespace.ID?) -> some View {
-        if isCoordinator, let space { matchedGeometryEffect(id: "coordinator", in: space) } else { self }
-    }
-}
-
-struct AgentStrip: View {
-    static let width: CGFloat = 64
-
-    let project: URL
-    @Binding var selection: Selection?
-    @Binding var showProcesses: Bool
-    @EnvironmentObject private var agents: AgentStore
-    @Environment(\.mochiHero) private var hero
-
-    private var members: [Agent] { agents.agents(in: project) }
-
-    var body: some View { all }
-
-    /// Every Mochi of the squad, centred between top and bottom (on windows too narrow for the list).
-    private var all: some View {
-        VStack(spacing: 10) {
-            ScrollView(showsIndicators: false) {
-                VStack(spacing: 10) {
-                    if members.count > 1 {
-                        Button { selection = .team; showProcesses = false } label: {
-                            // The three Mochis sit inside one round tile, like the single avatars below, so the ring fits around them.
-                            GroupAvatar(keys: members.prefix(3).map(\.avatar), size: 40, round: true).scaleEffect(0.74)
-                                .frame(width: 40, height: 40).background(Desk.card, in: Circle()).clipShape(Circle())
-                                .avatarRing(selection == .team && !showProcesses)
-                        }.buttonStyle(.press).help("Squad").accessibilityLabel("Squad")
-                        Rectangle().fill(Desk.rule).frame(width: 24, height: 1)
-                    }
-                    ForEach(members) { agent in
-                        Button { selection = .agent(agent.id); showProcesses = false } label: {
-                            MochiAvatar(key: agent.avatar, size: 40, round: true).coordinatorHero(agent.isCoordinator, in: hero)
-                                .avatarRing(selection == .agent(agent.id) && !showProcesses)
-                        }.buttonStyle(.press).help(agent.name + " · " + agent.jobTitle).accessibilityLabel(agent.name)
-                            .modifier(TourMark(step: agent.isCoordinator ? .coordinator : nil))
-                    }
-                }
-                .padding(.vertical, 4)
-                .frame(maxWidth: .infinity)
-            }
-            .defaultScrollAnchor(.center)
-        }
-        .frame(maxHeight: .infinity)
-        .padding(.top, 48).padding(.bottom, 14)
-        .frame(width: Self.width).frame(maxHeight: .infinity).background(Desk.canvas)
     }
 }
 
@@ -320,7 +253,8 @@ struct RocketGlyph: View {
     }
 }
 
-/// Chat list: project, team chat, agents, earlier chats.
+/// The drawer behind Tools ▸ Helpers and chats: the folder, the squad chat, Mochi, its helpers and the permanent agents,
+/// earlier chats. Nobody needs it to get work done; it is where one looks in on a helper or goes back to an old chat.
 struct Sidebar: View {
     let project: URL
     @Binding var selection: Selection?
@@ -369,7 +303,8 @@ struct Sidebar: View {
             HStack(spacing: 2) {
                 projectMenu
                 Spacer(minLength: 6)
-                tool("sidebar.left", t("Hide chat list", "Chatliste ausblenden"), action: hide)
+                tool("plus", t("New permanent agent", "Neuer fester Agent"), action: newAgent)
+                tool("xmark", t("Close", "Schließen"), action: hide)
             }.padding(.leading, 16).padding(.trailing, 10).frame(height: 52)
             ScrollView {
                 if archiveOpen { archiveList } else {
@@ -489,6 +424,18 @@ struct Sidebar: View {
 
     /// Right click on an agent: what is done with it most often first, archiving last.
     @ViewBuilder private func agentMenu(_ agent: Agent) -> some View {
+        if agent.helper == true { helperMenu(agent) } else { permanentMenu(agent) }
+    }
+
+    /// A helper is Mochi's: it can be stopped or put away, nothing more.
+    @ViewBuilder private func helperMenu(_ agent: Agent) -> some View {
+        if let live = manager.liveSession(for: agent.id), live.working {
+            Button(t("Stop", "Stoppen")) { manager.helperStoppedByUser(agent.id); manager.close(live) }
+        }
+        Button(t("Put away …", "Ablegen …")) { asking = .archive(agent) }
+    }
+
+    @ViewBuilder private func permanentMenu(_ agent: Agent) -> some View {
         Button(t("New chat …", "Neuer Chat …")) { asking = .fresh(agent) }
         Button(t("Edit …", "Bearbeiten …")) { editAgent(agent) }
         Button(t("Schedule as routine …", "Als Routine einplanen …")) { nav.routineDraft = RoutineDraft(agent: agent.id, task: "") }
@@ -602,6 +549,7 @@ struct Sidebar: View {
             if let problem = manager.freshChat(agent) { manager.notice = problem }
             selection = .agent(agent.id); showProcesses = false
         case .archive(let agent):
+            if agent.helper == true { manager.helperStoppedByUser(agent.id) }
             manager.archive(agent)
             if selection == .agent(agent.id) { selection = agents.coordinator(in: project).map { .agent($0.id) } }
         case .trash(let agent):
@@ -728,7 +676,6 @@ func shortStamp(_ date: Date) -> String {
 
 /// Agent row; observes the running session so that status and animation stay current.
 private struct AgentRow: View {
-    @Environment(\.mochiHero) private var hero
     let agent: Agent
     let session: AgentSession?
     let chosen: Bool
@@ -760,14 +707,14 @@ private struct AgentRow: View {
             let files = count == 1 ? t("attachment", "Anhang") : t("\(count) attachments", "\(count) Anhänge")
             let text = parts.files.isEmpty ? parts.text : (parts.text.isEmpty ? "" : parts.text + " ") + "📎 " + files
             if text.isEmpty {
-                return agent.isCoordinator ? t("Keeps an eye on your whole squad", "Behält den Überblick über deinen Squad") : t("No messages yet", "Noch kein Verlauf")
+                return agent.isCoordinator ? t("Does it for you, and gets helpers when needed", "Erledigt es für dich und holt sich bei Bedarf Helfer") : t("No messages yet", "Noch kein Verlauf")
             }
             if let cue = RelayedMessage.cueLabel(text, agent: agent.name) { return cue }
             if let relay = RelayedMessage.parse(text) { return relay.sender + ": " + relay.body }
             return text.replacingOccurrences(of: "\n", with: " ")
         }()
         return row(name: agent.name, job: agent.jobTitle, time: agent.updated, preview: preview, chosen: chosen, hoverID: hovered, attention: waiting) {
-            MochiAvatar(key: agent.avatar, size: 38, working: working).coordinatorHero(agent.isCoordinator, in: hero)
+            MochiAvatar(key: agent.avatar, size: 38, working: working)
                 .overlay(alignment: .bottomTrailing) {
                     if running {
                         Circle().fill(Desk.working).frame(width: 9, height: 9)

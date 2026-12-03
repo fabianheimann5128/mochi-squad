@@ -111,6 +111,9 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(status, 200)
         names = {t["name"] for t in reply["result"]["tools"]}
         self.assertIn("start_named_agent", names)
+        self.assertIn("start_helper", names)
+        helper = next(t for t in reply["result"]["tools"] if t["name"] == "start_helper")
+        self.assertEqual(helper["inputSchema"]["required"], ["project", "role", "task", "model"])
         self.assertNotIn("start_agent", names)
         self.assertTrue({"create_agent", "list_models"} <= names)
         create = next(t for t in reply["result"]["tools"] if t["name"] == "create_agent")

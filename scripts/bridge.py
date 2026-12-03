@@ -37,10 +37,17 @@ TOOLS = dict([
     tool("list_projects", "List the project folders registered in Mochi Squad."),
     tool("overview", "Read-only status of every project: agents, what they work on, open sessions and routines."),
     tool("list_agents", "List the named agents of one project.", PROJECT),
-    tool("start_named_agent", "Give a named agent an assignment. It continues its open session or starts a new one.",
+    tool("start_named_agent", "Give a permanent agent the user set up an assignment. It continues its open session or starts a new one.",
          PROJECT, ("agent", "Agent id from list_agents."), ("task", "The assignment, written for the agent.")),
-    tool("list_models", "List the models a new agent can run on, per program, with their ids."),
-    tool("create_agent", "Create a new named agent in a project, when the user asks for one. Ask the user first for "
+    tool("list_models", "List the models a helper or agent can run on, per program, with their ids."),
+    tool("start_helper", "Start a helper for one piece of work, or send a helper of that role back to work. The helper works "
+         "in the project's folder with your skills and the memory, in a session of its own; the user sees it working. You are "
+         "told when it has finished, with its report. Use it for anything larger than a quick answer and for work a skill "
+         "describes. The helper knows nothing of your chat: the task must say everything it needs.",
+         PROJECT, ("role", "What the helper is, in two or three words, e.g. 'Web designer', 'Researcher', 'Copywriter'. The same role again continues with the same helper."),
+         ("task", "The complete assignment: goal, facts, files, the skill to read, what the finished result looks like."),
+         ("model", "Model id from list_models, or 'default'. A strong model for design, writing and hard thinking; a fast one for simple or bulk work.")),
+    tool("create_agent", "Create a permanent named agent in a project, only when the user explicitly asks for one (for work you hand out yourself, use start_helper). Ask the user first for "
          "anything unclear (name, role, model). Full access only when the user asks for it: the user then confirms it in "
          "the app, and until then the agent works with 'edit'. Computer use stays with the user. It introduces itself in "
          "the team chat.",
@@ -61,7 +68,7 @@ TOOLS = dict([
          "user really sees it (open, open-in-background, not-visible, not-shown); write it as described in the guide's section Whiteboard.", PROJECT, ("title", "A short title for the board.")),
     tool("propose_setting", "Suggest a change of a setting when the user asks for it or it would clearly help. The user sees what "
          "changes (worded by the app) with Apply and No; nothing changes before Apply. App settings: language (en/de), dictation "
-         "(en/de), online_dictation (on/off), stay_awake (on/off), when_plan_used_up (ask/auto/off), program_output (on/off). "
+         "(en/de), online_dictation (on/off), stay_awake (on/off), when_plan_used_up (ask/auto/off). "
          "Agent settings (give the agent): provider (claude/codex), model (an id from list_models), effort (auto or a level), "
          "access (read/edit), job, instructions, character. Full access and computer use are the user's own decision.",
          PROJECT, ("setting", "The setting's name from the list."), ("value", "The new value."),

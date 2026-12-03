@@ -8,8 +8,7 @@ import MochiLink
 struct SettingProposal: Identifiable, Equatable {
     enum Key: String, CaseIterable {
         // The app
-        case language, dictation, onlineDictation = "online_dictation", stayAwake = "stay_awake", whenPlanUsedUp = "when_plan_used_up",
-             programOutput = "program_output"
+        case language, dictation, onlineDictation = "online_dictation", stayAwake = "stay_awake", whenPlanUsedUp = "when_plan_used_up"
         // An agent
         case provider, model, effort, access, job, instructions, character
 
@@ -64,12 +63,11 @@ struct SettingProposal: Identifiable, Equatable {
                 let now = s.dictation ?? settings.language.rawValue
                 return made(nil, now, language.rawValue, t("Dictation language: \(Language(rawValue: now)?.title ?? now) → \(language.title)",
                                                            "Sprache beim Diktieren: \(Language(rawValue: now)?.title ?? now) → \(language.title)"))
-            case .onlineDictation, .stayAwake, .programOutput:
+            case .onlineDictation, .stayAwake:
                 guard let state = onOff(value) else { return .failure(Refusal(reason: "Use 'on' or 'off'.")) }
-                let now = (key == .onlineDictation ? s.serverDictation : key == .stayAwake ? s.alwaysAwake : s.showConsole) == true ? "on" : "off"
+                let now = (key == .onlineDictation ? s.serverDictation : s.alwaysAwake) == true ? "on" : "off"
                 let name = key == .onlineDictation ? t("Online dictation (Apple's servers)", "Online-Diktat (Server von Apple)")
-                    : key == .stayAwake ? t("Keep the Mac awake while the app is open", "Mac wach halten, solange die App offen ist")
-                    : t("Show the program output", "Programmausgabe anzeigen")
+                    : t("Keep the Mac awake while the app is open", "Mac wach halten, solange die App offen ist")
                 return made(nil, now, state, name + ": " + word(now) + " → " + word(state))
             case .whenPlanUsedUp:
                 guard let mode = Fallback(rawValue: value.lowercased()) else { return .failure(Refusal(reason: "Use 'ask', 'auto' or 'off'.")) }
@@ -157,7 +155,6 @@ extension SessionManager {
         case .dictation: settings.value.dictation = proposal.after
         case .onlineDictation: settings.value.serverDictation = proposal.after == "on" ? true : nil
         case .stayAwake: settings.value.alwaysAwake = proposal.after == "on" ? true : nil
-        case .programOutput: settings.value.showConsole = proposal.after == "on" ? true : nil
         case .whenPlanUsedUp: settings.value.fallback = proposal.after == Fallback.ask.rawValue ? nil : proposal.after
         case .provider, .model, .effort, .access, .job, .instructions, .character:
             guard let id = proposal.agent, var agent = agents.agent(id) else { return false }
@@ -196,7 +193,6 @@ extension SessionManager {
         case .dictation: return s.dictation ?? settings.language.rawValue
         case .onlineDictation: return s.serverDictation == true ? "on" : "off"
         case .stayAwake: return s.alwaysAwake == true ? "on" : "off"
-        case .programOutput: return s.showConsole == true ? "on" : "off"
         case .whenPlanUsedUp: return s.fallbackMode.rawValue
         default:
             guard let id, let agent = agents.agent(id) else { return nil }

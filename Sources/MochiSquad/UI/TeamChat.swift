@@ -137,8 +137,8 @@ struct TeamChat: View {
             // A new squad gets its coordinator in a moment; until then there is nobody to write to.
             VStack(spacing: 12) {
                 ProgressView().controlSize(.small)
-                Text(t("Your coordinator is joining this squad", "Dein Koordinator kommt gleich in diesen Squad")).font(.system(size: 17, weight: .semibold))
-                Text(t("This squad has no agent yet. You can write already; sending works as soon as your coordinator is here.",
+                Text(t("Your Mochi is joining this squad", "Dein Mochi kommt gleich in diesen Squad")).font(.system(size: 17, weight: .semibold))
+                Text(t("This squad has no agent yet. You can write already; sending works as soon as your Mochi is here.",
                        "Dieser Squad hat noch keinen Agenten. Du kannst schon schreiben; senden geht, sobald dein Koordinator da ist."))
                     .font(.system(size: 14)).foregroundStyle(Desk.dim).multilineTextAlignment(.center)
             }.frame(maxWidth: 460).frame(maxWidth: .infinity).padding(.top, 110)
@@ -151,7 +151,7 @@ struct TeamChat: View {
         VStack(spacing: 12) {
             HStack(spacing: -8) { ForEach(members.prefix(4)) { MochiAvatar(key: $0.avatar, size: 44) } }
             Text(t("Just start typing", "Schreib einfach los")).font(.system(size: 17, weight: .semibold))
-            Text(t("Without a mention, \(members.first?.name ?? "your coordinator") answers. With @name you bring in a specific agent, with @all the whole squad. Everyone knows the conversation and can bring in colleagues.",
+            Text(t("Without a mention, \(members.first?.name ?? "your Mochi") answers. With @name you bring in a specific agent, with @all the whole squad. Everyone knows the conversation and can bring in colleagues.",
                    "Ohne Anrede antwortet \(members.first?.name ?? "dein Koordinator"). Mit @Name holst du einen bestimmten Agenten dazu, mit @alle den ganzen Squad. Jeder kennt den Verlauf und kann selbst Kollegen einbeziehen."))
                 .font(.system(size: 14)).foregroundStyle(Desk.dim).multilineTextAlignment(.center)
         }.frame(maxWidth: 460).frame(maxWidth: .infinity).padding(.top, 110)

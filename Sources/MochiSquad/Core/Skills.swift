@@ -16,6 +16,9 @@ struct Skill: Codable, Identifiable, Equatable {
     var version: String?
     /// The user showed the agent this task once ("Show me"): when, so the skill says where it came from.
     var demonstrated: Date?
+    /// Learned from the marketplace: the listing's id and the version that was learned.
+    var market: String?
+    var marketVersion: Int?
 
     /// "Claude Code", "Codex", or nil for a skill added by hand.
     var origin: String? {
@@ -125,6 +128,30 @@ struct Skill: Codable, Identifiable, Equatable {
         save()
         return skill
     }
+
+    /// A skill from the marketplace, for every agent. Learning the same listing again replaces it in place: found by
+    /// the listing's id, never by its name, so a renamed listing does not leave its old skill behind and a skill the
+    /// user wrote or showed is never overwritten.
+    @discardableResult
+    func learn(from folder: URL, market: String, version: Int) throws -> Skill {
+        guard let head = Self.manifest(folder) else { throw Failure.noSkill }
+        // Only the skill this listing made before is replaced. A skill of the user's own with the same name is another
+        // skill and stays as it is.
+        let previous = skills.first { $0.market == market }
+        var skill = try keep(folder, head: head, replacing: previous, source: nil, stamp: nil)
+        skill.market = market
+        skill.marketVersion = version
+        skill.agents = nil
+        if let position = skills.firstIndex(where: { $0.id == skill.id }) { skills[position] = skill }
+        save()
+        return skill
+    }
+
+    /// The version of a marketplace listing that was learned, or nil.
+    func learned(_ market: String) -> Int? { skills.first { $0.market == market }?.marketVersion }
+
+    /// Where agents read a skill's file (the shared copy), for a cue that names it to a running session.
+    func file(of skill: Skill) -> URL { mirror.appendingPathComponent(skill.id).appendingPathComponent("SKILL.md") }
 
     /// Adds a skill like `add(from:)`, with an archive unpacked off the main thread first (within the skill's
     /// limits), so the window stays usable while a large .zip is read.

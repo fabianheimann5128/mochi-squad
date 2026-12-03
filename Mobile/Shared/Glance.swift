@@ -52,7 +52,7 @@ struct GlanceData: Codable, Equatable {
     /// Mac out of reach).
     static var placeholder: GlanceData { GlanceData(
         paired: true, project: "Shop", coordinator: "Mochi", coordinatorAvatar: MochiLook.coordinator.key,
-        members: [.init(name: "Mochi", job: t("Coordinator", "Koordinator"), avatar: MochiLook.coordinator.key, working: false, coordinator: true),
+        members: [.init(name: "Mochi", job: t("Your assistant", "Dein Assistent"), avatar: MochiLook.coordinator.key, working: false, coordinator: true),
                   .init(name: "Mira", job: t("Research", "Recherche"), avatar: MochiLook(build: .classic, top: .bunny, eyes: .happy, extra: .glasses, hex: "FFC43D").key, working: true, coordinator: false),
                   .init(name: "Otto", job: t("Developer", "Entwickler"), avatar: MochiLook(build: .chubby, top: .propeller, eyes: .wink, extra: .none, hex: "9B7BFF").key, working: false, coordinator: false)],
         waiting: 0, waitingAgent: nil, time: Date(), heard: Date()) }

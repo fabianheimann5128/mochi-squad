@@ -14,10 +14,15 @@ import Testing
         let team = TeamLog(folder: home)
         let nav = Navigation()
         let catalog = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("marketplace/drafts/squads.json")
+            .appendingPathComponent("marketplace/catalog.json")
         let squads = try #require(Marketplace.load(catalog))
+        let library = SkillStore(index: home.appendingPathComponent("skills.json"), library: home.appendingPathComponent("skills", isDirectory: true),
+                                 mirror: home.appendingPathComponent("shared/skills", isDirectory: true), hidden: home.appendingPathComponent("hidden.json"))
+        let shop = SessionManager(agents: agents, settings: settings,
+                                  routines: RoutineStore(file: home.appendingPathComponent("r.json"), runFile: home.appendingPathComponent("r.jsonl")), team: team)
         func save<V: View>(_ view: V, _ name: String, _ size: CGSize) {
             let host = NSHostingView(rootView: view.environmentObject(settings).environmentObject(agents).environmentObject(team).environmentObject(nav)
+                .environmentObject(library).environmentObject(shop)
                 .frame(width: size.width, height: size.height).preferredColorScheme(.dark))
             host.frame = CGRect(origin: .zero, size: size)
             let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
@@ -34,7 +39,8 @@ import Testing
         save(MarketplacePreview.home(empty, cache: home.appendingPathComponent("e.json")), "0-bald", CGSize(width: 1280, height: 1000))
         save(MarketplacePreview.home(catalog, cache: home.appendingPathComponent("m.json")), "1-start", CGSize(width: 1280, height: 1500))
         save(MarketplacePreview.page(squads[0]), "2-detail", CGSize(width: 1280, height: 2300))
-        save(MarketplacePreview.add(squads[0]).background(Desk.dialog), "3-hinzufuegen", CGSize(width: 520, height: 560))
+        save(MarketplacePreview.learned(squads[0]), "3-gelernt", CGSize(width: 700, height: 560))
+        save(MarketplacePreview.page(squads[0], state: .learned), "3b-detail-gelernt", CGSize(width: 1280, height: 900))
         save(MarketplacePreview.page(squads[2]), "4-detail-recherche", CGSize(width: 900, height: 2400))
         save(Glossary().background(Desk.dialog), "6-begriffe", CGSize(width: 520, height: 620))
         let memoryFolder = home.appendingPathComponent("Mochi Memory", isDirectory: true)
@@ -52,6 +58,13 @@ import Testing
                      ChatLine(id: 2, role: "assistant", text: "Gute Nachrichten: Das Skript steht.\n\n## Was fertig ist\n\n- **Skript** mit Hook in den ersten sechs Sekunden\n- Drei Thumbnail-Ideen\n\nAls Nächstes schneidet Vera den Rohschnitt. Soll ich ihr Bescheid geben?", timestamp: "2026-11-30T16:00:20.000Z")]
         save(ScrollView { VStack(alignment: .leading, spacing: 14) { ForEach(Bubble.make(from: lines)) { BubbleView(bubble: $0, avatar: nil) } }.padding(24) }
                 .background(Desk.canvas), "9-chat", CGSize(width: 900, height: 520))
+        let report = RelayedMessage.postPrefix + "Nori (Texte): **Schritt 1 ist fertig.** Der Plan liegt in `01-plan/plan.md`.\n\n- Sieben Abschnitte\n- Nur deine Fakten"
+        let helperLines = [ChatLine(id: 1, role: "user", text: "Bau mir eine Seite für mein Café.", timestamp: "2026-12-03T11:00:00.000Z"),
+                           ChatLine(id: 2, role: "assistant", text: "Läuft: Nori schreibt den Seitenplan.", timestamp: "2026-12-03T11:00:20.000Z"),
+                           ChatLine(id: 3, role: "user", text: report, timestamp: "2026-12-03T11:02:00.000Z"),
+                           ChatLine(id: 4, role: "assistant", text: "Der Seitenplan ist fertig und passt. Als Nächstes kommt das Design.", timestamp: "2026-12-03T11:02:20.000Z")]
+        save(ScrollView { VStack(alignment: .leading, spacing: 14) { ForEach(Bubble.make(from: helperLines)) { BubbleView(bubble: $0, avatar: $0.post == nil ? nil : "mochi:1.12.5.3:FF7EB6") } }.padding(24) }
+                .background(Desk.canvas), "9b-chat-helfer", CGSize(width: 900, height: 360))
         var nora = Agent(name: "Nora", job: "Content Creator", project: home.path)
         nora.access = .edit
         save(AgentEditor(agent: nora, save: { _ in }, remove: {}).dialogStyle(), "10-agent", CGSize(width: 560, height: 900))
@@ -76,10 +89,11 @@ import Testing
             save(SettingCard(proposal: change).environmentObject(wmanager).padding(24).background(Desk.canvas), "14-setting-card", CGSize(width: 620, height: 240))
         }
         let tools = RailMenu(items: [
-            .init(symbol: "puzzlepiece.extension", title: "Verbundene Dienste", text: "Kalender, E-Mail und mehr, was deine Agenten nutzen dürfen") {},
-            .init(symbol: "graduationcap", title: "Skills", text: "Was deine Agenten können") {},
-            .init(symbol: "brain", title: "Mochi Memory", text: "Was deine Agenten sich über dich merken") {},
-            .init(symbol: "eye", title: "Beobachter", text: "Worauf Mochi für dich aufpasst") {}])
+            .init(symbol: "brain", title: "Mochi Memory", text: "Was Mochi über dich weiß und sich merkt") {},
+            .init(symbol: "puzzlepiece.extension", title: "Verbundene Dienste", text: "Kalender, E-Mail und mehr, was Mochi nutzen darf") {},
+            .init(symbol: "graduationcap", title: "Gelernte Skills", text: "Was Mochi schon kann") {},
+            .init(symbol: "eye", title: "Beobachter", text: "Worauf Mochi für dich aufpasst") {},
+            .init(symbol: "person.2", title: "Helfer und Chats", text: "Wer für Mochi arbeitet, frühere Chats, deine Ordner") {}])
         let help = RailMenu(items: [
             .init(symbol: "sparkles", title: "Was ist neu?", text: "Die neuesten Änderungen in Mochi Squad") {},
             .init(symbol: "book.closed", title: "Dokumentation", text: "Alles über Mochi Squad, Schritt für Schritt") {},
@@ -88,10 +102,10 @@ import Testing
             .init(symbol: "ladybug", title: "Fehler melden", text: "Öffnet ein kurzes Formular auf GitHub") {}])
         save(HStack(alignment: .top, spacing: 20) { tools.background(Desk.dialog, in: RoundedRectangle(cornerRadius: 12)); help.background(Desk.dialog, in: RoundedRectangle(cornerRadius: 12)) }
                 .padding(20).background(Desk.canvas), "15-menus", CGSize(width: 720, height: 330))
-        save(IconRail(project: home, selection: .constant(.agent(lead.id)), showProcesses: .constant(false), newAgent: {}, openSettings: {},
-                      openConnectors: {}, openSkills: {}, openMemory: {}, openMarketplace: {}, folded: {})
+        save(IconRail(project: home, selection: .constant(.agent(lead.id)), showProcesses: .constant(false), openHelpers: {}, openSettings: {},
+                      openConnectors: {}, openSkills: {}, openMemory: {}, openMarketplace: {}, home: {}, atHome: true)
                 .environmentObject(settings).environmentObject(wagents).environmentObject(wmanager).environmentObject(nav)
-                .environmentObject(LimitStore()), "16-rail-folded", CGSize(width: 76, height: 760))
+                .environmentObject(LimitStore()), "16-rail", CGSize(width: 76, height: 760))
         let update = Updates(arguments: ["-MochiDemoUpdate"], bundle: Bundle(for: SettingsStore.self))
         save(UpdateSheet(updates: update).environmentObject(wmanager).dialogStyle(), "17-update", CGSize(width: 400, height: 470))
         let loading = Updates(arguments: ["-MochiDemoUpdate"], bundle: Bundle(for: SettingsStore.self))

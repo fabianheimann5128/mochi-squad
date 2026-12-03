@@ -394,8 +394,8 @@ struct AttachMenu: View {
             }
             Button(t("Not now", "Nicht jetzt"), role: .cancel) {}
         } message: {
-            Text(t("To take photos and scan documents for your coordinator, allow the camera for Mochi in Settings.",
-                   "Damit du Fotos und Scans an deinen Koordinator schicken kannst, erlaube Mochi in den Einstellungen die Kamera."))
+            Text(t("To take photos and scan documents for your Mochi, allow the camera for Mochi in Settings.",
+                   "Damit du Fotos und Scans an deinen Mochi schicken kannst, erlaube Mochi in den Einstellungen die Kamera."))
         }
     }
 
@@ -549,7 +549,7 @@ struct TaskProgress: View {
         switch step {
         case .sent: return t("Sent", "Gesendet")
         case .arrived: return t("Arrived on your Mac", "Auf deinem Mac angekommen")
-        case .working: return t("Your coordinator is working on it", "Dein Koordinator arbeitet daran")
+        case .working: return t("Your Mochi is working on it", "Dein Mochi arbeitet daran")
         case .needsYou: return t("Needs your answer", "Braucht deine Antwort")
         }
     }

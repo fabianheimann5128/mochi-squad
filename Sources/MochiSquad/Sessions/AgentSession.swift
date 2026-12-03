@@ -22,6 +22,7 @@ struct SessionSpec: Encodable {
     struct AgentPart: Encodable {
         let name, job, instructions, persona, model, effort: String
         let canEdit, isCoordinator, fullAccess, computerUse: Bool
+        var isHelper = false
     }
     let provider: String
     let project: String
@@ -43,6 +44,8 @@ struct SessionSpec: Encodable {
     let account: String
     let postEnabled = true
     var parentChat: String?
+    /// For a helper: the name of the coordinator that started it and reads its report.
+    var lead: String?
 
     init(agent: Agent, project: URL, task: String, sessionID: UUID, owner: String, team: [String], parentChat: String?) {
         provider = agent.provider.rawValue
@@ -54,7 +57,8 @@ struct SessionSpec: Encodable {
         language = L10n.language.rawValue
         self.agent = AgentPart(name: agent.name, job: agent.jobTitle, instructions: agent.instructions, persona: agent.persona,
                                model: agent.model, effort: agent.effort, canEdit: agent.canEdit, isCoordinator: agent.isCoordinator,
-                               fullAccess: agent.fullAccess == true, computerUse: agent.computerUse == true)
+                               fullAccess: agent.fullAccess == true, computerUse: agent.computerUse == true,
+                               isHelper: agent.helper == true && !agent.isCoordinator)
         self.team = team
         account = agent.account ?? ""
         self.parentChat = parentChat
@@ -241,7 +245,9 @@ enum LaunchError: LocalizedError {
         }
         // The colour scheme on the program's first start: nothing to decide, the app takes the suggested one.
         // Once per start: a second Return on a later screen could answer a real question.
-        if ask == nil, isRunning, usage.historyPath == nil, autoAnswered == nil, PromptGuide.answersItself(screenText(lines: 30)) {
+        // "No history yet" means the file is not written: its path is known from the start (the launcher names it).
+        let started = usage.historyPath.map { FileManager.default.fileExists(atPath: $0) } ?? false
+        if ask == nil, isRunning, !started, autoAnswered == nil, PromptGuide.answersItself(screenText(lines: 30)) {
             autoAnswered = Date()
             terminal.send(txt: "\r")
         }

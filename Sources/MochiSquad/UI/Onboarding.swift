@@ -390,7 +390,7 @@ struct Onboarding: View {
                 settings.value.ownerName = name.trimmingCharacters(in: .whitespaces)
                 settings.value.language = chosen
             }), options: Language.allCases.map { ($0, $0.title) })
-            title(t("Welcome to Mochi Squad", "Willkommen bei Mochi Squad"), t("Your AI team on the Mac.", "Dein KI-Team auf dem Mac."))
+            title(t("Welcome to Mochi Squad", "Willkommen bei Mochi Squad"), t("One assistant for everything, on your Mac.", "Ein Assistent für alles, auf deinem Mac."))
             if toolsMissing { toolsCard }
             field(t("What is your name?", "Wie heißt du?"), t("Your first name", "Dein Vorname"), $name)
             // The squad's folder as one quiet line: the suggestion fits almost everyone.
@@ -425,7 +425,7 @@ struct Onboarding: View {
             if let status, status.claude.installed || status.codex.installed {
                 // The program the coordinator will really get (Workspace.coordinatorProvider), said before it starts.
                 let program = Workspace.coordinatorProvider(status).title
-                note(t("Your coordinator \(coordinatorName) will run with \(program).", "Dein Koordinator \(coordinatorName) läuft mit \(program)."), Desk.dim)
+                note(t("\(coordinatorName) will run with \(program).", "\(coordinatorName) läuft mit \(program)."), Desk.dim)
             }
             if status.map({ !$0.claude.installed && !$0.codex.installed }) == true {
                 note(t("Click “Install” next to one of the two. If you're unsure, take Claude Code.", "Klick bei einem der beiden auf „Installieren“. Wenn du unsicher bist, nimm Claude Code."), Desk.dim)
@@ -726,7 +726,7 @@ struct SettingsView: View {
             SettingsGroup(title: t("You", "Du"),
                           footer: coordinatorRefused ? coordinatorNameRule + " " + t("Until then the name stays “\(settings.value.coordinatorName)”.", "Bis dahin bleibt der Name „\(settings.value.coordinatorName)“.") : nil) {
                 SettingsRow(title: t("Your name", "Dein Name")) { textField(t("First name", "Vorname"), $name) }
-                SettingsRow(title: t("Coordinator", "Koordinator"), detail: t("The agent you talk to first.", "Der Agent, mit dem du zuerst sprichst."), divider: false) {
+                SettingsRow(title: t("Your Mochi", "Dein Mochi"), detail: t("The one you talk to about everything. Call it what you like.", "Mit ihm besprichst du alles. Nenn ihn, wie du magst."), divider: false) {
                     textField("Mochi", $coordinator)
                 }
             }
@@ -742,8 +742,8 @@ struct SettingsView: View {
                 }
                 // Off by default: dictation stays on the Mac. On, Apple's servers may help where the Mac cannot recognise alone.
                 SettingsRow(title: t("Allow Apple's servers", "Apples Server erlauben"), detail: t("Only when this Mac cannot recognise the language itself.", "Nur wenn dieser Mac die Sprache nicht selbst erkennt."),
-                            more: t("Then the recording and the names of your agents and squads go to Apple's speech recognition. Off, dictation stays on the Mac or tells you why it cannot start.",
-                                 "Dann gehen die Aufnahme und die Namen deiner Agenten und Squads an Apples Spracherkennung. Aus bleibt das Diktat auf dem Mac oder sagt dir, warum es nicht startet."), divider: false) {
+                            more: t("Then the recording and the names of your Mochi, its helpers and your squads go to Apple's speech recognition. Off, dictation stays on the Mac or tells you why it cannot start.",
+                                 "Dann gehen die Aufnahme und die Namen deines Mochi, seiner Helfer und deiner Squads an Apples Spracherkennung. Aus bleibt das Diktat auf dem Mac oder sagt dir, warum es nicht startet."), divider: false) {
                     Toggle("", isOn: Binding(get: { settings.value.serverDictation == true }, set: { settings.value.serverDictation = $0 ? true : nil }))
                         .toggleStyle(.switch).controlSize(.small).labelsHidden()
                 }
@@ -773,7 +773,7 @@ struct SettingsView: View {
     private var awakeSection: some View {
         SettingsGroup {
             SettingsRow(title: t("Keep this Mac awake while Mochi Squad is open", "Diesen Mac wach halten, solange Mochi Squad offen ist"),
-                        detail: t("For a Mac that runs your agents around the clock.", "Für einen Mac, der rund um die Uhr für dich arbeitet."),
+                        detail: t("For a Mac that runs your Mochi and its helpers around the clock.", "Für einen Mac, der rund um die Uhr für dich arbeitet."),
                         more: t("While an agent works, the Mac stays awake anyway; the screen may turn off.\n\nSwitched on, routines and messages from your phone always find the Mac awake.\n\nA MacBook still sleeps when its lid is closed on battery; plug it in with an external display or use a Mac mini.",
                                 "Solange ein Agent arbeitet, bleibt der Mac ohnehin wach; der Bildschirm darf ausgehen.\n\nEingeschaltet treffen Routinen und Nachrichten vom Handy den Mac immer wach an.\n\nEin zugeklapptes MacBook im Akkubetrieb schläft trotzdem; dafür Netzteil und externen Bildschirm nutzen oder einen Mac mini.")) {
                 Toggle("", isOn: Binding(get: { settings.value.alwaysAwake == true }, set: { on in
@@ -806,7 +806,7 @@ struct SettingsView: View {
             }
             SettingsRow(title: t("Mochi looks after the squad on its own", "Mochi schaut von selbst nach dem Squad"),
                         detail: t("Checks every 15 minutes and only suggests; nothing happens without you.", "Prüft alle 15 Minuten und schlägt nur vor; ohne dich passiert nichts."),
-                        more: t("Every 15 minutes Mochi checks without AI whether something happened: a routine failed, an agent seems stuck, a question has been waiting for an hour, the squad's folder changed.\n\nOnly then does the coordinator take a look, and it only suggests: nothing happens until you tap “Do it” here or on your iPhone.\n\nQuiet from 10 pm to 7 am, at most 3 suggestions a day, paused from 80 % usage of your plan.",
+                        more: t("Every 15 minutes Mochi checks without AI whether something happened: a routine failed, an agent seems stuck, a question has been waiting for an hour, the squad's folder changed.\n\nOnly then does Mochi take a look, and it only suggests: nothing happens until you tap “Do it” here or on your iPhone.\n\nQuiet from 10 pm to 7 am, at most 3 suggestions a day, paused from 80 % usage of your plan.",
                                 "Alle 15 Minuten prüft Mochi ohne KI, ob etwas passiert ist: eine Routine ist fehlgeschlagen, ein Agent hängt, eine Frage wartet seit einer Stunde, im Squad-Ordner hat sich etwas geändert.\n\nNur dann schaut der Koordinator hin, und er schlägt nur vor: Es passiert nichts, bis du hier oder auf dem iPhone auf „Mach“ tippst.\n\nRuhe von 22 bis 7 Uhr, höchstens 3 Vorschläge am Tag, Pause ab 80 % Abo-Verbrauch."),
                         divider: false) {
                 Toggle("", isOn: Binding(get: { pulse.enabled }, set: { pulse.setEnabled($0) })).toggleStyle(.switch).controlSize(.small).labelsHidden()

@@ -927,10 +927,10 @@ import UIKit
         macName = "MacBook"
         let now = Date()
         team = TeamSnapshot(project: "Shop", coordinator: "Mochi", members: [
-            .init(id: UUID(), name: "Mochi", job: t("Coordinator", "Koordinator"), avatar: MochiLook.coordinator.key, working: false, coordinator: true),
+            .init(id: UUID(), name: "Mochi", job: t("Your assistant", "Dein Assistent"), avatar: MochiLook.coordinator.key, working: false, coordinator: true),
             .init(id: UUID(), name: "Mira", job: t("Research", "Recherche"), avatar: MochiLook(build: .classic, top: .bunny, eyes: .happy, extra: .glasses, hex: "FFC43D").key, working: true, coordinator: false,
-                  steps: [t("reads the product page", "liest die Produktseite"), t("compares 3 competitors", "vergleicht 3 Konkurrenten")]),
-            .init(id: UUID(), name: "Otto", job: t("Developer", "Entwickler"), avatar: MochiLook(build: .chubby, top: .propeller, eyes: .wink, extra: .none, hex: "9B7BFF").key, working: false, coordinator: false),
+                  steps: [t("reads the product page", "liest die Produktseite"), t("compares 3 competitors", "vergleicht 3 Konkurrenten")], helper: true),
+            .init(id: UUID(), name: "Otto", job: t("Developer", "Entwickler"), avatar: MochiLook(build: .chubby, top: .propeller, eyes: .wink, extra: .none, hex: "9B7BFF").key, working: false, coordinator: false, helper: true),
         ], routines: [
             .init(id: "demo1", agent: "Mira", summary: t("daily at 08:00", "täglich um 08:00"), task: t("Check the competitors' prices", "Preise der Konkurrenz prüfen"), running: false),
             .init(id: "demo2", agent: "Otto", summary: t("every 6 hours", "alle 6 Stunden"), task: t("Run the shop's tests", "Die Tests des Shops ausführen"), running: false),
@@ -1001,8 +1001,8 @@ import UIKit
         Task {
             try? await Task.sleep(for: .seconds(1.2))
             guard demo else { return }
-            let answer = t("This is the demo. Once your Mac is connected, I answer here for real and hand out the work to your agents.",
-                           "Das ist die Demo. Sobald dein Mac verbunden ist, antworte ich hier wirklich und verteile die Arbeit an deine Agenten.")
+            let answer = t("This is the demo. Once your Mac is connected, I answer here for real and get helpers for the bigger things.",
+                           "Das ist die Demo. Sobald dein Mac verbunden ist, antworte ich hier wirklich und hole mir für Größeres Helfer.")
             lines.append(ChatLine(kind: .coordinator, from: "Mochi", text: answer))
         }
     }

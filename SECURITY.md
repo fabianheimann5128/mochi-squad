@@ -56,6 +56,17 @@ An agent with full access or computer use can be addressed on its own initiative
 
 These rules lower the risk but do not remove it: an agent with full access reads files in the project that a restricted agent left there.
 
+## Helpers
+
+The coordinator (the one Mochi you talk to) starts helpers on its own for larger work (`start_helper`). You do not create or address them.
+
+- **A helper may do what its coordinator may do, and never more.** If you gave the coordinator full access, its helpers have full access too and work without asking; that is the point of giving it. Otherwise helpers work in the squad's folder, in the sandbox, like an agent with "Work in its folder". What counts is what the coordinator's running session really has: a session that started before you raised its rights does not hand on rights it does not have itself. Take full access away from the coordinator, and the next helper starts without it.
+- **Helpers never operate the computer.** That switch is not handed on; it stays your decision per agent.
+- **Full access for the coordinator therefore covers what its helpers do, including steps a skill from the marketplace describes.** A skill is a text the coordinator and its helpers read; with full access they follow it without a sandbox. Give the coordinator full access only if you would give it to every helper it may start.
+- **Only a running coordinator session starts helpers**, through the app's local tool server with that session's own token. At most four helpers of a squad work at the same time, and the pause after many hand-overs without a word from you applies to them as well.
+- **A helper's report goes to its coordinator as information.** The coordinator is told to check it against what you asked for. A helper that asks before a step shows its question in the coordinator's chat, where you answer it.
+- **Helpers are put away, not deleted.** An idle helper's session is closed after about ten minutes; a helper without work for a day goes into the archive with its chats.
+
 ## Routines
 
 A routine runs while you are away, so it trusts less than a chat does:
@@ -71,6 +82,8 @@ A routine runs while you are away, so it trusts less than a chat does:
 ## Skills
 
 A skill is a folder with instructions (`SKILL.md`) and sometimes scripts. Whatever a skill says, an agent that has it will try to do, within its rights: **use only skills from sources you trust**, as you would with any program. Skills you installed in Claude Code (`~/.claude/skills`) or Codex (`~/.codex/skills`, `~/.agents/skills`) are linked automatically and then reach agents of both kinds; take one out in the Skills window if it should not. Mochi Squad keeps added skills in its own data, where agents can neither read nor change them, and gives the agents a copy to read. Sandboxed agents cannot change that copy; an agent with full access can, until the app rebuilds it at the next launch or change. Links inside a skill are removed on import, so a skill cannot point at files outside its folder. Which agent gets which skill is decided by the list in the app's data, never by anything in a project or a session file.
+
+**Skills from the marketplace.** The marketplace offers skills written and checked by the Mochi Squad project; the catalog comes only from this repository. Learning one writes a `SKILL.md` into the skill library, for the coordinator and its helpers. It creates no agents, chooses no folder, changes no rights and runs nothing by itself. The file is built by the app from the catalog entry (text only; a line break in an entry cannot add a field to the file's head).
 
 ## Tidying up a conversation
 

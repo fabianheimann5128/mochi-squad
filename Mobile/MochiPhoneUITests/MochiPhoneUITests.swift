@@ -85,7 +85,7 @@ final class MochiPhoneUITests: XCTestCase {
         shot("ui-07-team")
         app.backToChat()
         app.openPage("open-settings")
-        XCTAssertTrue(app.switches["Live-Aktivität, solange Agenten arbeiten"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.switches["Live-Aktivität, solange dein Mochi arbeitet"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.switches["Antworten vorlesen"].exists)
         shot("ui-08-settings")
     }

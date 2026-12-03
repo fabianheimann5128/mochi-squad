@@ -134,12 +134,14 @@ enum Activity {
         if lower.contains("apply_patch") { return t("Changes files", "Ändert Dateien") }
         if lower.hasPrefix("mcp__mochi__") {
             switch String(name.dropFirst("mcp__mochi__".count)) {
+            case "start_helper":
+                return (input["role"] as? String).map { t("Starts a helper: \(short($0))", "Startet einen Helfer: \(short($0))") } ?? t("Starts a helper", "Startet einen Helfer")
             case "start_named_agent": return t("Hands out a task", "Verteilt einen Auftrag")
-            case "create_agent": return t("Hires a new agent", "Stellt einen neuen Agenten an")
+            case "create_agent": return t("Sets up a permanent agent", "Legt einen festen Agenten an")
             case "propose_watcher": return t("Proposes a watcher", "Schlägt einen Beobachter vor")
             case "show_in_app": return t("Shows you a place in the app", "Zeigt dir eine Stelle in der App")
             case "propose_setting": return t("Suggests a change", "Schlägt eine Änderung vor")
-            default: return t("Looks at the squads", "Schaut sich die Squads an")
+            default: return t("Looks at what is running", "Schaut nach, was gerade läuft")
             }
         }
         if lower.contains("claude-in-chrome") { return t("Works in Chrome", "Arbeitet in Chrome") }

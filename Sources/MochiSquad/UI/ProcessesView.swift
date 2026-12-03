@@ -193,8 +193,8 @@ struct ConnectorsView: View {
                 Button(t("Done", "Fertig")) { dismiss() }.buttonStyle(.primaryPill).keyboardShortcut(.cancelAction)
             }
             .padding(.bottom, -2)
-            Text(t("Connectors link your agents to other services, for example Google Drive, Notion or your database.",
-                   "Verbundene Dienste geben deinen Agenten Zugang zu anderen Angeboten, zum Beispiel Google Drive, Notion oder deiner Datenbank."))
+            Text(t("Connectors link your Mochi and its helpers to other services, for example Google Drive, Notion or your database.",
+                   "Verbundene Dienste geben deinem Mochi Zugang zu anderen Angeboten, zum Beispiel Google Drive, Notion oder deiner Datenbank."))
                 .explanation()
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: "hand.raised").font(.system(size: 11)).foregroundStyle(Desk.faint).padding(.top, 2)

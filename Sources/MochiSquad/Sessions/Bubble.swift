@@ -120,6 +120,10 @@ struct Bubble: Identifiable, Equatable {
     /// Sender of a message from agent to agent or from the team chat.
     let relayedFrom: String?
     let relayedVia: String?
+    /// Agent post between Mochi and its helpers: a task Mochi handed out, or what a helper reported back. Such a
+    /// message is the agents' own business; the chat shows it as one quiet line that opens on a click.
+    enum Post: Equatable { case task, report }
+    var post: Post?
     /// Files attached to an own message, relative to the project.
     var attachments = [String]()
     /// Paths an agent answer names (FileMentions.candidates), on the last bubble of the answer; the chat shows
@@ -164,8 +168,11 @@ struct Bubble: Identifiable, Equatable {
                 // Attachments exist only on own messages; relayed text from agents is not read as a file list.
                 let parts = relay == nil ? Attachments.split(line.text) : (text: relay!.body, files: [])
                 let shown = parts.text
-                result.append(Bubble(id: "\(line.id).0", kind: .user, rows: [TextRow(id: 0, marker: nil, text: AttributedString(shown))], plain: shown,
-                                     relayedFrom: relay?.sender, relayedVia: relay?.via, attachments: parts.files, read: date,
+                // Agent post is written by a model, in Markdown: drawn as such once it is opened.
+                let post = RelayedMessage.post(line.text)
+                result.append(Bubble(id: "\(line.id).0", kind: .user,
+                                     rows: post == nil ? [TextRow(id: 0, marker: nil, text: AttributedString(shown))] : TextRow.rows(shown), plain: shown,
+                                     relayedFrom: relay?.sender, relayedVia: relay?.via, post: post, attachments: parts.files, read: date,
                                      queued: line.queued == true, message: shown, day: day,
                                      gap: first ? 0 : (follows ? 4 : 14)))
                 continue
@@ -295,6 +302,8 @@ enum RelayedMessage {
     static func cueLabel(_ text: String, agent: String) -> String? {
         guard text.hasPrefix(appPrefix) else { return nil }
         if text.contains("finished the tour") { return t("\(agent) greets you", "\(agent) begrüßt dich") }
+        if text.contains(" just taught you the skill ") { return t("\(agent) learns a new skill", "\(agent) lernt einen neuen Skill") }
+        if text.contains(" would like to get to know ") { return t("\(agent) gets to know you", "\(agent) lernt dich kennen") }
         if text.contains(" passes on what ") { return t("\(agent) takes over a colleague's knowledge", "\(agent) übernimmt das Wissen eines Kollegen") }
         if text.contains(" just showed you a task once") { return t("\(agent) learns what you showed", "\(agent) lernt, was du gezeigt hast") }
         if text.contains("Do it once, I'll watch") { return t("\(agent) tries what you showed", "\(agent) probiert aus, was du gezeigt hast") }
@@ -302,6 +311,9 @@ enum RelayedMessage {
     }
     static let teamContext = "\n\n[Recent team chat]"
     static let teamHint = "\n[Note] "
+    /// Ends a helper's report in the message its coordinator gets; what follows is the app's own word to the
+    /// coordinator and is not shown. A marker of its own, so a line starting "[Note]" in a task or report is just text.
+    static let reportNote = "\n\n[Mochi Squad · end of the helper's report] "
     private static let legacyPostPrefix = "Nachricht von "
     private static let legacyTeamPrefix = "Team-Chat · "
     private static let legacyCuts = ["\n\n[Verlauf im Team-Chat]", "\n[Hinweis] "]
@@ -350,7 +362,22 @@ enum RelayedMessage {
         let name = head.split(separator: "(").first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
         // The same limit as headerName, which writes these headers.
         guard !name.isEmpty, name.count <= 40 else { return nil }
-        return (name, text[text.index(after: colon)...].trimmingCharacters(in: .whitespacesAndNewlines), t("via agent post", "über Agenten-Post"))
+        // A note of the app after the text (a helper's report carries one for the coordinator) is not part of the message.
+        var body = String(text[text.index(after: colon)...])
+        // The app's closing word after a report is the last thing in the message: cut there, at its last occurrence.
+        if let range = body.range(of: reportNote, options: .backwards) { body = String(body[..<range.lowerBound]) }
+        return (name, body.trimmingCharacters(in: .whitespacesAndNewlines), t("via agent post", "über Agenten-Post"))
+    }
+
+    /// A helper's report as the app hands it to the coordinator: agent post that ends with the app's closing word.
+    /// Text the user typed never starts with a post header (see `neutral`), and agents cannot post to a coordinator.
+    static func isReport(_ text: String) -> Bool { post(text) == .report && text.contains(reportNote) }
+
+    /// Agent post, as opposed to the team chat and the messengers: a task from the coordinator (its header says
+    /// "(coordinator)") or anything else one agent sent another, such as a helper's report. nil for other text.
+    static func post(_ text: String) -> Bubble.Post? {
+        guard parseMessenger(text) == nil, parseTeam(text) == nil, parse(text) != nil, let colon = text.firstIndex(of: ":") else { return nil }
+        return text[..<colon].hasSuffix("(coordinator)") ? .task : .report
     }
 
     /// A message the coordinator answers for the team chat and the messengers: from the team chat or from a messenger.

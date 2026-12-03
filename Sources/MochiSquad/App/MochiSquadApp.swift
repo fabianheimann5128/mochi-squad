@@ -53,7 +53,6 @@ struct MochiSquadApp: App {
         .windowResizability(.contentMinSize)
         .commands {
             CommandGroup(after: .appInfo) { UpdateMenuItem() }
-            CommandGroup(after: .toolbar) { ConsoleMenuItem(settings: state.settings) }
         }
     }
 }
@@ -78,8 +77,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if state.agents.loadFailed {
             // Routines carry a description of their agent: those agents come back with their ids, so every routine keeps its owner.
             let restored = state.agents.restore(from: state.routines.routines)
-            state.manager.notice = t("The list of your agents was damaged and has been backed up. Your routines are untouched\(restored > 0 ? ", and \(restored == 1 ? "the agent" : "the \(restored) agents") they belong to \(restored == 1 ? "was" : "were") restored" : ""). Please create the remaining agents again.",
-                                     "Die Liste deiner Agenten war beschädigt und wurde gesichert. Deine Routinen sind unverändert\(restored > 0 ? ", und \(restored == 1 ? "der zugehörige Agent wurde" : "die \(restored) zugehörigen Agenten wurden") wiederhergestellt" : ""). Lege die übrigen Agenten bitte neu an.")
+            state.manager.notice = t("The list of your Mochi and its helpers was damaged and has been backed up. Your routines are untouched\(restored > 0 ? ", and \(restored == 1 ? "the agent" : "the \(restored) agents") they belong to \(restored == 1 ? "was" : "were") restored" : ""). Please create the remaining agents again.",
+                                     "Die Liste deines Mochi war beschädigt und wurde gesichert. Deine Routinen sind unverändert\(restored > 0 ? ", und \(restored == 1 ? "der zugehörige Agent wurde" : "die \(restored) zugehörigen Agenten wurden") wiederhergestellt" : ""). Lege die übrigen Agenten bitte neu an.")
             // Agents whose routines slept were in the archive and come back there (AgentStore.restore).
             if state.agents.agents.contains(where: { $0.archived == true }) {
                 state.manager.notice! += t(" Agents whose routines were paused for the archive are back in the archive.",
@@ -157,8 +156,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let count = manager.runningCount
             let alert = NSAlert()
             alert.messageText = count == 1 ? t("One session is still open", "Eine Sitzung ist noch offen") : t("\(count) sessions are still open", "\(count) Sitzungen sind noch offen")
-            alert.informativeText = t("Should your agents keep running in the background? Mochi Squad then stays open and is only hidden; you bring it back through the Dock. Quitting closes the sessions; the chat histories are kept.",
-                                      "Sollen deine Agenten im Hintergrund weiterlaufen? Mochi Squad bleibt dann geöffnet und ist nur ausgeblendet; über das Dock holst du es zurück. Beim Beenden werden die Sitzungen geschlossen, die Verläufe bleiben erhalten.")
+            alert.informativeText = t("Should your Mochi and its helpers keep running in the background? Mochi Squad then stays open and is only hidden; you bring it back through the Dock. Quitting closes the sessions; the chat histories are kept.",
+                                      "Sollen dein Mochi und seine Helfer im Hintergrund weiterlaufen? Mochi Squad bleibt dann geöffnet und ist nur ausgeblendet; über das Dock holst du es zurück. Beim Beenden werden die Sitzungen geschlossen, die Verläufe bleiben erhalten.")
             alert.addButton(withTitle: t("Keep running in the background", "Im Hintergrund weiterlaufen"))
             alert.addButton(withTitle: t("Quit", "Beenden"))
             alert.addButton(withTitle: t("Cancel", "Abbrechen"))
@@ -253,14 +252,5 @@ enum Dock {
         process.arguments = args
         guard (try? process.run()) != nil else { return }
         process.waitUntilExit()
-    }
-}
-
-/// View › Show console: the client's real terminal, for power users. Off by default; nobody needs it to work.
-struct ConsoleMenuItem: View {
-    @ObservedObject var settings: SettingsStore
-    var body: some View {
-        Toggle(t("Show program output", "Programmausgabe zeigen"), isOn: Binding(get: { settings.value.showConsole == true },
-                                                                   set: { settings.value.showConsole = $0 ? true : nil }))
     }
 }

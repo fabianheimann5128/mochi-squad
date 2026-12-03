@@ -1278,6 +1278,8 @@ struct ShowMeButton: View {
 struct WaitingBanner: View {
     @Binding var selection: Selection?
     @Binding var showProcesses: Bool
+    /// Something covers the chat (a page, the drawer): a question shown only in that chat is then not in sight.
+    var chatCovered = false
     @EnvironmentObject private var manager: SessionManager
     @EnvironmentObject private var agents: AgentStore
     @Environment(\.accessibilityReduceMotion) private var still
@@ -1288,6 +1290,12 @@ struct WaitingBanner: View {
             let waiting = manager.sessions.filter { $0.prompt != nil && $0.isRunning }
                 .compactMap { agents.agent($0.agentID) }
                 .filter { selection != .agent($0.id) || showProcesses }
+                // A helper's question stands in its coordinator's chat already (HelperStrip): no banner while that chat is shown.
+                .filter { waiting in
+                    guard waiting.helper == true, !showProcesses, !chatCovered,
+                          let lead = agents.coordinator(in: URL(fileURLWithPath: waiting.project, isDirectory: true)) else { return true }
+                    return selection != .agent(lead.id)
+                }
             let unique = waiting.reduce(into: [Agent]()) { list, agent in if !list.contains(where: { $0.id == agent.id }) { list.append(agent) } }
             if let first = unique.first {
                 Button {

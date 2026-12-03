@@ -153,6 +153,9 @@ struct Agent: Codable, Identifiable, Hashable {
     var project: String
     var avatar = MochiLook.random().key
     var isCoordinator = false
+    /// Started by the coordinator for a piece of work (start_helper), not set up by the user: it reports back to the
+    /// coordinator, and is put away by itself once it has been idle for a while (SessionManager.tidyHelpers).
+    var helper: Bool?
     /// May change files in the project; commands then run in the client's sandbox.
     var canEdit = false
     /// Full access to the whole Mac: no sandbox, no confirmations. Only when the user explicitly asks for it.
@@ -265,13 +268,14 @@ struct Agent: Codable, Identifiable, Hashable {
 
     /// The coordinator's title follows the interface language; other agents keep what the user typed.
     var jobTitle: String {
-        if isCoordinator { return t("Coordinator", "Koordinator") }
+        if isCoordinator { return t("Your assistant", "Dein Assistent") }
         return job.isEmpty ? "Agent" : job
     }
 
     static func coordinator(name: String, project: String, provider: Provider = .claude) -> Agent {
+        // The one Mochi does small things itself, so it may write in the squad's folder (sandboxed) from the start.
         Agent(name: name, job: "", provider: provider, model: provider.defaultModel(), project: project,
-              avatar: MochiLook.coordinator.key, isCoordinator: true)
+              avatar: MochiLook.coordinator.key, isCoordinator: true, canEdit: true)
     }
 }
 

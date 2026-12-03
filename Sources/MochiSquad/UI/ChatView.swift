@@ -28,7 +28,6 @@ struct AgentChat: View {
     @EnvironmentObject private var nav: Navigation
     @EnvironmentObject private var settings: SettingsStore
     @State private var draft = ""
-    @State private var console = false
     /// History file the transcript currently shows.
     @State private var shownHistory: String?
     /// Reads the history the moment the client writes to it (see HistoryWatch).
@@ -48,18 +47,18 @@ struct AgentChat: View {
     var body: some View {
         VStack(spacing: 0) {
             ChatHeader(showRail: $showRail) {
-                Button(action: edit) {
-                    GlassPill {
-                        MochiAvatar(key: agent.avatar, size: 30, round: true)
-                        Text(agent.name).font(.system(size: 15, weight: .medium)).lineLimit(1)
-                        if let session { SessionStatus(session: session) }
-                    }
-                }.buttonStyle(.press).help(t("Edit agent", "Agent bearbeiten"))
-            } trailing: {
-                if let session {
-                    SessionControls(session: session, console: $console, offerConsole: settings.value.showConsole == true) { manager.close(session); console = false }
+                let pill = GlassPill {
+                    MochiAvatar(key: agent.avatar, size: 30, round: true)
+                    Text(agent.name).font(.system(size: 15, weight: .medium)).lineLimit(1)
+                    if agent.helper == true { Text(agent.jobTitle).font(.system(size: 13)).foregroundStyle(Desk.dim).lineLimit(1) }
+                    if let session { SessionStatus(session: session) }
                 }
-                ShowMeButton(agent: agents.agent(agent.id) ?? agent)
+                // A helper is Mochi's for one piece of work and is put away afterwards: there is nothing to set up.
+                if agent.helper == true { pill } else {
+                    Button(action: edit) { pill }.buttonStyle(.press).help(t("Edit", "Bearbeiten"))
+                }
+            } trailing: {
+                if agent.helper != true { ShowMeButton(agent: agents.agent(agent.id) ?? agent) }
                 WhiteboardButton(project: URL(fileURLWithPath: agent.project))
                 Button {
                     withAnimation(.easeInOut(duration: 0.2)) {
@@ -71,9 +70,7 @@ struct AgentChat: View {
                         .overlay { Circle().strokeBorder(Desk.glassStroke) }.contentShape(Circle())
                 }.buttonStyle(.press).help(t("Under the hood: the agent's computer, routines and load", "Unter der Haube: Computer, Routinen und Auslastung des Agenten"))
             }
-            if console, settings.value.showConsole == true, let session {
-                SessionTerminal(session: session).padding(.horizontal, 12).padding(.bottom, 12)
-            } else {
+            do {
                 TranscriptList(agentName: agent.name, peers: peers, loadEarlier: { Task { await refresh(more: true) } }, session: session) {
                     if session == nil, transcript.bubbles.isEmpty, !transcript.loading { EmptyChat(agent: agent) { draft = $0 } }
 
@@ -97,8 +94,10 @@ struct AgentChat: View {
                     if let session {
                         SessionNotice(session: session, name: agent.name,
                                       restart: { manager.retryStart(session) }, openSettings: { nav.showSettings = true })
-                        LiveExtras(session: session, name: agent.name, openConsole: settings.value.showConsole == true ? { console = true } : nil)
+                        LiveExtras(session: session, name: agent.name, openConsole: nil)
                     }
+                    // The helpers Mochi started, while they work: who does what, one click to look in.
+                    if agent.isCoordinator { HelperStrip(project: URL(fileURLWithPath: agent.project, isDirectory: true)) }
                 }
                 // Changed settings apply only after the session restarts; here that is always visible.
                 if let live = manager.liveSession(for: agent.id), live.signature != (agents.agent(agent.id) ?? agent).running.sessionSignature {
@@ -344,18 +343,6 @@ private struct SessionStatus: View {
     }
 }
 
-private struct SessionControls: View {
-    @ObservedObject var session: AgentSession
-    @Binding var console: Bool
-    /// Only with View › Show console: most people never need the client's terminal.
-    let offerConsole: Bool
-    let close: () -> Void
-    var body: some View {
-        // No close button here: it only hid the chat until the next visit and confused people.
-        if offerConsole { PillPicker(selection: $console, options: [(false, "Chat"), (true, t("Program output", "Programmausgabe"))]) }
-    }
-}
-
 /// The history as a list of bubbles. The bubbles are prepared in advance; here they are only drawn.
 struct TranscriptList<Extras: View>: View {
     let agentName: String
@@ -536,9 +523,63 @@ struct BubbleView: View, Equatable {
 
     static func == (left: BubbleView, right: BubbleView) -> Bool { left.bubble == right.bubble && left.avatar == right.avatar }
 
+    /// Agent post starts folded: the user reads Mochi's own words, and opens a helper's report only when curious.
+    @State private var opened = false
+    @State private var hovered = false
+
     var body: some View {
+        if let post = bubble.post, let sender = bubble.relayedFrom { postLine(post, sender: sender) } else { message }
+    }
+
+    /// One quiet line: who, what kind of message, how it begins. A click opens the whole text below it.
+    private func postLine(_ post: Bubble.Post, sender: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button { withAnimation(.easeOut(duration: 0.18)) { opened.toggle() } } label: {
+                HStack(spacing: 8) {
+                    if let avatar { MochiAvatar(key: avatar, size: 20) } else {
+                        Image(systemName: post == .task ? "arrow.turn.down.right" : "tray.and.arrow.down").font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Desk.dim).frame(width: 20, height: 20)
+                    }
+                    Text(post == .task ? t("Task from \(sender)", "Auftrag von \(sender)") : t("\(sender) reported", "\(sender) hat berichtet"))
+                        .font(.system(size: 13, weight: .semibold)).foregroundStyle(Desk.text).fixedSize()
+                    if !opened {
+                        Text(Self.preview(bubble.plain)).font(.system(size: 13)).foregroundStyle(Desk.faint).lineLimit(1).truncationMode(.tail)
+                    }
+                    Image(systemName: "chevron.right").font(.system(size: 9.5, weight: .semibold)).foregroundStyle(Desk.dim)
+                        .rotationEffect(.degrees(opened ? 90 : 0))
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 10).frame(height: 34)
+                .background(hovered || opened ? Desk.hover : Color.clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.press)
+            .onHover { hovered = $0 }
+            .accessibilityLabel(post == .task ? t("Task from \(sender)", "Auftrag von \(sender)") : t("Report from \(sender)", "Bericht von \(sender)"))
+            .accessibilityValue(opened ? t("expanded", "aufgeklappt") : t("collapsed", "zugeklappt"))
+            if opened {
+                RowsView(rows: bubble.rows, font: .system(size: 14))
+                    .padding(.horizontal, 14).padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Desk.incoming, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .padding(.leading, 10)
+                    .transition(.opacity)
+            }
+        }
+        .frame(maxWidth: 720, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// How a folded message begins: its first line of real text, without Markdown marks.
+    static func preview(_ text: String) -> String {
+        let line = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty } ?? ""
+        let bare = line.replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "`", with: "")
+        return String(bare.drop { "#-*• ".contains($0) }.prefix(160))
+    }
+
+    private var message: some View {
         let outgoing = bubble.kind == .user
-        HStack(spacing: 0) {
+        return HStack(spacing: 0) {
             if outgoing { Spacer(minLength: 120) }
             VStack(alignment: outgoing ? .trailing : .leading, spacing: 6) {
                 // As in messengers, attachments are tiles of their own above the text, not inside the coloured bubble.
@@ -1084,8 +1125,8 @@ private struct EmptyChat: View {
             VStack(spacing: 10) {
                 MochiAvatar(key: agent.avatar, size: 88, working: true)
                 Text(agent.name).font(.system(size: 22, weight: .semibold)).padding(.top, 6)
-                Text(t("Just write what you need. \(agent.name) puts the right team together.",
-                       "Schreib einfach, was du brauchst. \(agent.name) stellt das passende Team zusammen."))
+                Text(t("Just write what you need. \(agent.name) does it, and gets helpers for the bigger things.",
+                       "Schreib einfach, was du brauchst. \(agent.name) erledigt es und holt sich für Größeres Helfer."))
                     .font(.system(size: 14)).foregroundStyle(Desk.dim).multilineTextAlignment(.center)
             }.frame(maxWidth: 460).frame(maxWidth: .infinity).padding(.top, 80)
         } else {
@@ -1306,11 +1347,18 @@ struct CompactHint: View {
 
     var body: some View {
         let busy = manager.compacting.contains(agent.id)
+        // The one Mochi never asks to be tidied up: its chat sums itself up, and says so in one line while it does.
+        // (SessionManager.compactFullChats, in a quiet moment). Only a chat that is almost at its end still offers the
+        // button, in case that quiet moment never came.
+        let own = agent.isCoordinator && (usage.percent ?? 0) < 96
         if busy || (usage.percent ?? 0) >= Self.threshold {
             HStack(spacing: 8) {
                 if busy {
                     ProgressView().controlSize(.mini)
-                    Text(t("Summing up the chat …", "Fasse den Chat zusammen …"))
+                    Text(agent.isCoordinator ? t("\(agent.name) is tidying up its notes; the chat goes on in a moment …", "\(agent.name) ordnet kurz seine Notizen, gleich geht es weiter …")
+                                             : t("Summing up the chat …", "Fasse den Chat zusammen …"))
+                } else if own {
+                    Color.clear.frame(height: 1)
                 } else {
                     Text(problem ?? t("The chat is getting long.", "Der Chat wird lang."))
                     Button(t("Sum it up", "Zusammenfassen")) {
@@ -1323,7 +1371,82 @@ struct CompactHint: View {
                 }
             }
             .font(.system(size: 12.5)).foregroundStyle(Desk.dim)
-            .frame(maxWidth: .infinity, alignment: .center).padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .center).padding(.vertical, own && !busy ? 0 : 6)
+        }
+    }
+}
+
+/// Under the coordinator's chat: the helpers it started, while they work or wait for the user. The squad one watches
+/// without having to manage it; a click opens a helper's own chat.
+struct HelperStrip: View {
+    let project: URL
+    @EnvironmentObject private var manager: SessionManager
+    @EnvironmentObject private var nav: Navigation
+
+    var body: some View {
+        let helpers = manager.helpersWithSessions(in: project)
+        if !helpers.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(helpers, id: \.agent.id) { helper in
+                    HelperLine(agent: helper.agent, session: helper.session) { nav.selection = .agent(helper.agent.id) }
+                }
+            }
+            .frame(maxWidth: 720, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+/// One helper at work: its mochi, name and role, and what it is doing right now. Shown only while it works or asks.
+private struct HelperLine: View {
+    let agent: Agent
+    @ObservedObject var session: AgentSession
+    let open: () -> Void
+    @State private var doing: String?
+    @State private var hovered = false
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        let asking = session.prompt != nil
+        if session.isRunning, asking {
+            // A helper's question is answered right here, in Mochi's chat: nobody has to go looking for it.
+            PromptCard(session: session, name: agent.name, openConsole: nil)
+        }
+        if session.isRunning, session.working || asking {
+            Button(action: open) {
+                HStack(spacing: 10) {
+                    MochiAvatar(key: agent.avatar, size: 24, working: session.working && !still)
+                    (Text(agent.name).font(.system(size: 13, weight: .semibold)).foregroundColor(Desk.text)
+                     + Text("  " + agent.jobTitle).font(.system(size: 12.5)).foregroundColor(Desk.dim)).lineLimit(1).fixedSize()
+                    if asking {
+                        Label(t("Waiting for your OK", "Wartet auf deine Freigabe"), systemImage: "hand.raised.fill")
+                            .font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Desk.onDanger)
+                            .padding(.horizontal, 8).frame(height: 20).background(Desk.warning, in: Capsule()).fixedSize()
+                    } else {
+                        Text(doing ?? t("is working …", "arbeitet …")).font(.system(size: 12.5)).foregroundStyle(Desk.faint)
+                            .lineLimit(1).truncationMode(.tail)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").font(.system(size: 9.5, weight: .semibold)).foregroundStyle(Desk.dim).opacity(hovered ? 1 : 0)
+                }
+                .padding(.horizontal, 10).frame(height: 36)
+                .background(hovered ? Desk.hover : Color.clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.press)
+            .onHover { hovered = $0 }
+            .help(t("Open \(agent.name)'s chat", "Chat von \(agent.name) öffnen"))
+            .accessibilityLabel(agent.name + ", " + agent.jobTitle)
+            .accessibilityValue(asking ? t("waits for your OK", "wartet auf deine Freigabe") : (doing ?? t("is working", "arbeitet")))
+            // What it is doing, in plain words, read from its history every few seconds while it works.
+            .task(id: session.id) {
+                while !Task.isCancelled {
+                    let path = session.usage.historyPath
+                    let now = await Task.detached { Activity.describe(historyPath: path) }.value
+                    if now != doing { doing = now }
+                    try? await Task.sleep(for: .seconds(3))
+                }
+            }
+            .transition(.opacity)
         }
     }
 }

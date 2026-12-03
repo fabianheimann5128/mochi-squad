@@ -42,6 +42,20 @@ final class SquadNavUITests: XCTestCase {
         XCTAssertTrue(answered.label.contains("Allowed"))
         XCTAssertFalse(allow.exists)
     }
+
+    /// One Mochi: the list shows the helpers Mochi started, and in the chat the working ones stand under the answers.
+    func testHelpersShowInTheListAndAtWorkInTheChat() {
+        XCTAssertTrue(app.buttons["member-Mira"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Helpers"].exists || app.staticTexts["HELPERS"].exists)
+        XCTAssertFalse(app.staticTexts["no-helpers"].exists)
+        // Back to the chat: Mira works and shows there with her latest step; a tap leads back to the list.
+        app.backToChat()
+        let atWork = app.buttons["helpers-at-work"]
+        XCTAssertTrue(atWork.waitForExistence(timeout: 5))
+        XCTAssertTrue(atWork.label.contains("Mira") && atWork.label.contains("compares 3 competitors"))
+        atWork.tap()
+        XCTAssertTrue(app.buttons["member-Mira"].waitForExistence(timeout: 5))
+    }
 }
 
 /// A message that waits while the Mac gives no sign of life: the chat says so in a line, with what happens next.
@@ -64,4 +78,5 @@ final class MacSilentUITests: XCTestCase {
         XCTAssertTrue(line.waitForExistence(timeout: 40))
         XCTAssertTrue(line.label.contains("nur im selben WLAN"), line.label)
     }
+
 }

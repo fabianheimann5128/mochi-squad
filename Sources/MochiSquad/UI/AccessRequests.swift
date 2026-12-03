@@ -14,7 +14,7 @@ struct AccessRequestsView: View {
                 Spacer()
                 Button(t("Done", "Fertig")) { dismiss() }.buttonStyle(.primaryPill).keyboardShortcut(.cancelAction)
             }
-            Text(t("Your coordinator asked for full access for these agents. Only you can give it. If an agent changed since the request, nothing is given.",
+            Text(t("Your Mochi asked for full access for these agents. Only you can give it. If an agent changed since the request, nothing is given.",
                    "Dein Koordinator hat für diese Agenten Vollzugriff angefragt. Nur du kannst ihn geben. Hat sich ein Agent seit der Anfrage geändert, wird nichts gegeben."))
                 .explanation()
             if manager.accessRequests.isEmpty {

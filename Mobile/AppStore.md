@@ -5,7 +5,7 @@ Die redaktionell maßgebliche Fassung der Store-Texte (Längen, Keywords, Screen
 ## Deutsch
 
 - **Name** Mochi Squad · Ausweichname bei belegtem Namen „Mochi Squad: KI-Agenten“
-- **Untertitel** Deine KI-Agenten auf dem Mac
+- **Untertitel** Dein KI-Assistent auf dem Mac
 - **Kategorie** Produktivität
 - **Keywords** ai,assistent,fernsteuerung,koordinator,routine,automatisierung,chat,aufgaben,workflow,coding,bot,llm
 
@@ -13,7 +13,7 @@ Die redaktionell maßgebliche Fassung der Store-Texte (Längen, Keywords, Screen
 
 Du brauchst Mochi Squad auf deinem Mac (kostenlos auf mochi-squad.com) und Claude Code oder Codex mit eigenem Abo. Zum Ausprobieren reicht die Demo auf deinem iPhone.
 
-Frag deinen Koordinator, wie weit ein Squad ist, oder gib ihm eine neue Aufgabe. Du siehst den Squad-Chat vom Mac auf deinem iPhone, erkennst, welche Agenten gerade arbeiten, und kannst gespeicherte Routinen starten. Dein Mac führt die Arbeit aus.
+Frag deinen Mochi, wie weit etwas ist, oder gib ihm eine neue Aufgabe. Du siehst den Chat vom Mac auf deinem iPhone, erkennst, welche Helfer gerade für ihn arbeiten, und kannst gespeicherte Routinen starten. Dein Mac führt die Arbeit aus.
 
 Was du schreibst, gibt dein Mac an das dort eingerichtete KI-Programm (Claude Code oder Codex) weiter; dessen Anbieter verarbeitet den Text über dein eigenes Abo. Die App fragt dich vorher.
 
@@ -21,14 +21,14 @@ Scanne einmal den QR-Code in den Mac-Einstellungen. Du brauchst kein Mochi-Konto
 
 ### Hinweise für die App-Prüfung
 
-Auf dem Startbildschirm „Erst mal umschauen“ antippen. Die Demo zeigt ein Beispiel-Squad mit festen, simulierten Antworten: Im Chat eine Frage schreiben (Antwort ist ein Demo-Hinweis), die Frage von Otto mit „Erlauben“ oder „Ablehnen“ beantworten, über die Gesichter oben links das Squad mit seinen Agenten öffnen und dort unter „Routinen“ eine Routine starten; nach einigen Sekunden erscheint ein als Demo gekennzeichnetes Ergebnis im Chat. Eine eigene Nachricht lange drücken › „Als Routine speichern“ legt eine Routine mit den gewählten Tagen an, die danach auf der Squad-Seite unter „Routinen“ steht. Das Zahnrad oben rechts öffnet die Einstellungen mit der Datenschutzerklärung und „Demo beenden und Mac verbinden“. Kopplung, echte Zustellung, iCloud und Dateien des Macs lassen sich in der Demo nicht nachvollziehen. Die Demo funktioniert ohne Mac, Anmeldung und Kamerazugriff.
+Auf dem Startbildschirm „Erst mal umschauen“ antippen. Die Demo zeigt ein Beispiel mit festen, simulierten Antworten: Im Chat eine Frage schreiben (Antwort ist ein Demo-Hinweis), die Frage von Otto mit „Erlauben“ oder „Ablehnen“ beantworten, über die Gesichter oben links Mochi und seine Helfer öffnen und dort unter „Routinen“ eine Routine starten; nach einigen Sekunden erscheint ein als Demo gekennzeichnetes Ergebnis im Chat. Eine eigene Nachricht lange drücken › „Als Routine speichern“ legt eine Routine mit den gewählten Tagen an, die danach auf der Squad-Seite unter „Routinen“ steht. Das Zahnrad oben rechts öffnet die Einstellungen mit der Datenschutzerklärung und „Demo beenden und Mac verbinden“. Kopplung, echte Zustellung, iCloud und Dateien des Macs lassen sich in der Demo nicht nachvollziehen. Die Demo funktioniert ohne Mac, Anmeldung und Kamerazugriff.
 
 Für die echte Verbindung erzeugt Mochi Squad auf dem Mac unter Einstellungen › Handy & Messenger › Mochi-App fürs iPhone › Einrichten einen Kopplungscode. Die Kamera liest diesen QR-Code. Das lokale Netzwerk dient der Erkennung des Macs über Bonjour und dem direkten Nachrichtenaustausch.
 
 ## English
 
 - **Name** Mochi Squad · Alternative if unavailable “Mochi Squad: AI Agents”
-- **Subtitle** Your AI agents on your Mac
+- **Subtitle** Your AI assistant on your Mac
 - **Category** Productivity
 - **Keywords** assistant,remote,control,coordinator,routine,automation,chat,tasks,workflow,coding,llm,companion
 
@@ -36,7 +36,7 @@ Für die echte Verbindung erzeugt Mochi Squad auf dem Mac unter Einstellungen �
 
 Requires Mochi Squad on your Mac (free at mochi-squad.com) and Claude Code or Codex with your own subscription. Try the demo on your iPhone to explore first.
 
-Ask your coordinator how a squad is going or give it a task. Follow the conversation from your Mac, see which agents are working, and start a saved routine. Your Mac does the work.
+Ask your Mochi how things are going or give it a task. Follow the conversation from your Mac, see which helpers are working for it, and start a saved routine. Your Mac does the work.
 
 Your Mac hands what you write to the AI program set up there (Claude Code or Codex), whose provider processes it under your own subscription. The app asks you first.
 
@@ -44,7 +44,7 @@ Scan the QR code in the Mac app’s settings to pair. There’s no Mochi account
 
 ### App Review notes
 
-Tap “Look around first” on the welcome screen. The demo shows a sample squad with fixed, simulated answers: send a chat message (the reply is a demo note), answer Otto’s question with “Allow” or “Deny”, tap the faces at the top left to open the squad with its agents, and run a routine under Routines there; after a few seconds a result marked as demo appears in the chat. Touch and hold one of your own messages › “Save as routine” saves a routine with the chosen days, which then shows under Routines on the squad page. The gear at the top right opens Settings with the privacy policy and “End the demo and connect a Mac”. Pairing, real delivery, iCloud and the Mac’s files cannot be tried in the demo. No Mac, sign-in or camera permission is needed for the demo.
+Tap “Look around first” on the welcome screen. The demo shows a sample with fixed, simulated answers: send a chat message (the reply is a demo note), answer Otto’s question with “Allow” or “Deny”, tap the faces at the top left to open Mochi and its helpers, and run a routine under Routines there; after a few seconds a result marked as demo appears in the chat. Touch and hold one of your own messages › “Save as routine” saves a routine with the chosen days, which then shows under Routines on the squad page. The gear at the top right opens Settings with the privacy policy and “End the demo and connect a Mac”. Pairing, real delivery, iCloud and the Mac’s files cannot be tried in the demo. No Mac, sign-in or camera permission is needed for the demo.
 
 For live use, Settings › Phone & messengers › Mochi app for iPhone › Set up on the Mac generates a pairing code. Camera access lets the iPhone scan that QR code. Local network access lets it discover the Mac using Bonjour and exchange messages directly.
 

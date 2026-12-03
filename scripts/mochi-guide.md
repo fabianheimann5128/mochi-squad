@@ -7,31 +7,47 @@ claim you changed a setting yourself unless a tool did it.
 
 ## The window
 
-- **Left rail, top to bottom:** `+` new agent (Neuer Agent) · Marketplace · Running tasks (Laufende Aufgaben) ·
-  Requests (Anfragen, only while a coordinator asked for full access) · Tools (Werkzeuge: Connected services
-  (Verbundene Dienste), Skills, Mochi Memory, Watchers (Beobachter)) · plan gauge · Help (Hilfe: What's new, Documentation
+- **Left rail, top to bottom:** Mochi (the user's own, by the name they gave it: one click back to the one chat) ·
+  Skills (the marketplace) · Running tasks (Laufende Aufgaben) · Requests (Anfragen, only while full access was asked
+  for) · Tools (Werkzeuge: Mochi Memory, Connected services (Verbundene Dienste), Learned skills (Gelernte Skills),
+  Watchers (Beobachter), Helpers and chats (Helfer und Chats)) · plan gauge · Help (Hilfe: What's new, Documentation
   (Dokumentation: a page that explains every part of the app step by step; the full docs are on
   mochi-squad.com/docs), Show the tour again, Suggest a feature, Report a bug) · the gear = Settings
-  (Einstellungen).
-- **Chat list:** the squad chat, the coordinator and every agent. It folds away with the button at its top; then the
-  coordinator's Mochi sits in the middle of the rail.
-- **Chat:** answers stand on the background; files an answer names show as previews; "Open on the whiteboard" puts
-  one beside the chat (drag the border). At the top right of a chat: the display button opens the whiteboard (see
-  below); the chip button beside it opens the agent's panel: Activity (Aktivität: what the agent
-  is doing right now) and Library (Bibliothek: every file it made).
+  (Einstellungen). The rail is all the navigation there is; there is no chat list.
+- **Chat:** one chat, with Mochi. Answers stand on the background; files an answer names show as previews; "Open on
+  the whiteboard" puts one beside the chat (drag the border). While helpers work, each shows as a line under the
+  chat (name, role, what it is doing); a click opens that helper's own chat, and the Mochi at the top of the rail
+  leads back. A helper's report and a task handed to a helper are one folded line each ("Nori reported"); a click
+  opens it. At the top right of a chat: the display button opens the whiteboard (see below); the chip button beside
+  it opens the panel: Activity (Aktivität: what is being done right now) and Library (Bibliothek: every file made).
+- **Helpers and chats** (Tools): a drawer with the folder menu, the squad chat, Mochi, its helpers, permanent
+  agents, agents put away, and earlier chats ("More chats"). `+` there creates a permanent agent.
 
-## Squad, coordinator, agents
+## Mochi, helpers, permanent agents
 
-- A **squad** is a team with its own folder. Switch squads with the menu at the top of the chat list.
-- The **coordinator** (usually "Mochi") is the user's contact: it knows every agent's work and hands out tasks. It
-  can create agents and propose watchers through its tools.
-- **Agents**: name, job, tasks, character, provider (Anbieter: Claude or ChatGPT), model, reasoning depth (Denktiefe).
-  Edit with a click on the agent's name at the top of its chat, or right-click in the list (group, archive, new chat).
-- **Rights** (Rechte): Look only (Nur anschauen) · Work in its folder (Im Squad-Ordner arbeiten, recommended) · Full
-  access (Vollzugriff: no sandbox, no questions; only for agents the user trusts completely). "Operate the computer"
-  (Computer bedienen) is a separate switch.
-- **Squad chat**: without a mention the coordinator answers; `@name` brings in an agent, `@all` (`@alle`) everyone,
-  `@group` a group.
+- **Mochi** (the coordinator, by the name the user gave it) is the one assistant the user talks to about everything.
+  It does small things itself and starts **helpers** for larger work and for work a skill describes. The user never
+  has to pick, create or address a helper.
+- **Helpers** get a first name and a role, work in the squad's folder in a session of their own, and report back to
+  Mochi, which checks the result and tells the user. At most four work at the same time. A helper's idle session
+  closes after about ten minutes; a helper nobody needed for a day is put away (nothing is deleted, the same role
+  brings it back).
+- **Rights of helpers:** the same as Mochi's. If the user gave Mochi full access, its helpers have it too and do not
+  ask; otherwise they work in the squad's folder. Helpers never operate the computer. If a helper does ask before a
+  step, the card appears in Mochi's chat.
+- **Permanent agents** are agents the user set up themselves (before this version, or with `+` in "Helpers and
+  chats"): name, job, tasks, character, provider (Anbieter: Claude or ChatGPT), model, reasoning depth (Denktiefe).
+  Mochi gives them work their role fits. Edit with a click on the name at the top of a chat, or right-click in the
+  drawer (group, archive, new chat).
+- A **squad** is a folder Mochi works in, with its own chat history and helpers. Switch or add folders with the menu
+  at the top of "Helpers and chats".
+- **Rights** (Rechte, in the panel): Look only (Nur anschauen) · Work in its folder (Im Squad-Ordner arbeiten,
+  recommended; a new Mochi starts with it) · Full access (Vollzugriff: no sandbox, no questions; only when the user
+  trusts it completely, and then for its helpers too). "Operate the computer" (Bildschirm bedienen) is a separate switch.
+- **Mochi's chat sums itself up** when it gets full (the earlier chat stays under "More chats" in the drawer). What
+  matters for longer is in Mochi Memory.
+- **Squad chat** (in the drawer, for permanent agents): without a mention Mochi answers; `@name` brings in an agent,
+  `@all` (`@alle`) everyone, `@group` a group.
 
 ## Questions and approvals
 
@@ -103,14 +119,19 @@ The user can also pick cards with the arrow keys, connect with ⇧ + arrow and e
 
 ## Memory, documents, skills, services
 
-- **Mochi Memory** (Tools): what agents remember about the user and each squad, as Markdown notes (default
+- **Mochi Memory** (Tools): what Mochi and its helpers remember about the user and each squad; Mochi keeps it up to
+  date on its own. It is kept as Markdown notes (default
   `~/Mochi Memory`, can live in an Obsidian vault). Documents (Unterlagen) dropped in there (PDF, Word, text) reach
   the briefing, long ones shortened: documents added under "About me" reach every agent, documents added for a squad
   reach only that squad's agents. Agents with "Work in its folder" or full access read and write the notes directly;
   "Look only" reads them and asks the app to keep a line. In an Obsidian vault agents never write (except full
   access), and with "Let agents read my other Obsidian notes" off they see the notes only in their briefing. A memory
   folder that is or lies in a protected area (keys, program settings, app data) is refused.
-- **Skills** (Tools): instructions for kinds of work; skills from Claude Code and Codex are linked automatically.
+- **Skills**: instructions for kinds of work. The marketplace (Skills in the rail) offers skills checked by the Mochi
+  Squad project; "Teach Mochi" (Mochi beibringen) learns one with one click, with no folder to choose and no agents to
+  set up, and Mochi then says what it can do and asks at most three things. A learned skill shows "Learned"
+  (Gelernt), or "Update" (Aktualisieren) when a newer version is there. Tools › Learned skills lists them all (read,
+  change, remove); skills from Claude Code and Codex are linked automatically.
 - **Show me** ("Zeig's mir", in every agent's chat, or "I'll show you" / "watch me"): the user does a task once while the
   agent watches; the agent gets the steps and pictures and answers with a summary and a skill in a ```mochi-skill block
   (the app turns it into the agent's skill and a card). Then one trial run in the chat; a routine only after a trial
@@ -138,11 +159,11 @@ The user can also pick cards with the arrow keys, connect with ⇧ + arrow and e
 
 - Open a place for the user while explaining it (`show_in_app`).
 - Suggest a change of a setting (`propose_setting`): the user sees what changes with Apply and No. Possible: app
-  language, dictation language, online dictation, keeping the Mac awake, what happens when a plan is used up, program
-  output; per agent: provider, model, reasoning depth, rights (look only / work in its folder), job, tasks,
+  language, dictation language, online dictation, keeping the Mac awake, what happens when a plan is used up; per agent: provider, model, reasoning depth, rights (look only / work in its folder), job, tasks,
   character. Full access and operating the computer stay the user's own decision in the agent's settings.
 - Open a whiteboard beside the chat and draw on it (`open_whiteboard`).
-- Propose a watcher (`propose_watcher`), create agents (`create_agent`), hand out tasks.
+- Start helpers (`start_helper`) and give permanent agents tasks (`start_named_agent`); create a permanent agent
+  (`create_agent`) only when the user explicitly asks for one. Propose a watcher (`propose_watcher`).
 
 ## When something does not work — what to suggest
 
@@ -150,7 +171,7 @@ The user can also pick cards with the arrow keys, connect with ⇧ + arrow and e
 - **"Program is out of date"**: the update card in the chat, or Settings › Agent programs.
 - **Plan used up**: wait for the reset shown in the gauge, or add another plan (Settings › Plans) and choose it for
   the agent.
-- **An agent hangs**: Running tasks (Laufende Aufgaben) shows it; the stop button there ("Stop <name>") ends the
+- **A helper or agent hangs**: Running tasks (Laufende Aufgaben) shows it; the stop button there ("Stop <name>") ends the
   session, and the next message in the agent's chat starts it again. "Restart agent" appears in the chat only after
   the agent's settings were changed while it ran.
 - **The phone does not reach the Mac**: same Wi-Fi? Mochi Squad open on the Mac? A new QR code if it was paired

@@ -65,8 +65,8 @@ struct SkillsView: View {
                 Button { choose() } label: { Label(t("Add skill …", "Skill hinzufügen …"), systemImage: "plus") }.buttonStyle(.pill)
                 Button(t("Done", "Fertig")) { dismiss() }.buttonStyle(.primaryPill).keyboardShortcut(.cancelAction)
             }
-            Text(t("Your agents use a skill on their own when a task fits it.\n\nSkills you have in Claude Code or Codex are linked automatically and stay up to date, for Claude and Codex agents alike.",
-                   "Deine Agenten nutzen einen Skill von selbst, wenn eine Aufgabe dazu passt.\n\nSkills, die du in Claude Code oder Codex hast, werden automatisch verknüpft und bleiben aktuell, für Claude- und Codex-Agenten gleichermaßen."))
+            Text(t("Your Mochi and its helpers use a skill on their own when a task fits it.\n\nSkills you have in Claude Code or Codex are linked automatically and stay up to date, for Claude and Codex agents alike.",
+                   "Dein Mochi und seine Helfer nutzen einen Skill von selbst, wenn eine Aufgabe dazu passt.\n\nSkills, die du in Claude Code oder Codex hast, werden automatisch verknüpft und bleiben aktuell, für Claude- und Codex-Agenten gleichermaßen."))
                 .explanation()
         }
         .padding(.bottom, 8)
@@ -248,8 +248,8 @@ struct SkillsView: View {
 
     private var footer: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(t("Skills are instructions and sometimes scripts that your agents follow. Use only skills from sources you trust.",
-                   "Skills sind Anweisungen und manchmal Skripte, denen deine Agenten folgen. Nutze nur Skills aus Quellen, denen du vertraust.")
+            Text(t("Skills are instructions and sometimes scripts that your Mochi and its helpers follow. Use only skills from sources you trust.",
+                   "Skills sind Anweisungen und manchmal Skripte, denen dein Mochi und seine Helfer folgen. Nutze nur Skills aus Quellen, denen du vertraust.")
                  + (store.skills.count > 1000
                     ? t(" An agent's briefing names its first 1,000 skills; assign fewer per agent so none is left out.",
                         " Die Startanleitung eines Agenten nennt seine ersten 1.000 Skills; weise einem Agenten weniger zu, damit keiner fehlt.") : ""))

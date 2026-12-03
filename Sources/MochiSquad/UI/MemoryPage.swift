@@ -112,7 +112,7 @@ struct MemoryPage: View {
             Button(action: openToday) {
                 Label(t("Today", "Heute"), systemImage: "calendar").font(.system(size: 13, weight: .medium))
                     .padding(.horizontal, 12).frame(height: 32).background(Desk.card, in: Capsule()).overlay { Capsule().strokeBorder(Desk.edge) }
-            }.buttonStyle(.press).help(t("Today's daily note: what you and your agents did today", "Die Tagesnotiz von heute: was du und deine Agenten heute gemacht habt"))
+            }.buttonStyle(.press).help(t("Today's daily note: what you, your Mochi and its helpers did today", "Die Tagesnotiz von heute: was du, dein Mochi und seine Helfer heute gemacht habt"))
             PageSearchField(prompt: t("Search notes", "Notizen durchsuchen"), text: $query, width: 230, focus: $searchFocused)
                 .onSubmit { if mode == .graph { mode = .files } }
             Menu {

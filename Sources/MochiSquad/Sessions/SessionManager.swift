@@ -155,6 +155,9 @@ import Foundation
             Task { [weak self] in await self?.every(.seconds(1)) { $0.pumpOutbox() } },
             Task { [weak self] in await self?.every(.seconds(10)) { $0.prune(); SaveGuard.retry() } },
             Task { [weak self] in await self?.every(.seconds(60)) { await $0.returnFromStandIns() } },
+            Task { [weak self] in await self?.every(.seconds(2)) { await $0.pumpHelpers() } },
+            Task { [weak self] in await self?.every(.seconds(60)) { $0.tidyHelpers() } },
+            Task { [weak self] in await self?.every(.seconds(60)) { await $0.compactFullChats() } },
         ]
     }
 
@@ -228,6 +231,7 @@ import Foundation
             .map { "\($0.name) (\($0.jobTitle))" }
         var spec = SessionSpec(agent: agent, project: project, task: task, sessionID: session.id, owner: settings.value.owner,
                                team: team, parentChat: parentChat)
+        if agent.helper == true { spec.lead = helperLeads[agent.id] ?? agents.coordinator(in: project)?.name }
         if let group = agent.group {
             spec.group = group
             let notes = groupNotes(for: agent, in: project)
@@ -369,6 +373,21 @@ import Foundation
         }
         stale.forEach { close($0, keepWaiting: true) }
     }
+
+    /// Helpers at work for a coordinator, and when each helper last handed in a report (Helpers.swift).
+    var helperRuns = [HelperRun]()
+    var helperRested = [UUID: Date]()
+    /// The coordinator that last gave each helper a task (its name, for the helper's briefing).
+    var helperLeads = [UUID: String]()
+    /// Helpers the user stopped or put away while they had a task: their coordinator is told so.
+    var helperStopped = Set<UUID>()
+    /// Reports that could not be handed to their coordinator yet (Helpers.swift, retryReports).
+    var pendingReports = [(message: String, lead: UUID, helper: UUID, since: Date)]()
+    /// When each coordinator's chat was last tried to be summed up on its own.
+    var compactTried = [UUID: Date]()
+
+    /// A message is still waiting to go into this agent's session.
+    func waitingFor(_ agent: UUID) -> Bool { waiting.contains { $0.agent == agent } }
 
     /// Agents whose conversation is being summarised right now.
     @Published private(set) var compacting = Set<UUID>()
@@ -878,7 +897,7 @@ import Foundation
     /// Relays are limited per project so that agents passing work back and forth on their own come to a stop.
     /// The user's own messages start the count over (userSpoke). When the limit is reached, the user is asked once
     /// in plain words and can let the team go on with one click.
-    private func allowRelays(_ count: Int, project: String) -> Bool {
+    func allowRelays(_ count: Int, project: String) -> Bool {
         let now = Date()
         var log = (relays[project] ?? []).filter { now.timeIntervalSince($0) <= Self.relayWindow }
         defer { relays[project] = log }
@@ -904,11 +923,11 @@ import Foundation
     private func pauseRelays(project: String) {
         guard relayPaused.insert(project).inserted else { return }
         let squad = URL(fileURLWithPath: project).lastPathComponent
-        team.notice(t("Short break: your agents passed \(Self.relayLimit) messages among themselves without hearing from you. Write anything, or click “Let them go on”, and they continue.",
-                      "Kurze Pause: Deine Agenten haben sich \(Self.relayLimit) Nachrichten hin- und hergeschickt, ohne von dir zu hören. Schreib einfach etwas oder klick auf „Weiterarbeiten lassen“, dann geht es weiter."),
+        team.notice(t("Short break: your Mochi and its helpers passed \(Self.relayLimit) messages among themselves without hearing from you. Write anything, or click “Let them go on”, and they continue.",
+                      "Kurze Pause: Dein Mochi und seine Helfer haben sich \(Self.relayLimit) Nachrichten hin- und hergeschickt, ohne von dir zu hören. Schreib einfach etwas oder klick auf „Weiterarbeiten lassen“, dann geht es weiter."),
                     project: project)
-        notice = t("Your agents in “\(squad)” took a short break. They passed \(Self.relayLimit) messages among themselves without a word from you; this protects your plan from agents that talk in circles.",
-                   "Deine Agenten in „\(squad)“ machen eine kurze Pause. Sie haben sich \(Self.relayLimit) Nachrichten hin- und hergeschickt, ohne dass du etwas geschrieben hast. Das schützt dein Abo vor Agenten, die sich im Kreis drehen.")
+        notice = t("Your Mochi and its helpers in “\(squad)” took a short break. They passed \(Self.relayLimit) messages among themselves without a word from you; this protects your plan from agents that talk in circles.",
+                   "Dein Mochi und seine Helfer in „\(squad)“ machen eine kurze Pause. Sie haben sich \(Self.relayLimit) Nachrichten hin- und hergeschickt, ohne dass du etwas geschrieben hast. Das schützt dein Abo vor Agenten, die sich im Kreis drehen.")
         noticeFix = .confirm(t("Let them go on", "Weiterarbeiten lassen")) { [weak self] in self?.userSpoke(project: project) }
     }
 
@@ -1217,17 +1236,30 @@ import Foundation
         return nil
     }
 
-    /// After the tour: Mochi greets the user and asks what they are working on, to hire the first agents with them.
+    /// After the tour: Mochi and the user get to know each other. Mochi asks what the user works on, looks around with
+    /// their yes (folders, connected services), and keeps what the user confirmed in Mochi Memory.
     /// False if the greeting could not be handed on; the user is told and can try again. `done` learns later whether
     /// it really arrived: a greeting that waits for a busy Mochi is not in yet, and one dropped with its session is
     /// lost (the user is told and can try again).
     @discardableResult
     func welcome(_ coordinator: Agent, again: (() -> Void)? = nil, done: ((Bool) -> Void)? = nil) -> Bool {
         let owner = settings.value.owner
-        let message = RelayedMessage.appPrefix + "\(owner) has just set up Mochi Squad and finished the tour. Greet \(owner) in one short, "
-            + "warm sentence and ask what they are working on right now. Then, from the answer, suggest one to three fitting agents "
-            + "(name, role, model) in plain words; once \(owner) agrees, create them with create_agent. Keep every message short and "
-            + "free of technical terms. Write in the language \(owner) uses (\(L10n.language.rawValue))."
+        let message = RelayedMessage.appPrefix + "\(owner) has just set up Mochi Squad and finished the tour. This is your first "
+            + "conversation: \(owner) would like to get to know you, and you get to know \(owner), so that you can really help from now on. "
+            + "Greet \(owner) in one short, warm sentence and ask what they do and what they are working on right now. One question per "
+            + "message, short, free of technical terms. "
+            + "After the answer, offer to look around yourself so that \(owner) does not have to explain everything: name what you would "
+            + "look at (the project folder, and Documents and Desktop for current projects; services that are already connected, such as a "
+            + "calendar or e-mail; a website or social profile \(owner) names) and get a yes for each source before it is opened. "
+            + "Connected services are not among your own tools: a helper has them, so for a calendar or mail start one helper with "
+            + "exactly that look as its task, and only after the yes. Look only at what \(owner) agreed to, leave alone whatever looks private or unrelated, and "
+            + "say in a few lines what you found. "
+            + "Then show a short summary (\"This is what I understood about you\") and ask \(owner) to confirm or correct it. Only what "
+            + "\(owner) confirmed goes into Mochi Memory, and it goes there in the same turn: who \(owner) is, their projects, how they "
+            + "like to work, the people and tools involved; tidy, and linked from the overview note. "
+            + "Last, suggest the one thing you could do for \(owner) right now, and at most two skills that would fit their work "
+            + "(show_in_app with marketplace opens them). Create no agent and start no helper before \(owner) asks for work. "
+            + "Write in the language \(owner) uses (\(L10n.language.rawValue))."
         let line = UUID()
         if let done {
             watchers[line] = { [weak self] arrived in
@@ -1303,7 +1335,7 @@ import Foundation
             guard !targets.isEmpty else {
                 // A squad without agents (its coordinator is still being set up) has nobody to address.
                 team.notice(everyone.isEmpty
-                            ? t("Nobody got this message: the squad has no agent yet. Your coordinator joins in a moment; send it again then.",
+                            ? t("Nobody got this message: the squad has no agent yet. Your Mochi joins in a moment; send it again then.",
                                 "Diese Nachricht hat niemand bekommen: Der Squad hat noch keinen Agenten. Dein Koordinator kommt gleich dazu; schick sie dann noch einmal.")
                             : t("Address an agent with @name.", "Sprich einen Agenten mit @Name an."), project: project.path)
                 return []
@@ -1378,6 +1410,9 @@ import Foundation
             for line in page.messages {
                 let date = Timestamp.date(line.timestamp)
                 // A round is the squad's only when the app put that very message into this session (see wasHanded).
+                // A helper's report belongs to the round that started the helper: a task that came from the phone or a
+                // messenger gets its result there too, so the report leaves the round as it is.
+                if line.role == "user", RelayedMessage.isReport(line.text) { continue }
                 if line.role == "user" { feed.open = RelayedMessage.isTeam(line.text) && wasHanded(line.text, to: session.id); feed.called = []; continue }
                 guard feed.open, date.map({ $0 >= feed.since }) ?? true else { continue }
                 feed.answered = true
@@ -1500,7 +1535,8 @@ import Foundation
         switch name {
         case "list_agents":
             return ["agents": team.map { ["id": $0.id.uuidString, "name": $0.name, "job": $0.jobTitle, "provider": $0.provider.title,
-                                          "group": $0.group ?? "", "instructions": String($0.instructions.prefix(400))] }]
+                                          "group": $0.group ?? "", "kind": $0.helper == true ? "helper you started" : "permanent agent",
+                                          "instructions": String($0.instructions.prefix(400))] }]
         case "start_named_agent":
             guard let agent = team.first(where: { $0.id.uuidString == args["agent"] }), let task = args["task"] else {
                 return ["error": "Agent not found."]
@@ -1520,6 +1556,8 @@ import Foundation
             case .delivered(let s), .queued(let s), .started(let s): return ["session": s.id.uuidString, "state": s.isRunning ? "running" : "starting"]
             case .failed(let reason): return ["error": reason]
             }
+        case "start_helper":
+            return await startHelper(args, in: project, by: lead, caller: session)
         case "create_agent":
             return createAgent(args, in: project, by: lead)
         case "propose_watcher":

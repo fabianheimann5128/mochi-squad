@@ -237,8 +237,8 @@ enum Keychain {
         pairing = nil
         self.candidate = nil
         process?.send(["allow": NSNumber(value: candidate.user)])
-        send(t("Connected. Write here to talk to your coordinator: it knows what your agents are working on and hands out work for you.",
-               "Verbunden. Schreib hier mit deinem Koordinator: Er weiß, woran deine Agenten arbeiten, und verteilt Aufgaben für dich."))
+        send(t("Connected. Write here to talk to your Mochi: it knows what is being worked on, does things for you and gets helpers when needed.",
+               "Verbunden. Schreib hier mit deinem Mochi: Er weiß, woran gerade gearbeitet wird, erledigt Dinge für dich und holt sich bei Bedarf Helfer."))
     }
 
     func rejectCandidate() { candidate = nil; pairing = nil }
@@ -661,7 +661,8 @@ enum Keychain {
         let coordinator = manager.agents.coordinator(in: project)
         let members = phoneAgents().map { agent in
             TeamSnapshot.Member(id: agent.id, name: agent.name, job: agent.jobTitle, avatar: agent.avatar,
-                                working: manager.liveSession(for: agent.id)?.working == true, coordinator: agent.isCoordinator)
+                                working: manager.liveSession(for: agent.id)?.working == true, coordinator: agent.isCoordinator,
+                                helper: agent.helper)
         }
         let routines = phoneRoutines(in: project).map { routine in
             TeamSnapshot.Routine(id: routine.id, agent: routine.agent.name, summary: routine.summary,
@@ -691,7 +692,11 @@ enum Keychain {
     func phoneAgents() -> [Agent] {
         guard let project = settings.messengerProject else { return [] }
         let coordinator = manager.agents.coordinator(in: project)
-        return [coordinator].compactMap { $0 } + manager.agents.agents(in: project).filter { !$0.isCoordinator }
+        // The coordinator, then its helpers while they have a session (a helper that rests is nobody's business), then
+        // the agents the user set up.
+        let others = manager.agents.agents(in: project).filter { !$0.isCoordinator }
+        let helpers = others.filter { $0.helper == true && manager.liveSession(for: $0.id) != nil }
+        return [coordinator].compactMap { $0 } + helpers + others.filter { $0.helper != true }
     }
 
     /// Everything that waits for the user: the questions of the agents' programs, then the coordinator's suggestions.

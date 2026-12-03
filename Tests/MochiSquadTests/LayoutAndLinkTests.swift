@@ -35,12 +35,4 @@ import Testing
         #expect(BoardSplit<EmptyView>.clamp(900, total: 1000) == 1000 - BoardLayout.minChat - 9)
         #expect(BoardSplit<EmptyView>.clamp(10, total: 1000, chat: 420) == BoardLayout.minBoard)
     }
-
-    @Test func theChatListOnlyGetsNarrower() {
-        let most = Desk.railWidth(1600)
-        #expect(Workspace.listColumn(0, window: 1600) == most)
-        #expect(Workspace.listColumn(9999, window: 1600) == most)
-        #expect(Workspace.listColumn(100, window: 1600) == Workspace.narrowestList)
-        #expect(Workspace.listColumn(260, window: 1600) == 260)
-    }
 }

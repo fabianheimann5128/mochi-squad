@@ -604,7 +604,7 @@ import Testing
 
     @MainActor @Test(.language(.en)) func coordinatorFollowsTheInstalledProgramAndTheLanguage() {
         let codex = Agent.coordinator(name: "Mochi", project: "/tmp/p", provider: .codex)
-        #expect(codex.provider == .codex && codex.isCoordinator && codex.jobTitle == "Coordinator")
+        #expect(codex.provider == .codex && codex.isCoordinator && codex.jobTitle == "Your assistant")
         #expect(Agent.coordinator(name: "Mochi", project: "/tmp/p").model == "claude-opus-5-5")
         // Exact models with their names; the short names stay valid for agents created with them.
         #expect(Provider.claude.models().contains("claude-fable-5-2") && Provider.claude.models().contains("opus"))

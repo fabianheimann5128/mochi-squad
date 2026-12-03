@@ -81,8 +81,8 @@ enum DictationSetup {
 
     /// Said when dictation cannot run on the Mac alone and the servers are not allowed.
     static var onDeviceUnavailable: String {
-        t("This Mac cannot recognise this language by itself right now, so dictation did not start. In Settings you can allow Apple's servers for dictation; the recording and the names of your agents and squads then go to Apple.",
-          "Dieser Mac kann diese Sprache gerade nicht selbst erkennen, darum startet das Diktat nicht. In den Einstellungen kannst du für das Diktat Apples Server erlauben; die Aufnahme und die Namen deiner Agenten und Squads gehen dann an Apple.")
+        t("This Mac cannot recognise this language by itself right now, so dictation did not start. In Settings you can allow Apple's servers for dictation; the recording and the names of your Mochi, its helpers and your squads then go to Apple.",
+          "Dieser Mac kann diese Sprache gerade nicht selbst erkennen, darum startet das Diktat nicht. In den Einstellungen kannst du für das Diktat Apples Server erlauben; die Aufnahme und die Namen deines Mochi, seiner Helfer und deiner Squads gehen dann an Apple.")
     }
 
     /// The language the user speaks: chosen in the settings ("de", "en"), or else the interface language.

@@ -78,8 +78,13 @@ public struct TeamSnapshot: Codable, Equatable, Sendable {
         /// While working: the latest steps of the round, in a few words each ("reads Package.swift"), newest last.
         /// Optional: older Macs send none, older phones ignore them.
         public let steps: [String]?
-        public init(id: UUID, name: String, job: String, avatar: String, working: Bool, coordinator: Bool, steps: [String]? = nil) {
+        /// A helper the coordinator started on its own for a piece of work, as opposed to an agent the user set up.
+        /// Optional: Macs before 0.4 send none (every member is then an agent of the user's), older phones ignore it.
+        public let helper: Bool?
+        public init(id: UUID, name: String, job: String, avatar: String, working: Bool, coordinator: Bool, steps: [String]? = nil,
+                    helper: Bool? = nil) {
             self.id = id; self.name = name; self.job = job; self.avatar = avatar; self.working = working; self.coordinator = coordinator
+            self.helper = helper == true ? true : nil
             let kept = (steps ?? []).suffix(Self.maxSteps).map { String($0.prefix(120)) }
             self.steps = kept.isEmpty ? nil : Array(kept)
         }

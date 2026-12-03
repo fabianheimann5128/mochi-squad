@@ -47,7 +47,7 @@ struct AgentEditor: View {
                         .padding(.horizontal, 8).padding(.vertical, 8).frame(height: 88).field(10)
                         .overlay(alignment: .topLeading) {
                             if agent.instructions.isEmpty {
-                                Text(agent.isCoordinator ? t("Optional: what should the coordinator pay special attention to?", "Optional: Worauf soll der Koordinator besonders achten?")
+                                Text(agent.isCoordinator ? t("Optional: what should your Mochi pay special attention to?", "Optional: Worauf soll dein Mochi besonders achten?")
                                      : t("What should this agent do, and what should it watch out for?", "Was soll dieser Agent tun, und worauf soll er achten?"))
                                     .font(.system(size: 13.5)).foregroundStyle(.tertiary).padding(.horizontal, 13).padding(.vertical, 9).allowsHitTesting(false)
                             }

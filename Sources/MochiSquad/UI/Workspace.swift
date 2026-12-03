@@ -36,7 +36,8 @@ enum PanelTab: String, CaseIterable, Identifiable {
     @Published var place: AppPlace?
 }
 
-/// Main window: icon rail, chat list, chat or processes, right column.
+/// Main window: the icon rail on the left and one chat, Mochi's. Beside it, on demand: the whiteboard or the right
+/// column. Helpers, earlier chats and the other folders wait in a drawer (Tools ▸ Helpers and chats).
 struct Workspace: View {
     @EnvironmentObject private var settings: SettingsStore
     @ObservedObject private var demo = DemoCenter.shared
@@ -48,16 +49,8 @@ struct Workspace: View {
 
     @EnvironmentObject private var nav: Navigation
     @State private var showProcesses = false
-    @State private var showRail = true
-    /// The chat list's width as the user dragged it (0: as wide as the window suggests, also the most it gets).
-    @AppStorage("chatListWidth") private var listWidth: Double = 0
-    @State private var listDrag: (start: CGFloat, now: CGFloat)?
-    /// With the whiteboard open the chat list folds away; the user may open it beside the board all the same.
-    @State private var listBesideBoard = false
-    /// The coordinator's Mochi glides between list and strip.
-    @Namespace private var hero
-    /// Folding and unfolding the chat list: smooth, without overshoot (an overshoot re-wrapped the chat several times).
-    static let railSpring = Animation.spring(response: 0.42, dampingFraction: 1.0)
+    /// The drawer with helpers, permanent agents, earlier chats and the projects: beside the rail, over the chat.
+    @State private var showHelpers = false
     @State private var showPanel = false
     @State private var panelTab = PanelTab.activity
     @State private var editing: Agent?
@@ -78,8 +71,6 @@ struct Workspace: View {
     /// The window's width, so that "Save as routine" opens exactly one of the two panel forms.
     @State private var width: CGFloat = 0
 
-    /// Below this window width the chat list gives way to the chat; the icon rail then shows the agents.
-    private static let listFrom: CGFloat = 760
     /// From this width on the right column fits beside the chat.
     private static let panelFrom: CGFloat = 1100
 
@@ -92,43 +83,27 @@ struct Workspace: View {
         return nil
     }
 
-    /// The chat list may be made narrower than the window suggests, never wider (the suggested width is its most).
-    static let narrowestList: CGFloat = 240
-    static func listColumn(_ chosen: Double, window: CGFloat) -> CGFloat {
-        let most = Desk.railWidth(window)
-        return chosen > 0 ? min(most, max(narrowestList, CGFloat(chosen))) : most
-    }
+    /// The drawer's width.
+    static let drawerWidth: CGFloat = 320
 
-    /// The list's right border, to drag: measured in the window, so the border moving with the pointer cannot make it
-    /// fight itself; the width lives here while dragging and is kept once on letting go.
-    private func listEdge(window: CGFloat) -> some View {
-        Color.clear.frame(width: 9).offset(x: 5).contentShape(Rectangle())
-            .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
-            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
-                .onChanged { value in
-                    let start = listDrag?.start ?? Self.listColumn(listWidth, window: window)
-                    let most = Desk.railWidth(window)
-                    listDrag = (start, min(most, max(Self.narrowestList, start + value.translation.width)))
-                }
-                .onEnded { _ in
-                    if let listDrag { listWidth = listDrag.now >= Desk.railWidth(window) - 0.5 ? 0 : Double(listDrag.now) }
-                    listDrag = nil
-                })
-            .help(t("Drag to make the chat list narrower", "Ziehen, um die Chatliste schmaler zu machen"))
-            .accessibilityLabel(t("Border of the chat list", "Rand der Chatliste"))
+    /// Leaves every page and shows Mochi's chat: the rail's Mochi is "home".
+    private func home() {
+        withAnimation(.easeOut(duration: 0.2)) {
+            showMemory = false; showMarketplace = false; nav.showSettings = false; nav.showGlossary = false; showProcesses = false
+            showHelpers = false
+        }
+        if let lead = agents.coordinator(in: current) { nav.selection = .agent(lead.id) }
     }
 
     var body: some View {
         GeometryReader { geometry in
             let width = geometry.size.width
-            // With the whiteboard open, the chat list folds into the strip of small Mochis to make room.
-            let list = showRail && width >= Self.listFrom && (nav.board == nil || listBesideBoard)
             Color.clear.frame(width: 0, height: 0)
                 .onAppear { self.width = width }
                 .onChange(of: width) { _, now in self.width = now }
             HStack(spacing: 0) {
                 IconRail(project: current, selection: $nav.selection, showProcesses: $showProcesses,
-                         newAgent: newAgent, openSettings: { nav.showSettings = true }, openConnectors: { showConnectors = true },
+                         openHelpers: { withAnimation(Self.drawerSpring) { showHelpers = true } }, openSettings: { nav.showSettings = true }, openConnectors: { showConnectors = true },
                          openSkills: { showSkills = true }, openMemory: { showProcesses = false; showMarketplace = false; withAnimation(.easeOut(duration: 0.2)) { showMemory = true } },
                          openMarketplace: {
                              // Leaves "running tasks" so that its button leads back out of the marketplace.
@@ -138,17 +113,8 @@ struct Workspace: View {
                              }
                          },
                          marketplaceOpen: showMarketplace,
-                         // Folded list, the board beside the chat, or a page of its own over everything: the coordinator
-                         // sits in the rail itself, one click back to the chats.
-                         folded: (onPage || showProcesses || !list) && width >= Self.listFrom ? {
-                             let wasOnPage = onPage || showProcesses
-                             withAnimation(.easeOut(duration: 0.2)) {
-                                 showMemory = false; showMarketplace = false; nav.showSettings = false; nav.showGlossary = false; showProcesses = false
-                             }
-                             if let lead = agents.coordinator(in: current) { nav.selection = .agent(lead.id) }
-                             if nav.board == nil, !wasOnPage { withAnimation(Self.railSpring) { showRail = true } }
-                         } : nil,
-                         glides: !(onPage || showProcesses))
+                         home: home,
+                         atHome: !onPage && !showProcesses && selectedAgent?.isCoordinator == true)
                 if nav.showSettings {
                     // Settings: a page of their own, like the memory and the marketplace.
                     Rectangle().fill(Desk.rule).frame(width: 1)
@@ -173,46 +139,22 @@ struct Workspace: View {
                 if showMarketplace, !nav.showSettings, !nav.showGlossary {
                     // The marketplace is a page of its own: it takes the room of the chat list, the chat and the panel.
                     Rectangle().fill(Desk.rule).frame(width: 1)
-                    MarketplaceView(close: { withAnimation(.easeOut(duration: 0.2)) { showMarketplace = false } }, newAgent: newAgent)
+                    MarketplaceView(close: { withAnimation(.easeOut(duration: 0.2)) { showMarketplace = false } })
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .transition(.opacity)
-                }
-                if !onPage, !showProcesses, !list, width < Self.listFrom {
-                    // A window too narrow for the list: the Mochis get a strip of their own beside the rail.
-                    Rectangle().fill(Desk.rule).frame(width: 1)
-                    AgentStrip(project: current, selection: $nav.selection, showProcesses: $showProcesses)
-                        .transition(.opacity)
-                }
-                // Running tasks is a page of its own too: no list beside it, the coordinator waits in the rail.
-                if !onPage, !showProcesses, list {
-                    Sidebar(project: current, selection: $nav.selection, showProcesses: $showProcesses,
-                            chooseProject: choose, addProject: addProject, removeProject: removeProject, newAgent: newAgent,
-                            editAgent: { editing = $0 },
-                            hide: { withAnimation(Self.railSpring) { if nav.board != nil { listBesideBoard = false } else { showRail = false } } })
-                        .frame(width: listDrag?.now ?? Self.listColumn(listWidth, window: width))
-                        .overlay(alignment: .trailing) { listEdge(window: width) }
-                        .transaction { if listDrag != nil { $0.animation = nil; $0.disablesAnimations = true } }
-                        // Above the chat beside it, so the half of the border that lies over the chat can be grabbed.
-                        .zIndex(1)
-                        // The list slides in and out by itself; the chat beside it takes its new width at once (below).
-                        .transition(.move(edge: .leading).combined(with: .opacity))
                 }
                 if !onPage {
                     Group {
                         Rectangle().fill(Desk.rule).frame(width: 1)
                         if let item = nav.board, !showProcesses, nav.selection != nil {
                             BoardSplit(nav: nav, item: item) {
-                                content(listShown: list || width < Self.listFrom, wide: false).frame(maxHeight: .infinity)
+                                content(wide: false).frame(maxHeight: .infinity)
                             }
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                         } else {
-                            content(listShown: list || width < Self.listFrom, wide: width >= Self.panelFrom).frame(maxWidth: .infinity, maxHeight: .infinity)
+                            content(wide: width >= Self.panelFrom).frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
                     }
-                    // When the list folds in or out, the chat gets its new width in one step: growing or shrinking
-                    // along with the list made every message wrap anew in each frame and the text rattle.
-                    .animation(nil, value: list)
-                    .animation(nil, value: listDrag?.now)
                 }
                 if !onPage, nav.board == nil, showPanel, !showProcesses, let agent = selectedAgent, width >= Self.panelFrom {
                     Rectangle().fill(Desk.rule).frame(width: 1)
@@ -224,7 +166,7 @@ struct Workspace: View {
             }
         }
         .background(Desk.canvas)
-        .environment(\.mochiHero, hero)
+        .overlay(alignment: .leading) { drawer }
         .background(ThinScrollers().frame(width: 0, height: 0))
         .environment(\.openOnBoard, BoardOpener { item, automatic in
             // A file an agent just named opens by itself only on windows wide enough for chat and board side by side.
@@ -245,13 +187,11 @@ struct Workspace: View {
             prepareTour()
         }
         // An agent in another chat waits for the user's OK: said at the top of the window, one click away.
-        .overlay(alignment: .top) { WaitingBanner(selection: $nav.selection, showProcesses: $showProcesses).padding(.top, 10) }
+        .overlay(alignment: .top) { WaitingBanner(selection: $nav.selection, showProcesses: $showProcesses, chatCovered: onPage || showHelpers).padding(.top, 10) }
         // "Show me": its start card and its preview belong to the window, whichever chat is shown at that moment.
         .sheet(isPresented: Binding(get: { if case .ready = demo.phase { return true }; return false }, set: { if !$0 { demo.dismissStart() } })) {
             if case .ready(let id) = demo.phase, let agent = agents.agent(id) { DemoStartSheet(center: demo, agent: agent) }
         }
-        // A board that opens folds the list again, whatever was chosen for the previous one.
-        .onChange(of: nav.board?.file) { _, _ in listBesideBoard = false }
         .onAppear {
             // Once after setup: the tour, then Mochi asks what the user is working on.
             if settings.value.onboarded, !UserDefaults.standard.bool(forKey: TourStep.doneKey), nav.tour == nil { nav.tour = .coordinator }
@@ -321,6 +261,9 @@ struct Workspace: View {
                 try? await Task.sleep(for: .seconds(20))
             }
         }
+        // A chat chosen in the drawer, or a page opened from the rail: the drawer has done its job.
+        .onChange(of: nav.selection) { _, _ in if showHelpers { withAnimation(Self.drawerSpring) { showHelpers = false } } }
+        .onChange(of: onPage) { _, now in if now { showHelpers = false } }
         .onChange(of: agents.agents) { _, list in
             routines.sync(with: list)
             // The chat of an agent that went into the archive (from wherever) gives way to the coordinator's.
@@ -381,14 +324,33 @@ struct Workspace: View {
         } message: { Text(manager.notice ?? "") }
     }
 
-    /// `listShown` is false only when the user hid the chat list on a wide window; the chat header then offers to bring it back.
-    @ViewBuilder private func content(listShown: Bool, wide: Bool) -> some View {
-        let rail = Binding(get: { listShown }, set: { value in
-            withAnimation(Self.railSpring) {
-                // With a board open, "open" brings the list back beside it (the chat gets narrower); closing folds it again.
-                if nav.board != nil { listBesideBoard = value; if value { showRail = true } } else { showRail = value }
+    /// The drawer slides in beside the rail; a click beside it, a chosen chat or Escape closes it.
+    static let drawerSpring = Animation.spring(response: 0.36, dampingFraction: 1.0)
+
+    @ViewBuilder private var drawer: some View {
+        if showHelpers {
+            ZStack(alignment: .leading) {
+                Color.black.opacity(0.28).contentShape(Rectangle())
+                    .onTapGesture { withAnimation(Self.drawerSpring) { showHelpers = false } }
+                    .accessibilityHidden(true)
+                // A click on the chat that is open already closes the drawer too.
+                Sidebar(project: current, selection: Binding(get: { nav.selection }, set: { nav.selection = $0; showHelpers = false }), showProcesses: $showProcesses,
+                        chooseProject: choose, addProject: addProject, removeProject: removeProject, newAgent: newAgent,
+                        editAgent: { editing = $0 },
+                        hide: { withAnimation(Self.drawerSpring) { showHelpers = false } })
+                    .frame(width: Self.drawerWidth)
+                    .overlay(alignment: .trailing) { Rectangle().fill(Desk.rule).frame(width: 1) }
+                    .shadow(color: .black.opacity(0.35), radius: 24, x: 8)
+                    .onExitCommand { withAnimation(Self.drawerSpring) { showHelpers = false } }
             }
-        })
+            .padding(.leading, IconRail.width)
+            .transition(.opacity)
+        }
+    }
+
+    @ViewBuilder private func content(wide: Bool) -> some View {
+        // No chat list any more, so no button in the chat's header to bring one back.
+        let rail = Binding.constant(true)
         // Beside the chat on a wide window, as a sheet over it on a narrow one.
         let panel = Binding(get: { wide ? showPanel : narrowPanel }, set: { if wide { showPanel = $0 } else { narrowPanel = $0 } })
         if showProcesses {
@@ -430,7 +392,7 @@ struct Workspace: View {
         }
         showConnectors = false; showSkills = false; narrowPanel = false; nav.place = nil
         if let lead = agents.coordinator(in: current) { nav.selection = .agent(lead.id) }
-        if nav.board == nil, width >= Self.listFrom { withAnimation(Self.railSpring) { showRail = true } }
+        showHelpers = false
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(TourStep.anchorWait))
             if nav.tour != nil { tourShown = true }

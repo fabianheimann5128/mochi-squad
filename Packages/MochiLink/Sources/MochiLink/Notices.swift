@@ -120,7 +120,7 @@ public enum NoticeWording {
 
     /// The line that opens the task a suggestion hands over ("Task for Otto:"); an empty name is the coordinator.
     public static func taskFor(_ agent: String, _ t: Translate) -> String {
-        agent.isEmpty ? t("Task for the coordinator:", "Auftrag an den Koordinator:") : t("Task for \(agent):", "Auftrag an \(agent):")
+        agent.isEmpty ? t("Task for Mochi:", "Auftrag an Mochi:") : t("Task for \(agent):", "Auftrag an \(agent):")
     }
 }
 

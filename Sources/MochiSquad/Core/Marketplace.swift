@@ -1,17 +1,21 @@
 import Foundation
 
-/// A ready-made squad from the Mochi Squad marketplace: a team of agents with jobs and instructions that someone
-/// installs with one click. For now only the Mochi Squad project publishes squads (checked by us); there is no
-/// upload for others. The catalog lives in the repository (marketplace/catalog.json): the app ships a copy and
-/// looks for a newer one on GitHub, from that one address only.
-struct SquadListing: Codable, Identifiable, Equatable {
+/// A skill from the Mochi Squad marketplace: how one kind of work is done (a website, a video, a dossier), written
+/// down as the steps of a small team. One click and Mochi has learned it: the listing becomes a skill in the library
+/// (SKILL.md), Mochi reads it when a task fits and starts a helper per step. Nothing is installed into a folder and no
+/// agents are created. For now only the Mochi Squad project publishes skills (checked by us); there is no upload for
+/// others. The catalog lives in the repository (marketplace/catalog.json): the app ships a copy and looks for a newer
+/// one on GitHub, from that one address only.
+struct SkillListing: Codable, Identifiable, Equatable {
     struct Words: Codable, Equatable {
         let en: String
         let de: String
         var text: String { L10n.language == .de ? de : en }
     }
 
+    /// One step of the skill: the role of the helper Mochi starts for it, and what that helper is told.
     struct Member: Codable, Equatable {
+        /// A first name for the role's mochi on the skill's page. The helper Mochi starts gets its own name.
         let name: String
         let job: Words
         /// One short sentence on what this member does for the user, shown on its card.
@@ -60,8 +64,8 @@ struct SquadListing: Codable, Identifiable, Equatable {
     let id: String
     let version: Int
     let symbol: String
-    /// The folder's name a new squad gets by default (inside the Mochi Squad folder).
-    let folder: String
+    /// A folder name from the time listings were squads; kept so older catalogs still read. Not used.
+    var folder: String?
     let name: Words
     let tagline: Words
     let description: Words
@@ -71,8 +75,10 @@ struct SquadListing: Codable, Identifiable, Equatable {
     var colors: [String]?
     /// Shown big at the top of the marketplace.
     var featured: Bool?
-    /// What someone needs for the squad to do its job.
+    /// What someone needs for the skill to do its job.
     var needs: [Words]?
+    /// What Mochi asks before the first run, at most three questions, each only if it cannot find the answer itself.
+    var setup: [Words]?
     /// The squad's result in one sentence ("You name the topic. Your team delivers the finished video.").
     var promise: Words?
     var outcomes: [Outcome]?
@@ -87,23 +93,45 @@ struct SquadListing: Codable, Identifiable, Equatable {
     }
 }
 
-struct SquadCatalog: Codable, Equatable {
-    /// A squad brings at most this many agents; the coordinator joins on its own.
+struct SkillCatalog: Codable, Equatable {
+    /// A skill has at most this many steps; Mochi leads them.
     static let maxMembers = 12
     let version: Int
-    let squads: [SquadListing]
+    let skills: [SkillListing]
 
-    /// What the app takes from a catalog: well-formed squads only, the rest is left out rather than half used.
-    static func checked(_ catalog: SquadCatalog) -> [SquadListing] {
+    init(version: Int, skills: [SkillListing]) {
+        self.version = version
+        self.skills = skills
+    }
+
+    private enum Keys: String, CodingKey { case version, skills, squads }
+
+    /// Catalogs from before 0.4 list their entries as "squads"; they read the same.
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: Keys.self)
+        version = try box.decode(Int.self, forKey: .version)
+        skills = try box.decodeIfPresent([SkillListing].self, forKey: .skills) ?? box.decode([SkillListing].self, forKey: .squads)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var box = encoder.container(keyedBy: Keys.self)
+        try box.encode(version, forKey: .version)
+        try box.encode(skills, forKey: .skills)
+    }
+
+    /// What the app takes from a catalog: well-formed skills only, the rest is left out rather than half used.
+    static func checked(_ catalog: SkillCatalog) -> [SkillListing] {
         guard catalog.version == 1 else { return [] }
         var seen = Set<String>()
-        return catalog.squads.filter { squad in
+        return catalog.skills.filter { squad in
             let names = squad.members.map { $0.name.lowercased() }
             return seen.insert(squad.id).inserted
                 && squad.id.range(of: #"^[a-z0-9-]{2,40}$"#, options: .regularExpression) != nil
                 && (1...maxMembers).contains(squad.members.count)
                 && Set(names).count == names.count
-                && !squad.folder.isEmpty && !squad.folder.contains("/") && !squad.folder.hasPrefix(".") && squad.folder.count <= 60
+                && squad.folder.map { !$0.contains("/") && !$0.hasPrefix(".") && $0.count <= 60 } ?? true
+                && !squad.name.en.trimmingCharacters(in: .whitespaces).isEmpty && squad.name.en.count <= 60 && squad.name.de.count <= 60
+                && (squad.setup?.count ?? 0) <= 3
                 && squad.members.allSatisfy { member in
                     !AgentStore.unusable(member.name) && member.name.count <= 30
                         && (member.access ?? "edit") != "full" && ["read", "edit"].contains(member.access ?? "edit")
@@ -117,7 +145,7 @@ struct SquadCatalog: Codable, Equatable {
     }
 }
 
-extension SquadCatalog {
+extension SkillCatalog {
     static func validHex(_ hex: String) -> Bool { hex.count == 6 && UInt32(hex, radix: 16) != nil }
     /// Only well-formed mochi keys; anything else would quietly become a random look.
     static func validAvatar(_ key: String) -> Bool { MochiLook(key: key).key == key.uppercasedHex }
@@ -132,7 +160,7 @@ private extension String {
 }
 
 @MainActor final class Marketplace: ObservableObject {
-    @Published private(set) var squads: [SquadListing]
+    @Published private(set) var skills: [SkillListing]
     @Published private(set) var refreshing = false
 
     /// The one place a newer catalog comes from: the project's own repository.
@@ -144,22 +172,22 @@ private extension String {
         self.cache = cache
         let shipped = bundled.flatMap(Self.load) ?? []
         let cached = Self.load(cache) ?? []
-        squads = cached.isEmpty ? shipped : Self.merge(shipped, cached)
+        skills = cached.isEmpty ? shipped : Self.merge(shipped, cached)
     }
 
-    static func load(_ file: URL) -> [SquadListing]? {
+    static func load(_ file: URL) -> [SkillListing]? {
         guard let data = try? Data(contentsOf: file), data.count <= maxBytes,
-              let catalog = try? JSONDecoder().decode(SquadCatalog.self, from: data) else { return nil }
-        return SquadCatalog.checked(catalog)
+              let catalog = try? JSONDecoder().decode(SkillCatalog.self, from: data) else { return nil }
+        return SkillCatalog.checked(catalog)
     }
 
-    /// The newer version of each squad wins; squads only one side knows are kept.
-    static func merge(_ a: [SquadListing], _ b: [SquadListing]) -> [SquadListing] {
-        var byID = [String: SquadListing]()
+    /// The newer version of each skill wins; skills only one side knows are kept.
+    static func merge(_ a: [SkillListing], _ b: [SkillListing]) -> [SkillListing] {
+        var byID = [String: SkillListing]()
         var order = [String]()
-        for squad in a + b {
-            if byID[squad.id] == nil { order.append(squad.id) }
-            if (byID[squad.id]?.version ?? -1) <= squad.version { byID[squad.id] = squad }
+        for skill in a + b {
+            if byID[skill.id] == nil { order.append(skill.id) }
+            if (byID[skill.id]?.version ?? -1) <= skill.version { byID[skill.id] = skill }
         }
         return order.compactMap { byID[$0] }
     }
@@ -173,74 +201,80 @@ private extension String {
         request.setValue("MochiSquad", forHTTPHeaderField: "User-Agent")
         guard let (data, response) = try? await URLSession.shared.data(for: request),
               (response as? HTTPURLResponse)?.statusCode == 200, data.count <= Self.maxBytes,
-              let catalog = try? JSONDecoder().decode(SquadCatalog.self, from: data) else { return }
-        let fresh = SquadCatalog.checked(catalog)
+              let catalog = try? JSONDecoder().decode(SkillCatalog.self, from: data) else { return }
+        let fresh = SkillCatalog.checked(catalog)
         guard !fresh.isEmpty else { return }
         try? FileManager.default.createDirectory(at: cache.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: cache, options: .atomic)
-        squads = Self.merge(squads, fresh)
+        skills = Self.merge(skills, fresh)
     }
 
-    // MARK: Installing
+    // MARK: Learning
 
-    struct Installed: Equatable {
-        let folder: URL
-        let added: [String]
-        /// Members left out because an agent of that name is already in the folder's squad.
-        let skipped: [String]
+    /// The skill file a listing becomes. It is written for the coordinator, which leads the steps, and read by its
+    /// helpers too. Always in English, like every text agents are briefed with; they answer in the user's language.
+    nonisolated static func skillFile(_ listing: SkillListing) -> String {
+        func line(_ text: String) -> String { text.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces) }
+        let tagline = line(listing.tagline.en)
+        var text = "---\nname: \(line(listing.name.en))\ndescription: \(tagline) Use it whenever a task is about this kind of work.\n---\n\n"
+        text += "# \(line(listing.name.en))\n\n\(listing.description.en.trimmingCharacters(in: .whitespacesAndNewlines))\n"
+        if let promise = listing.promise { text += "\nThe result the user was promised: \(line(promise.en))\n" }
+        if let outcomes = listing.outcomes, !outcomes.isEmpty {
+            text += "\n## What the user ends up with\n\n" + outcomes.map { "- **\(line($0.title.en)):** \(line($0.text.en))" }.joined(separator: "\n") + "\n"
+        }
+        text += "\n## Before the first run\n\n"
+            + "Look first at what is already there: Mochi Memory, the project folder, connected services. Ask the user only what you "
+            + "cannot find out, in one message, at most three questions"
+        if let setup = listing.setup, !setup.isEmpty {
+            text += ":\n\n" + setup.map { "- " + line($0.en) }.joined(separator: "\n") + "\n"
+        } else {
+            text += ".\n"
+        }
+        if let needs = listing.needs, !needs.isEmpty {
+            text += "\nWhat this work needs; say plainly what is missing instead of working around it:\n\n"
+                + needs.map { "- " + line($0.en) }.joined(separator: "\n") + "\n"
+        }
+        text += "\nKeep what you learn about the user and the project in Mochi Memory, so the next run needs no questions.\n"
+        text += "\n## How the work is done\n\n"
+            + "The coordinator leads and talks to the user. It starts one helper per step with `start_helper`, role as named below, "
+            + "and gives each helper: the user's facts, the result of the steps before (file paths), and the step's brief, word for word. "
+            + "Steps run in this order unless a step needs nothing from the one before; those may run side by side. The coordinator "
+            + "checks every report against the brief before the next step starts and sends a helper back when something is missing. "
+            + "A helper that reads this file does only the step it was given.\n"
+        for (index, member) in listing.members.enumerated() {
+            text += "\n### Step \(index + 1) · \(line(member.job.en))\n\n"
+            if let handoff = member.handoff { text += "Hands on: \(line(handoff.en)).\n\n" }
+            text += member.instructions.en.trimmingCharacters(in: .whitespacesAndNewlines) + "\n"
+            if member.access == "read" { text += "\nThis step only reads and reports; it changes no files.\n" }
+        }
+        text += "\n## Rules\n\n- Never invent facts, prices, quotes, numbers or testimonials; use what the user gave or what a named source says.\n"
+            + "- Nothing is published, uploaded, sent or bought without the user's explicit yes in the chat.\n"
+            + "- Everything that is made lies in the project folder; the final report names the files.\n"
+        return text
     }
 
-    enum InstallError: Error, Equatable {
-        case folderNotAllowed, folderNotCreated, full
+    enum LearnError: Error, Equatable {
+        case notWritten
 
         @MainActor var message: String {
-            switch self {
-            case .folderNotAllowed: return SettingsStore.refusedProject
-            case .folderNotCreated: return t("The folder could not be created. Choose another place.", "Der Ordner ließ sich nicht anlegen. Wähle einen anderen Ort.")
-            case .full: return t("This squad already has \(SessionManager.teamSizeLimit) agents. Choose a new folder for the marketplace squad.",
-                                 "Dieser Squad hat schon \(SessionManager.teamSizeLimit) Agenten. Wähle für den Marketplace-Squad einen neuen Ordner.")
-            }
+            t("The skill could not be saved. Check that there is room on your Mac and try again.",
+              "Der Skill ließ sich nicht speichern. Prüf, ob auf deinem Mac noch Platz ist, und versuch es noch einmal.")
         }
     }
 
-    /// Where a new squad goes unless the user picks another place: ~/Mochi Squad/<folder>, numbered if taken.
-    static func suggestedFolder(for squad: SquadListing, home: URL = URL(fileURLWithPath: NSHomeDirectory())) -> URL {
-        let base = home.appendingPathComponent("Mochi Squad", isDirectory: true)
-        var candidate = base.appendingPathComponent(squad.folder, isDirectory: true)
-        var number = 2
-        while FileManager.default.fileExists(atPath: candidate.path) {
-            candidate = base.appendingPathComponent("\(squad.folder) \(number)", isDirectory: true)
-            number += 1
+    /// Mochi learns the skill: its file goes into the skill library for every agent (the coordinator and its helpers).
+    /// Learning it again brings the newest version; the skill keeps its id, so a running session's path stays valid.
+    @discardableResult
+    static func learn(_ listing: SkillListing, store: SkillStore) -> Result<Skill, LearnError> {
+        let fm = FileManager.default
+        let scratch = fm.temporaryDirectory.appendingPathComponent("mochi-skill-" + UUID().uuidString, isDirectory: true)
+        defer { try? fm.removeItem(at: scratch) }
+        do {
+            try fm.createDirectory(at: scratch, withIntermediateDirectories: true)
+            try Data(skillFile(listing).utf8).write(to: scratch.appendingPathComponent("SKILL.md"), options: .atomic)
+            return .success(try store.learn(from: scratch, market: listing.id, version: listing.version))
+        } catch {
+            return .failure(.notWritten)
         }
-        return candidate
-    }
-
-    /// Adds the squad's agents to the folder's squad (made a squad if it is not one yet). Agents start with read or
-    /// edit rights only; full access and computer use stay the user's decision in each agent's settings.
-    static func install(_ squad: SquadListing, into folder: URL, settings: SettingsStore, agents: AgentStore) -> Result<Installed, InstallError> {
-        guard SettingsStore.projectAllowed(folder) else { return .failure(.folderNotAllowed) }
-        do { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) } catch { return .failure(.folderNotCreated) }
-        let place = folder.standardizedFileURL.resolvingSymlinksInPath()
-        guard settings.addProject(place) else { return .failure(.folderNotAllowed) }
-        var added = [String](), skipped = [String]()
-        for member in squad.members {
-            guard agents.agents(in: place).count < SessionManager.teamSizeLimit - 1 else {
-                if added.isEmpty { return .failure(.full) }
-                skipped.append(member.name); continue
-            }
-            var agent = Agent(name: member.name, job: member.job.text, project: place.path)
-            guard !agents.nameTaken(member.name, by: agent) else { skipped.append(member.name); continue }
-            agent.instructions = member.instructions.text
-            let provider = Provider(rawValue: member.provider ?? "claude") ?? .claude
-            agent.provider = provider
-            let wanted = member.model ?? ""
-            agent.model = provider.models().contains(wanted) ? wanted : provider.defaultModel()
-            agent.access = member.access == "read" ? .read : .edit
-            agent.group = member.group
-            agent.avatar = squad.avatar(of: member)
-            agents.save(agent)
-            added.append(member.name)
-        }
-        return .success(Installed(folder: place, added: added, skipped: skipped))
     }
 }

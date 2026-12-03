@@ -13,97 +13,115 @@ import Testing
     private var root: URL {
         URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     }
-    /// The squads being prepared, not yet shipped.
-    private var catalogFile: URL { root.appendingPathComponent("marketplace/drafts/squads.json") }
+    /// The catalog that goes into the app (install.sh copies it).
+    private var catalogFile: URL { root.appendingPathComponent("marketplace/catalog.json") }
 
-    /// The catalog that really goes into the app (install.sh copies it). An empty catalog is valid; broken JSON or a
-    /// squad the app would leave out is not.
+    /// An empty catalog is valid; broken JSON or a skill the app would leave out is not.
     @Test func theShippedCatalogIsValid() throws {
         let install = try String(contentsOf: root.appendingPathComponent("install.sh"), encoding: .utf8)
         #expect(install.contains("cp marketplace/catalog.json \"$resources/catalog.json\""))
-        let file = root.appendingPathComponent("marketplace/catalog.json")
-        let raw = try JSONDecoder().decode(SquadCatalog.self, from: Data(contentsOf: file))
-        let squads = try #require(Marketplace.load(file))
-        #expect(squads.count == raw.squads.count, "the app would leave out a shipped squad")
-        for squad in squads {
-            #expect(squad.members.allSatisfy { $0.avatar != nil && $0.handoff != nil && $0.pitch != nil && $0.access != "full" })
-            #expect(squad.promise != nil && squad.outcomes?.count == 3)
+        let raw = try JSONDecoder().decode(SkillCatalog.self, from: Data(contentsOf: catalogFile))
+        let skills = try #require(Marketplace.load(catalogFile))
+        #expect(skills.count == raw.skills.count, "the app would leave out a shipped skill")
+        #expect(skills.filter { $0.featured == true }.count <= 1)
+        for skill in skills {
+            #expect(skill.members.allSatisfy { $0.avatar != nil && $0.handoff != nil && $0.pitch != nil && $0.access != "full" })
+            #expect(skill.members.allSatisfy { !$0.instructions.de.isEmpty && !$0.instructions.en.isEmpty })
+            #expect(skill.promise != nil && skill.outcomes?.count == 3)
+            #expect((1...3).contains(skill.setup?.count ?? 0), "a skill says what Mochi asks before the first run")
+            // A step is a role: no text may lean on a colleague's first name, the helpers get their own names.
+            let names = skill.members.map(\.name)
+            let texts = [skill.description.en, skill.description.de, skill.promise?.en ?? "", skill.promise?.de ?? ""]
+                + skill.members.flatMap { [$0.instructions.en, $0.instructions.de, $0.pitch?.en ?? "", $0.pitch?.de ?? ""] }
+            for name in names {
+                #expect(!texts.contains { $0.range(of: "\\b\(name)(s|'s)?\\b", options: .regularExpression) != nil }, "\(skill.id) still names \(name)")
+            }
         }
     }
 
-    /// The drafts, checked on their own content before they are shipped.
-    @Test func theDraftCatalogIsValid() throws {
-        let squads = try #require(Marketplace.load(catalogFile))
-        let youtube = try #require(squads.first { $0.id == "youtube-automation" })
-        #expect(youtube.members.count == 5)
-        #expect(youtube.members.allSatisfy { $0.access != "full" && !$0.instructions.de.isEmpty && !$0.instructions.en.isEmpty })
-        #expect(youtube.featured == true && youtube.kind == .content)
-        // Every squad brings its own mochis, says what the user gets, and each member has a short sentence.
-        for squad in squads {
-            #expect(squad.members.allSatisfy { $0.avatar != nil && $0.handoff != nil && $0.pitch != nil })
-            #expect(squad.promise != nil && squad.outcomes?.count == 3)
-        }
+    @Test func aCatalogFromBeforeSkillsStillReads() throws {
+        let old = #"{"version":1,"squads":[{"id":"old-one","version":1,"symbol":"star","folder":"Old","name":{"en":"Old","de":"Alt"},"tagline":{"en":"x","de":"x"},"description":{"en":"x","de":"x"},"members":[{"name":"Max","job":{"en":"Writer","de":"Texter"},"instructions":{"en":"Write.","de":"Schreib."}}]}]}"#
+        let catalog = try JSONDecoder().decode(SkillCatalog.self, from: Data(old.utf8))
+        #expect(SkillCatalog.checked(catalog).map(\.id) == ["old-one"])
+        // Written back, it is a catalog of skills.
+        let written = try #require(String(data: JSONEncoder().encode(catalog), encoding: .utf8))
+        #expect(written.contains("\"skills\"") && !written.contains("\"squads\""))
     }
 
-    @Test func aBrokenMochiOrColourLeavesTheSquadOut() {
-        let words = SquadListing.Words(en: "x", de: "x")
-        var odd = SquadListing(id: "odd", version: 1, symbol: "star", folder: "Odd", name: words, tagline: words, description: words,
+    @Test func aBrokenMochiOrColourLeavesTheSkillOut() {
+        let words = SkillListing.Words(en: "x", de: "x")
+        var odd = SkillListing(id: "odd", version: 1, symbol: "star", name: words, tagline: words, description: words,
                                members: [.init(name: "Max", job: words, instructions: words, avatar: "mochi:9.9.9.9:XYZ")])
-        #expect(SquadCatalog.checked(SquadCatalog(version: 1, squads: [odd])).isEmpty)
-        odd = SquadListing(id: "odd", version: 1, symbol: "star", folder: "Odd", name: words, tagline: words, description: words,
+        #expect(SkillCatalog.checked(SkillCatalog(version: 1, skills: [odd])).isEmpty)
+        odd = SkillListing(id: "odd", version: 1, symbol: "star", name: words, tagline: words, description: words,
                            members: [.init(name: "Max", job: words, instructions: words, avatar: "mochi:0.1.2.3:ff6b5e")], colors: ["nothex"])
-        #expect(SquadCatalog.checked(SquadCatalog(version: 1, squads: [odd])).isEmpty)
+        #expect(SkillCatalog.checked(SkillCatalog(version: 1, skills: [odd])).isEmpty)
     }
 
     @Test func listingsAskingForFullAccessAreLeftOut() {
-        let words = SquadListing.Words(en: "x", de: "x")
-        let bad = SquadListing(id: "bad", version: 1, symbol: "star", folder: "Bad", name: words, tagline: words, description: words,
+        let words = SkillListing.Words(en: "x", de: "x")
+        let bad = SkillListing(id: "bad", version: 1, symbol: "star", name: words, tagline: words, description: words,
                                members: [.init(name: "Max", job: words, instructions: words, access: "full")])
-        let good = SquadListing(id: "good", version: 1, symbol: "star", folder: "Good", name: words, tagline: words, description: words,
+        let good = SkillListing(id: "good", version: 1, symbol: "star", name: words, tagline: words, description: words,
                                 members: [.init(name: "Max", job: words, instructions: words)])
-        let escape = SquadListing(id: "escape", version: 1, symbol: "star", folder: "../x", name: words, tagline: words, description: words,
+        let escape = SkillListing(id: "escape", version: 1, symbol: "star", folder: "../x", name: words, tagline: words, description: words,
                                   members: [.init(name: "Max", job: words, instructions: words)])
-        #expect(SquadCatalog.checked(SquadCatalog(version: 1, squads: [bad, good, escape])).map(\.id) == ["good"])
-        #expect(SquadCatalog.checked(SquadCatalog(version: 2, squads: [good])).isEmpty)
+        let chatty = SkillListing(id: "chatty", version: 1, symbol: "star", name: words, tagline: words, description: words,
+                                  members: [.init(name: "Max", job: words, instructions: words)], setup: Array(repeating: words, count: 4))
+        #expect(SkillCatalog.checked(SkillCatalog(version: 1, skills: [bad, good, escape, chatty])).map(\.id) == ["good"])
+        #expect(SkillCatalog.checked(SkillCatalog(version: 2, skills: [good])).isEmpty)
     }
 
-    @Test func installingAddsTheTeamWithLimitedRights() throws {
+    private func library(_ home: URL) -> SkillStore {
+        SkillStore(index: home.appendingPathComponent("skills.json"), library: home.appendingPathComponent("skills", isDirectory: true),
+                   mirror: home.appendingPathComponent("shared/skills", isDirectory: true), hidden: home.appendingPathComponent("hidden.json"))
+    }
+
+    /// One click: no folder, no agents, a skill for everyone (Mochi and the helpers it starts).
+    @Test func learningPutsTheSkillInTheLibraryForEveryAgent() throws {
         let home = try scratch()
+        let store = library(home)
         let agents = AgentStore(file: home.appendingPathComponent("agents.json"))
-        let settings = SettingsStore(file: home.appendingPathComponent("settings.json"), system: .en)
-        let squad = try #require(Marketplace.load(catalogFile)?.first)
-        let folder = home.appendingPathComponent("Squads/YouTube", isDirectory: true)
-        guard case .success(let done) = Marketplace.install(squad, into: folder, settings: settings, agents: agents) else {
-            Issue.record("install failed"); return
-        }
-        #expect(done.added.count == squad.members.count && done.skipped.isEmpty)
-        #expect(FileManager.default.fileExists(atPath: folder.path))
-        #expect(settings.projects.contains(done.folder))
-        let team = agents.agents(in: done.folder)
-        #expect(team.count == squad.members.count)
-        #expect(team.allSatisfy { $0.fullAccess != true && $0.computerUse != true && !$0.isCoordinator && !$0.model.isEmpty })
-        // Each agent wears the mochi of its listing.
-        #expect(team.allSatisfy { agent in squad.members.contains { squad.avatar(of: $0) == agent.avatar && $0.name == agent.name } })
-        // A second time adds nobody twice.
-        guard case .success(let again) = Marketplace.install(squad, into: folder, settings: settings, agents: agents) else {
-            Issue.record("second install failed"); return
-        }
-        #expect(again.added.isEmpty && again.skipped.count == squad.members.count)
+        let listing = try #require(Marketplace.load(catalogFile)?.first)
+        #expect(store.learned(listing.id) == nil && LearnState(learned: store.learned(listing.id), offered: listing.version) == .new)
+        guard case .success(let skill) = Marketplace.learn(listing, store: store) else { Issue.record("learning failed"); return }
+        #expect(skill.agents == nil && skill.market == listing.id && skill.marketVersion == listing.version)
+        #expect(skill.name == listing.name.en && store.skills.count == 1)
+        #expect(agents.agents.isEmpty, "a skill brings no agents")
+        #expect(LearnState(learned: store.learned(listing.id), offered: listing.version) == .learned)
+        #expect(LearnState(learned: store.learned(listing.id), offered: listing.version + 1) == .update)
+        // Agents read the shared copy; a cue to a running session names exactly that file.
+        #expect(FileManager.default.fileExists(atPath: store.file(of: skill).path))
+        // Learning it again replaces it in place: the same id, so a running session's path stays valid.
+        guard case .success(let again) = Marketplace.learn(listing, store: store) else { Issue.record("second learning failed"); return }
+        #expect(again.id == skill.id && store.skills.count == 1)
     }
 
-    @Test func aSuggestedFolderIsNeverOneThatExists() throws {
-        let home = try scratch()
-        let squad = try #require(Marketplace.load(catalogFile)?.first)
-        let first = Marketplace.suggestedFolder(for: squad, home: home)
-        try FileManager.default.createDirectory(at: first, withIntermediateDirectories: true)
-        let second = Marketplace.suggestedFolder(for: squad, home: home)
-        #expect(first != second && second.lastPathComponent == squad.folder + " 2")
+    /// The skill file is what Mochi and its helpers read: every step with its brief, the questions, the rules.
+    @Test func theSkillFileSaysHowTheWorkIsDone() throws {
+        let listing = try #require(Marketplace.load(catalogFile)?.first { $0.id == "website-studio" })
+        let text = Marketplace.skillFile(listing)
+        let head = try #require(SkillStore.parse(text))
+        #expect(head.name == listing.name.en && head.description.contains(listing.tagline.en))
+        for (index, member) in listing.members.enumerated() {
+            #expect(text.contains("### Step \(index + 1) · \(member.job.en)"))
+            #expect(text.contains(member.instructions.en))
+        }
+        #expect(text.contains("start_helper") && text.contains("at most three questions"))
+        for question in listing.setup ?? [] { #expect(text.contains(question.en)) }
+        #expect(text.contains("Mochi Memory"))
+        #expect(text.contains("without the user's explicit yes"))
+        // A line break in a listing cannot end the head early or start a new field.
+        var sly = listing
+        sly = SkillListing(id: sly.id, version: sly.version, symbol: sly.symbol, name: .init(en: "Site\n---\nname: Other", de: "x"),
+                           tagline: sly.tagline, description: sly.description, members: sly.members)
+        #expect(SkillStore.parse(Marketplace.skillFile(sly))?.name == "Site --- name: Other")
     }
 
-    @Test func theNewerVersionOfASquadWins() {
-        let words = SquadListing.Words(en: "x", de: "x")
-        func listing(_ version: Int, _ name: String) -> SquadListing {
-            SquadListing(id: "s", version: version, symbol: "star", folder: "S", name: .init(en: name, de: name), tagline: words,
+    @Test func theNewerVersionOfASkillWins() {
+        let words = SkillListing.Words(en: "x", de: "x")
+        func listing(_ version: Int, _ name: String) -> SkillListing {
+            SkillListing(id: "s", version: version, symbol: "star", name: .init(en: name, de: name), tagline: words,
                          description: words, members: [.init(name: "Max", job: words, instructions: words)])
         }
         #expect(Marketplace.merge([listing(1, "old")], [listing(2, "new")]).map(\.name.en) == ["new"])

@@ -88,8 +88,8 @@ struct MemoryView: View {
                     Text(t("\(total) things remembered", "\(total) Dinge gemerkt")).font(.system(size: 13)).foregroundStyle(Desk.faint)
                 }
                 HStack(spacing: 6) {
-                    Text(t("What your agents know about you and your squads. Every agent knows it from its next start.",
-                           "Was deine Agenten über dich und deine Squads wissen. Jeder Agent kennt es ab seinem nächsten Start."))
+                    Text(t("What your Mochi and its helpers know about you and your squads. Every agent knows it from its next start.",
+                           "Was dein Mochi und seine Helfer über dich und deine Squads wissen. Jeder Agent kennt es ab seinem nächsten Start."))
                         .font(.system(size: 13)).foregroundStyle(Desk.dim)
                     Button { showHow = true } label: { Image(systemName: "info.circle").font(.system(size: 13)).foregroundStyle(Desk.faint) }
                         .buttonStyle(.press).help(t("How it works", "So funktioniert's"))
@@ -181,8 +181,8 @@ struct MemoryView: View {
     private var entries: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                TextField(selected == nil ? t("Tell your agents something about you …", "Erzähl deinen Agenten etwas über dich …")
-                                          : t("Tell your agents something about this squad …", "Erzähl deinen Agenten etwas über diesen Squad …"),
+                TextField(selected == nil ? t("Tell your Mochi and its helpers something about you …", "Erzähl deinem Mochi etwas über dich …")
+                                          : t("Tell your Mochi and its helpers something about this squad …", "Erzähl deinem Mochi etwas über diesen Squad …"),
                           text: $draft).textFieldStyle(.plain).font(.system(size: 13)).padding(.horizontal, 12).frame(height: 36).field(10)
                     .onSubmit(add)
                 Button(t("Remember", "Merken"), action: add).buttonStyle(.primaryPill).disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -360,8 +360,8 @@ struct MemoryView: View {
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.press).disabled(importing > 0)
-                .help(t("Add PDF, Word or text files, or drop them anywhere in this window. Your agents get their text from their next start; long documents are shortened.",
-                        "PDF-, Word- oder Textdateien hinzufügen oder einfach irgendwo in dieses Fenster ziehen. Deine Agenten bekommen ihren Text ab ihrem nächsten Start; lange Dokumente werden gekürzt."))
+                .help(t("Add PDF, Word or text files, or drop them anywhere in this window. Your Mochi and its helpers get their text from their next start; long documents are shortened.",
+                        "PDF-, Word- oder Textdateien hinzufügen oder einfach irgendwo in dieses Fenster ziehen. Dein Mochi und seine Helfer bekommen ihren Text ab ihrem nächsten Start; lange Dokumente werden gekürzt."))
                 ForEach(documents) { document in DocumentChip(document: document) { removeDocument(document) } }
             }
             .padding(.vertical, 1)
@@ -377,8 +377,8 @@ struct MemoryView: View {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true; panel.canChooseDirectories = false; panel.allowsMultipleSelection = true
         panel.prompt = t("Add", "Hinzufügen")
-        panel.message = t("PDF, Word, RTF, ODT, text, Markdown or CSV. Your agents get their text.",
-                          "PDF, Word, RTF, ODT, Text, Markdown oder CSV. Deine Agenten bekommen ihren Text.")
+        panel.message = t("PDF, Word, RTF, ODT, text, Markdown or CSV. Your Mochi and its helpers get their text.",
+                          "PDF, Word, RTF, ODT, Text, Markdown oder CSV. Dein Mochi und seine Helfer bekommen ihren Text.")
         guard panel.runModal() == .OK else { return }
         importDocuments(panel.urls)
     }

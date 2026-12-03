@@ -92,7 +92,7 @@ struct WelcomeView: View {
                 SquadHero().padding(.top, 28)
                 VStack(spacing: 10) {
                     Text("Mochi Squad").font(.system(size: 38, weight: .bold))
-                    Text(t("Your AI squad on your Mac.\nWithin reach, wherever you are.", "Dein KI-Squad auf dem Mac.\nVon überall erreichbar."))
+                    Text(t("Your Mochi on your Mac.\nWithin reach, wherever you are.", "Dein Mochi auf dem Mac.\nVon überall erreichbar."))
                         .font(.title3).foregroundStyle(Desk.dim).multilineTextAlignment(.center)
                 }
                 if store.unpairedByMac {
@@ -388,7 +388,7 @@ struct ChatScreen: View {
     /// An empty chat shows one example in the field; after that, whom the message goes to.
     private var fieldPrompt: String {
         if typeSize.isAccessibilitySize { return t("Message", "Nachricht") }
-        if store.lines.isEmpty { return t("e.g. What is my squad up to?", "z. B. Was macht mein Squad?") }
+        if store.lines.isEmpty { return t("e.g. What is on today?", "z. B. Was steht heute an?") }
         return t("Message \(store.coordinator)", "Nachricht an \(store.coordinator)")
     }
 
@@ -426,6 +426,8 @@ struct ChatScreen: View {
                             if store.thinking {
                                 Thinking(avatar: store.coordinatorAvatar, name: store.coordinator, steps: store.coordinatorSteps).id("thinking")
                             }
+                            // The helpers Mochi started, while they work: who does what. A tap shows them all.
+                            HelpersAtWork().id("helpers")
                             ForEach(store.approvals) { approval in ApprovalCard(approval: approval).id(approval.id) }
                             // Said in the chat, where the waiting message is: the Mac gives no sign of life.
                             TimelineView(.periodic(from: .now, by: 5)) { context in
@@ -514,7 +516,7 @@ struct ChatScreen: View {
                 ToolbarItem(placement: .topBarLeading) {
                     // The squad at a glance: its faces, with a dot when someone waits for you.
                     Button { store.path = [.squad] } label: { SquadFaces() }
-                        .accessibilityLabel(t("Squad and routines", "Squad und Routinen")).accessibilityValue(squadSummary)
+                        .accessibilityLabel(t("Helpers and routines", "Helfer und Routinen")).accessibilityValue(squadSummary)
                         .accessibilityIdentifier("open-squad")
                 }
             }
@@ -575,7 +577,7 @@ struct ChatScreen: View {
             MochiAvatar(key: store.coordinatorAvatar, size: 64).accessibilityHidden(true)
             Text(t("Tell \(store.coordinator) what to get done.", "Schreib \(store.coordinator), was erledigt werden soll."))
                 .font(.headline.weight(.semibold)).multilineTextAlignment(.center)
-            Text(t("It hands the work to your squad on the Mac.", "Er gibt die Arbeit an dein Squad auf dem Mac weiter."))
+            Text(t("It does it on your Mac and gets helpers when needed.", "Er erledigt es auf deinem Mac und holt sich bei Bedarf Helfer."))
                 .font(.subheadline).foregroundStyle(Desk.dim).multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity).padding(.top, 120).padding(.horizontal, 28)
@@ -1353,52 +1355,44 @@ struct TeamScreen: View {
     var body: some View {
             List {
                 if let team = store.team {
+                    let waiting = Set(store.approvals.map(\.agent))
+                    // Whoever waits for you on top, then who is working, then the rest.
+                    let order: (TeamSnapshot.Member) -> Int = { waiting.contains($0.name) ? -1 : $0.working ? 1 : 2 }
+                    let sorted: ([TeamSnapshot.Member]) -> [TeamSnapshot.Member] = { list in
+                        list.enumerated().sorted { (order($0.element), $0.offset) < (order($1.element), $1.offset) }.map(\.element)
+                    }
+                    let helpers = sorted(team.members.filter { $0.helper == true && !$0.coordinator })
+                    let agents = sorted(team.members.filter { $0.helper != true && !$0.coordinator })
                     Section {
-                        // Whoever waits for you on top, then the coordinator, then who is working, then the rest.
-                        let waiting = Set(store.approvals.map(\.agent))
-                        let order: (TeamSnapshot.Member) -> Int = { waiting.contains($0.name) ? -2 : $0.coordinator ? -1 : $0.working ? 1 : 2 }
-                        ForEach(team.members.enumerated().sorted { (order($0.element), $0.offset) < (order($1.element), $1.offset) }.map(\.element)) { member in
-                            let layout = typeSize.isAccessibilitySize
-                                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
-                                : AnyLayout(HStackLayout(spacing: 14))
-                            let waits = waiting.contains(member.name)
-                            Button {
-                                // Who waits: to the question. Anyone else: to the chat, the name already in the field.
-                                if waits { store.showQuestion(of: member.name) }
-                                else if member.coordinator { store.path = [] }
-                                else { store.write(to: member.name) }
-                            } label: {
-                                layout {
-                                    MochiAvatar(key: member.avatar, size: 36, working: member.working).accessibilityHidden(true)
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text(member.name).font(.body.weight(.semibold))
-                                        if member.working, let step = member.steps?.last {
-                                            Text(step).font(.subheadline).foregroundStyle(Desk.dim).lineLimit(1)
-                                        } else {
-                                            Text(member.job).font(.subheadline).foregroundStyle(Desk.dim)
-                                        }
-                                    }
-                                    if !typeSize.isAccessibilitySize { Spacer() }
-                                    if waits {
-                                        Label(t("waits for you", "wartet auf dich"), systemImage: "hand.raised.fill").labelStyle(StatusLabel()).foregroundStyle(Desk.warning)
-                                    } else if member.working {
-                                        Label(t("working", "arbeitet"), systemImage: "circle.fill").labelStyle(StatusLabel()).foregroundStyle(Desk.working)
-                                    } else {
-                                        Text(t("idle", "frei")).font(.footnote).foregroundStyle(Desk.faint)
-                                    }
-                                }
-                                .padding(.vertical, 1).contentShape(Rectangle())
-                            }
-                            .buttonStyle(.press).foregroundStyle(Desk.text)
-                            .listRowBackground(waits ? Desk.warning.opacity(0.14) : nil)
-                            .accessibilityHint(waits ? t("Opens the question in the chat", "Öffnet die Frage im Chat")
-                                               : t("Writes to \(member.name) in the chat", "Schreibt \(member.name) im Chat"))
-                            .accessibilityIdentifier("member-\(member.name)")
-                        }
+                        ForEach(team.members.filter(\.coordinator)) { row($0, waits: waiting.contains($0.name)) }
                     } header: {
                         Text(team.project)
+                    }
+                    Section {
+                        if helpers.isEmpty {
+                            Text(t("No helper is working right now. \(team.coordinator) gets some by itself when there is something bigger to do.",
+                                   "Gerade arbeitet kein Helfer. \(team.coordinator) holt sich welche, sobald es etwas Größeres zu tun gibt."))
+                                .font(.subheadline).foregroundStyle(Desk.dim).accessibilityIdentifier("no-helpers")
+                        } else {
+                            ForEach(helpers) { row($0, waits: waiting.contains($0.name)) }
+                        }
+                    } header: {
+                        Text(t("Helpers", "Helfer"))
                     } footer: {
-                        Text(t("Tap someone to write to them. \(team.coordinator) hands the task on.", "Tipp jemanden an, um ihm zu schreiben. \(team.coordinator) gibt die Aufgabe weiter."))
+                        if !helpers.isEmpty {
+                            Text(t("\(team.coordinator) started them and checks their work. Tap one to tell \(team.coordinator) something for it.",
+                                   "\(team.coordinator) hat sie gestartet und prüft ihre Arbeit. Tipp einen an, um \(team.coordinator) etwas für ihn mitzugeben."))
+                        }
+                    }
+                    // Agents the user set up on the Mac: only when there are any.
+                    if !agents.isEmpty {
+                        Section {
+                            ForEach(agents) { row($0, waits: waiting.contains($0.name)) }
+                        } header: {
+                            Text(t("Your own agents", "Deine eigenen Agenten"))
+                        } footer: {
+                            Text(t("Tap one to write to it. \(team.coordinator) hands the task on.", "Tipp einen an, um ihm zu schreiben. \(team.coordinator) gibt die Aufgabe weiter."))
+                        }
                     }
                     RoutinesSection()
                 } else {
@@ -1406,7 +1400,47 @@ struct TeamScreen: View {
                 }
             }
             .refreshable { await store.refresh() }
-            .navigationTitle(t("Squad", "Squad"))
+            .navigationTitle(t("Helpers", "Helfer"))
+    }
+
+    /// One of the squad: its mochi, name, role or latest step, and whether it works or waits for the user.
+    private func row(_ member: TeamSnapshot.Member, waits: Bool) -> some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(spacing: 14))
+        return Button {
+            // Who waits: to the question. Anyone else: to the chat, the name already in the field.
+            if waits { store.showQuestion(of: member.name) }
+            else if member.coordinator { store.path = [] }
+            else { store.write(to: member.name) }
+        } label: {
+            layout {
+                MochiAvatar(key: member.avatar, size: 36, working: member.working).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(member.name).font(.body.weight(.semibold))
+                    if member.working, let step = member.steps?.last {
+                        Text(step).font(.subheadline).foregroundStyle(Desk.dim).lineLimit(1)
+                    } else {
+                        Text(member.job).font(.subheadline).foregroundStyle(Desk.dim)
+                    }
+                }
+                if !typeSize.isAccessibilitySize { Spacer() }
+                if waits {
+                    Label(t("waits for you", "wartet auf dich"), systemImage: "hand.raised.fill").labelStyle(StatusLabel()).foregroundStyle(Desk.warning)
+                } else if member.working {
+                    Label(t("working", "arbeitet"), systemImage: "circle.fill").labelStyle(StatusLabel()).foregroundStyle(Desk.working)
+                } else {
+                    Text(t("idle", "frei")).font(.footnote).foregroundStyle(Desk.faint)
+                }
+            }
+            .padding(.vertical, 1).contentShape(Rectangle())
+        }
+        .buttonStyle(.press).foregroundStyle(Desk.text)
+        .listRowBackground(waits ? Desk.warning.opacity(0.14) : nil)
+        .accessibilityHint(waits ? t("Opens the question in the chat", "Öffnet die Frage im Chat")
+                           : member.coordinator ? t("Opens the chat", "Öffnet den Chat")
+                           : t("Writes to \(member.name) in the chat", "Schreibt \(member.name) im Chat"))
+        .accessibilityIdentifier("member-\(member.name)")
     }
 
     private var waiting: some View {
@@ -1414,6 +1448,41 @@ struct TeamScreen: View {
             ProgressView()
             Text(t("Waiting for your Mac …", "Warte auf deinen Mac …")).foregroundStyle(Desk.dim)
         }.frame(maxWidth: .infinity).padding(.vertical, 40).listRowBackground(Color.clear)
+    }
+}
+
+/// In the chat, under Mochi's own "is thinking": the helpers it started, while they work. One line each with what
+/// it is doing; a tap opens the list of all of them.
+struct HelpersAtWork: View {
+    @EnvironmentObject private var store: PhoneStore
+
+    var body: some View {
+        let helpers = (store.team?.members ?? []).filter { $0.helper == true && $0.working && !$0.coordinator }
+        if !helpers.isEmpty {
+            Button { store.path = [.squad] } label: {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(helpers) { helper in
+                        HStack(spacing: 10) {
+                            MochiAvatar(key: helper.avatar, size: 26, working: true).accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 1) {
+                                (Text(helper.name).font(.footnote.weight(.semibold)).foregroundColor(Desk.text)
+                                 + Text("  " + helper.job).font(.footnote).foregroundColor(Desk.dim)).lineLimit(1)
+                                Text(helper.steps?.last ?? t("is working …", "arbeitet …")).font(.caption).foregroundStyle(Desk.faint).lineLimit(1)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+                .padding(.horizontal, 14).padding(.vertical, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Desk.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
+            .buttonStyle(.press)
+            .accessibilityHint(t("Shows all helpers", "Zeigt alle Helfer"))
+            .accessibilityIdentifier("helpers-at-work")
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }
 
@@ -1466,8 +1535,8 @@ struct RoutinesSection: View {
                     VStack(spacing: 10) {
                         Image(systemName: "clock.arrow.circlepath").font(.system(size: 34, weight: .light)).foregroundStyle(Desk.dim)
                         Text(t("No routines yet", "Noch keine Routinen")).font(.body.weight(.semibold))
-                        Text(t("Routines are tasks your agents do on a schedule. Set them up on your Mac, or here: touch and hold one of your messages in the chat and choose “Save as routine”. You can start them from here.",
-                               "Routinen sind Aufgaben, die deine Agenten nach Plan erledigen. Richte sie auf dem Mac ein oder hier: Halte im Chat eine deiner Nachrichten gedrückt und wähle „Als Routine speichern“. Starten kannst du sie hier."))
+                        Text(t("Routines are tasks your Mochi does on a schedule. Set them up on your Mac, or here: touch and hold one of your messages in the chat and choose “Save as routine”. You can start them from here.",
+                               "Routinen sind Aufgaben, die dein Mochi nach Plan erledigt. Richte sie auf dem Mac ein oder hier: Halte im Chat eine deiner Nachrichten gedrückt und wähle „Als Routine speichern“. Starten kannst du sie hier."))
                             .font(.subheadline).foregroundStyle(Desk.dim).multilineTextAlignment(.center)
                     }.frame(maxWidth: .infinity).padding(.vertical, 24)
                 }
@@ -1532,7 +1601,7 @@ struct SettingsScreen: View {
                     }
                 }
                 Section {
-                    Toggle(t("Live Activity while agents work", "Live-Aktivität, solange Agenten arbeiten"), isOn: Binding(
+                    Toggle(t("Live Activity while your Mochi works", "Live-Aktivität, solange dein Mochi arbeitet"), isOn: Binding(
                         get: { liveActivity }, set: { liveActivity = $0; Glance.shared.setEnabled($0) }))
                     Toggle(t("Message text in notifications", "Nachrichtentext in Mitteilungen"), isOn: Binding(
                         get: { notificationText }, set: { notificationText = $0; UserDefaults.standard.set($0, forKey: PhoneStore.notificationTextKey) }))

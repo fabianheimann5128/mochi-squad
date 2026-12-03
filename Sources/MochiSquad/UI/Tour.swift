@@ -4,36 +4,36 @@ import SwiftUI
 /// "Next" and "Skip tour". It ends where the work begins: Mochi asks what the user is working on.
 enum TourStep: Int, CaseIterable, Hashable {
     // Five steps (01.12.2026: "viel zu viel Zeug"): running tasks, the plan's gauge and help explain themselves.
-    case coordinator, newAgent, tools, settings, start
+    case coordinator, skills, tools, settings, start
 
     /// `name` is what the user called the coordinator.
     func title(_ name: String = "Mochi") -> String {
         switch self {
-        case .coordinator: return t("This is \(name), your coordinator", "Das ist \(name), dein Koordinator")
-        case .newAgent: return t("New agents", "Neue Agenten")
-        case .tools: return t("Your agents' tools", "Werkzeuge deiner Agenten")
+        case .coordinator: return t("This is \(name)", "Das ist \(name)")
+        case .skills: return t("Skills", "Skills")
+        case .tools: return t("Tools", "Werkzeuge")
         case .settings: return t("Settings", "Einstellungen")
-        case .start: return t("Let's hire your first agent", "Lass uns deinen ersten Agenten anstellen")
+        case .start: return t("Let's get to know each other", "Lernen wir uns kennen")
         }
     }
 
     func text(_ name: String = "Mochi") -> String {
         switch self {
         case .coordinator:
-            return t("Tell \(name) what you need. \(name) hires agents for you and hands out the work.",
-                     "Sag \(name) einfach, was du brauchst. \(name) stellt Agenten für dich an und verteilt die Arbeit.")
-        case .newAgent:
-            return t("Here you hire an agent yourself. Or simply ask \(name) to do it.",
-                     "Hier stellst du selbst einen Agenten an. Oder du bittest einfach \(name) darum.")
+            return t("Tell \(name) what you need. \(name) does it, and gets helpers for the bigger things by itself.",
+                     "Sag \(name) einfach, was du brauchst. \(name) erledigt es und holt sich für Größeres selbst Helfer.")
+        case .skills:
+            return t("Teach \(name) something new with one click: building websites, making videos, research.",
+                     "Bring \(name) mit einem Klick etwas Neues bei: Webseiten bauen, Videos machen, Recherche.")
         case .tools:
-            return t("Calendar, e-mail, skills and memory: for when you want more.",
-                     "Kalender, E-Mail, Skills und Gedächtnis: für später, wenn du mehr willst.")
+            return t("Memory, calendar, e-mail, and a look at \(name)'s helpers: for when you want more.",
+                     "Gedächtnis, Kalender, E-Mail und ein Blick auf die Helfer von \(name): für später, wenn du mehr willst.")
         case .settings:
             return t("Your iPhone, messengers, more plans and this tour, any time.",
                      "Dein iPhone, Messenger, weitere Abos und diese Tour, jederzeit.")
         case .start:
-            return t("\(name) asks you what you are working on and suggests the right agents.",
-                     "\(name) fragt dich, woran du arbeitest, und schlägt dir passende Agenten vor.")
+            return t("\(name) asks who you are and what you are working on, and remembers it from now on.",
+                     "\(name) fragt, wer du bist und woran du arbeitest, und merkt es sich von jetzt an.")
         }
     }
 
@@ -135,7 +135,7 @@ struct TourOverlay: View {
     private var symbol: String? {
         switch step {
         case .coordinator, .start: return nil
-        case .newAgent: return "plus"
+        case .skills: return "storefront"
         case .tools: return "square.grid.2x2"
         case .settings: return "gearshape"
         }

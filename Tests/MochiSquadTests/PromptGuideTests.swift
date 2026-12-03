@@ -142,7 +142,7 @@ import Testing
         for step in TourStep.allCases { #expect(!step.title().isEmpty && !step.text().isEmpty) }
         #expect(TourStep.coordinator.title("Nori").contains("Nori") && !TourStep.coordinator.title("Nori").contains("Mochi"))
         #expect(TourStep.allCases.first == .coordinator && TourStep.allCases.last == .start)
-        #expect(TourStep.allCases == [.coordinator, .newAgent, .tools, .settings, .start])
+        #expect(TourStep.allCases == [.coordinator, .skills, .tools, .settings, .start])
     }
 
     @Test func theAppsWelcomeCueIsNotShownAsTheUsersMessage() {
@@ -164,7 +164,7 @@ import Testing
         #expect(Activity.describe(lines: command) == t("Runs: npm test", "Führt aus: npm test"))
         let codex = [#"{"type":"response_item","payload":{"type":"function_call","name":"shell","arguments":"{\"command\":[\"git\",\"status\"]}"}}"#]
         #expect(Activity.describe(lines: codex) == t("Runs: git status", "Führt aus: git status"))
-        #expect(Activity.tool("mcp__mochi__create_agent", input: [:]) == t("Hires a new agent", "Stellt einen neuen Agenten an"))
+        #expect(Activity.tool("mcp__mochi__create_agent", input: [:]) == t("Sets up a permanent agent", "Legt einen festen Agenten an"))
         #expect(Activity.describe(lines: ["not json", ""]) == nil)
     }
 }

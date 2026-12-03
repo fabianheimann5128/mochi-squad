@@ -57,8 +57,8 @@ struct WatchersView: View {
             Spacer(minLength: 20)
             VStack(spacing: 6) {
                 Text(t("No watchers yet", "Noch keine Beobachter")).font(.system(size: 15, weight: .semibold))
-                Text(suggest == nil ? t("Tell your coordinator what to keep an eye on, for example:", "Sag deinem Koordinator, worauf er achten soll, zum Beispiel:")
-                                    : t("Pick an idea; it lands in your coordinator's message field.", "Wähl eine Idee; sie landet im Nachrichtenfeld deines Koordinators."))
+                Text(suggest == nil ? t("Tell your Mochi what to keep an eye on, for example:", "Sag deinem Mochi, worauf er achten soll, zum Beispiel:")
+                                    : t("Pick an idea; it lands in your Mochi's message field.", "Wähl eine Idee; sie landet im Nachrichtenfeld deines Mochi."))
                     .font(.system(size: 12.5)).foregroundStyle(Desk.dim).multilineTextAlignment(.center)
             }
             VStack(spacing: 8) {

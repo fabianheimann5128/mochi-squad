@@ -42,12 +42,12 @@ struct UsagePanel: View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(t("Plan usage", "Abo-Verbrauch")).font(.system(size: 16, weight: .semibold))
-                Text(t("What your agents used of your subscriptions. You get a warning at 80 % and 95 %.",
-                       "Was deine Agenten von deinen Abos verbraucht haben. Bei 80 % und 95 % bekommst du eine Warnung."))
+                Text(t("What your Mochi and its helpers used of your subscriptions. You get a warning at 80 % and 95 %.",
+                       "Was dein Mochi und seine Helfer von deinen Abos verbraucht haben. Bei 80 % und 95 % bekommst du eine Warnung."))
                     .explanation(12)
             }
             if limits.limits.isEmpty {
-                Text(t("The numbers appear after your agents' first answers.", "Die Zahlen erscheinen nach den ersten Antworten deiner Agenten."))
+                Text(t("The numbers appear after your Mochi's first answers.", "Die Zahlen erscheinen nach den ersten Antworten deines Mochi."))
                     .font(.system(size: 12.5)).foregroundStyle(Desk.dim)
             }
             ForEach(limits.limits) { limit in

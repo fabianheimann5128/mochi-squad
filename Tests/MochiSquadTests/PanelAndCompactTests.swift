@@ -15,6 +15,7 @@ import Testing
 
     @Test func theChatListIsWiderAndOnlyGetsNarrower() {
         #expect(Desk.railWidth(1200) >= 280 && Desk.railWidth(2400) == 360)
-        #expect(Workspace.listColumn(100, window: 1600) == Workspace.narrowestList && Workspace.narrowestList == 240)
+        // The list is the drawer now (Tools ▸ Helpers and chats), with a fixed width inside that range.
+        #expect(Workspace.drawerWidth >= 280 && Workspace.drawerWidth <= 360)
     }
 }

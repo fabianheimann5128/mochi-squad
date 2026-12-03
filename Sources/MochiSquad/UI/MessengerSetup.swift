@@ -11,7 +11,7 @@ struct MessengerSection: View {
     enum Channel: String, Identifiable { case iphone, telegram, whatsapp; var id: String { rawValue } }
 
     var body: some View {
-        SettingsGroup(footer: t("Write to your coordinator from your phone; the answers come back there.",
+        SettingsGroup(footer: t("Write to your Mochi from your phone; the answers come back there.",
                                 "Schreib deinem Koordinator vom Handy aus; die Antworten kommen dort an.")) {
             PhoneRow(link: hub.phone) { setup = .iphone }
             Rectangle().fill(Desk.rule).frame(height: 1)
@@ -347,7 +347,7 @@ struct PhoneSetup: View {
             }
             switch link.state {
             case .off:
-                Text(t("Chat with your coordinator from your iPhone, see who is working and start routines. The app connects to this Mac with a QR code: no account, no sign-in.",
+                Text(t("Chat with your Mochi from your iPhone, see who is working and start routines. The app connects to this Mac with a QR code: no account, no sign-in.",
                        "Schreib vom iPhone aus mit deinem Koordinator, sieh, wer gerade arbeitet, und starte Routinen. Die App verbindet sich per QR-Code mit diesem Mac: kein Konto, keine Anmeldung."))
                     .font(.system(size: 13.5)).fixedSize(horizontal: false, vertical: true)
                 Button(t("Show the code", "Code anzeigen")) { link.beginPairing() }.buttonStyle(.primaryPill)
