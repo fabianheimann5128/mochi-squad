@@ -6,7 +6,7 @@
 > language. All numbers come from measuring real sites in headless Chrome on 03.12.2026 (1440 × 900 and 390 × 844;
 > screens archived internally), unless a line says otherwise. Perceptual rules that are studio opinion rather than
 > measurement are marked **(studio rule)**. House constants (09 §0.1) win where a measured site does otherwise: every
-> headline is one face, one weight, one style (owner's rule, 03.12.2026, see §5). Measured sites that break this are
+> headline is one face, one weight, one style (house rule, 03.12.2026, see §5). Measured sites that break this are
 > kept as measurements, labelled "documented, not a recipe". A label above a headline and a word or second line in
 > another colour are tools: deliberate for the concept, never a template reflex (CRAFT-FLOOR §2).
 
@@ -301,7 +301,7 @@ and mask reveals (`overflow:hidden` per line) cut them off.
 
 ## 5. Emphasis in headlines
 
-**The owner's rule (03.12.2026, absolute, CRAFT-FLOOR §2).** No headline in which a word or phrase switches to
+**The house rule (03.12.2026, absolute, CRAFT-FLOOR §2).** No headline in which a word or phrase switches to
 italic, to another family or to another weight ("Mischschrift"). It has become the template of every generated
 landing page. A headline is **one face, one weight, one style**. Emphasis comes first from **the words, the line
 breaks, the size, and the scale against the image.** Allowed tools beyond that (owner's decision 03.12.2026): a word
@@ -439,7 +439,7 @@ recipe: the studio does not reproduce them, and the art director blocks them in 
 |---|---|
 | Lando Norris (1440 and 390) | centred caps lines in which condensed sans words alternate with thin serif caps in the accent colour; survives at ~32 px on mobile |
 | Daylight (CRAFT-FLOOR) | light serif headlines with italic accent words |
-| Praxel (owner's site, 390) | hero and section openers end in a payoff in signal red (rgb 255 61 31) on near-black |
+| Praxel (house reference, 390) | hero and section openers end in a payoff in signal red (rgb 255 61 31) on near-black |
 | mochi-squad.com (CRAFT-FLOOR, 01 §2.2) | two-tone in value: line one white, line two grey |
 | Wodniack | condensed heavy caps headline next to a 200-weight serif paragraph; the contrast sits between two blocks, not inside one headline, which is allowed |
 
@@ -938,7 +938,7 @@ Takeaways for the studio:
 | `line-height: 1.2` on display | lines float apart | 0.80–0.95 |
 | gradient text on the last word | the #1 generator tell | one-colour line; the stressed word placed last and broken onto its own line |
 | an eyebrow above every heading | template move of generated landing pages | a label only where it carries information; otherwise the line starts the section |
-| italic, second family or second weight on one headline word | the same template move in another costume; owner's rule | words, line breaks, size, scale against the image (§5); a grey or coloured second line only where it adds a second thought; at most one drawn object in place of a word (§5.5) |
+| italic, second family or second weight on one headline word | the same template move in another costume; house rule | words, line breaks, size, scale against the image (§5); a grey or coloured second line only where it adds a second thought; at most one drawn object in place of a word (§5.5) |
 | every heading split-animated | noise, no hierarchy | one kinetic moment per screen |
 | letter-roll hover on every link | cliché (TRENDS.md) | felt press state; one special hover |
 | grey 10 px captions | unreadable, fails AA | 12–13 px, ≥ 4.5 : 1 |

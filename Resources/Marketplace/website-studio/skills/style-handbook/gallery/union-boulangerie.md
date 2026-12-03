@@ -80,7 +80,7 @@ Siteinspire identifies Shinka Mono by Aeiou Tools and Serial Blur by Dum Dum Stu
 commercial web licensing. Kiddo’s foundry and terms are nicht verifiziert.
 [Shinka](https://aeiou.tools/purchase/shinka) · [Serial](https://dumdum.studio/collections/serial)
 The closing phrase of the opening headline alternates between the main face and handwritten lettering
-(not for us: owner's rule). Keep handwriting in a separate annotation when adapting the system.
+(not for us: house rule). Keep handwriting in a separate annotation when adapting the system.
 
 ## Transitions between sections
 

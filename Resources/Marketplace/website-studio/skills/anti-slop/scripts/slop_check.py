@@ -153,7 +153,7 @@ def check_voice(rel, body, report):
 
 
 def check_headlines(rel, text, report):
-    # Owner's rule (CRAFT-FLOOR §2): no word or phrase in a headline switched to italic, another family or another
+    # House rule (CRAFT-FLOOR §2): no word or phrase in a headline switched to italic, another family or another
     # weight ("Mischschrift"). A label above the headline and a word or line in another colour are allowed (03.12.2026).
     for m in re.finditer(r"<(h[12])\b[^>]*>([\s\S]*?)</\1>", text, re.I):
         inner = m.group(2)

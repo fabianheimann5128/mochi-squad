@@ -196,7 +196,7 @@ Allow a natural line break in a headline before tracking it so tightly that coun
 
 **Review test.** Read a real price list in the fallback and loaded face. Check that the currency symbol, umlauts and decimal separator remain clear.
 
-**Failure mode.** One italicised word in the hero headline breaks the owner's rule; a category label above it that only repeats the headline is a reflex.
+**Failure mode.** One italicised word in the hero headline breaks the house rule; a category label above it that only repeats the headline is a reflex.
 
 ## 09. Keep one reference point steady while another changes
 

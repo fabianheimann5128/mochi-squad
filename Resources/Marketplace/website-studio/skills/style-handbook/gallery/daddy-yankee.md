@@ -55,7 +55,7 @@ The one idea: **the page is a tour poster that keeps printing itself** — every
 - Text: **Inter Tight 500** (free, Google Fonts) 14 px / 24 px, −0.48 px tracking; short paragraphs ~45–60 characters per line, max 5 lines.
 - Accent: **Ayer 600 italic** (Commercial Type, commercial) — tiny italic labels: date above the hero title, year ranges after era names, "by" before TIME, the "(The Latin Recording Academy)" credit. Album names inside paragraphs are italic Inter Tight.
 - Letter-spaced micro word ("R E G G A E T Ó N", ~16 px, tracking ~1 em) between two giant lines.
-- Hero has a small italic date above the title and a single-word italic "by" inside a headline: an eyebrow line and a font switch inside the headline (the italic "by": not for us, owner's rule).
+- Hero has a small italic date above the title and a single-word italic "by" inside a headline: an eyebrow line and a font switch inside the headline (the italic "by": not for us, house rule).
 - How type moves: (a) lines of the stacked headlines rise in one by one with a mask (each line clipped, translateY 100 % → 0, ~0.6–0.8 s, staggered ~80 ms, scroll-triggered); (b) year numerals **roll digit by digit** — only the changing digits slide vertically (old digit exits up, new comes from below, ~0.45 s); (c) the artist name splits: two words fly in from left/right edges toward a centre image; (d) syllables of an album title arranged around a centre.
 
 ## Transitions between sections
@@ -105,4 +105,4 @@ The one idea: **the page is a tour poster that keeps printing itself** — every
 10. A gate screen with a counter is only justified if it unlocks something (sound here); otherwise skip it.
 11. Footer on the moving hero video, white text, no grey box.
 
-Slop if imitated badly: torn-paper PNGs slapped between sections of an unrelated site; condensed caps on everything including buttons; random "film grain" instead of real print logic; tiny italic labels sprinkled above every headline (and italic words inside headlines, which the owner's rule forbids); a loader gate with nothing behind it; using the Puerto-Rico-like red/blue scheme without a reason in the client's story.
+Slop if imitated badly: torn-paper PNGs slapped between sections of an unrelated site; condensed caps on everything including buttons; random "film grain" instead of real print logic; tiny italic labels sprinkled above every headline (and italic words inside headlines, which the house rule forbids); a loader gate with nothing behind it; using the Puerto-Rico-like red/blue scheme without a reason in the client's story.

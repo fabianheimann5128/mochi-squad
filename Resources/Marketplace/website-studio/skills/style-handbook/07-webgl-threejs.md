@@ -810,7 +810,7 @@ a 3D demo glued onto a website.
 DOM rules on top of a scene (house constants, 09 §0.1):
 
 - **Hero = one line + one-sentence lead + one action** (an inline capsule counts as the action). No word in italic,
-  another family or another weight (owner's rule, 03.12.2026); a label above the headline or a grey or coloured
+  another family or another weight (house rule, 03.12.2026); a label above the headline or a grey or coloured
   second line only when deliberate (CRAFT-FLOOR §2). Emphasis comes from size, line breaks and the scale of the line against the scene.
 - Hero line ≥ 96 px at 1440 and ≥ 42 px at 390, line height 0.80–0.95; section display ≥ 72 px; body 17–18 px;
   story paragraphs use the spoken role (24–42 px, 01 `--t-say`).

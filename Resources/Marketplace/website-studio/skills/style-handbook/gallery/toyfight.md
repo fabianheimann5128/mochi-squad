@@ -61,7 +61,7 @@ Luzi Type supplies the Spezia family. Loaded declarations included Spezia Conden
 | Navigation | 11 / 11 px, −0.22 px | 11 / 11 px, −0.22 px |
 | Mono micro label | 10 / 11 px, +0.4 px | 10 / 11 px, +0.4 px |
 
-Word-sized tiles have individual colour fields and visibly different treatments (not for us: owner's rule).
+Word-sized tiles have individual colour fields and visibly different treatments (not for us: house rule).
 In a studio adaptation, apply one type treatment to the whole headline and let the console supply the changes of colour.
 
 ## Transitions between sections

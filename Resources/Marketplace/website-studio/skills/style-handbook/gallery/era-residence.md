@@ -72,7 +72,7 @@ Richard Lipton's Sloop is a formal script, originally issued by Font Bureau and 
 Maison Neue is Timo Gaessner's sans for Milieu Grotesque. Its extended cut gives tiny interface labels a broad footprint. The distributor lists a commercial webfont licence. [Family and licensing](https://www.myfonts.com/collections/maison-neue-font-milieu-grotesque/)
 The site's private agreements are **nicht verifiziert**. The named families were loaded in both browser contexts.
 The masthead disappears while the architecture is still in view. Title and image do not require the same travel distance.
-The place name appears as a separate script line beside the display face (not for us: owner's rule). Later an editorial headline isolates a word in script (not for us: owner's rule).
+The place name appears as a separate script line beside the display face (not for us: house rule). Later an editorial headline isolates a word in script (not for us: house rule).
 
 ## Transitions between sections
 
@@ -148,4 +148,4 @@ The contact number remains the most prominent object on the final screen.
 9. Reintroduce the opening colour at contact so the visitor recognises the end of the tour.
 10. Put the practical contact route in the navigation as well as at the end of the story.
 
-**Where imitation falls apart.** A circular mask, script accent (not for us: owner's rule) and pink flowers pasted onto unrelated hospitality photographs reproduce the surface. The reusable work is the registered view, the change in scale and the way each chapter helps someone choose a home.
+**Where imitation falls apart.** A circular mask, script accent (not for us: house rule) and pink flowers pasted onto unrelated hospitality photographs reproduce the surface. The reusable work is the registered view, the change in scale and the way each chapter helps someone choose a home.

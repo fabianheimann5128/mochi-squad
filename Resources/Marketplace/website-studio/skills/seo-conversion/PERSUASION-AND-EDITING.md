@@ -66,7 +66,7 @@ The art director maps it onto the journey (style-handbook 00/04); the writer mak
 
 | Station | Visitor question | Visible answer |
 |---|---|---|
-| 1 Entry | Am I in the right place? | The hero line names the service and the situation it is for, and still makes sense as a still frame. **One face, weight and style** (owner's rule, CRAFT-FLOOR §2); a label above it or a grey/coloured second line only when it carries real information or a second thought. |
+| 1 Entry | Am I in the right place? | The hero line names the service and the situation it is for, and still makes sense as a still frame. **One face, weight and style** (house rule, CRAFT-FLOOR §2); a label above it or a grey/coloured second line only when it carries real information or a second thought. |
 | 2 Fit | Can they help with *my* case? | the cases served, area, prerequisites that really decide an enquiry |
 | 3 Proof | How do I judge quality? | an actual piece, process or checkable result; the caption explains exactly that detail |
 | 4 Commitment | What does it cost, what am I agreeing to? | known prices; if variable, how the quote is made; cancellation terms |

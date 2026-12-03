@@ -63,7 +63,7 @@ The browser identified the rendered face as Adobe Caslon Pro Regular and loaded 
 | Editorial section title | 39.01 / 46.81 px | 39.01 / 46.81 px | normal, weight 500 |
 | Prose | 16 / 22.4 px | 16 / 22.4 px | normal, weight 400 |
 
-The live hero switches one short word into italic (not for us: owner's rule). Keep a full caption in one cut when adapting the low-left placement.
+The live hero switches one short word into italic (not for us: house rule). Keep a full caption in one cut when adapting the low-left placement.
 
 Section titles, paragraphs and small navigation share the family. Much of the hierarchy comes from occupied width, case and margins. The manager’s large, justified passage opens visibly uneven spaces on the phone.
 

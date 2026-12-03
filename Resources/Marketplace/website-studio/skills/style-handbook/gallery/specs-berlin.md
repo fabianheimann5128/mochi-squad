@@ -63,7 +63,7 @@ The loaded aliases were NeueHaas-Regular and NeueHaas-Medium, both neo-grotesque
 | Business introduction | 16 / 20 px | 15.8 / 19.75 px | 0.32 / 0.316 px, weight 400 |
 | Category title | 16 / 20 px | 15.8 / 19.75 px | 0.16 / 0.158 px, weight 600 |
 
-The campaign category appears on its own line above the featured name. The H1 also assigns the domain suffix a different weight (not for us: owner's rule).
+The campaign category appears on its own line above the featured name. The H1 also assigns the domain suffix a different weight (not for us: house rule).
 
 Carry forward the way the complete title meets the inside edge of a photograph. A uniform setting of the campaign name can create the same visual hinge.
 

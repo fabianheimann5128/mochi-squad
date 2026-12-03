@@ -51,7 +51,7 @@ The one idea: **"opportunity takes root"** — every finding is a seed (a tiny p
 - Headings: **Serrif 400** (and italic), sentence case, 39.5 px / 47.4 px, −0.79 px tracking at 1440; 32 px / 38.4 px at 390. Small serif sentences in interludes ~14–22 px.
 - Data numerals: **Mona Sans** (GitHub, open source, variable 200–900) ~47 px / 1.0, −0.96 px, set in chartreuse on photos, ink on cream; small connecting word in Serrif italic ("of", "in").
 - UI/body: system sans 16/24; micro labels uppercase ~9–10 px with wide tracking (chapter labels, CTA pills).
-- Observed: one word of each headline switches to italic ("opportunity", "of", "in", "gather", "scatter"); small chapter label "[02]" above question headlines and "[05] EDUCATION" above chapter headlines — eyebrow lines and italic word switches (the italic switches: not for us, owner's rule).
+- Observed: one word of each headline switches to italic ("opportunity", "of", "in", "gather", "scatter"); small chapter label "[02]" above question headlines and "[05] EDUCATION" above chapter headlines — eyebrow lines and italic word switches (the italic switches: not for us, house rule).
 - How type moves: line rise with blur (hero); word-by-word grey→ink reveal tied to scroll (sentences read as you scroll, unread words at ~25 % opacity); quote lines reveal one by one grey→black.
 
 ## Transitions between sections
@@ -98,4 +98,4 @@ The one idea: **"opportunity takes root"** — every finding is a seed (a tiny p
 10. Floating seeds with 3–4 parallax depths are cheap DOM work and give depth without WebGL.
 11. Make every finding shareable as its own card.
 
-Slop if imitated badly: random floating thumbnails that don't grow into anything (just noise); chartreuse used for buttons and headings too; italic single words in every headline (owner's rule forbids it) and bracket labels above every one of them; data glyphs that don't match the number (decorative circles); 8 chapters of identical card stacks with no change in rhythm; cream background that is actually #FFFFFF.
+Slop if imitated badly: random floating thumbnails that don't grow into anything (just noise); chartreuse used for buttons and headings too; italic single words in every headline (house rule forbids it) and bracket labels above every one of them; data glyphs that don't match the number (decorative circles); 8 chapters of identical card stacks with no change in rhythm; cream background that is actually #FFFFFF.

@@ -129,7 +129,7 @@ What the measured sites use and which house token covers the same job. Build onl
 ## §1 · Masked line rise
 **What it is.** Each line of a headline sits in a clipped box and rises from 100 % below, line by line.
 **When it fits.** Display type of 2–5 lines, on every concept. The line stays one face, one weight and one style;
-the rise is the emphasis, not a switched word (owner's rule, CRAFT-FLOOR §2). **When not:** body copy, or more than one headline per
+the rise is the emphasis, not a switched word (house rule, CRAFT-FLOOR §2). **When not:** body copy, or more than one headline per
 screen at a time.
 **How to build it.** Distance 100–110 % of the line height. 0.9–1.2 s `--ease-out`, 60–90 ms per line. Pad the mask
 by 0.1 em so descenders (g, y, p) are not cut. Split after `document.fonts.ready`.

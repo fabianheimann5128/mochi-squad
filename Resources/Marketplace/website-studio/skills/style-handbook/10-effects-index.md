@@ -32,7 +32,7 @@ action, one face/weight/style per headline; inner image scale ≤ 1.2; pins ≤ 
 horizontal ≤ 35 %; accent ≤ 4 % outside one flood; grain only with a concept reason, static, ≤ 7 %; loaders default
 none, ≤ 2.5 s, no numeric counter; custom cursor per 05 §26; ground hand-overs per 06 §3.1.
 
-**Banned in headlines (owner's rule, 03.12.2026), listed so nobody looks for them:** a word or phrase switched to
+**Banned in headlines (house rule, 03.12.2026), listed so nobody looks for them:** a word or phrase switched to
 italic, another family or another weight inside an h1/h2. A label above a headline (the hero included) and a grey
 or coloured word or second line are allowed tools when deliberate (CRAFT-FLOOR §2).
 

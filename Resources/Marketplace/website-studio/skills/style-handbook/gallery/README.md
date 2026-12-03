@@ -5,7 +5,7 @@ describes the concept, the first six seconds, colour, type, transitions, the int
 phone version, what the studio should learn and what the slop version looks like. All descriptions are in our own
 words; no code, images or text of the sites were copied (quotes are at most six words). Where a site breaks the
 owner's headline rule (a word switched to italic, another face or another weight), the study says
-"(not for us: owner's rule)". Labels above headings and words or lines in another colour are recorded as
+"(not for us: house rule)". Labels above headings and words or lines in another colour are recorded as
 observations; whether to use them is a concept decision (CRAFT-FLOOR §2). Read the synthesis first: [../11-award-gallery.md](../11-award-gallery.md).
 
 | Study | Site · studio | Award (as checked) | One idea |

@@ -17,9 +17,9 @@ computed. Anything not measured is marked *(editorial experience, not measured)*
 
 ---
 
-## 0 · The owner's rule: one tell that blocks on sight, one that is a tool
+## 0 · The house rule: one tell that blocks on sight, one that is a tool
 
-**Owner's rule (03.12.2026, CRAFT-FLOOR §2, BLOCKER):** no headline that switches to another family, an italic or a
+**House rule (03.12.2026, CRAFT-FLOOR §2, BLOCKER):** no headline that switches to another family, an italic or a
 different weight for one word or phrase ("Mischschrift"). It has become the template move of every generated
 landing page. Emphasis comes from size, line breaks, scale against the image and from the words themselves.
 
@@ -38,7 +38,7 @@ line, Praxel's red payoff) when they are deliberate; the art director judges in 
   number) so it earns its place.
 - Seen by: the fingerprint script's `eyebrows` count (section 2) and the critic's eye; not a blocker.
 
-**T2 · One word in italic, serif or another weight inside a headline.** "Brot, das wartet" with the last word in italic (the owner's own example); a grotesk H1 with one
+**T2 · One word in italic, serif or another weight inside a headline.** "Brot, das wartet" with the last word in italic (a typical example); a grotesk H1 with one
 serif-italic word; a 900 headline with one 300 word.
 - Why it reads as AI: it is the "designed" headline of 2025–2026 templates; generators apply it to whatever word is
   last or most adjectival, so it emphasises nothing.
@@ -59,7 +59,7 @@ serif-italic word; a 900 headline with one 300 word.
 | # | If you see… | It reads as AI because… | Do this instead |
 |---|---|---|---|
 | T1 | **An eyebrow, label or status pill above a headline that says nothing** | A template reflex (section 0; labels themselves are allowed) | Give it a real fact (place, time, number, chapter) or delete it |
-| T2 | **One word in italic, a serif or another weight inside a headline** | The template move the owner banned (section 0) | One face, one weight, one style; emphasis by line break, size and wording; a colour difference is allowed |
+| T2 | **One word in italic, a serif or another weight inside a headline** | The template move the house rules ban (section 0) | One face, one weight, one style; emphasis by line break, size and wording; a colour difference is allowed |
 | 1 | Every transition at 150 ms `cubic-bezier(.4,0,.2,1)` | It is the framework's default curve and nobody picked it | The house tokens of 05 §0 (`--ease-out`, `--ease-curtain`, `--ease-quint`, `--ease-snap`, `--ease-soft`), reveals 0.6–1.2 s |
 | 2 | Cream ground + Fraunces/Cormorant/Playfair + DM Sans/Karla | It is the 2026 "artisan default" of the builders | Take the ground colour from a photographed material; pick a face that is not on the top 30 Google list |
 | 3 | A tracked-caps eyebrow above every heading | The generator's way of making a section look "designed" | Keep only the labels that carry information (a number, a time, a place, a chapter), the hero included; delete the rest |
@@ -136,7 +136,7 @@ thresholds are uncalibrated. Calibrate them on the first three studio sites and 
     return fs <= 14 && s.textTransform === 'uppercase' && ls / fs >= 0.08 && n.textContent.trim().length <= 60; };
   const eyebrows = heads.filter((h) => isLabel(h.previousElementSibling)).length;
   const heroEyebrow = heads.some((h) => h.tagName === 'H1' && isLabel(h.previousElementSibling));
-  // 4 · mixed voice inside a heading: a run in another family, style or weight (owner's rule; colour may differ)
+  // 4 · mixed voice inside a heading: a run in another family, style or weight (house rule; colour may differ)
   const mixed = (h) => { const s = cs(h); return [...h.querySelectorAll('*')].some((c) => { const t = cs(c);
     return vis(c) && c.textContent.trim() && (t.fontFamily !== s.fontFamily || t.fontStyle !== s.fontStyle ||
       t.fontWeight !== s.fontWeight); }); };
@@ -699,7 +699,7 @@ tasteful:
 6. Builder-chosen photo genres: dark moody food, symmetric AI interiors.
 7. A chatbot pill bottom-right.
 8. The "designed" headline: a tracked-caps eyebrow above it that says nothing and one word switched to a serif italic
-   inside it. This is the second wave's signature move; the owner banned the italic switch (section 0), and the
+   inside it. This is the second wave's signature move; the house rules ban the italic switch (section 0), and the
    eyebrow only stays when it carries information.
 
 When a client brief says "warm, artisanal, premium", the generator answers with exactly this set. The studio's answer

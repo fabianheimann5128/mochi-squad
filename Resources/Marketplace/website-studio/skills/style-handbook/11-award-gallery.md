@@ -256,8 +256,8 @@ booking moment), law 9.11 (ink ramp + sealing-wax complement for the one action)
 | Type sliced by image | Preymaker | 1:1 with scroll | §4 T4: the title belongs to its panel and is clipped with it |
 | Wordmark split and reposition | Casa, Daddy (name halves) | 1.2 s drift + 0.6 s mask | §7 recipe I2 |
 
-**Owner's rule filter.** In the sample, Walton sets one word per headline in italic and Kiss mixes script and
-condensed in one footer line: that does not come over (owner's rule). La boite and Chande colour single words,
+**House rule filter.** In the sample, Walton sets one word per headline in italic and Kiss mixes script and
+condensed in one footer line: that does not come over (house rule). La boite and Chande colour single words,
 Prägen and Two26 put half a headline in grey or orange, ZRK and Polpharma put a tag above the headline: these are
 tools, taken over only where the colour or the label carries something (CRAFT-FLOOR §2), never on every heading.
 
@@ -593,7 +593,7 @@ changed tiles only.
 
 | Seen in the gallery | Why it stays out | Our replacement |
 |---|---|---|
-| One word italic or in another face (Walton, Kiss footer) | owner's rule | emphasis by line break, scale or colour; IMMERSION §3 image-for-word below the hero only |
+| One word italic or in another face (Walton, Kiss footer) | house rule | emphasis by line break, scale or colour; IMMERSION §3 image-for-word below the hero only |
 | Numeric loader counters (8 sites) | house: no numeric counter | becoming-loader (§7 I1) or none |
 | Accent at 10–20 % of the area from the first screen (Chande, Two26) | house: ≤ 4 % outside one flood | the arc of §2.2.5: low, then one flood |
 | Overshoot easing on pops (Chande `.3,1.4,.5,1`, Walton `.34,1.56,.64,1`, Two26 back-out) | not a house token | `--ease-out`; proposal for small stickers only, pending the owner |

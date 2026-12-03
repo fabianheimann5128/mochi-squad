@@ -57,7 +57,7 @@ The one cool tone (violet in the intro streaks and the illustration shadows) onl
 - **TT Commons Pro Condensed 800** (TypeType, commercial): an extra-bold condensed grotesk for shouts.
   1440: 200 px with tracking -6px ("moments/that/matter"), 102 px and 64 px with -3px (impact / clarity / love). 375: 82 px. Always uppercase visually, set in red or white.
 - **TT Commons Pro 400/700**: UI at 10–12 px. Nav/labels 10 px 700 uppercase with 0.5px tracking. Contact lines 12/13.2. Stat numbers in bold at about 90 px ("110%").
-- A script logotype "Kiss" (custom lettering, an image/SVG) sits beside "get in touch". The footer pairs a condensed caps line with a script second line (not for us: owner's rule; it is a font/style switch inside one headline).
+- A script logotype "Kiss" (custom lettering, an image/SVG) sits beside "get in touch". The footer pairs a condensed caps line with a script second line (not for us: house rule; it is a font/style switch inside one headline).
 - How type moves: the wheel items translate on a vertical loop with eased snapping (about 0.5 s cubic-bezier(.23,…) per the measured transitions) and the active item slides +60 px right.
   Condensed words stack one per scroll step (each fades up and sharpens from blur in about 0.4 s). The service words reveal from blur(10px) at 0.3 opacity to sharp, one after another as you scroll.
   Text never letter-splits or bounces: big moves are always whole words.

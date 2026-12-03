@@ -482,7 +482,7 @@ Reduced motion: no scrub; each section paints its own ground (`style="--g: oklch
 ### 4.3 Measured architectures (sketches)
 
 Notation: `[family · height in screens]`, arrows are hand-overs. These are measurements; where a measured hero
-mixes italic and roman or another family or weight, it is **documented, not a recipe** (owner's rule, §3.1).
+mixes italic and roman or another family or weight, it is **documented, not a recipe** (house rule, §3.1).
 
 1. **Bernice Bakery** (measured 03.12.2026; 8.7 screens at 1440, 12 at 390; chapters 02 and 06 could not load it
    in their runs, so treat it as one probe's result)
@@ -671,7 +671,7 @@ one-sentence lead and one action; the scene named in each poster line is a sugge
 
 - Page length 10–16 screens at 1440.
 - Hero: a scene ≥ L1, one line, one sentence, one action; no italic/second-family/second-weight
-  word in it (owner's rule); any label above it carries information, any coloured line a second thought.
+  word in it (house rule); any label above it carries information, any coloured line a second thought.
 - Offer reachable in ≤ 4 screens of scroll *or* a docked action from the first screen.
 - Main action appears at least three times: hero, dock, ending.
 - No beat repeats its section family directly (e.g. two "image left, text right").

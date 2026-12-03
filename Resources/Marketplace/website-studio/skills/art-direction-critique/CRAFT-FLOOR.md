@@ -36,8 +36,8 @@ Floor: display ≥ 72 px at 1440 (≥ 44 px at 390) unless the concept is delibe
 display; negative tracking −2 % to −7 %; a real display face (not Inter/system), set in **one** face, weight and
 style per headline. Body 16.5–20 px, line height 1.45–1.6.
 
-**Owner's rule (03.12.2026), BLOCKER:** no headline that switches to another family, an italic or a different weight
-for one word or phrase ("Brot, das *wartet*"). The owner calls this "Mischschrift": it has become the template move
+**House rule (03.12.2026), BLOCKER:** no headline that switches to another family, an italic or a different weight
+for one word or phrase ("Brot, das *wartet*"). We call this "Mischschrift": it has become the template move
 of every generated landing page. The family mixes measured on Lando Norris and Daylight above are documented as
 measurements, not as a recipe.
 

@@ -54,7 +54,7 @@ Why it works: the ground is a warm off-white (hue ~40°, chroma very low) so the
 - **Serrif** (text serif, regular + italic) — H2 39.5 px / lh 1.2 / −0.79 px at 1440, 32 px at 390; body statements 21.9 px / lh 35 px. Used for all running prose.
 - **Mona Sans** (GitHub, variable 200–900, SIL OFL) — the statistics ("67 % of Americans") 47 px / lh 1.0 / −0.96 px, lime on photos; also UI caps (MENU, FULL REPORT, chapter numbers) ~11–12 px uppercase, tracked +5 %.
 - Pairing logic: serif = the human voice/story, sans = the data. Two families, one weight each (400) — hierarchy comes from size and colour only.
-- Observed headline treatment: the second hero line is set in the italic cut, and in stats/questions one word ("of", "in", "opportunity") switches to italic. (not for us: owner's rule)
+- Observed headline treatment: the second hero line is set in the italic cut, and in stats/questions one word ("of", "in", "opportunity") switches to italic. (not for us: house rule)
 - Section numbers in brackets "[02]" above chapter questions, 11 px.
 - Type motion: lines rise out of a baseline mask with stagger; paragraphs reveal word-by-word from #AAA to ink as they enter (scroll-linked "read-along" colour fill); greyed text leaving the viewport upward.
 
@@ -110,7 +110,7 @@ Easing tokens in CSS: 0.5 s cubic-bezier(.4,0,.2,1) (37 uses, UI), 0.3 s cubic-b
 10. A fixed chapter HUD (03/08) gives a long scroll a sense of progress; worth more than a sticky nav.
 11. Dark panels reserved for a different "speaker" (the institution) — colour change = change of voice.
 12. Read-along word fill keeps long text from feeling like a wall.
-Slop if imitated badly: random floating stock thumbnails with no reason to exist (the scatter only works because the seed later grows); lime on everything; Lenis smoothing slapped on a normal page; pinned sections that hijack 300 vh for one sentence; italic-one-word headlines (and owner's rule forbids it anyway); copying the "takes root" root-line without a metaphor of our own.
+Slop if imitated badly: random floating stock thumbnails with no reason to exist (the scatter only works because the seed later grows); lime on everything; Lenis smoothing slapped on a normal page; pinned sections that hijack 300 vh for one sentence; italic-one-word headlines (and house rule forbids it anyway); copying the "takes root" root-line without a metaphor of our own.
 
 ## Build notes and what could not be verified
 - Scroll budget (estimate from 160-step capture, ~245 px per step): hero ≈ 2 screens, each seed-grow ≈ 1.5 screens, each full-bleed stat ≈ 1.2 screens, each dark programme panel ≈ 2.5 screens.

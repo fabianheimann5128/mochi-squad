@@ -27,6 +27,6 @@ A five-shop chain can fund an app and content calendar; a single chair cannot. H
 ## Techniques to try
 - Keep a floating booking pill on every screen where the thumb rests.
 - Make each location an expandable card with hours, address, tap-to-call and route link.
-- (Not for us: the roman/italic mix inside a headline is ruled out by the owner, CRAFT-FLOOR §2.)
+- (Not for us: the roman/italic mix inside a headline is ruled out by the house rules, CRAFT-FLOOR §2.)
 - Scale a small video thumbnail to full width as the user scrolls past the hero.
 - Write short local guides near landmarks to win neighbourhood searches.

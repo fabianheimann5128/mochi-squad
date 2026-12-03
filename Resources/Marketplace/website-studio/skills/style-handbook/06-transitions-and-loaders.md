@@ -95,7 +95,7 @@ the type voice before a word is read.
 
 **What the hero holds** (CRAFT-FLOOR §4–§5, house rule): a **scene of level ≥ L1** that passes IMMERSION §1 (a photo
 with parallax or pointer light does not count); **one headline** in one face, one weight, one style, with no
-word switched to italic, another family or another weight (owner's rule, 03.12.2026); a label above it or a grey or
+word switched to italic, another family or another weight (house rule, 03.12.2026); a label above it or a grey or
 coloured second line only when deliberate (CRAFT-FLOOR §2); **one sentence** of lead;
 **one action** (an inline capsule counts). No guarantees row, no second button. Display ≥ 96 px at 1440, ≥ 42 px at
 390, line height ≥ 0.80.

@@ -29,7 +29,7 @@ lead + one action, hero display ≥ 96 px at 1440 and ≥ 42 px at 390, line hei
 body 17–18 px plus the spoken role (24–42 px) for story paragraphs; gutter `clamp(16px, 5vw, 80px)`; easing only by
 token (`--ease-out`, `--ease-curtain`, `--ease-quint`, `--ease-snap`, `--ease-soft`, 05 §0).
 
-**Owner's rule (03.12.2026, absolute).** No headline in which a word or phrase switches to italic, another family or
+**House rule (03.12.2026, absolute).** No headline in which a word or phrase switches to italic, another family or
 another weight. A label above a headline (the hero included) and a grey or coloured word or second line are tools:
 deliberate for the concept, never a reflex (CRAFT-FLOOR §2). Emphasis comes
 from size, line breaks, scale against the image and the words themselves. Nothing in this chapter, its examples or

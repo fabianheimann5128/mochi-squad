@@ -1,17 +1,17 @@
 # Chapter 01 · House reference: praxel-deutschland.de and mochi-squad.com
 
-> The owner built praxel-deutschland.de himself. It is the bar every studio site is measured against. This chapter takes
+> praxel-deutschland.de is the studio's house reference. It is the bar every studio site is measured against. This chapter takes
 > it apart number by number, adds mochi-squad.com as the second house reference, sets both against award-winning
 > small-business sites, and then lists exactly what separates the Kornwerk bakery test site from the bar.
 >
 > All values were measured on 03.12.2026 in headless Chrome (1440 × 900 and 390 × 844) with the studio measuring tool,
 > and checked against the live stylesheets, which were read for analysis only; screens are archived internally. The
-> code in §7.4–§7.6 is **house code (owner's own site)**: minimal reconstructions of techniques from praxel-deutschland.de,
-> which the owner built himself. Code from third-party sites is never copied. Anything not verified is marked **(unverified)**; perceptual rules that are studio opinion are marked
+> code in §7.4–§7.6 is **house code (house reference)**: minimal reconstructions of techniques from praxel-deutschland.de,
+> the studio's house reference. Code from third-party sites is never copied. Anything not verified is marked **(unverified)**; perceptual rules that are studio opinion are marked
 > **(studio rule)**.
 >
 > **Measurements vs. house rules.** This chapter documents what Praxel and Mochi *do*. Where a measurement differs from
-> the house constants (09 §0.1, CRAFT-FLOOR §2 and the owner's rule of 03.12.2026), the measurement stays as a record
+> the house constants (09 §0.1, CRAFT-FLOOR §2 and the house rule of 03.12.2026), the measurement stays as a record
 > and is labelled **documented, not a recipe**; the recipes, fixes (§12) and checklist (§13) follow the house constants.
 > In particular: no italic / second family / second weight inside a headline. Praxel's mono eyebrows and red payoff
 > lines and Mochi's grey second line are allowed tools when deliberate (owner's decision 03.12.2026).
@@ -98,7 +98,7 @@ use a monospace face at 500. All three are self-hosted variable woff2 files (300
   as colour; studio builds use a `<span>`, since `slop_check.py` blocks `<em>` in headlines). Hero: the last line.
   Section openers: the second half. On light ground the red is darkened slightly (#e8300f) to hold contrast. A colour
   difference is a tool, not a default (owner's decision 03.12.2026): use it where the coloured part carries a second
-  thought. Italic, family or weight never switch inside a headline (owner's rule); emphasis otherwise comes from
+  thought. Italic, family or weight never switch inside a headline (house rule); emphasis otherwise comes from
   size, line breaks, scale against the image and the words (03 §5).
 - **Mono labels carry structure (measured).** Every Praxel section starts with a 12 px mono eyebrow, numbers are
   mono (`01 / 03`, `STATION 02`), notes and form labels are mono. Mono = metadata, display = voice, sans = reading.
@@ -153,7 +153,7 @@ separate **spoken** role (24–42 px) for the one or two paragraphs a person "sa
 .t-body  { font: 400 var(--t-body)/1.6 var(--text); }
 .t-label { font: 500 .75rem/1.4 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--fg-dim); }
 /* .t-label is for data (hours, steps, weights, form fields, chapters); above a heading only when it carries information */
-/* No italic, family or weight switch inside headings (owner's rule); a colour-only <span> is allowed when deliberate. */
+/* No italic, family or weight switch inside headings (house rule); a colour-only <span> is allowed when deliberate. */
 ```
 
 **Slop vs. crafted.** Slop: one `letter-spacing: -0.02em` on all headings, line height 1.2 everywhere, bold 700 on
@@ -488,7 +488,7 @@ icon + name + white download button) stays on screen from chapter 2 on. The righ
 
 ### 7.4 Recipe: a page-long signature line from section anchors
 
-**House code (owner's own site):** a minimal reconstruction of the Praxel thread (knot anchors, length-at-y lookup
+**House code (house reference):** a minimal reconstruction of the Praxel thread (knot anchors, length-at-y lookup
 table, smoothed drawing), no library. Put `<i class="knot" data-knot></i>` elements into sections where the line
 should pass; position them with CSS.
 
@@ -545,7 +545,7 @@ something it does in the hero, a pinned transformation, and an ending where it b
 
 ### 7.5 Recipe: CTA that floods out of the signature colour
 
-**House code (owner's own site).** This is the page's one flood; it is counted separately from the ≤ 4 % accent budget.
+**House code (house reference).** This is the page's one flood; it is counted separately from the ≤ 4 % accent budget.
 
 ```js
 const cta = document.querySelector('.cta'), fill = cta.querySelector('.cta__fill');
@@ -563,7 +563,7 @@ p = 1 so the form is never clipped.
 
 ### 7.6 Recipe: word-by-word reading
 
-**House code (owner's own site).** Set the paragraph in the spoken role (`.t-say`, 24–42 px).
+**House code (house reference).** Set the paragraph in the spoken role (`.t-say`, 24–42 px).
 
 ```js
 const para = document.querySelector('[data-read]');
@@ -739,7 +739,7 @@ verdict "not that great yet" is right, and the reasons are measurable.
   Display 600 everywhere; italics used in every headline as the accent move.
 - **Fix:** keep Gambetta but tune per role (§2.3): −0.04 em at ≥ 90 px, −0.03 em at 50–80 px, −0.02 em at 30–48 px;
   hero ≥ 96 px at 1440 and ≥ 42 px at 390, section display ≥ 72 px, line height ≥ 0.80. **Remove the italic from
-  every headline** (owner's rule, 03.12.2026): each headline is one face, one weight, one style, and the stress comes
+  every headline** (house rule, 03.12.2026): each headline is one face, one weight, one style, and the stress comes
   from size, the line break and the wording (03 §5); a coloured line only where it carries a second thought. Add a mono or
   small-caps label layer for **data** (hours, prices, weights) in 12 px with +0.12–0.14 em tracking: currently labels
   are 14 px Switzer 500, so structure and reading text look the same. A label above a heading (the hero included) only
@@ -808,7 +808,7 @@ support, self-hosted fonts, zero slop-check findings.
 | Signature object | visible on ≥ 80 % of scroll screens and changes form ≥ 3 times |
 | Length and rhythm | 10–16 desktop screens; tallest section ≥ 3 × shortest; each pin ≤ 300 vh (≤ 180 vh on phones); pinned + horizontal ≤ 35 % of the page |
 | Hero | a scene ≥ L1 that passes IMMERSION §1; one line + one-sentence lead + one action (an inline capsule counts); a label only if it carries information; no guarantees row, no second button |
-| Headlines | one face, one weight, one style per headline; no italic, second family or second weight for a word (owner's rule); a grey or coloured line only where it carries a second thought; emphasis from size, line breaks, scale against the image, wording |
+| Headlines | one face, one weight, one style per headline; no italic, second family or second weight for a word (house rule); a grey or coloured line only where it carries a second thought; emphasis from size, line breaks, scale against the image, wording |
 | Palette | 2 warm (or deliberately cool) neutrals + 1 accent; accent ≤ 4 % of seen pixels outside exactly one flood; no other saturated colour |
 | Display type | hero ≥ 96 px at 1440 and ≥ 42 px at 390; section display ≥ 72 px; line height ≥ 0.80; tracking and line height scale with size |
 | Text sizes | body 17–18 px / 1.5–1.6; story paragraphs in the spoken role (24–42 px), not in a bigger body |
@@ -832,7 +832,7 @@ support, self-hosted fonts, zero slop-check findings.
 
 Screens of every site below are archived internally; none are shipped with this handbook.
 
-- praxel-deutschland.de (owner's own site) — 1440 × 900 and 390 × 844, plus stylesheet and script read for analysis
+- praxel-deutschland.de (house reference) — 1440 × 900 and 390 × 844, plus stylesheet and script read for analysis
 - mochi-squad.com — 1440 × 900 and 390 × 844
 - Kornwerk test site (studio test build, local file) — 1440 × 900 and 390 × 844, plus CSS/JS read
 - Casa Momo (casamomo.at) — 1440 × 900
