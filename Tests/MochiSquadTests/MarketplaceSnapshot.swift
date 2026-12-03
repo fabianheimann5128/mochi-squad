@@ -15,7 +15,7 @@ import Testing
         let nav = Navigation()
         let catalog = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("marketplace/catalog.json")
-        let squads = try #require(Marketplace.load(catalog))
+        let squads = try #require(Marketplace.load(catalog, packs: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Resources/Marketplace")))
         let library = SkillStore(index: home.appendingPathComponent("skills.json"), library: home.appendingPathComponent("skills", isDirectory: true),
                                  mirror: home.appendingPathComponent("shared/skills", isDirectory: true), hidden: home.appendingPathComponent("hidden.json"))
         let shop = SessionManager(agents: agents, settings: settings,

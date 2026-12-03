@@ -345,6 +345,15 @@ enum LaunchError: LocalizedError {
                 try? Data("Not delivered: the message is too large or unreadable.".utf8).write(to: receipt, options: .atomic)
                 continue
             }
+            // A website preview takes a while (rendering three widths and a slow scroll): its receipt follows when it is done.
+            if to == "@preview" {
+                let text = letter["text"] ?? "", project = project
+                Task { @MainActor in
+                    let answer = await SitePreview.shared.run(text, project: project)
+                    try? Data(answer.utf8).write(to: receipt, options: .atomic)
+                }
+                continue
+            }
             try? Data(onPost(to, letter["text"] ?? "").utf8).write(to: receipt, options: .atomic)
         }
     }

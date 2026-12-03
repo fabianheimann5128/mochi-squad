@@ -1,5 +1,10 @@
 # Was ist neu
 
+## In Arbeit
+
+- **Website-Studio, neu.** Der Skill baut Webseiten jetzt wie ein Top-Studio: Fakten und Texte, dann zwei oder drei Richtungen, jede mit einem Hauptdarsteller in 3D und einer kurzen Szene. Du wählst, erst dann wird gebaut, die Szene zuerst. Am Ende legt Mochi die Seite neben ausgezeichnete Seiten und urteilt ehrlich. Ein Handbuch zu Farbe, Schrift, Raum, Bewegung und 3D sowie Analysen von rund 40 Award-Seiten kommen mit dem Skill.
+- **Webseiten-Vorschau.** Mochi und seine Helfer sehen eine Webseite, die sie bauen, wie du sie sehen würdest: Bildschirmfotos bei Handy, Tablet und Desktop, Bildfolgen beim langsamen Scrollen und ein Prüfbericht. Die Adresse kannst du in deinem Browser öffnen.
+
 ## 0.4.0
 
 - **Ein Mochi.** Du besprichst alles mit einem Assistenten. Kleines erledigt er selbst, für Größeres startet er Helfer mit dem passenden Modell. Du bekommst das Ergebnis und musst nie einen Agenten auswählen.

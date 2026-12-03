@@ -24,3 +24,21 @@ Mochi Squad is not affiliated with or endorsed by Anthropic, OpenAI, Telegram, W
 Brand logos (Resources/BrandIcons)
   From Simple Icons 16.39.0, https://simpleicons.org, released under CC0-1.0. Every logo is a trademark of its owner and is shown only to name the
   service or skill it stands for; its use does not mean that the owner endorses Mochi Squad.
+
+Website Studio skills (Resources/Marketplace/website-studio)
+  Skill folders that the Website Studio skill brings along include, as Markdown references, pinned copies of:
+  - juliobsz/skills (awwwards, jury), MIT License, https://github.com/juliobsz/skills
+  - greensock/gsap-skills, MIT License, https://github.com/greensock/gsap-skills
+  - CloudAI-X/threejs-skills, MIT License, https://github.com/CloudAI-X/threejs-skills
+  - anthropics/skills (frontend-design), Apache License 2.0, https://github.com/anthropics/skills
+  - pbakaus/impeccable, Apache License 2.0, https://github.com/pbakaus/impeccable (its NOTICE.md is kept beside it)
+  - coreyhaines31/marketingskills, MIT License, https://github.com/coreyhaines31/marketingskills
+  - felipebasurto/unslop-ui, MIT License, https://github.com/felipebasurto/unslop-ui
+  - "unslop" by heydamir, CC BY 4.0, https://github.com/heydamir/unslop
+  Each licence file lies beside the copy; the vendor/README.md of each skill names the commit.
+  The analyses of award-winning websites describe those sites in our own words; no code, images, fonts or texts of
+  them are included. Libraries, fonts and Poly Haven assets are fetched per site by scripts/fetch.sh, never shipped.
+
+axe-core (Resources/axe.min.js)
+  Copyright (c) Deque Systems, Inc. Mozilla Public License 2.0, https://github.com/dequelabs/axe-core
+  Used unmodified to check accessibility in the website preview. Source: https://www.npmjs.com/package/axe-core

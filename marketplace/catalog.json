@@ -3,61 +3,61 @@
   "skills": [
     {
       "id": "website-studio",
-      "version": 2,
+      "version": 3,
       "symbol": "macwindow",
       "category": "code",
       "colors": [
-        "22C55E",
-        "2563EB"
+        "E8456B",
+        "3D6BFF"
       ],
       "name": {
         "en": "Website Studio",
         "de": "Website-Studio"
       },
       "tagline": {
-        "en": "From idea to a working website: structure, design, code and a test on every screen.",
-        "de": "Von der Idee zur fertigen Webseite: Aufbau, Design, Code und ein Test auf jedem Bildschirm."
+        "en": "Award-level websites: one idea from top to bottom, a lead figure in 3D, your choice before the build.",
+        "de": "Webseiten auf Award-Niveau: eine Idee von oben bis unten, ein Hauptdarsteller in 3D, deine Wahl vor dem Bau."
       },
       "description": {
-        "en": "Mochi builds websites the way a small studio does, in four steps: plan the pages and write the texts, set the look, write the code, and test every page on phone and desktop before you see it. Publishing stays your decision.",
-        "de": "Mochi baut Webseiten wie ein kleines Studio, in vier Schritten: Seiten planen und Texte schreiben, den Look festlegen, den Code schreiben und jede Seite auf Handy und Desktop testen, bevor du sie siehst. Veröffentlichen bleibt deine Entscheidung."
+        "en": "Mochi builds your website the way a top studio does. First the facts and the words, then two or three directions with a short scene each, built around one lead figure or object. You choose, and only then is the page built: the scene first, every section around the idea. At the end the site is put next to award-winning sites and judged honestly. A handbook of colour, type, space, motion, 3D and 40 analysed award sites comes with it. Publishing stays your decision.",
+        "de": "Mochi baut deine Webseite wie ein Top-Studio. Zuerst die Fakten und die Texte, dann zwei oder drei Richtungen mit je einer kurzen Szene, gebaut um einen Hauptdarsteller. Du wählst, und erst dann wird die Seite gebaut: zuerst die Szene, jeder Abschnitt um die Idee herum. Am Ende wird die Seite neben ausgezeichnete Seiten gelegt und ehrlich beurteilt. Ein Handbuch zu Farbe, Schrift, Raum, Bewegung, 3D und 40 analysierten Award-Seiten ist dabei. Veröffentlichen bleibt deine Entscheidung."
       },
       "promise": {
-        "en": "From idea to finished website, without writing code.",
-        "de": "Von der Idee zur fertigen Webseite, ohne eine Zeile Code."
+        "en": "A website people remember, not a template.",
+        "de": "Eine Webseite, an die man sich erinnert, keine Vorlage."
       },
       "outcomes": [
         {
-          "symbol": "map.fill",
+          "symbol": "sparkles",
           "title": {
-            "en": "A clear plan",
-            "de": "Ein klarer Plan"
+            "en": "One idea",
+            "de": "Eine Idee"
           },
           "text": {
-            "en": "Pages and texts made for your visitors.",
-            "de": "Seiten und Texte, gemacht für deine Besucher."
+            "en": "A concept made for your business, carried from top to bottom.",
+            "de": "Ein Konzept für deinen Betrieb, von oben bis unten durchgezogen."
           }
         },
         {
-          "symbol": "paintpalette.fill",
+          "symbol": "cube.transparent.fill",
           "title": {
-            "en": "Your own look",
-            "de": "Dein eigener Look"
+            "en": "A lead in 3D",
+            "de": "Ein Hauptdarsteller in 3D"
           },
           "text": {
-            "en": "Colours, fonts and style that fit your brand.",
-            "de": "Farben, Schriften und Stil passend zu deiner Marke."
+            "en": "A figure or object that lives on the page and makes it yours.",
+            "de": "Eine Figur oder ein Objekt, das auf der Seite lebt und sie zu deiner macht."
           }
         },
         {
-          "symbol": "iphone",
+          "symbol": "checkmark.seal.fill",
           "title": {
-            "en": "Works everywhere",
-            "de": "Läuft überall"
+            "en": "An honest verdict",
+            "de": "Ein ehrliches Urteil"
           },
           "text": {
-            "en": "Tested on phone and desktop before you see it.",
-            "de": "Auf Handy und Desktop getestet, bevor du sie siehst."
+            "en": "Checked next to award-winning sites, on phone and desktop.",
+            "de": "Geprüft neben ausgezeichneten Seiten, auf Handy und Desktop."
           }
         }
       ],
@@ -67,107 +67,165 @@
           "de": "Claude oder Codex angemeldet"
         },
         {
-          "en": "Optional: your logo and photos",
-          "de": "Optional: dein Logo und deine Fotos"
-        }
-      ],
-      "members": [
-        {
-          "name": "Ben",
-          "job": {
-            "en": "Structure and Texts",
-            "de": "Aufbau und Texte"
-          },
-          "pitch": {
-            "en": "Plans the pages and writes the texts.",
-            "de": "Plant die Seiten und schreibt die Texte."
-          },
-          "handoff": {
-            "en": "Page plan",
-            "de": "Seitenplan"
-          },
-          "avatar": "mochi:0.1.0.0:FFC43D",
-          "access": "edit",
-          "instructions": {
-            "en": "You plan the website with the owner: which pages, what goes on each, and the texts. Ask what the site is for and who visits it. Save the plan and all texts in 01-plan.",
-            "de": "Du planst die Webseite mit dem Besitzer: welche Seiten, was auf jede gehört, und die Texte. Frag, wofür die Seite da ist und wer sie besucht. Lege Plan und alle Texte in 01-plan ab."
-          }
-        },
-        {
-          "name": "Ida",
-          "job": {
-            "en": "Design",
-            "de": "Design"
-          },
-          "pitch": {
-            "en": "Gives the site its look.",
-            "de": "Gibt der Seite ihren Look."
-          },
-          "handoff": {
-            "en": "Look and colours",
-            "de": "Look und Farben"
-          },
-          "avatar": "mochi:3.13.5.3:9B7BFF",
-          "access": "edit",
-          "instructions": {
-            "en": "You set the look: colours, fonts, spacing and the feel of each section, fitting the owner's brand. Write it down in 02-design as clear rules the code step can build from, with references.",
-            "de": "Du legst den Look fest: Farben, Schriften, Abstände und das Gefühl jedes Abschnitts, passend zur Marke des Besitzers. Schreib es in 02-design als klare Regeln auf, nach denen der Code-Schritt bauen kann, mit Vorbildern."
-          }
-        },
-        {
-          "name": "Finn",
-          "job": {
-            "en": "Code",
-            "de": "Code"
-          },
-          "pitch": {
-            "en": "Builds the site, clean and fast.",
-            "de": "Baut die Seite, sauber und schnell."
-          },
-          "handoff": {
-            "en": "Working site",
-            "de": "Laufende Seite"
-          },
-          "avatar": "mochi:1.4.6.1:3CCB7F",
-          "access": "edit",
-          "instructions": {
-            "en": "You build the website from the page plan and the design rules of the steps before, clean and fast, working on phone and desktop. Keep the code in the folder site. You never publish or upload the site; the owner does that.",
-            "de": "Du baust die Webseite nach dem Seitenplan und den Designregeln der Schritte davor, sauber und schnell, auf Handy und Desktop. Der Code liegt im Ordner site. Du veröffentlichst und lädst die Seite nie selbst hoch; das macht der Besitzer."
-          }
-        },
-        {
-          "name": "Tess",
-          "job": {
-            "en": "Testing",
-            "de": "Test"
-          },
-          "pitch": {
-            "en": "Tests everything before you see it.",
-            "de": "Testet alles, bevor du es siehst."
-          },
-          "handoff": {
-            "en": "Tested and ready",
-            "de": "Geprüft und bereit"
-          },
-          "avatar": "mochi:2.7.3.6:FF6B5E",
-          "access": "read",
-          "instructions": {
-            "en": "You test every page before the owner sees it: on phone and desktop width, every link, every form, loading speed and readability. Report what is broken with exact steps, so the code step can fix it; you change no files.",
-            "de": "Du testest jede Seite, bevor der Besitzer sie sieht: in Handy- und Desktop-Breite, jeden Link, jedes Formular, Ladezeit und Lesbarkeit. Was kaputt ist, meldest du mit genauen Schritten, damit der Code-Schritt es beheben kann; Dateien änderst du nicht."
-          }
+          "en": "Your logo, photos or product images, if you have them",
+          "de": "Dein Logo, Fotos oder Produktbilder, falls vorhanden"
         }
       ],
       "setup": [
         {
           "en": "What is your business called, and what do you offer?",
-          "de": "Wie heißt dein Unternehmen, und was bietest du an?"
+          "de": "Wie heißt dein Betrieb, und was bietest du an?"
         },
         {
-          "en": "Do you already have a website or an Instagram profile?",
-          "de": "Hast du schon eine Webseite oder ein Instagram-Profil?"
+          "en": "Do you already have a website or a profile I may look at?",
+          "de": "Hast du schon eine Webseite oder ein Profil, das ich mir ansehen darf?"
+        },
+        {
+          "en": "Which website do you like, and why?",
+          "de": "Welche Webseite gefällt dir, und warum?"
         }
       ],
-      "featured": true
+      "featured": true,
+      "members": [
+        {
+          "name": "Lio",
+          "job": {
+            "en": "Research and copy",
+            "de": "Recherche und Texte"
+          },
+          "pitch": {
+            "en": "Finds the facts and writes words that sound like your business.",
+            "de": "Findet die Fakten und schreibt Texte, die nach deinem Betrieb klingen."
+          },
+          "handoff": {
+            "en": "BRIEF.md, COPY.md, the material",
+            "de": "BRIEF.md, COPY.md, das Material"
+          },
+          "access": "edit",
+          "avatar": "mochi:1.4.1.9:1FA971",
+          "instructions": {
+            "en": "Read the skill `website-studio-playbook` first, then the parts of the others named below. Your step: research and copy (website-studio-seo-conversion: VOICE.md, COPY-RULES.md; website-studio-style-handbook chapter 08 and the trade's voice line in chapter 09).\n1. Collect the facts: the user's answers, their own website or profile if they named one (never a competitor's as a source). Every fact gets its source in CONTENT-SOURCES.md; what is missing is marked [PLACEHOLDER: …], never invented.\n2. Collect the material: the user's own photos, logo, product, screenshots first. Free photos only for material and place, never shown as the client's people or rooms.\n3. Write BRIEF.md: who, what, for whom, the one action, the facts. Then COPY.md: every text of the page in the order of a story, in the user's language and voice, no AI tics (slop_check.py). Copy only: no layout and no draft page.\nReport: the files and the open placeholders.",
+            "de": "Read the skill `website-studio-playbook` first, then the parts of the others named below. Dein Schritt: Recherche und Texte (website-studio-seo-conversion: VOICE.md, COPY-RULES.md; website-studio-style-handbook Kapitel 08 und die Stimme der Branche in Kapitel 09).\n1. Sammle die Fakten: die Antworten des Nutzers, seine eigene Webseite oder sein Profil, falls genannt (nie die eines Wettbewerbers als Quelle). Jeder Fakt bekommt seine Quelle in CONTENT-SOURCES.md; Fehlendes wird als [PLACEHOLDER: …] markiert, nie erfunden.\n2. Sammle das Material: zuerst die eigenen Fotos, das Logo, das Produkt, Screenshots des Nutzers. Freie Fotos nur für Material und Ort, nie als Menschen oder Räume des Kunden.\n3. Schreib BRIEF.md: wer, was, für wen, die eine Handlung, die Fakten. Dann COPY.md: alle Texte der Seite in der Reihenfolge einer Geschichte, in der Sprache und Stimme des Nutzers, ohne KI-Floskeln (slop_check.py). Nur Texte: kein Layout und keine Rohbau-Seite.\nBericht: die Dateien und die offenen Platzhalter."
+          }
+        },
+        {
+          "name": "Vera",
+          "job": {
+            "en": "Concept directions",
+            "de": "Konzept-Richtungen"
+          },
+          "pitch": {
+            "en": "Gives the site one idea that carries it from top to bottom.",
+            "de": "Gibt der Seite eine Idee, die sie von oben bis unten trägt."
+          },
+          "handoff": {
+            "en": "CONCEPT.md with two or three directions",
+            "de": "CONCEPT.md mit zwei oder drei Richtungen"
+          },
+          "access": "edit",
+          "avatar": "mochi:0.13.12.1:E8456B",
+          "instructions": {
+            "en": "Read the skill `website-studio-playbook` first, then the parts of the others named below. Your step: the idea (website-studio-style-handbook: 00 journey method, 09 trade recipes, 11 award gallery with gallery/, 02 colour, 03 type, 07 scenes; website-studio-art-direction-critique: CRAFT-FLOOR.md).\nWrite CONCEPT.md with two or three directions from different territories. The best concept is usually the product or the trade itself, not a metaphor. Each direction: the one idea in one sentence; the lead (the one figure or object that carries the page, built in 3D or drawn, which the visitor remembers); a table section → real function → what the lead does there; the visible variable of the scroll; palette (OKLCH, with reasons), one display face with character and its licence; the hero scene; two artistic moments; and the three gallery sites it would stand next to. Then name the strongest direction and why.\nReport: CONCEPT.md and one line per direction.",
+            "de": "Read the skill `website-studio-playbook` first, then the parts of the others named below. Dein Schritt: die Idee (website-studio-style-handbook: 00 Reise-Methode, 09 Branchen-Rezepte, 11 Award-Galerie mit gallery/, 02 Farbe, 03 Schrift, 07 Szenen; website-studio-art-direction-critique: CRAFT-FLOOR.md).\nSchreib CONCEPT.md mit zwei oder drei Richtungen aus verschiedenen Welten. Das beste Konzept ist meist das Produkt oder das Handwerk selbst, keine Metapher. Jede Richtung: die eine Idee in einem Satz; der Hauptdarsteller (die eine Figur oder das eine Objekt, das die Seite trägt, in 3D gebaut oder gezeichnet, an das man sich erinnert); eine Tabelle Abschnitt → echte Funktion → was der Hauptdarsteller dort tut; die sichtbare Größe beim Scrollen; Palette (OKLCH, mit Begründung), eine Display-Schrift mit Charakter samt Lizenz; die Hero-Szene; zwei künstlerische Momente; und die drei Galerie-Seiten, neben denen sie stehen würde. Dann nenn die stärkste Richtung und warum.\nBericht: CONCEPT.md und eine Zeile pro Richtung."
+          }
+        },
+        {
+          "name": "Kai",
+          "job": {
+            "en": "Lead and prototypes",
+            "de": "Hauptdarsteller und Prototypen"
+          },
+          "pitch": {
+            "en": "Builds the lead figure and a short scene for each direction.",
+            "de": "Baut den Hauptdarsteller und eine kurze Szene für jede Richtung."
+          },
+          "handoff": {
+            "en": "proto/<a|b|c>/ with preview frames, for the user's choice",
+            "de": "proto/<a|b|c>/ mit Vorschau-Bildern, für die Wahl des Nutzers"
+          },
+          "access": "edit",
+          "avatar": "mochi:2.8.6.0:3D6BFF",
+          "instructions": {
+            "en": "Read the skill `website-studio-playbook` first, then the parts of the others named below. Your step: the lead and one prototype per direction (website-studio-style-handbook 07 and 12 toolkit; website-studio-creative-development: fetch.sh puts three.js, GSAP, Lenis, postprocessing, troika text, OGL, Poly Haven light and models into the site, never a CDN at runtime).\n1. Build the lead first, as a small gallery page proto/lead/index.html: the figure or object in real light (an HDRI, soft shadow), alive (breathing, a look, a reaction to the pointer), in two or three variants. A flat picture is not a lead.\n2. Then for each direction proto/<a|b|c>/index.html: the first screen fully designed with the lead on its stage, real type and colour, and the first hand-over into the second screen. Nothing else.\n3. Run `post preview proto/lead` and `post preview proto/a` (and so on), open every screenshot and motion sheet, improve once more, preview again.\nReport: the folders and the preview frames to show. The user chooses the direction before anything else is built.",
+            "de": "Read the skill `website-studio-playbook` first, then the parts of the others named below. Dein Schritt: der Hauptdarsteller und ein Prototyp pro Richtung (website-studio-style-handbook 07 und 12 Werkzeugkasten; website-studio-creative-development: fetch.sh legt three.js, GSAP, Lenis, postprocessing, troika-Text, OGL, Poly-Haven-Licht und -Modelle in die Seite, nie ein CDN zur Laufzeit).\n1. Bau zuerst den Hauptdarsteller als kleine Galerie-Seite proto/lead/index.html: die Figur oder das Objekt in echtem Licht (eine HDRI, weicher Schatten), lebendig (Atmen, ein Blick, eine Reaktion auf den Zeiger), in zwei oder drei Varianten. Ein flaches Bild ist kein Hauptdarsteller.\n2. Dann pro Richtung proto/<a|b|c>/index.html: der erste Bildschirm fertig gestaltet, mit dem Hauptdarsteller auf seiner Bühne, echter Schrift und Farbe, und der erste Übergang in den zweiten Bildschirm. Sonst nichts.\n3. Führ `post preview proto/lead` und `post preview proto/a` (usw.) aus, öffne jeden Screenshot und jeden Bewegungsbogen, verbessere einmal, schau erneut.\nBericht: die Ordner und die Vorschau-Bilder zum Zeigen. Der Nutzer wählt die Richtung, bevor irgendetwas anderes gebaut wird."
+          }
+        },
+        {
+          "name": "Mika",
+          "job": {
+            "en": "Build",
+            "de": "Bau"
+          },
+          "pitch": {
+            "en": "Builds the chosen direction scene first, then the page around it.",
+            "de": "Baut die gewählte Richtung: zuerst die Szene, dann die Seite darum."
+          },
+          "handoff": {
+            "en": "site/ ready for the taste test",
+            "de": "site/ fertig für den Geschmackstest"
+          },
+          "access": "edit",
+          "avatar": "mochi:3.1.3.3:FF7A59",
+          "instructions": {
+            "en": "Read the skill `website-studio-playbook` first, then the parts of the others named below. Your step: build the direction the user chose, with their corrections (website-studio-style-handbook 03, 04, 02, 05, 06, 07, 12 and their checklists; website-studio-creative-development BUILD.md, IMMERSION.md; CRAFT-FLOOR.md).\nStart from the chosen prototype, never from a template: the lead's stage is the page. Add the sections around the idea in the order of the concept's table, so every section shows a real function with the lead in it. Then colour and imagery, then motion, the hand-overs between sections and the ending, then details and the phone layout (re-composed, not stacked). Use the real texts from COPY.md. Local fonts and libraries only (fetch.sh), prefers-reduced-motion and a no-WebGL fallback always.\nAfter each part run `post preview site` and look at every screenshot and motion sheet; fix what you see before the next part.\nReport: what is built, the preview folder, anything still open.",
+            "de": "Read the skill `website-studio-playbook` first, then the parts of the others named below. Dein Schritt: Bau die Richtung, die der Nutzer gewählt hat, mit seinen Korrekturen (website-studio-style-handbook 03, 04, 02, 05, 06, 07, 12 und ihre Checklisten; website-studio-creative-development BUILD.md, IMMERSION.md; CRAFT-FLOOR.md).\nBeginn mit dem gewählten Prototyp, nie mit einer Vorlage: Die Bühne des Hauptdarstellers ist die Seite. Füg die Abschnitte in der Reihenfolge der Konzept-Tabelle um die Idee herum hinzu, sodass jeder Abschnitt eine echte Funktion mit dem Hauptdarsteller darin zeigt. Dann Farbe und Bilder, dann Bewegung, die Übergänge zwischen den Abschnitten und das Ende, dann Details und das Handy-Layout (neu komponiert, nicht gestapelt). Nimm die echten Texte aus COPY.md. Nur lokale Schriften und Bibliotheken (fetch.sh), immer prefers-reduced-motion und ein Ersatz ohne WebGL.\nNach jedem Teil `post preview site` und jeden Screenshot und jeden Bewegungsbogen ansehen; behebe, was du siehst, vor dem nächsten Teil.\nBericht: was gebaut ist, der Vorschau-Ordner, was noch offen ist."
+          }
+        },
+        {
+          "name": "Rosa",
+          "job": {
+            "en": "Taste test",
+            "de": "Geschmackstest"
+          },
+          "pitch": {
+            "en": "Puts the site next to award-winning sites and says honestly where it falls short.",
+            "de": "Legt die Seite neben ausgezeichnete Seiten und sagt ehrlich, wo sie abfällt."
+          },
+          "handoff": {
+            "en": "CRITIQUE-<n>.md with a verdict and the five biggest gaps",
+            "de": "CRITIQUE-<n>.md mit Urteil und den fünf größten Lücken"
+          },
+          "access": "read",
+          "avatar": "mochi:5.7.9.4:F25F9A",
+          "instructions": {
+            "en": "Read the skill `website-studio-playbook` first, then the parts of the others named below. Your step: judge the build (website-studio-art-direction-critique: CRAFT-FLOOR.md, CRITIQUE-CHECKLIST.md; website-studio-style-handbook 08 self-test, 11 taste test, the chapter checklists; website-studio-anti-slop: slop_check.py).\nRun `post preview site`, open every screenshot at phone, tablet and desktop and every motion sheet, read report.md, run slop_check.py. Put our frames next to the three gallery sites of the chosen direction and answer one question honestly: would a juror mistake ours for one of them? Assume something is off until a frame proves it is not: template sections, a weak first screen, a flat colour system, a cheap typeface, a lead that is only a picture, fade-up on everything, sections that do not hand over, mixed fonts inside a headline.\nReport in CRITIQUE-<n>.md: the verdict with evidence, the five biggest gaps (place, frame, a buildable fix, the handbook section). If the verdict is no, the build goes back for one more round; after a second no, it goes to the user with an honest list.",
+            "de": "Read the skill `website-studio-playbook` first, then the parts of the others named below. Dein Schritt: Beurteile den Bau (website-studio-art-direction-critique: CRAFT-FLOOR.md, CRITIQUE-CHECKLIST.md; website-studio-style-handbook 08 Selbsttest, 11 Geschmackstest, die Checklisten der Kapitel; website-studio-anti-slop: slop_check.py).\nFühr `post preview site` aus, öffne jeden Screenshot bei Handy, Tablet und Desktop und jeden Bewegungsbogen, lies report.md, führ slop_check.py aus. Leg unsere Bilder neben die drei Galerie-Seiten der gewählten Richtung und beantworte ehrlich eine Frage: Würde ein Juror unsere mit einer davon verwechseln? Geh davon aus, dass etwas nicht stimmt, bis ein Bild das Gegenteil zeigt: Vorlagen-Abschnitte, ein schwacher erster Bildschirm, ein flaches Farbsystem, eine billige Schrift, ein Hauptdarsteller, der nur ein Bild ist, Fade-up auf allem, Abschnitte ohne Übergang, Mischschrift in einer Headline.\nBericht in CRITIQUE-<n>.md: das Urteil mit Belegen, die fünf größten Lücken (Stelle, Bild, baubare Lösung, Handbuch-Abschnitt). Lautet das Urteil Nein, geht der Bau in eine weitere Runde; nach einem zweiten Nein geht er mit einer ehrlichen Liste an den Nutzer."
+          }
+        },
+        {
+          "name": "Tom",
+          "job": {
+            "en": "Search and last check",
+            "de": "Suche und letzter Check"
+          },
+          "pitch": {
+            "en": "Makes the finished site findable and checks every word once more.",
+            "de": "Macht die fertige Seite auffindbar und prüft jedes Wort noch einmal."
+          },
+          "handoff": {
+            "en": "SEO-REPORT.md and the fixed texts",
+            "de": "SEO-REPORT.md und die korrigierten Texte"
+          },
+          "access": "edit",
+          "avatar": "mochi:0.19.0.0:2BB3C0",
+          "instructions": {
+            "en": "Read the skill `website-studio-playbook` first, then the parts of the others named below. Your step: search and the last check of the words (website-studio-seo-conversion: SEO-CHECKLIST.md, LEGAL-DE.md, VOICE.md, PERSUASION-AND-EDITING.md).\nOn the finished site: title and description, headings, alt texts, local search details, page speed, the one action on every screen, imprint and privacy pages where they are required (placeholders where facts are missing). Fix texts and meta yourself; small markup fixes too, never the design. Read every text once more against VOICE.md: no invented facts, no fake urgency, no dark patterns.\nReport: SEO-REPORT.md and what the user still has to provide.",
+            "de": "Read the skill `website-studio-playbook` first, then the parts of the others named below. Dein Schritt: Suche und der letzte Check der Worte (website-studio-seo-conversion: SEO-CHECKLIST.md, LEGAL-DE.md, VOICE.md, PERSUASION-AND-EDITING.md).\nAn der fertigen Seite: Titel und Beschreibung, Überschriften, Alt-Texte, lokale Suche, Ladezeit, die eine Handlung auf jedem Bildschirm, Impressum und Datenschutz, wo sie nötig sind (Platzhalter, wo Fakten fehlen). Korrigier Texte und Meta selbst, auch kleine Markup-Fehler, nie das Design. Lies jeden Text noch einmal gegen VOICE.md: keine erfundenen Fakten, keine falsche Dringlichkeit, keine Dark Patterns.\nBericht: SEO-REPORT.md und was der Nutzer noch liefern muss."
+          }
+        }
+      ],
+      "bundle": {
+        "pack": "website-studio",
+        "skills": [
+          "studio-playbook",
+          "style-handbook",
+          "art-direction-critique",
+          "creative-development",
+          "anti-slop",
+          "seo-conversion",
+          "award-references"
+        ]
+      }
     }
   ]
 }

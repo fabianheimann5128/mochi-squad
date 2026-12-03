@@ -4,6 +4,9 @@
   post list                      shows the agents that can be reached
   post send <name> <message>     delivers the message; the answer arrives as a new message in the own chat
   post remember [--about-me] <fact>   saves a lasting fact in Mochi Memory (project note, or the note about the user)
+  post preview <site folder>     the app serves the site on this Mac, takes screenshots at phone, tablet and desktop
+                                 width plus motion sheets of a slow scroll, and checks it; the answer names the
+                                 screenshots, the report and the address
 
 Letters land as out-*.json in the session's outbox (MOCHI_OUTBOX). The app collects them and writes the receipt
 next to them as out-*.result. The wording of receipts comes from the app, in the user's interface language.
@@ -17,6 +20,8 @@ from pathlib import Path
 
 MAX_TEXT = 12000
 WAIT_SECONDS = 20
+# Rendering three widths and scrolling through a long page takes longer than a message.
+PREVIEW_WAIT_SECONDS = 240
 
 
 def parse(args):
@@ -31,6 +36,8 @@ def parse(args):
         text = " ".join(args[2:] if about_me else args[1:]).strip()
         if text:
             return {"to": "@memory-me" if about_me else "@memory", "text": text}
+    if len(args) == 2 and args[0] == "preview" and args[1].strip():
+        return {"to": "@preview", "text": args[1].strip()}
     return None
 
 
@@ -70,7 +77,7 @@ def main(argv):
     box = outbox()
     if box is None:
         raise SystemExit("Not sent: this session has no outbox.")
-    print(send(box, letter))
+    print(send(box, letter, PREVIEW_WAIT_SECONDS if letter["to"] == "@preview" else WAIT_SECONDS))
 
 
 if __name__ == "__main__":

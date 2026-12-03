@@ -82,6 +82,14 @@ struct SkillListing: Codable, Identifiable, Equatable {
     /// The squad's result in one sentence ("You name the topic. Your team delivers the finished video.").
     var promise: Words?
     var outcomes: [Outcome]?
+    /// Skill folders this skill brings along: shipped inside the app (Resources/Marketplace/<pack>/skills/<name>),
+    /// never downloaded. Learning the skill adds each of them to the library too.
+    var bundle: Bundled?
+
+    struct Bundled: Codable, Equatable {
+        let pack: String
+        let skills: [String]
+    }
 
     var kind: Category? { category.flatMap(Category.init(rawValue:)) }
     var palette: (String, String) {
@@ -120,7 +128,23 @@ struct SkillCatalog: Codable, Equatable {
     }
 
     /// What the app takes from a catalog: well-formed skills only, the rest is left out rather than half used.
-    static func checked(_ catalog: SkillCatalog) -> [SkillListing] {
+    /// Where the skill folders of listings lie: in the app bundle (install.sh copies Resources/Marketplace there).
+    nonisolated static var packs: URL? { Bundle.main.resourceURL?.appendingPathComponent("Marketplace", isDirectory: true) }
+
+    /// True when every skill folder a listing names is shipped with this copy of the app. A newer catalog may name a
+    /// pack an older app does not have; such a listing is left out rather than learned without its skills.
+    nonisolated static func shipped(_ bundle: SkillListing.Bundled?, packs: URL?) -> Bool {
+        guard let bundle else { return true }
+        let plain = #"^[a-z0-9-]{2,40}$"#
+        guard let packs, bundle.pack.range(of: plain, options: .regularExpression) != nil, (1...12).contains(bundle.skills.count),
+              Set(bundle.skills).count == bundle.skills.count else { return false }
+        return bundle.skills.allSatisfy { name in
+            name.range(of: plain, options: .regularExpression) != nil
+                && FileManager.default.fileExists(atPath: packs.appendingPathComponent(bundle.pack).appendingPathComponent("skills").appendingPathComponent(name).appendingPathComponent("SKILL.md").path)
+        }
+    }
+
+    static func checked(_ catalog: SkillCatalog, packs: URL? = SkillCatalog.packs) -> [SkillListing] {
         guard catalog.version == 1 else { return [] }
         var seen = Set<String>()
         return catalog.skills.filter { squad in
@@ -141,6 +165,7 @@ struct SkillCatalog: Codable, Equatable {
                 }
                 && (squad.colors ?? []).allSatisfy(validHex) && (squad.colors?.count ?? 2) <= 2
                 && (squad.outcomes?.count ?? 0) <= 4 && (squad.needs?.count ?? 0) <= 6
+                && shipped(squad.bundle, packs: packs)
         }
     }
 }
@@ -170,15 +195,15 @@ private extension String {
 
     init(cache: URL = AppPaths.file("marketplace.json"), bundled: URL? = Bundle.main.url(forResource: "catalog", withExtension: "json")) {
         self.cache = cache
-        let shipped = bundled.flatMap(Self.load) ?? []
+        let shipped = bundled.flatMap { Self.load($0) } ?? []
         let cached = Self.load(cache) ?? []
         skills = cached.isEmpty ? shipped : Self.merge(shipped, cached)
     }
 
-    static func load(_ file: URL) -> [SkillListing]? {
+    static func load(_ file: URL, packs: URL? = SkillCatalog.packs) -> [SkillListing]? {
         guard let data = try? Data(contentsOf: file), data.count <= maxBytes,
               let catalog = try? JSONDecoder().decode(SkillCatalog.self, from: data) else { return nil }
-        return SkillCatalog.checked(catalog)
+        return SkillCatalog.checked(catalog, packs: packs)
     }
 
     /// The newer version of each skill wins; skills only one side knows are kept.
@@ -213,7 +238,7 @@ private extension String {
 
     /// The skill file a listing becomes. It is written for the coordinator, which leads the steps, and read by its
     /// helpers too. Always in English, like every text agents are briefed with; they answer in the user's language.
-    nonisolated static func skillFile(_ listing: SkillListing) -> String {
+    nonisolated static func skillFile(_ listing: SkillListing, bundled: [String] = []) -> String {
         func line(_ text: String) -> String { text.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces) }
         let tagline = line(listing.tagline.en)
         var text = "---\nname: \(line(listing.name.en))\ndescription: \(tagline) Use it whenever a task is about this kind of work.\n---\n\n"
@@ -235,6 +260,12 @@ private extension String {
                 + needs.map { "- " + line($0.en) }.joined(separator: "\n") + "\n"
         }
         text += "\nKeep what you learn about the user and the project in Mochi Memory, so the next run needs no questions.\n"
+        if !bundled.isEmpty {
+            text += "\n## The skills this work is done with\n\n"
+                + "These skills came with this one and are in your skill library; read the first one before you start, and give each helper "
+                + "the names of the ones its step needs (every helper can read them):\n\n"
+                + bundled.map { "- `\($0)`" }.joined(separator: "\n") + "\n"
+        }
         text += "\n## How the work is done\n\n"
             + "The coordinator leads and talks to the user. It starts one helper per step with `start_helper`, role as named below, "
             + "and gives each helper: the user's facts, the result of the steps before (file paths), and the step's brief, word for word. "
@@ -264,14 +295,24 @@ private extension String {
 
     /// Mochi learns the skill: its file goes into the skill library for every agent (the coordinator and its helpers).
     /// Learning it again brings the newest version; the skill keeps its id, so a running session's path stays valid.
+    /// The skill folders a listing brings are learned first, each under its own marketplace id ("<listing>/<folder>"), so
+    /// an update replaces them in place and never touches a skill of the user's own with the same name.
     @discardableResult
-    static func learn(_ listing: SkillListing, store: SkillStore) -> Result<Skill, LearnError> {
+    static func learn(_ listing: SkillListing, store: SkillStore, packs: URL? = SkillCatalog.packs) -> Result<Skill, LearnError> {
         let fm = FileManager.default
         let scratch = fm.temporaryDirectory.appendingPathComponent("mochi-skill-" + UUID().uuidString, isDirectory: true)
         defer { try? fm.removeItem(at: scratch) }
         do {
+            var names = [String]()
+            if let bundle = listing.bundle {
+                guard SkillCatalog.shipped(bundle, packs: packs), let packs else { return .failure(.notWritten) }
+                for folder in bundle.skills {
+                    let source = packs.appendingPathComponent(bundle.pack).appendingPathComponent("skills").appendingPathComponent(folder)
+                    names.append(try store.learn(from: source, market: listing.id + "/" + folder, version: listing.version).name)
+                }
+            }
             try fm.createDirectory(at: scratch, withIntermediateDirectories: true)
-            try Data(skillFile(listing).utf8).write(to: scratch.appendingPathComponent("SKILL.md"), options: .atomic)
+            try Data(skillFile(listing, bundled: names).utf8).write(to: scratch.appendingPathComponent("SKILL.md"), options: .atomic)
             return .success(try store.learn(from: scratch, market: listing.id, version: listing.version))
         } catch {
             return .failure(.notWritten)

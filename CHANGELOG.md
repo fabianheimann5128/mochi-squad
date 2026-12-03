@@ -1,5 +1,10 @@
 # What's new
 
+## In progress
+
+- **Website Studio, new.** The skill now builds websites the way a top studio does: facts and copy, then two or three directions, each with a lead figure in 3D and a short scene. You choose; only then is the page built, the scene first. At the end Mochi puts the site next to award-winning sites and judges it honestly. A handbook of colour, type, space, motion and 3D, and analyses of about 40 award sites, come with the skill.
+- **Website preview.** Mochi and its helpers see a website they build the way you would: screenshots at phone, tablet and desktop width, frames of a slow scroll and a check report. You can open the address in your browser.
+
 ## 0.4.0
 
 - **One Mochi.** You talk to one assistant about everything. It does small things itself and starts helpers for the bigger ones, with the model that fits. You are told the result; you never have to pick an agent.

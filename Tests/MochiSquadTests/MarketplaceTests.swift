@@ -15,13 +15,16 @@ import Testing
     }
     /// The catalog that goes into the app (install.sh copies it).
     private var catalogFile: URL { root.appendingPathComponent("marketplace/catalog.json") }
+    /// The skill folders listings bring (install.sh copies them into the app); here read from the repository.
+    private var packs: URL { root.appendingPathComponent("Resources/Marketplace") }
 
     /// An empty catalog is valid; broken JSON or a skill the app would leave out is not.
     @Test func theShippedCatalogIsValid() throws {
         let install = try String(contentsOf: root.appendingPathComponent("install.sh"), encoding: .utf8)
         #expect(install.contains("cp marketplace/catalog.json \"$resources/catalog.json\""))
+        #expect(install.contains("cp -R Resources/Marketplace \"$resources/\""), "the skill folders listings bring go into the app")
         let raw = try JSONDecoder().decode(SkillCatalog.self, from: Data(contentsOf: catalogFile))
-        let skills = try #require(Marketplace.load(catalogFile))
+        let skills = try #require(Marketplace.load(catalogFile, packs: packs))
         #expect(skills.count == raw.skills.count, "the app would leave out a shipped skill")
         #expect(skills.filter { $0.featured == true }.count <= 1)
         for skill in skills {
@@ -82,7 +85,7 @@ import Testing
         let home = try scratch()
         let store = library(home)
         let agents = AgentStore(file: home.appendingPathComponent("agents.json"))
-        let listing = try #require(Marketplace.load(catalogFile)?.first)
+        let listing = try #require(Marketplace.load(catalogFile, packs: packs)?.first { $0.bundle == nil })
         #expect(store.learned(listing.id) == nil && LearnState(learned: store.learned(listing.id), offered: listing.version) == .new)
         guard case .success(let skill) = Marketplace.learn(listing, store: store) else { Issue.record("learning failed"); return }
         #expect(skill.agents == nil && skill.market == listing.id && skill.marketVersion == listing.version)
@@ -97,9 +100,37 @@ import Testing
         #expect(again.id == skill.id && store.skills.count == 1)
     }
 
+    /// A listing may bring skill folders (the Website Studio: its handbook, rules and scripts). Learning adds each under
+    /// the listing's own id, so an update replaces them in place and a skill of the user's own with the same name stays.
+    @Test func learningBringsTheListingsSkillFolders() throws {
+        let home = try scratch()
+        let store = library(home)
+        let listing = try #require(Marketplace.load(catalogFile, packs: packs)?.first { $0.id == "website-studio" })
+        let bundle = try #require(listing.bundle)
+        // The user's own skill that happens to share a bundled skill's name.
+        let mine = home.appendingPathComponent("mine/style", isDirectory: true)
+        try FileManager.default.createDirectory(at: mine, withIntermediateDirectories: true)
+        try "---\nname: website-studio-style-handbook\ndescription: My own notes.\n---\n\nMine.\n".write(to: mine.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8)
+        let own = try store.add(from: mine)
+        guard case .success(let lead) = Marketplace.learn(listing, store: store, packs: packs) else { Issue.record("learning failed"); return }
+        #expect(store.skills.count == 1 + 1 + bundle.skills.count)
+        for folder in bundle.skills { #expect(store.skills.contains { $0.market == "website-studio/" + folder && $0.agents == nil }, "\(folder) missing") }
+        let text = try String(contentsOf: store.file(of: lead), encoding: .utf8)
+        #expect(text.contains("`website-studio-playbook`") && text.contains("`website-studio-style-handbook`"))
+        #expect(store.skills.contains { $0.id == own.id && $0.market == nil }, "the user's own skill is never replaced")
+        // Again: everything is replaced in place, nothing doubles.
+        guard case .success = Marketplace.learn(listing, store: store, packs: packs) else { Issue.record("second learning failed"); return }
+        #expect(store.skills.count == 1 + 1 + bundle.skills.count)
+        // An app without the pack does not show the listing, and does not learn it half.
+        #expect(Marketplace.load(catalogFile, packs: home)?.contains { $0.id == "website-studio" } == false)
+        let empty = library(try scratch())
+        if case .success = Marketplace.learn(listing, store: empty, packs: home) { Issue.record("learned without its skill folders") }
+        #expect(empty.skills.isEmpty)
+    }
+
     /// The skill file is what Mochi and its helpers read: every step with its brief, the questions, the rules.
     @Test func theSkillFileSaysHowTheWorkIsDone() throws {
-        let listing = try #require(Marketplace.load(catalogFile)?.first { $0.id == "website-studio" })
+        let listing = try #require(Marketplace.load(catalogFile, packs: packs)?.first { $0.id == "website-studio" })
         let text = Marketplace.skillFile(listing)
         let head = try #require(SkillStore.parse(text))
         #expect(head.name == listing.name.en && head.description.contains(listing.tagline.en))

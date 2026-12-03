@@ -41,6 +41,9 @@ cp Resources/Info.plist "$new/Contents/Info.plist"
 cp Resources/AppIcon.icns "$resources/"
 cp marketplace/catalog.json "$resources/catalog.json"
 cp -R Resources/BrandIcons "$resources/"
+# Skill folders that marketplace skills bring along, and axe-core for the website preview checks.
+cp -R Resources/Marketplace "$resources/"
+cp Resources/axe.min.js "$resources/"
 # Language folders: macOS shows its standard menus and permission dialogs in English or German.
 cp -R Resources/en.lproj Resources/de.lproj "$resources/"
 cp scripts/*.py scripts/wake.sh scripts/mochi-guide.md "$resources/"
