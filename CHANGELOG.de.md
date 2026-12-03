@@ -1,6 +1,6 @@
 # Was ist neu
 
-## Nächste Version
+## 0.4.0
 
 - **Ein Mochi.** Du besprichst alles mit einem Assistenten. Kleines erledigt er selbst, für Größeres startet er Helfer mit dem passenden Modell. Du bekommst das Ergebnis und musst nie einen Agenten auswählen.
 - **Ein Chat.** Die Chatliste ist weg. Die Leiste links ist die ganze Navigation. Helfer, frühere Chats und deine Ordner findest du unter Werkzeuge ▸ Helfer und Chats.

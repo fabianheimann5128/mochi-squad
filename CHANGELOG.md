@@ -1,6 +1,6 @@
 # What's new
 
-## Next version
+## 0.4.0
 
 - **One Mochi.** You talk to one assistant about everything. It does small things itself and starts helpers for the bigger ones, with the model that fits. You are told the result; you never have to pick an agent.
 - **One chat.** The chat list is gone. The bar on the left is all the navigation there is. Helpers, earlier chats and your folders are under Tools ▸ Helpers and chats.
