@@ -85,7 +85,9 @@ import Testing
         let home = try scratch()
         let store = library(home)
         let agents = AgentStore(file: home.appendingPathComponent("agents.json"))
-        let listing = try #require(Marketplace.load(catalogFile, packs: packs)?.first { $0.bundle == nil })
+        // A listing without skill folders of its own: only the generated skill file.
+        var listing = try #require(Marketplace.load(catalogFile, packs: packs)?.first)
+        listing.bundle = nil
         #expect(store.learned(listing.id) == nil && LearnState(learned: store.learned(listing.id), offered: listing.version) == .new)
         guard case .success(let skill) = Marketplace.learn(listing, store: store) else { Issue.record("learning failed"); return }
         #expect(skill.agents == nil && skill.market == listing.id && skill.marketVersion == listing.version)
