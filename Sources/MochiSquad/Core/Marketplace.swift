@@ -295,6 +295,12 @@ private extension String {
 
     /// Mochi learns the skill: its file goes into the skill library for every agent (the coordinator and its helpers).
     /// Learning it again brings the newest version; the skill keeps its id, so a running session's path stays valid.
+    /// True when the listing brings skill folders and one of them is not in the library under its marketplace id.
+    static func missingFolders(_ listing: SkillListing, in store: SkillStore) -> Bool {
+        guard let bundle = listing.bundle else { return false }
+        return bundle.skills.contains { store.learned(listing.id + "/" + $0) == nil }
+    }
+
     /// The skill folders a listing brings are learned first, each under its own marketplace id ("<listing>/<folder>"), so
     /// an update replaces them in place and never touches a skill of the user's own with the same name.
     @discardableResult

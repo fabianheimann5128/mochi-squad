@@ -26,7 +26,9 @@ struct MarketplaceView: View {
 
     /// The name the user gave the coordinator: the one who learns.
     private var mochi: String { settings.value.coordinatorName }
-    private func state(_ skill: SkillListing) -> LearnState { LearnState(learned: library.learned(skill.id), offered: skill.version) }
+    private func state(_ skill: SkillListing) -> LearnState {
+        LearnState(learned: library.learned(skill.id), offered: skill.version, missing: Marketplace.missingFolders(skill, in: library))
+    }
 
     private var detail: SkillListing? { shown.flatMap { id in market.skills.first { $0.id == id } } }
 
@@ -195,9 +197,11 @@ struct MarketplaceView: View {
 enum LearnState: Equatable {
     case new, learned, update
 
-    init(learned: Int?, offered: Int) {
+    /// `missing`: a learned skill whose own skill folders are not all in the library (learned in an app that did not
+    /// ship them) is offered again, so learning it brings them.
+    init(learned: Int?, offered: Int, missing: Bool = false) {
         guard let learned else { self = .new; return }
-        self = learned < offered ? .update : .learned
+        self = learned < offered || missing ? .update : .learned
     }
 
     func label(_ mochi: String) -> String {

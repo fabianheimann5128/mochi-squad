@@ -120,6 +120,13 @@ import Testing
         let text = try String(contentsOf: store.file(of: lead), encoding: .utf8)
         #expect(text.contains("`website-studio-playbook`") && text.contains("`website-studio-style-handbook`"))
         #expect(store.skills.contains { $0.id == own.id && $0.market == nil }, "the user's own skill is never replaced")
+        #expect(!Marketplace.missingFolders(listing, in: store))
+        // Learned in an app that did not ship the folders: offered again, so learning brings them.
+        let older = library(try scratch())
+        var bare = listing; bare.bundle = nil
+        _ = Marketplace.learn(bare, store: older, packs: packs)
+        #expect(Marketplace.missingFolders(listing, in: older))
+        #expect(LearnState(learned: older.learned(listing.id), offered: listing.version, missing: true) == .update)
         // Again: everything is replaced in place, nothing doubles.
         guard case .success = Marketplace.learn(listing, store: store, packs: packs) else { Issue.record("second learning failed"); return }
         #expect(store.skills.count == 1 + 1 + bundle.skills.count)
