@@ -5,8 +5,8 @@
 <h1 align="center">Mochi Squad</h1>
 
 <p align="center">
-  <b>Your team of AI agents on the Mac.</b><br>
-  Claude Code and Codex as named agents that work for you, talk to each other and run on a schedule.<br>
+  <b>One AI assistant for everything, on your Mac.</b><br>
+  You talk to one Mochi. It does the work on Claude Code or Codex, gets helpers for the bigger things and learns new skills with a click.<br>
   With your existing Claude or ChatGPT subscription, no API keys.
 </p>
 
