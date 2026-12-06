@@ -518,23 +518,23 @@ private struct AppStorePage: View {
         }
     }
 
-    /// Four facts in a row under the head, divided by hairlines, like an app store's header strip.
+    /// Four facts in a row under the head, as in the Mac App Store: a small heading, the value large, a short line.
     private var facts: some View {
         let items: [(String, String, String)] = [
-            (t("Category", "Kategorie"), app.category.text, "briefcase"),
-            (t("Price", "Preis"), t("Free", "Kostenlos"), "gift"),
-            (t("Your data", "Deine Daten"), t("Mac only", "Nur auf dem Mac"), "lock"),
-            (t("Languages", "Sprachen"), t("German, English", "Deutsch, Englisch"), "globe"),
+            (t("Category", "Kategorie"), app.category.text, t("App for Mochi", "App für Mochi")),
+            (t("Price", "Preis"), t("Free", "Kostenlos"), t("no subscription", "ohne Abo")),
+            (t("Your data", "Deine Daten"), "Mac", t("stays on this Mac", "bleiben auf dem Mac")),
+            (t("Languages", "Sprachen"), "DE", t("+ English", "+ Englisch")),
         ]
         return HStack(spacing: 0) {
             ForEach(Array(items.enumerated()), id: \.offset) { index, item in
-                VStack(spacing: 7) {
-                    Text(item.0.uppercased()).font(.system(size: 10.5, weight: .semibold)).tracking(0.6).foregroundStyle(Desk.faint)
-                    Image(systemName: item.2).font(.system(size: 17, weight: .medium)).foregroundStyle(Desk.dim)
-                    Text(item.1).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Desk.dim)
+                VStack(spacing: 6) {
+                    Text(item.0.uppercased()).font(.system(size: 10.5, weight: .semibold)).tracking(0.7).foregroundStyle(Desk.faint)
+                    Text(item.1).font(.system(size: 20, weight: .semibold)).foregroundStyle(Desk.dim)
+                    Text(item.2).font(.system(size: 11.5)).foregroundStyle(Desk.faint)
                 }
                 .frame(maxWidth: .infinity)
-                if index < items.count - 1 { Rectangle().fill(Desk.edge).frame(width: 1, height: 52) }
+                if index < items.count - 1 { Rectangle().fill(Desk.edge).frame(width: 1, height: 44) }
             }
         }
         .padding(.vertical, 16)
