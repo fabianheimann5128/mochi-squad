@@ -165,9 +165,19 @@ import Testing
         // No login pending with this state: refused before anything is sent.
         let ok = await bank.finish("https://mochi-squad.com/bank/?code=abc&state=foreign")
         #expect(ok == false)
-        #expect(bank.link.session == nil)
+        #expect(bank.link.connections.isEmpty)
         let refused = await bank.finish("https://mochi-squad.com/bank/?error=access_denied&error_description=Cancelled")
         #expect(refused == false)
         #expect(bank.link.lastError == "Cancelled")
+    }
+
+    @Test func theFirstBankFormatBecomesOneConnection() throws {
+        let old = #"{"appID":"a","bank":"Revolut","country":"LT","session":"s1","accounts":[{"uid":"u1","currency":"EUR"}],"validUntil":"2027-05-30T10:00:00Z"}"#
+        let link = try JSONFile.decoder.decode(BankLink.self, from: Data(old.utf8))
+        #expect(link.connections.count == 1)
+        #expect(link.connections.first?.bank == "Revolut" && link.connections.first?.country == "LT")
+        #expect(link.connected)
+        let again = try JSONFile.decoder.decode(BankLink.self, from: JSONFile.encoder.encode(link))
+        #expect(again == link)
     }
 }

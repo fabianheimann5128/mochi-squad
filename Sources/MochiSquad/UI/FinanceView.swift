@@ -431,7 +431,7 @@ private struct FinanceOverview: View {
             }
             if bank.link.connected {
                 status(bank.link.expiresSoon ? Desk.warning : Desk.success,
-                       bank.link.bank + (bank.link.lastSync.map { " · " + $0.formatted(.relative(presentation: .named)) } ?? "")) { open(.bank) }
+                       bank.link.names + (bank.link.lastSync.map { " · " + $0.formatted(.relative(presentation: .named)) } ?? "")) { open(.bank) }
             } else {
                 status(Desk.faint, t("Connect bank", "Bank verbinden")) { open(.bank) }
             }
@@ -1230,30 +1230,33 @@ private struct FinanceBankPage: View {
     @State private var keyProblem: String?
     /// The .pem file just taken over: offered to go to the Trash, the keychain holds the key now.
     @State private var keyFile: URL?
+    @State private var adding = false
+    @State private var country = "DE"
+    @State private var search = ""
+
+    static let countries: [(String, String)] = [("DE", t("Germany", "Deutschland")), ("AT", t("Austria", "Österreich")), ("CH", t("Switzerland", "Schweiz")),
+                                                ("LT", t("Lithuania (Revolut)", "Litauen (Revolut)")), ("NL", t("Netherlands", "Niederlande")),
+                                                ("FR", t("France", "Frankreich")), ("ES", t("Spain", "Spanien")), ("IT", t("Italy", "Italien")),
+                                                ("IE", t("Ireland", "Irland")), ("BE", t("Belgium", "Belgien")), ("FI", t("Finland", "Finnland")),
+                                                ("SE", t("Sweden", "Schweden")), ("DK", t("Denmark", "Dänemark")), ("NO", t("Norway", "Norwegen")),
+                                                ("PL", t("Poland", "Polen")), ("PT", t("Portugal", "Portugal"))]
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                if bank.link.connected {
-                    connected
-                } else if bank.hasKey, !bank.link.appID.isEmpty {
-                    login
-                } else {
+                if !bank.ready {
                     setup
-                }
-                if let keyFile {
-                    HStack(spacing: 10) {
-                        Image(systemName: "key").foregroundStyle(Desk.success)
-                        Text(t("The key is in your keychain now. The file “\(keyFile.lastPathComponent)” is no longer needed; anyone who has it can read your bookings.",
-                               "Der Schlüssel liegt jetzt in deinem Schlüsselbund. Die Datei „\(keyFile.lastPathComponent)“ brauchst du nicht mehr; wer sie hat, kann deine Buchungen lesen."))
-                            .font(.system(size: 12.5)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
-                        Spacer()
-                        Button(t("Move to Trash", "In den Papierkorb")) {
-                            try? FileManager.default.trashItem(at: keyFile, resultingItemURL: nil)
-                            self.keyFile = nil
-                        }.buttonStyle(.pill)
+                } else {
+                    if !bank.link.connections.isEmpty { connections }
+                    if bank.link.connections.isEmpty || adding { picker } else {
+                        Button { withAnimation(.easeOut(duration: 0.18)) { adding = true } } label: {
+                            Label(t("Add another bank", "Weitere Bank verbinden"), systemImage: "plus").font(.system(size: 13, weight: .semibold))
+                        }
+                        .buttonStyle(.pill)
                     }
+                    if bank.link.pendingState != nil { pasteBack }
                 }
+                if let keyFile { keyHint(keyFile) }
                 if let error = bank.link.lastError {
                     Label(error, systemImage: "exclamationmark.triangle").font(.system(size: 12.5)).foregroundStyle(Desk.warning)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1275,10 +1278,14 @@ private struct FinanceBankPage: View {
                     Text(t("Read only: the connection can see bookings and balances, never pay. It runs through Enable Banking, a licensed open-banking service, with your own application; its key stays in your Mac's keychain.",
                            "Nur lesen: Die Verbindung sieht Buchungen und Kontostand, zahlen kann sie nie. Sie läuft über Enable Banking, einen zugelassenen Open-Banking-Dienst, mit deiner eigenen Anwendung; ihr Schlüssel bleibt im Schlüsselbund deines Macs."))
                         .font(.system(size: 12)).foregroundStyle(Desk.faint).fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    if bank.ready {
+                        Button(t("Remove key", "Schlüssel entfernen")) { bank.forgetAll() }.buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Desk.faint)
+                    }
                 }
             }
             .padding(.horizontal, 36).padding(.vertical, 26)
-            .frame(maxWidth: 820).frame(maxWidth: .infinity)
+            .frame(maxWidth: 860).frame(maxWidth: .infinity)
         }
         .onAppear { appID = bank.link.appID }
     }
@@ -1288,7 +1295,7 @@ private struct FinanceBankPage: View {
         FinancePanel {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(t("Connect your bank", "Bank verbinden")).font(.system(size: 20, weight: .semibold))
+                    Text(t("Connect your banks", "Banken verbinden")).font(.system(size: 20, weight: .semibold))
                     Text(t("Your bookings come in by themselves, read only. Once, about five minutes, free:", "Deine Buchungen kommen von selbst, nur lesend. Einmalig, etwa fünf Minuten, kostenlos:"))
                         .font(.system(size: 13)).foregroundStyle(Desk.dim)
                 }
@@ -1296,7 +1303,7 @@ private struct FinanceBankPage: View {
                 step(2, t("Create an application: Production, redirect URL \(BankLink.redirect), key “Generate in the browser”. Keep the .pem file.",
                           "Eine Anwendung anlegen: Production, Redirect-URL \(BankLink.redirect), Schlüssel „Generate in the browser“. Die .pem-Datei aufheben."),
                      link: (t("Applications", "Anwendungen"), "https://enablebanking.com/cp/applications"))
-                step(3, t("Click “Activate by linking accounts” and link your bank account.", "„Activate by linking accounts“ klicken und dein Konto verknüpfen."), link: nil)
+                step(3, t("Click “Activate by linking accounts” and link every bank account you want in Mochi.", "„Activate by linking accounts“ klicken und jedes Konto verknüpfen, das in Mochi erscheinen soll."), link: nil)
                 Rectangle().fill(Desk.rule).frame(height: 1)
                 HStack(spacing: 10) {
                     Text(t("Application ID", "Anwendungs-ID")).font(.system(size: 12.5)).foregroundStyle(Desk.faint).frame(width: 110, alignment: .leading)
@@ -1327,100 +1334,158 @@ private struct FinanceBankPage: View {
         }
     }
 
-    /// Key is there: log in at the bank.
-    private var login: some View {
-        FinancePanel {
-            VStack(alignment: .leading, spacing: 16) {
+    /// The connected banks, one panel each.
+    private var connections: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(t("Connected banks", "Verbundene Banken")).font(.system(size: 20, weight: .semibold))
+                Spacer()
+                let total = bank.link.connections.flatMap(\.accounts).filter { ($0.currency ?? "EUR") == "EUR" }.compactMap(\.balance).reduce(0, +)
+                if bank.link.connections.count > 1 || bank.link.connections.first.map({ $0.accounts.count > 1 }) == true {
+                    Text(t("Together ", "Zusammen ") + Money.text(total)).font(.system(size: 14, weight: .semibold).monospacedDigit()).foregroundStyle(Desk.dim)
+                }
+            }
+            ForEach(bank.link.connections) { connection in connectionPanel(connection) }
+        }
+    }
+
+    private func connectionPanel(_ connection: BankLink.Connection) -> some View {
+        let logo = bank.catalog.first { $0.name == connection.bank }?.logo
+        return FinancePanel {
+            VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 14) {
-                    Image(systemName: "building.columns").font(.system(size: 22)).foregroundStyle(Desk.accent)
-                        .frame(width: 48, height: 48).background(Desk.accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    BankLogo(name: connection.bank, url: logo, size: 40)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(t("Log in at your bank", "Bei deiner Bank einloggen")).font(.system(size: 17, weight: .semibold))
-                        Text(t("Your browser opens the bank's own login. Afterwards you come back here by yourself.", "Dein Browser öffnet den Login deiner Bank. Danach kommst du von selbst hierher zurück."))
-                            .font(.system(size: 12.5)).foregroundStyle(Desk.dim)
-                    }
-                }
-                HStack(spacing: 10) {
-                    TextField(t("Bank", "Bank"), text: Binding(get: { bank.link.bank }, set: { bank.setBank($0, country: bank.link.country) }))
-                        .textFieldStyle(.plain).font(.system(size: 13)).padding(.horizontal, 10).frame(width: 200, height: 32)
-                        .background(Desk.canvas, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .overlay { RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Desk.edge) }
-                    Picker("", selection: Binding(get: { bank.link.country }, set: { bank.setBank(bank.link.bank, country: $0) })) {
-                        ForEach(["DE", "LT", "AT", "NL", "FR", "ES", "IT", "IE", "FI", "SE"], id: \.self) { Text($0).tag($0) }
-                    }
-                    .labelsHidden().fixedSize()
-                    Spacer()
-                    Button {
-                        Task { await bank.connect { NSWorkspace.shared.open($0) } }
-                    } label: {
-                        if bank.busy { ProgressView().controlSize(.small) } else { Text(t("Connect", "Verbinden")) }
-                    }
-                    .buttonStyle(.primaryPill).disabled(bank.busy)
-                }
-                if bank.link.pendingState != nil {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(t("Not back by yourself? Paste the address your browser shows after the login:", "Nicht von selbst zurück? Füge die Adresse ein, die dein Browser nach dem Login zeigt:"))
-                            .font(.system(size: 12)).foregroundStyle(Desk.faint)
-                        HStack {
-                            TextField(BankLink.redirect + "?code=…", text: $pasted).textFieldStyle(.plain).font(.system(size: 12, design: .monospaced))
-                                .padding(.horizontal, 10).frame(height: 30).background(Desk.canvas, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                .overlay { RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Desk.edge) }
-                            Button(t("Finish", "Abschließen")) { Task { if await bank.finish(pasted) { pasted = ""; notice(t("Bank connected", "Bank verbunden")) } } }
-                                .buttonStyle(.pill).disabled(!pasted.contains("code="))
+                        HStack(spacing: 8) {
+                            Text(connection.bank).font(.system(size: 16, weight: .semibold))
+                            Circle().fill(connection.active ? (connection.expiresSoon ? Desk.warning : Desk.success) : Desk.danger).frame(width: 7, height: 7)
                         }
+                        Text(!connection.active ? t("Consent expired: log in once more", "Freigabe abgelaufen: einmal neu einloggen")
+                             : (connection.lastSync.map { t("Updated ", "Aktualisiert ") + $0.formatted(.relative(presentation: .named)) } ?? t("Not fetched yet", "Noch nicht abgerufen"))
+                               + (connection.validUntil.map { t(" · consent until ", " · Freigabe bis ") + $0.dayMonthYear } ?? ""))
+                            .font(.system(size: 12)).foregroundStyle(connection.expiresSoon || !connection.active ? Desk.warning : Desk.dim)
+                    }
+                    Spacer()
+                    if connection.active {
+                        Button { Task { await bank.sync(connection.id); notice(t("Bookings updated", "Buchungen aktualisiert")) } } label: {
+                            if bank.busy { ProgressView().controlSize(.small) } else { Image(systemName: "arrow.clockwise") }
+                        }
+                        .buttonStyle(.pill).disabled(bank.busy).help(t("Fetch now", "Jetzt abrufen"))
+                    }
+                    Menu {
+                        Button(t("Renew consent", "Freigabe erneuern")) { Task { await bank.connect(bank: connection.bank, country: connection.country) { NSWorkspace.shared.open($0) } } }
+                        Divider()
+                        Button(t("Disconnect (bookings stay)", "Trennen (Buchungen bleiben)")) { bank.disconnect(connection.id) }
+                    } label: { Image(systemName: "ellipsis.circle").font(.system(size: 15)) }
+                    .menuStyle(.borderlessButton).fixedSize()
+                    if !connection.active || connection.expiresSoon {
+                        Button(t("Renew", "Erneuern")) { Task { await bank.connect(bank: connection.bank, country: connection.country) { NSWorkspace.shared.open($0) } } }
+                            .buttonStyle(.primaryPill)
                     }
                 }
-                Button(t("Use another application key", "Anderen Anwendungsschlüssel verwenden")) { bank.disconnect(forget: true) }
-                    .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Desk.faint)
+                ForEach(connection.accounts) { account in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(account.name ?? account.currency.map { connection.bank + " " + $0 } ?? t("Account", "Konto")).font(.system(size: 13, weight: .medium))
+                            if let iban = account.iban { Text(Self.masked(iban)).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(Desk.faint) }
+                        }
+                        Spacer()
+                        if let balance = account.balance { Text(Money.text(balance, account.currency ?? "EUR")).font(.system(size: 16, weight: .semibold).monospacedDigit()) }
+                    }
+                    .padding(.top, 10)
+                    .overlay(alignment: .top) { Rectangle().fill(Desk.rule).frame(height: 1) }
+                }
+                if let error = connection.lastError {
+                    Text(error).font(.system(size: 11.5)).foregroundStyle(Desk.warning).fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
     }
 
-    private var connected: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            FinancePanel {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack(spacing: 14) {
-                        Image(systemName: "checkmark.seal.fill").font(.system(size: 22)).foregroundStyle(Desk.success)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(t("\(bank.link.bank) is connected", "\(bank.link.bank) ist verbunden")).font(.system(size: 17, weight: .semibold))
-                            Text((bank.link.lastSync.map { t("Updated ", "Aktualisiert ") + $0.formatted(.relative(presentation: .named)) } ?? t("Not fetched yet", "Noch nicht abgerufen"))
-                                 + t(" · new bookings come in every few hours", " · neue Buchungen kommen alle paar Stunden"))
-                                .font(.system(size: 12.5)).foregroundStyle(Desk.dim)
-                        }
-                        Spacer()
-                        Button {
-                            Task { await bank.sync(); notice(t("Bookings updated", "Buchungen aktualisiert")) }
-                        } label: {
-                            if bank.busy { ProgressView().controlSize(.small) } else { Text(t("Fetch now", "Jetzt abrufen")) }
-                        }
-                        .buttonStyle(.pill).disabled(bank.busy)
+    /// Choosing a bank: the country, a search, the list from Enable Banking.
+    private var picker: some View {
+        let words = search.trimmingCharacters(in: .whitespaces).lowercased()
+        let banks = bank.catalog.filter { words.isEmpty || $0.name.lowercased().contains(words) }
+        return FinancePanel {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(bank.link.connections.isEmpty ? t("Choose your bank", "Wähle deine Bank") : t("Add a bank", "Bank hinzufügen")).font(.system(size: 17, weight: .semibold))
+                        Text(t("Link the account at Enable Banking first; then log in here once.", "Verknüpfe das Konto zuerst bei Enable Banking; dann hier einmal einloggen."))
+                            .font(.system(size: 12)).foregroundStyle(Desk.dim)
                     }
-                    ForEach(bank.link.accounts) { account in
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(account.name ?? account.iban ?? t("Account", "Konto")).font(.system(size: 13, weight: .semibold))
-                                if let iban = account.iban { Text(Self.masked(iban)).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(Desk.faint) }
-                            }
-                            Spacer()
-                            if let balance = account.balance { Text(Money.text(balance, account.currency ?? "EUR")).font(.system(size: 17, weight: .semibold).monospacedDigit()) }
-                        }
-                        .padding(.vertical, 8)
-                        .overlay(alignment: .top) { Rectangle().fill(Desk.rule).frame(height: 1) }
-                    }
-                }
-            }
-            if let until = bank.link.validUntil {
-                HStack(spacing: 12) {
-                    Image(systemName: bank.link.expiresSoon ? "exclamationmark.circle" : "calendar").foregroundStyle(bank.link.expiresSoon ? Desk.warning : Desk.faint)
-                    Text(t("Your bank's consent lasts until \(until.dayMonthYear). Renewing takes one login.", "Die Freigabe deiner Bank gilt bis \(until.dayMonthYear). Erneuern ist ein Login."))
-                        .font(.system(size: 12.5)).foregroundStyle(bank.link.expiresSoon ? Desk.warning : Desk.dim)
                     Spacer()
-                    Button(t("Renew", "Erneuern")) { Task { await bank.connect { NSWorkspace.shared.open($0) } } }.buttonStyle(.pill)
-                    Button(t("Disconnect", "Trennen")) { bank.disconnect() }.buttonStyle(.pill)
+                    if !bank.link.connections.isEmpty {
+                        Button { withAnimation(.easeOut(duration: 0.18)) { adding = false } } label: { Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)) }
+                            .buttonStyle(.plain).foregroundStyle(Desk.faint)
+                    }
                 }
-                .padding(.horizontal, 4)
+                HStack(spacing: 10) {
+                    Picker("", selection: $country) { ForEach(Self.countries, id: \.0) { Text($0.1).tag($0.0) } }
+                        .labelsHidden().fixedSize()
+                    PageSearchField(prompt: t("Search banks", "Bank suchen"), text: $search, width: 260)
+                    Spacer()
+                }
+                VStack(spacing: 0) {
+                    if bank.catalogCountry == nil {
+                        ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.vertical, 24)
+                    } else if banks.isEmpty {
+                        Text(t("No bank found.", "Keine Bank gefunden.")).font(.system(size: 12.5)).foregroundStyle(Desk.faint).frame(maxWidth: .infinity).padding(.vertical, 24)
+                    }
+                    ScrollView {
+                        LazyVStack(spacing: 0) {
+                            ForEach(banks) { info in
+                                Button {
+                                    Task { await bank.connect(bank: info.name, country: info.country) { NSWorkspace.shared.open($0) } }
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        BankLogo(name: info.name, url: info.logo, size: 28)
+                                        Text(info.name).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                                        Spacer()
+                                        if bank.link.connections.contains(where: { $0.bank == info.name }) {
+                                            Text(t("connected", "verbunden")).font(.system(size: 11.5)).foregroundStyle(Desk.success)
+                                        }
+                                        Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(Desk.faint)
+                                    }
+                                    .padding(.horizontal, 10).frame(height: 42).contentShape(Rectangle())
+                                }
+                                .buttonStyle(FinanceRowHover()).disabled(bank.busy)
+                            }
+                        }
+                    }
+                    .frame(maxHeight: 300)
+                }
             }
+        }
+        .task(id: country) { await bank.loadCatalog(country: country) }
+    }
+
+    private var pasteBack: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(t("Logging in at \(bank.link.pendingBank ?? "your bank"). Not back by yourself? Paste the address your browser shows after the login:",
+                   "Login bei \(bank.link.pendingBank ?? "deiner Bank") läuft. Nicht von selbst zurück? Füge die Adresse ein, die dein Browser nach dem Login zeigt:"))
+                .font(.system(size: 12)).foregroundStyle(Desk.faint)
+            HStack {
+                TextField(BankLink.redirect + "?code=…", text: $pasted).textFieldStyle(.plain).font(.system(size: 12, design: .monospaced))
+                    .padding(.horizontal, 10).frame(height: 30).background(Desk.canvas, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay { RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Desk.edge) }
+                Button(t("Finish", "Abschließen")) { Task { if await bank.finish(pasted) { pasted = ""; adding = false; notice(t("Bank connected", "Bank verbunden")) } } }
+                    .buttonStyle(.pill).disabled(!pasted.contains("code="))
+            }
+        }
+    }
+
+    private func keyHint(_ file: URL) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "key").foregroundStyle(Desk.success)
+            Text(t("The key is in your keychain now. The file “\(file.lastPathComponent)” is no longer needed; anyone who has it can read your bookings.",
+                   "Der Schlüssel liegt jetzt in deinem Schlüsselbund. Die Datei „\(file.lastPathComponent)“ brauchst du nicht mehr; wer sie hat, kann deine Buchungen lesen."))
+                .font(.system(size: 12.5)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+            Spacer()
+            Button(t("Move to Trash", "In den Papierkorb")) {
+                try? FileManager.default.trashItem(at: file, resultingItemURL: nil)
+                keyFile = nil
+            }.buttonStyle(.pill)
         }
     }
 
@@ -1433,6 +1498,7 @@ private struct FinanceBankPage: View {
     private func chooseKey() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [UTType(filenameExtension: "pem") ?? .data, .data]
+        panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
         panel.message = t("Choose the private key (.pem) of your Enable Banking application", "Wähle den privaten Schlüssel (.pem) deiner Enable-Banking-Anwendung")
         guard panel.runModal() == .OK, let url = panel.url, let data = AppPaths.readSmallFile(url, limit: 20_000, follow: true),
               let pem = String(data: data, encoding: .utf8) else { return }
@@ -1443,5 +1509,29 @@ private struct FinanceBankPage: View {
         } else {
             keyProblem = t("That is not a usable private key.", "Das ist kein nutzbarer privater Schlüssel.")
         }
+    }
+}
+
+/// A bank's logo from Enable Banking, or its initial on a quiet square.
+private struct BankLogo: View {
+    let name: String
+    let url: URL?
+    var size: CGFloat = 32
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: size * 0.26, style: .continuous).fill(Color.white)
+            if let url {
+                AsyncImage(url: url) { image in image.resizable().aspectRatio(contentMode: .fit).padding(size * 0.14) } placeholder: { initial }
+            } else {
+                initial
+            }
+        }
+        .frame(width: size, height: size)
+        .overlay { RoundedRectangle(cornerRadius: size * 0.26, style: .continuous).strokeBorder(Desk.edge) }
+    }
+
+    private var initial: some View {
+        Text(String(name.prefix(1)).uppercased()).font(.system(size: size * 0.42, weight: .bold)).foregroundStyle(Color.black.opacity(0.75))
     }
 }

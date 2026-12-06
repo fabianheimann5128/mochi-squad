@@ -12,7 +12,8 @@ import Security
 // MARK: - Keychain
 
 enum BankKeychain {
-    private static let service = "dev.mochisquad.finance.enablebanking"
+    /// One entry per app copy: a test copy never sees the key of the real app.
+    private static var service: String { "dev.mochisquad.finance.enablebanking." + (Bundle.main.bundleIdentifier ?? "app") }
 
     static func save(_ value: String, account: String) -> Bool {
         let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
@@ -24,6 +25,18 @@ enum BankKeychain {
     }
 
     static func load(account: String) -> String? {
+        if let value = read(service: service, account: account) { return value }
+        // The first build kept the key under one name for every copy: move it to this copy's own entry.
+        guard Bundle.main.bundleIdentifier == "dev.mochisquad.app", let old = read(service: legacyService, account: account) else { return nil }
+        if save(old, account: account) {
+            SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: legacyService, kSecAttrAccount as String: account] as CFDictionary)
+        }
+        return old
+    }
+
+    private static let legacyService = "dev.mochisquad.finance.enablebanking"
+
+    private static func read(service: String, account: String) -> String? {
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account,
                                     kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]
         var item: CFTypeRef?
@@ -104,7 +117,8 @@ enum BankKey {
 
 // MARK: - The connection
 
-/// What the app remembers of the connection (no secrets: the key is in the keychain).
+/// What the app remembers of the bank connections (no secrets: the key is in the keychain). Several banks can be
+/// connected at once, each with its own consent; all of them go through the user's one Enable Banking application.
 struct BankLink: Codable, Equatable {
     struct Account: Codable, Equatable, Identifiable {
         var uid: String
@@ -115,24 +129,83 @@ struct BankLink: Codable, Equatable {
         var id: String { uid }
     }
 
+    /// One bank: its consent (session) and accounts.
+    struct Connection: Codable, Equatable, Identifiable {
+        var id = UUID()
+        /// The bank as Enable Banking names it ("Revolut") and its country.
+        var bank: String
+        var country: String
+        var session: String
+        var accounts: [Account] = []
+        /// Until when the bank's consent lasts; afterwards the user logs in once more.
+        var validUntil: Date?
+        var lastSync: Date?
+        var lastError: String?
+
+        var active: Bool { (validUntil ?? .distantFuture) > Date() }
+        var expiresSoon: Bool { guard let validUntil else { return false }; return validUntil.timeIntervalSinceNow < 14 * 86_400 }
+    }
+
     var appID = ""
-    /// The bank as Enable Banking names it ("Revolut") and its country.
-    var bank = "Revolut"
-    var country = "DE"
-    var session: String?
-    var accounts: [Account] = []
-    /// Until when the bank's consent lasts; afterwards the user logs in once more.
-    var validUntil: Date?
-    var lastSync: Date?
-    /// The `state` of a login in progress, to check the answer belongs to it.
+    var connections: [Connection] = []
+    /// The login in progress: its `state` (to check the answer belongs to it) and the bank it is for.
     var pendingState: String?
+    var pendingBank: String?
+    var pendingCountry: String?
     var lastError: String?
 
-    var connected: Bool { session != nil && !accounts.isEmpty && (validUntil ?? .distantFuture) > Date() }
-    var expiresSoon: Bool { guard let validUntil else { return false }; return validUntil.timeIntervalSinceNow < 14 * 86_400 }
+    var connected: Bool { connections.contains(where: \.active) }
+    var expiresSoon: Bool { connections.contains(where: \.expiresSoon) }
+    var lastSync: Date? { connections.compactMap(\.lastSync).max() }
+    /// "Revolut" or "Revolut, ING" for the overview.
+    var names: String { connections.map(\.bank).joined(separator: ", ") }
 
     /// Where the bank sends the browser back to; registered in the user's Enable Banking application.
     static let redirect = "https://mochi-squad.com/bank/"
+
+    init() {}
+
+    private enum Keys: String, CodingKey {
+        case appID, connections, pendingState, pendingBank, pendingCountry, lastError
+        // The first version kept one bank at the top level.
+        case bank, country, session, accounts, validUntil, lastSync
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        appID = try c.decodeIfPresent(String.self, forKey: .appID) ?? ""
+        connections = try c.decodeIfPresent([Connection].self, forKey: .connections) ?? []
+        pendingState = try c.decodeIfPresent(String.self, forKey: .pendingState)
+        pendingBank = try c.decodeIfPresent(String.self, forKey: .pendingBank)
+        pendingCountry = try c.decodeIfPresent(String.self, forKey: .pendingCountry)
+        lastError = try c.decodeIfPresent(String.self, forKey: .lastError)
+        if connections.isEmpty, let session = try c.decodeIfPresent(String.self, forKey: .session) {
+            connections = [Connection(bank: try c.decodeIfPresent(String.self, forKey: .bank) ?? "Bank",
+                                      country: try c.decodeIfPresent(String.self, forKey: .country) ?? "DE", session: session,
+                                      accounts: try c.decodeIfPresent([Account].self, forKey: .accounts) ?? [],
+                                      validUntil: try c.decodeIfPresent(Date.self, forKey: .validUntil),
+                                      lastSync: try c.decodeIfPresent(Date.self, forKey: .lastSync))]
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: Keys.self)
+        try c.encode(appID, forKey: .appID)
+        try c.encode(connections, forKey: .connections)
+        try c.encodeIfPresent(pendingState, forKey: .pendingState)
+        try c.encodeIfPresent(pendingBank, forKey: .pendingBank)
+        try c.encodeIfPresent(pendingCountry, forKey: .pendingCountry)
+        try c.encodeIfPresent(lastError, forKey: .lastError)
+    }
+}
+
+/// A bank Enable Banking offers, for the picker.
+struct BankInfo: Identifiable, Equatable {
+    var name: String
+    var country: String
+    var logo: URL?
+    var maxSeconds: Int?
+    var id: String { country + "/" + name }
 }
 
 enum EnableBanking {
@@ -170,11 +243,13 @@ enum EnableBanking {
     }
 
     /// The banks of a country with their exact names and how long a consent may last (seconds).
-    static func banks(country: String, appID: String) async throws -> [(name: String, maxSeconds: Int?)] {
+    static func banks(country: String, appID: String) async throws -> [BankInfo] {
         let answer = try await call("aspsps", query: [.init(name: "country", value: country), .init(name: "psu_type", value: "personal")], appID: appID)
         return (answer["aspsps"] as? [[String: Any]] ?? []).compactMap { bank in
-            (bank["name"] as? String).map { ($0, bank["maximum_consent_validity"] as? Int) }
-        }
+            guard let name = bank["name"] as? String else { return nil }
+            return BankInfo(name: name, country: bank["country"] as? String ?? country,
+                            logo: (bank["logo"] as? String).flatMap(URL.init(string:)), maxSeconds: bank["maximum_consent_validity"] as? Int)
+        }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
     /// Starts a login at the bank; returns the address to open in the browser and the state to expect back.
@@ -421,12 +496,15 @@ extension FinanceStore {
     }
 }
 
-/// The live connection's state and work, for the page.
+/// The live connections' state and work, for the page.
 @MainActor final class BankConnection: ObservableObject {
     static let shared = BankConnection()
 
     @Published private(set) var link: BankLink
     @Published private(set) var busy = false
+    /// The banks of the country picked in the page, from Enable Banking.
+    @Published private(set) var catalog: [BankInfo] = []
+    @Published private(set) var catalogCountry: String?
     private let store: FinanceStore
 
     init(store: FinanceStore? = nil) {
@@ -435,7 +513,9 @@ extension FinanceStore {
         link = JSONFile.load(BankLink.self, from: store.bankFile) ?? BankLink()
     }
 
-    var hasKey: Bool { BankKeychain.load(account: "key") != nil }
+    /// Test copies can show the connected page with sample data (MOCHI_BANK_DEMO), without any key.
+    var hasKey: Bool { BankKeychain.load(account: "key") != nil || (TestHook.enabled && ProcessInfo.processInfo.environment["MOCHI_BANK_DEMO"] != nil) }
+    var ready: Bool { hasKey && !link.appID.isEmpty }
 
     private func save() { try? JSONFile.save(link, to: store.bankFile) }
 
@@ -448,25 +528,41 @@ extension FinanceStore {
         return true
     }
 
-    func setBank(_ name: String, country: String) {
-        link.bank = name; link.country = country; save()
+    /// Loads the banks of a country for the picker.
+    func loadCatalog(country: String) async {
+        guard ready, catalogCountry != country else { return }
+        catalogCountry = country
+        do {
+            catalog = try await EnableBanking.banks(country: country, appID: link.appID)
+            link.lastError = nil
+        } catch {
+            catalog = []
+            catalogCountry = nil
+            link.lastError = error.localizedDescription
+        }
+        save()
     }
 
-    /// Opens the bank's login in the browser.
-    func connect(open: (URL) -> Void) async {
+    /// Opens the bank's login in the browser. `bank` is the exact name from the catalog, or a name to look up.
+    func connect(bank: String, country: String, open: (URL) -> Void) async {
         busy = true; defer { busy = false }
         do {
-            // Use the bank's exact name as Enable Banking lists it ("Revolut" may be listed under another country).
-            for country in [link.country] + ["DE", "LT", "IE", "GB"].filter({ $0 != link.country }) {
-                let banks = (try? await EnableBanking.banks(country: country, appID: link.appID)) ?? []
-                if let hit = banks.first(where: { $0.name.lowercased() == link.bank.lowercased() })
-                    ?? banks.first(where: { $0.name.lowercased().contains(link.bank.lowercased()) }) {
-                    link.bank = hit.name; link.country = country
-                    break
+            var name = bank, land = country
+            if !catalog.contains(where: { $0.name == bank && $0.country == country }) {
+                // A typed or remembered name: find it as Enable Banking lists it ("Revolut" may sit under another country).
+                for place in [country] + ["DE", "LT", "IE", "GB"].filter({ $0 != country }) {
+                    let banks = (try? await EnableBanking.banks(country: place, appID: link.appID)) ?? []
+                    if let hit = banks.first(where: { $0.name.lowercased() == bank.lowercased() })
+                        ?? banks.first(where: { $0.name.lowercased().contains(bank.lowercased()) }) {
+                        name = hit.name; land = place
+                        break
+                    }
                 }
             }
-            let login = try await EnableBanking.startLogin(bank: link.bank, country: link.country, appID: link.appID, days: 180)
+            let login = try await EnableBanking.startLogin(bank: name, country: land, appID: link.appID, days: 180)
             link.pendingState = login.state
+            link.pendingBank = name
+            link.pendingCountry = land
             link.lastError = nil
             save()
             open(login.url)
@@ -485,52 +581,81 @@ extension FinanceStore {
             link.lastError = t("This answer does not belong to the last login. Please connect again.", "Diese Antwort gehört nicht zum letzten Login. Bitte verbinde noch einmal.")
             save(); return false
         }
-        busy = true; defer { busy = false }
+        busy = true
         do {
             let session = try await EnableBanking.finishLogin(code: code, appID: link.appID)
-            link.session = session.session
-            link.accounts = session.accounts
-            link.validUntil = session.validUntil ?? link.validUntil
-            link.pendingState = nil
+            let bank = link.pendingBank ?? "Bank", country = link.pendingCountry ?? "DE"
+            var connection = BankLink.Connection(bank: bank, country: country, session: session.session, accounts: session.accounts,
+                                                 validUntil: session.validUntil)
+            // Logging in again at a bank renews it: the new consent takes the old one's place.
+            if let index = link.connections.firstIndex(where: { $0.bank == bank && $0.country == country }) {
+                connection.id = link.connections[index].id
+                connection.lastSync = link.connections[index].lastSync
+                let old = link.connections[index].session
+                let appID = link.appID
+                if old != connection.session { Task { _ = try? await EnableBanking.call("sessions/\(old)", method: "DELETE", appID: appID) } }
+                link.connections[index] = connection
+            } else {
+                link.connections.append(connection)
+            }
+            link.pendingState = nil; link.pendingBank = nil; link.pendingCountry = nil
             link.lastError = nil
             save()
-            await sync(full: true)
+            busy = false
+            await sync(connection.id, full: connection.lastSync == nil)
             return true
         } catch {
+            busy = false
             link.lastError = error.localizedDescription; save(); return false
         }
     }
 
-    /// Fetches what is new: the last 90 days the first time, afterwards from a few days before the last sync.
-    /// Banks allow only a few unattended fetches a day, so automatic syncs keep six hours apart.
+    /// Fetches what is new at every bank: the last 90 days the first time, afterwards from a few days before the
+    /// last sync. Banks allow only a few unattended fetches a day, so automatic syncs keep six hours apart.
     func sync(full: Bool = false, automatic: Bool = false) async {
-        guard link.connected, !busy else { return }
-        if automatic, let last = link.lastSync, Date().timeIntervalSince(last) < 6 * 3600 { return }
+        for connection in link.connections where connection.active {
+            if automatic, let last = connection.lastSync, Date().timeIntervalSince(last) < 6 * 3600 { continue }
+            await sync(connection.id, full: full)
+        }
+    }
+
+    func sync(_ id: UUID, full: Bool = false) async {
+        guard !busy, let index = link.connections.firstIndex(where: { $0.id == id }), link.connections[index].active else { return }
         busy = true; defer { busy = false }
-        let from = full || link.lastSync == nil ? Date().addingTimeInterval(-90 * 86_400) : (link.lastSync ?? Date()).addingTimeInterval(-4 * 86_400)
+        let connection = link.connections[index]
+        let from = full || connection.lastSync == nil ? Date().addingTimeInterval(-90 * 86_400) : (connection.lastSync ?? Date()).addingTimeInterval(-4 * 86_400)
+        var accounts = connection.accounts
         do {
-            for index in link.accounts.indices {
-                let account = link.accounts[index]
-                let items = try await EnableBanking.transactions(account: account.uid, from: from, appID: link.appID)
-                store.importTransactions(items, account: account.uid, source: link.bank)
-                link.accounts[index].balance = try? await EnableBanking.balance(account: account.uid, appID: link.appID)
+            for account in accounts.indices {
+                let items = try await EnableBanking.transactions(account: accounts[account].uid, from: from, appID: link.appID)
+                store.importTransactions(items, account: accounts[account].uid, source: connection.bank)
+                accounts[account].balance = try? await EnableBanking.balance(account: accounts[account].uid, appID: link.appID)
             }
-            link.lastSync = Date()
-            link.lastError = nil
+            guard let now = link.connections.firstIndex(where: { $0.id == id }) else { return }
+            link.connections[now].accounts = accounts
+            link.connections[now].lastSync = Date()
+            link.connections[now].lastError = nil
         } catch {
-            link.lastError = error.localizedDescription
+            if let now = link.connections.firstIndex(where: { $0.id == id }) { link.connections[now].lastError = error.localizedDescription }
         }
         save()
     }
 
-    /// Ends the connection: the session goes, the key stays unless `forget`.
-    func disconnect(forget: Bool = false) {
-        if let session = link.session {
-            let appID = link.appID
-            Task { _ = try? await EnableBanking.call("sessions/\(session)", method: "DELETE", appID: appID) }
-        }
-        link.session = nil; link.accounts = []; link.validUntil = nil; link.pendingState = nil
-        if forget { BankKeychain.remove(account: "key"); link.appID = "" }
+    /// Ends one bank's connection (its bookings stay).
+    func disconnect(_ id: UUID) {
+        guard let index = link.connections.firstIndex(where: { $0.id == id }) else { return }
+        let session = link.connections[index].session, appID = link.appID
+        Task { _ = try? await EnableBanking.call("sessions/\(session)", method: "DELETE", appID: appID) }
+        link.connections.remove(at: index)
+        save()
+    }
+
+    /// Ends every connection and forgets the application key.
+    func forgetAll() {
+        for connection in link.connections { disconnect(connection.id) }
+        BankKeychain.remove(account: "key")
+        link = BankLink()
+        catalog = []; catalogCountry = nil
         save()
     }
 }
