@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The store's name in one place.
 enum Store {
-    static var name: String { t("App Store", "App Store") }
+    static var name: String { "Mochi Store" }
 }
 
 /// An app's or a skill's icon: a rounded square in its two colours with its symbol, lit from the top.
