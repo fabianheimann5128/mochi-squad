@@ -14,6 +14,12 @@ It includes or adapts the following third-party work:
    Copyright (c) 2019-2026 Miguel de Icaza and contributors. Its license is shipped inside the app
    bundle as SwiftTerm-LICENSE.txt.
 
+3. Holo (https://github.com/JustinGamer191/Holo), MIT License, Copyright (c) 2026 JustinGamer191 and Holo
+   contributors. Packages/DeskTap/Sources/DeskTapCore is an unchanged copy of its HoloCore (tap detection, features
+   and zone classifier); the microphone capture and the built-in microphone check in
+   Sources/MochiSquad/Sessions/DeskTapListener.swift follow its AudioCaptureService and SystemAudioRouteInspector.
+   Its license is shipped inside the app bundle as Holo-LICENSE.txt.
+
 The optional WhatsApp link downloads Baileys (https://github.com/WhiskeySockets/Baileys, MIT License) and its
 dependencies from the npm registry onto the user's Mac when the user sets it up. Baileys is not part of this
 repository or of the app bundle. The way Telegram and WhatsApp are connected follows the approach of Nod

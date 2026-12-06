@@ -116,7 +116,10 @@ enum DictationSetup {
 /// and provides the level for the display.
 @MainActor final class SpeechInput: ObservableObject {
     static let bars = 24
-    @Published private(set) var listening = false
+    @Published private(set) var listening = false {
+        // Desk taps lend the microphone to dictation; speech would otherwise sound like taps.
+        didSet { if listening != oldValue { DeskTapCenter.shared.dictation(listening) } }
+    }
     /// Latest levels from 0 to 1, the newest last.
     @Published private(set) var levels = [CGFloat](repeating: 0, count: SpeechInput.bars)
     @Published var issue: String?
@@ -543,6 +546,8 @@ struct MicControl: View {
     /// Asked right before a sentence goes out by itself: is the conversation still on (the whiteboard still open)?
     var conversing: (@MainActor () -> Bool)? = nil
     var send: (() -> Void)? = nil
+    /// The chat's own microphone: a desk tap may start and stop it.
+    var answersDeskTaps = false
     @StateObject private var speech = SpeechInput()
     @EnvironmentObject private var agents: AgentStore
     @EnvironmentObject private var settings: SettingsStore
@@ -566,12 +571,7 @@ struct MicControl: View {
                 Waveform(levels: speech.levels).frame(minWidth: 30, maxWidth: CGFloat(SpeechInput.bars) * 4 - 2).frame(height: 24)
                     .transition(.opacity.combined(with: .scale(scale: 0.6, anchor: .trailing)))
             }
-            Button {
-                speech.toggle(text: $draft, locale: DictationSetup.locale(settings.value.dictation, interface: settings.language),
-                              vocabulary: DictationSetup.vocabulary(agents: agents.agents, project: project, squads: settings.value.projects,
-                                                                    coordinator: settings.value.coordinatorName),
-                              serverAllowed: settings.value.serverDictation == true)
-            } label: {
+            Button(action: toggle) {
                 Image(systemName: speech.listening ? "stop.fill" : "mic").font(.system(size: speech.listening ? 11 : 14, weight: .medium))
                     .foregroundStyle(speech.listening ? Color.white : Desk.dim)
                     .frame(width: 32, height: 32).background(speech.listening ? Desk.accent : Desk.card, in: Circle())
@@ -606,10 +606,21 @@ struct MicControl: View {
                 try? await Task.sleep(for: .milliseconds(250))
             }
         }
+        // A desk tap on the zone "Talk to Mochi" works like this button.
+        .onReceive(DeskTapCenter.shared.dictateRequest) { _ in if answersDeskTaps { toggle() } }
         .onDisappear { speech.halt(reason: "view gone") }
         // The microphone never stays open when the app is hidden or goes to the background.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in speech.halt(reason: "app in background") }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didHideNotification)) { _ in speech.halt(reason: "app hidden") }
+    }
+}
+
+extension MicControl {
+    fileprivate func toggle() {
+        speech.toggle(text: $draft, locale: DictationSetup.locale(settings.value.dictation, interface: settings.language),
+                      vocabulary: DictationSetup.vocabulary(agents: agents.agents, project: project, squads: settings.value.projects,
+                                                            coordinator: settings.value.coordinatorName),
+                      serverAllowed: settings.value.serverDictation == true)
     }
 }
 

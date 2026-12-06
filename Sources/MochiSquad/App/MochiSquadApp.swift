@@ -158,6 +158,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         UserDefaults.standard.set(350, forKey: "NSInitialToolTipDelay")
         AppPaths.prepareRuntime()
         _ = Updates.shared
+        // Desk taps listen again if they were on (never asks for the microphone at launch).
+        DeskTapCenter.shared.resume()
         let state = AppState.shared
         SaveGuard.report = { [weak manager = state.manager] text in manager?.notice = text }
         state.manager.start()

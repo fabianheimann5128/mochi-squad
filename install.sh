@@ -50,6 +50,7 @@ cp scripts/*.py scripts/wake.sh scripts/mochi-guide.md "$resources/"
 cp scripts/whatsapp/bridge.mjs scripts/whatsapp/package.json scripts/whatsapp/package-lock.json "$resources/whatsapp/"
 cp LICENSE NOTICE CHANGELOG.md CHANGELOG.de.md "$resources/"
 install -m 644 .build/checkouts/SwiftTerm/LICENSE "$resources/SwiftTerm-LICENSE.txt"
+install -m 644 Packages/DeskTap/LICENSE "$resources/Holo-LICENSE.txt"
 if [[ -d "$bin/SwiftTerm_SwiftTerm.bundle" ]]; then
     ditto "$bin/SwiftTerm_SwiftTerm.bundle" "$resources/SwiftTerm_SwiftTerm.bundle"
 fi

@@ -1258,7 +1258,8 @@ private struct Composer: View {
                         .padding(.vertical, 8).frame(minWidth: 110, minHeight: 34).layoutPriority(1)
                     MicControl(draft: $draft, project: agent.project,
                                conversation: WhiteboardMode.board(nav, in: URL(fileURLWithPath: agent.project)) != nil,
-                               conversing: { [nav, agent] in WhiteboardMode.board(nav, in: URL(fileURLWithPath: agent.project)) != nil }, send: send)
+                               conversing: { [nav, agent] in WhiteboardMode.board(nav, in: URL(fileURLWithPath: agent.project)) != nil }, send: send,
+                               answersDeskTaps: true)
                     Button(action: send) { SendGlyph() }.buttonStyle(.press)
                         .keyboardShortcut(.return, modifiers: .command).disabled(empty).accessibilityLabel(t("Send", "Senden"))
                 }
@@ -1277,6 +1278,13 @@ private struct Composer: View {
             guard !found.isEmpty else { return }
             files += found.filter { !files.contains($0) }
             draft = text
+        }
+        // A desk tap on "Show Mochi the screen": the screenshot waits here with a question, ready to send.
+        .onReceive(DeskTapCenter.shared.attachRequest) { shot in
+            guard !files.contains(shot) else { return }
+            files.append(shot)
+            if draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { draft = t("What's going on here?", "Was ist hier los?") }
+            focused = true
         }
         .onAppear { if files.isEmpty { files = ComposerDrafts.files[agent.id] ?? [] } }
         .onChange(of: files) { _, picked in ComposerDrafts.files[agent.id] = picked.isEmpty ? nil : picked }
