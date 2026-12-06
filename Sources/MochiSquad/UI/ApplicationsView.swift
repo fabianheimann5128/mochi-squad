@@ -97,6 +97,8 @@ struct ApplicationsView: View {
             }
         }
         .task {
+            // Opening the app brings in what another agent added meanwhile, without waiting for the next round.
+            await store.follow()
             store.readInbox(projects: settings.projects)
             let parts = (TestHook.open ?? "").split(separator: "/").map(String.init)
             if parts.count > 1, let wanted = Tab(rawValue: parts[1]) { tab = wanted }
