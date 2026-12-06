@@ -495,9 +495,10 @@ private struct AppStorePage: View {
         }
     }
 
+    /// Icon, name, line, publisher, and the button right under them, as in the Mac App Store.
     private var head: some View {
-        HStack(alignment: .center, spacing: 24) {
-            StoreIcon(symbol: app.symbol, colors: app.colors, size: 120, image: app.icon)
+        HStack(alignment: .center, spacing: 26) {
+            StoreIcon(symbol: app.symbol, colors: app.colors, size: 128, image: app.icon)
             VStack(alignment: .leading, spacing: 6) {
                 Text(app.name.text).font(.system(size: 36, weight: .bold)).tracking(-0.6)
                 Text(app.tagline.text).font(.system(size: 16)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
@@ -505,14 +506,15 @@ private struct AppStorePage: View {
                     Text("Mochi Squad").font(.system(size: 13, weight: .medium)).foregroundStyle(Desk.accent)
                     VerifiedBadge(size: 14)
                 }
-                .padding(.top, 2)
+                HStack(spacing: 12) {
+                    if installed { StoreButton(title: t("Open", "Öffnen"), prominent: false, large: true, action: open) }
+                    else { StoreButton(title: t("Get", "Laden"), large: true, action: install) }
+                    Text(installed ? t("In your sidebar", "In deiner Seitenleiste") : t("Free", "Kostenlos"))
+                        .font(.system(size: 12.5)).foregroundStyle(Desk.faint)
+                }
+                .padding(.top, 10)
             }
-            Spacer(minLength: 20)
-            VStack(alignment: .trailing, spacing: 6) {
-                if installed { StoreButton(title: t("Open", "Öffnen"), prominent: false, large: true, action: open) }
-                else { StoreButton(title: t("Get", "Laden"), large: true, action: install) }
-                Text(installed ? t("In your sidebar", "In deiner Seitenleiste") : t("Free", "Kostenlos")).font(.system(size: 11.5)).foregroundStyle(Desk.faint)
-            }
+            Spacer(minLength: 0)
         }
     }
 
