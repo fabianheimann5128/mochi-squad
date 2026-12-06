@@ -495,7 +495,7 @@ private struct AppStorePage: View {
         }
     }
 
-    /// Icon, name, line, publisher, and the button right under them, as in the Mac App Store.
+    /// Icon, name, line and publisher; price and button top right on one line.
     private var head: some View {
         HStack(alignment: .center, spacing: 26) {
             StoreIcon(symbol: app.symbol, colors: app.colors, size: 128, image: app.icon)
@@ -506,15 +506,15 @@ private struct AppStorePage: View {
                     Text("Mochi Squad").font(.system(size: 13, weight: .medium)).foregroundStyle(Desk.accent)
                     VerifiedBadge(size: 14)
                 }
-                HStack(spacing: 12) {
-                    if installed { StoreButton(title: t("Open", "Öffnen"), prominent: false, large: true, action: open) }
-                    else { StoreButton(title: t("Get", "Laden"), large: true, action: install) }
-                    Text(installed ? t("In your sidebar", "In deiner Seitenleiste") : t("Free", "Kostenlos"))
-                        .font(.system(size: 12.5)).foregroundStyle(Desk.faint)
-                }
-                .padding(.top, 10)
             }
-            Spacer(minLength: 0)
+            Spacer(minLength: 20)
+            // Top right, on one line: what it costs, then the button.
+            HStack(spacing: 12) {
+                Text(installed ? t("In your sidebar", "In deiner Seitenleiste") : t("Free", "Kostenlos"))
+                    .font(.system(size: 12.5)).foregroundStyle(Desk.faint)
+                if installed { StoreButton(title: t("Open", "Öffnen"), prominent: false, large: true, action: open) }
+                else { StoreButton(title: t("Get", "Laden"), large: true, action: install) }
+            }
         }
     }
 

@@ -131,6 +131,21 @@ struct MochiSquadApp: App {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Test copies only: draw mochis large for icon drafts, then quit (MOCHI_RENDER_MOCHI=<folder>).
+        if TestHook.enabled, let folder = ProcessInfo.processInfo.environment["MOCHI_RENDER_MOCHI"] {
+            let looks: [(String, MochiLook)] = [("cat", .coordinator), ("cat-happy", MochiLook(top: .cat, eyes: .happy, extra: .blush)),
+                                                ("cat-blush", MochiLook(top: .cat, extra: .blush)), ("plain", MochiLook()),
+                                                ("blue-antenna", MochiLook(top: .antenna, hex: "4C8DFF"))]
+            for (name, look) in looks {
+                let renderer = ImageRenderer(content: MochiCanvas(look: look, showsPlate: false).frame(width: 1024, height: 1024))
+                renderer.scale = 1
+                if let tiff = renderer.nsImage?.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+                   let png = rep.representation(using: .png, properties: [:]) {
+                    try? png.write(to: URL(fileURLWithPath: folder).appendingPathComponent(name + ".png"))
+                }
+            }
+            exit(0)
+        }
         // A helper process that ended must not take the app down through a write to its pipe.
         signal(SIGPIPE, SIG_IGN)
         // Two instances would delete each other's session folders: bring the running one to the front and quit this one.
