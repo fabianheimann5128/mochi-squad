@@ -103,6 +103,9 @@ extension MochiAppListing {
                 ("4-versandplan.jpg", .init(en: "Sending on your schedule", de: "Versand nach deinem Plan"))]
     }
 
+    /// The app's logo (icon.png in its folder), if it has one.
+    var icon: NSImage? { picture("icon.png") }
+
     /// A picture from the app's folder in the bundle.
     func picture(_ file: String) -> NSImage? {
         SkillCatalog.packs.flatMap { NSImage(contentsOf: $0.appendingPathComponent("apps").appendingPathComponent(id).appendingPathComponent(file)) }

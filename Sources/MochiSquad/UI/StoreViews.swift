@@ -10,9 +10,21 @@ struct StoreIcon: View {
     let symbol: String
     let colors: (String, String)
     var size: CGFloat = 56
+    /// The app's own logo; without one, the symbol on its colours.
+    var image: NSImage? = nil
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: size * 0.235, style: .continuous)
+        if let image {
+            Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
+                .frame(width: size, height: size)
+                .shadow(color: .black.opacity(0.35), radius: size * 0.12, y: size * 0.05)
+        } else {
+            symbolIcon(shape)
+        }
+    }
+
+    private func symbolIcon(_ shape: RoundedRectangle) -> some View {
         ZStack {
             shape.fill(LinearGradient(colors: [Mochi.color(colors.0, factor: 1.05), Mochi.color(colors.1, factor: 0.85)],
                                       startPoint: .topLeading, endPoint: .bottomTrailing))
@@ -322,7 +334,7 @@ struct AppStoreView: View {
             VStack(alignment: .leading, spacing: 20) {
                 Text(t("New", "Neu")).font(.system(size: 11, weight: .bold)).textCase(.uppercase).tracking(1.2)
                     .foregroundStyle(Mochi.color(app.colors.0, factor: 1.3))
-                StoreIcon(symbol: app.symbol, colors: app.colors, size: 84)
+                StoreIcon(symbol: app.symbol, colors: app.colors, size: 84, image: app.icon)
                 VStack(alignment: .leading, spacing: 8) {
                     Text(app.name.text).font(.system(size: 34, weight: .bold)).tracking(-0.5)
                     Text(app.tagline.text).font(.system(size: 15.5)).foregroundStyle(Desk.dim).lineSpacing(3)
@@ -417,7 +429,7 @@ private struct AppStoreCard<Button: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top) {
-                StoreIcon(symbol: app.symbol, colors: app.colors, size: 60).saturation(app.soon ? 0.35 : 1).opacity(app.soon ? 0.75 : 1)
+                StoreIcon(symbol: app.symbol, colors: app.colors, size: 60, image: app.icon).saturation(app.soon ? 0.35 : 1).opacity(app.soon ? 0.75 : 1)
                 Spacer()
                 button
             }
@@ -482,7 +494,7 @@ private struct AppStorePage: View {
 
     private var head: some View {
         HStack(alignment: .center, spacing: 24) {
-            StoreIcon(symbol: app.symbol, colors: app.colors, size: 120)
+            StoreIcon(symbol: app.symbol, colors: app.colors, size: 120, image: app.icon)
             VStack(alignment: .leading, spacing: 6) {
                 Text(app.name.text).font(.system(size: 36, weight: .bold)).tracking(-0.6)
                 Text(app.tagline.text).font(.system(size: 16)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)

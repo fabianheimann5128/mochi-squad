@@ -64,7 +64,11 @@ struct IconRail: View {
             ForEach(apps.pinned) { app in
                 RailButton(label: app.name.text, active: nav.app == app.id,
                            action: { withAnimation(.easeOut(duration: 0.2)) { nav.app = nav.app == app.id ? nil : app.id } }) {
-                    Image(systemName: app.symbol)
+                    if let icon = app.icon {
+                        Image(nsImage: icon).resizable().interpolation(.high).frame(width: 26, height: 26)
+                    } else {
+                        Image(systemName: app.symbol)
+                    }
                 }
                 .contextMenu {
                     Button(t("Open", "Öffnen")) { withAnimation(.easeOut(duration: 0.2)) { nav.app = app.id } }
@@ -894,7 +898,7 @@ struct AllAppsPanel: View {
                 ForEach(apps.apps) { app in
                     Button { open(app.id) } label: {
                         VStack(spacing: 7) {
-                            StoreIcon(symbol: app.symbol, colors: app.colors, size: 52)
+                            StoreIcon(symbol: app.symbol, colors: app.colors, size: 52, image: app.icon)
                                 .overlay(alignment: .topTrailing) {
                                     if apps.isPinned(app.id) {
                                         Image(systemName: "pin.fill").font(.system(size: 8, weight: .bold)).foregroundStyle(Desk.onPrimary)
