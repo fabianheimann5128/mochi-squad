@@ -3,6 +3,9 @@
 ## Nächste Version
 
 - **Tippen auf den Tisch.** Der Tisch neben deinem MacBook wird zu vier Knöpfen. Unter Einstellungen › Tippen auf den Tisch lernt Mochi deinen Tisch mit zehn Tipps je Stelle; danach spricht ein Tipp mit Mochi, zeigt Mochi den Bildschirm, öffnet das Whiteboard oder startet eine Routine, App, Webseite oder einen Kurzbefehl. Mochi hört über das eingebaute Mikrofon, nur auf dem Mac, und pausiert, solange du diktierst. Die Tipp-Erkennung stammt aus Holo (MIT).
+- **Bewerbungen: Antworten, sobald sie ankommen.** Richte Sofort-Antworten mit einem Gmail-App-Passwort ein, und Mochi hält eine Nur-Lesen-Verbindung zu deinem Posteingang: Jede Antwort, Eingangsbestätigung und jeder Rückläufer wird in Sekunden der richtigen Bewerbung zugeordnet, mit Mitteilung auf deinem Mac und ohne Modell-Lauf. Ohne Einrichtung schaut Mochi alle 30 Minuten.
+- **Bewerbungen: einfacherer Versandplan.** „Höchstens am Tag“ ist weg; der Plan zeigt, wie viele Bewerbungen am Tag sich aus „Wie oft“ und „Wann“ ergeben.
+- **iPhone:** Bei größter Schrift ist der Chat für VoiceOver wieder lesbar.
 
 ## 0.5.0
 

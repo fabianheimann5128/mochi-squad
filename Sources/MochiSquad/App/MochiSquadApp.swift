@@ -24,6 +24,8 @@ import SwiftUI
         messengers = MessengerHub(manager: manager, settings: settings, team: team)
         messengers.routines = routines
         JobApplicationStore.shared.onPlanChange = { [weak self] plan in self?.followSendingPlan(plan) }
+        // Replies the moment they arrive, if the user set up the mailbox.
+        Task { @MainActor in ReplyWatch.shared.restart() }
         // The app "Job applications" keeps up by itself while Mochi runs: new rows of another agent's spreadsheet,
         // files in its inboxes, and the list of open applications the reply check reads.
         Task { @MainActor [weak self] in
@@ -51,15 +53,16 @@ import SwiftUI
         routine.id = id
         routine.trigger = .hours
         routine.every = 1
-        routine.active = plan.repliesOn
+        // With instant replies set up, Mochi listens to the mailbox itself; the check by a model is the fallback.
+        routine.active = plan.repliesOn && !ReplyWatch.shared.configured
         routine.allowWeb = true
         routine.quiet = true
-        routine.pace = .init(minutes: 60, from: 7, until: 22, days: [], limit: 0)
+        routine.pace = .init(minutes: 30, from: 0, until: 23, days: [], limit: 0)
         let folder = JobApplicationStore.inbox(in: URL(fileURLWithPath: lead.project, isDirectory: true))
         routine.task = """
         Check the user's connected mailbox for replies to job applications, following the skill "Job applications".
         The applications still waiting are in \(folder.deletingLastPathComponent().appendingPathComponent("open.json").path) (company, email, key, sent).
-        Look only at mail of the last two days. For every reply, bounce or automatic receipt that belongs to one of them, write one \
+        Look only at mail of the last hour. For every reply, bounce or automatic receipt that belongs to one of them, write one \
         JSON file into \(folder.path) with: key (from open.json), company, stage (received, talking, offer, rejected or bounced), \
         reply (one sentence: what they said), replied (ISO date and time of their mail), reply_proof (link to the mail if there is one), \
         via "Mochi". Never answer, archive or delete mail. If no mailbox is connected, say so in one line. If nothing is new, say so in one line.
@@ -85,7 +88,7 @@ import SwiftUI
         routine.active = plan.active
         routine.allowWeb = true
         routine.quiet = true
-        routine.pace = .init(minutes: plan.minutes, from: plan.from, until: plan.until, days: plan.days, limit: plan.dailyLimit)
+        routine.pace = .init(minutes: plan.minutes, from: plan.from, until: plan.until, days: plan.days, limit: 0)
         let inbox = JobApplicationStore.inbox(in: URL(fileURLWithPath: lead.project, isDirectory: true)).path
         routine.task = """
         Send the next job application, following the skill "Job applications".

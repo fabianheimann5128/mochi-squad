@@ -721,18 +721,7 @@ private struct SendingPlanView: View {
                         Toggle("", isOn: $draft.active).toggleStyle(.switch).labelsHidden().controlSize(.large)
                     }
                 }
-                Panel {
-                    HStack(spacing: 14) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(t("Look for replies in my mailbox", "Antworten in meinem Postfach suchen")).font(.system(size: 14, weight: .semibold))
-                            Text(t("Every hour from 7 to 22, \(mochi) checks your connected mailbox and adds replies, receipts and bounces with date and time. Nothing is answered or deleted.",
-                                   "Jede Stunde von 7 bis 22 Uhr schaut \(mochi) in dein verbundenes Postfach und trägt Antworten, Eingangsbestätigungen und Rückläufer mit Datum und Uhrzeit ein. Beantwortet oder gelöscht wird nichts."))
-                                .font(.system(size: 12.5)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
-                        }
-                        Spacer()
-                        Toggle("", isOn: Binding(get: { draft.repliesOn }, set: { draft.checkReplies = $0 })).toggleStyle(.switch).labelsHidden()
-                    }
-                }
+                RepliesPanel(mochi: mochi, on: Binding(get: { draft.repliesOn }, set: { draft.checkReplies = $0 }))
                 Panel(title: t("How often", "Wie oft")) {
                     HStack(spacing: 6) {
                         ForEach(SendingPlan.minuteChoices, id: \.self) { minutes in
@@ -759,17 +748,14 @@ private struct SendingPlanView: View {
                             }
                         }
                     }
-                }
-                Panel(title: t("At most a day", "Höchstens am Tag")) {
-                    HStack(spacing: 14) {
-                        Stepper(value: $draft.dailyLimit, in: 0...200, step: 5) {
-                            Text(draft.dailyLimit == 0 ? t("no limit", "keine Grenze") : t("\(draft.dailyLimit) applications", "\(draft.dailyLimit) Bewerbungen"))
-                                .font(.system(size: 14, weight: .semibold).monospacedDigit())
+                        // What the plan means per day: it follows from the interval and the hours.
+                        HStack(spacing: 6) {
+                            Image(systemName: "equal.circle").foregroundStyle(Desk.accent)
+                            Text(t("about \(draft.perDay) applications a day", "etwa \(draft.perDay) Bewerbungen am Tag")).font(.system(size: 13, weight: .semibold))
+                            Text(t("· every \(draft.minutes) min from \(String(format: "%02d:00", draft.from)) to \(String(format: "%02d:59", draft.until))",
+                                   "· alle \(draft.minutes) Min. von \(String(format: "%02d:00", draft.from)) bis \(String(format: "%02d:59", draft.until))"))
+                                .font(.system(size: 12.5)).foregroundStyle(Desk.faint)
                         }
-                        .fixedSize()
-                        Spacer()
-                        Text(t("that makes about \(draft.perDay) a day", "das sind etwa \(draft.perDay) am Tag")).font(.system(size: 12.5)).foregroundStyle(Desk.faint)
-                    }
                 }
                 Panel(title: t("What to look for", "Wonach suchen")) {
                     VStack(alignment: .leading, spacing: 8) {
@@ -860,4 +846,111 @@ enum TestHook {
     static var enabled: Bool { (Bundle.main.bundleIdentifier ?? "").contains(".test.") }
     static var open: String? { enabled ? ProcessInfo.processInfo.environment["MOCHI_OPEN"] : nil }
     static var importFile: String? { enabled ? ProcessInfo.processInfo.environment["MOCHI_TEST_IMPORT"] : nil }
+}
+
+/// Replies from the mailbox: instantly when the mailbox is set up (Mochi listens itself), otherwise a check every
+/// 30 minutes by a model through the connected mail service.
+private struct RepliesPanel: View {
+    let mochi: String
+    @Binding var on: Bool
+    @ObservedObject private var watch = ReplyWatch.shared
+    @State private var setup = false
+
+    var body: some View {
+        Panel {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 14) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(t("Replies from my mailbox", "Antworten aus meinem Postfach")).font(.system(size: 14, weight: .semibold))
+                        Text(explanation).font(.system(size: 12.5)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer()
+                    Toggle("", isOn: $on).toggleStyle(.switch).labelsHidden()
+                }
+                if on {
+                    HStack(spacing: 8) {
+                        Circle().fill(dot).frame(width: 7, height: 7)
+                        Text(status).font(.system(size: 12.5, weight: .medium))
+                        if let last = watch.lastMatch { Text("· " + t("last: ", "zuletzt: ") + last).font(.system(size: 12)).foregroundStyle(Desk.faint) }
+                        Spacer()
+                        if watch.configured {
+                            Button(t("Disconnect", "Trennen")) { watch.disconnect() }.buttonStyle(.plain).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Desk.dim)
+                        } else {
+                            Button(t("Set up instant replies", "Sofort-Antworten einrichten")) { setup = true }.buttonStyle(.pill)
+                        }
+                    }
+                }
+            }
+        }
+        .sheet(isPresented: $setup) { MailSetup(done: { setup = false }).dialogStyle() }
+        .task { if TestHook.open?.hasSuffix("/mailsetup") == true { setup = true } }
+    }
+
+    private var explanation: String {
+        watch.configured
+            ? t("\(mochi) listens to your mailbox and adds every reply, receipt and bounce the moment it arrives, with a notification on your Mac. Nothing is answered or deleted.",
+                "\(mochi) lauscht an deinem Postfach und trägt jede Antwort, Eingangsbestätigung und jeden Rückläufer ein, sobald sie ankommen, mit einer Mitteilung auf deinem Mac. Beantwortet oder gelöscht wird nichts.")
+            : t("Without setup, \(mochi) looks in your connected mailbox every 30 minutes. Set up instant replies and every reply arrives within seconds.",
+                "Ohne Einrichtung schaut \(mochi) alle 30 Minuten in dein verbundenes Postfach. Mit Sofort-Antworten ist jede Antwort nach Sekunden da.")
+    }
+
+    private var status: String {
+        switch watch.state {
+        case .listening: return t("Listening to \(watch.address ?? "")", "Lauscht an \(watch.address ?? "")")
+        case .connecting: return t("Connecting…", "Verbinde …")
+        case .loginFailed: return t("Sign-in refused: make a new app password", "Anmeldung abgelehnt: neues App-Passwort erstellen")
+        case .problem: return t("No connection, trying again", "Keine Verbindung, neuer Versuch läuft")
+        case .off: return watch.configured ? t("Off", "Aus") : t("Every 30 minutes", "Alle 30 Minuten")
+        }
+    }
+
+    private var dot: Color {
+        switch watch.state {
+        case .listening: return Desk.success
+        case .loginFailed, .problem: return Desk.warning
+        default: return Desk.faint
+        }
+    }
+}
+
+/// Connects a Gmail mailbox with an app password: the user makes it at Google and types it in; it goes into the
+/// keychain and nowhere else.
+private struct MailSetup: View {
+    let done: () -> Void
+    @State private var address = ""
+    @State private var password = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(t("Instant replies from Gmail", "Sofort-Antworten aus Gmail")).font(.system(size: 18, weight: .semibold))
+            Text(t("Mochi keeps a read-only connection to your inbox and notices replies to your applications the second they arrive. For that Google needs an app password: a separate password only for Mochi, which you can delete at any time.",
+                   "Mochi hält eine Nur-Lesen-Verbindung zu deinem Posteingang und merkt Antworten auf deine Bewerbungen in der Sekunde, in der sie ankommen. Dafür braucht Google ein App-Passwort: ein eigenes Passwort nur für Mochi, das du jederzeit löschen kannst."))
+                .font(.system(size: 13)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("1. " + t("Make an app password at Google (2-step verification must be on).", "Bei Google ein App-Passwort erstellen (Bestätigung in zwei Schritten muss an sein)."))
+                Link(t("Open Google app passwords", "Google-App-Passwörter öffnen"), destination: URL(string: "https://myaccount.google.com/apppasswords")!)
+                    .padding(.leading, 16)
+                Text("2. " + t("Enter your Gmail address and the 16 letters here.", "Deine Gmail-Adresse und die 16 Buchstaben hier eintragen."))
+            }
+            .font(.system(size: 12.5))
+            TextField(t("Gmail address", "Gmail-Adresse"), text: $address).textFieldStyle(.roundedBorder)
+            SecureField(t("App password", "App-Passwort"), text: $password).textFieldStyle(.roundedBorder)
+            Text(t("The password lies only in your Mac's keychain. Mochi reads headers and the start of new mail, changes nothing and sends nothing.",
+                   "Das Passwort liegt nur im Schlüsselbund deines Macs. Mochi liest Kopfzeilen und den Anfang neuer Mails, ändert nichts und sendet nichts."))
+                .font(.system(size: 11.5)).foregroundStyle(Desk.faint).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer()
+                Button(t("Cancel", "Abbrechen"), action: done).buttonStyle(.pill)
+                Button(t("Connect", "Verbinden")) {
+                    ReplyWatch.shared.connect(address: address, password: password)
+                    AppState.shared.followSendingPlan(JobApplicationStore.shared.plan)
+                    done()
+                }
+                .buttonStyle(.primaryPill)
+                .disabled(!address.contains("@") || password.replacingOccurrences(of: " ", with: "").count < 12)
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(24).frame(width: 480)
+    }
 }

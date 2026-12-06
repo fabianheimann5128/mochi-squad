@@ -116,8 +116,8 @@ struct SendingPlan: Codable, Equatable {
     var until = 21
     /// 1 = Monday … 7 = Sunday; empty = every day.
     var days: [Int] = [1, 2, 3, 4, 5]
-    /// At most this many a day; 0 = no limit.
-    var dailyLimit = 30
+    /// Kept for older plans and the chat tool; the number a day follows from interval and hours, so it is not used.
+    var dailyLimit = 0
     /// What kind of jobs, where, and what to leave out: the brief the sending routine works with.
     var brief = ""
     /// Mochi looks through the connected mailbox every hour (07–22) for replies; nil counts as on.
@@ -128,8 +128,7 @@ struct SendingPlan: Codable, Equatable {
 
     var perDay: Int {
         let hours = max(0, until - from + 1)
-        let possible = hours * 60 / max(minutes, 1)
-        return dailyLimit > 0 ? min(possible, dailyLimit) : possible
+        return hours * 60 / max(minutes, 1)
     }
 
     func inWindow(_ date: Date, calendar: Calendar = .current) -> Bool {
@@ -296,7 +295,8 @@ struct ApplicationStats: Equatable {
         }
         let key = field("key", 120)
         // A reply needs only the key of the application it answers; a new entry needs company and role.
-        let known = key.flatMap { k in items.first { $0.key == k || $0.key == "gmail-" + k || "gmail-" + ($0.key ?? "") == k } }
+        let byID = fields["id"].flatMap(UUID.init(uuidString:)).flatMap { id in items.first { $0.id == id } }
+        let known = byID ?? key.flatMap { k in items.first { $0.key == k || $0.key == "gmail-" + k || "gmail-" + ($0.key ?? "") == k } }
         guard let company = field("company", 160) ?? known?.company, let role = field("role", 200) ?? known?.role else { return .failure(.missing) }
         var item = known ?? JobApplication(company: company, role: role)
         item.company = company; item.role = role; item.key = item.key ?? key
