@@ -1,5 +1,19 @@
 # Was ist neu
 
+## 0.5.0
+
+- **Mochi Store, neu.** Apps für deinen Mochi: Jede gibt Mochi eine eigene Seite im Fenster. Ein Klick auf Laden, und die App sitzt in deiner Seitenleiste. Jede App ist von Mochi Squad geprüft und veröffentlicht, deine Daten bleiben auf deinem Mac.
+- **Erste App: Bewerbungen.** Jede Bewerbung an einem Ort: Firma, Stellenanzeige, Ansprechpartner, Kanal, welcher Lebenslauf rausging und jede Antwort, mit Datum und Uhrzeit.
+  - **Übersicht:** diese Woche gesendet, Antwortquote, Gespräche, was nachgefasst werden muss, der Wochenrhythmus und die neuesten Antworten.
+  - **Pipeline und Liste:** eine Bewerbung von Gesendet über Im Gespräch bis Angebot ziehen; ein Klick zeigt Links, Fakten und den Verlauf.
+  - **Versandplan:** wie oft, von wann bis wann, an welchen Tagen und wie viele am Tag. Gesendet wird erst, wenn du ihn einschaltest. Du kannst es Mochi auch einfach sagen.
+  - **Antworten aus dem Postfach:** Jede Stunde von 7 bis 22 Uhr sucht Mochi in deinem verbundenen Postfach nach Antworten, Eingangsbestätigungen und Rückläufern und trägt sie ein. Beantwortet oder gelöscht wird nichts.
+  - **Import:** übernimmt deine bisherige Tabelle ohne Doppelte und gleicht eine Liste, die ein anderer Agent führt, laufend ab.
+- **Deine Seitenleiste, deine Apps.** Rechtsklick auf eine App nimmt sie aus der Seitenleiste, unter Alle Apps holst du sie zurück.
+- **Neues App-Icon:** der Mochi, ganz nah.
+- **Der Chat liest sich wie ein Dokument.** Ruhigere Schrift, Links und Dateipfade zum Anklicken, kleine Knöpfe neben Bildern und Dateien und ein viel längerer Verlauf, auch auf dem Handy.
+- **Skills** bleiben in der Skill-Bibliothek, der Store zeigt nur Apps.
+
 ## 0.4.1
 
 - **Website-Studio, neu.** Der Skill baut Webseiten jetzt wie ein Top-Studio: Fakten und Texte, dann zwei oder drei Richtungen, jede mit einem Hauptdarsteller in 3D und einer kurzen Szene. Du wählst, erst dann wird gebaut, die Szene zuerst. Am Ende legt Mochi die Seite neben ausgezeichnete Seiten und urteilt ehrlich. Ein Handbuch zu Farbe, Schrift, Raum, Bewegung und 3D sowie Analysen von rund 40 Award-Seiten kommen mit dem Skill.

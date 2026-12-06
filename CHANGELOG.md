@@ -1,5 +1,19 @@
 # What's new
 
+## 0.5.0
+
+- **Mochi Store, new.** Apps for your Mochi: each one gives Mochi a page of its own in the window. One click on Get, and the app sits in your sidebar. Every app is checked and published by Mochi Squad; your data stays on your Mac.
+- **First app: Job applications.** Every application in one place: company, job posting, contact, channel, the CV that went out and every reply, with date and time.
+  - **Overview:** sent this week, reply rate, talks, what needs a follow-up, the weekly rhythm and the latest replies.
+  - **Pipeline and list:** drag an application from sent to talking to offer; a click shows links, facts and the timeline.
+  - **Sending plan:** how often, from when to when, on which days and how many a day. Nothing is sent before you switch it on. You can also just tell Mochi.
+  - **Replies from your mailbox:** every hour from 7 to 22 Mochi looks for replies, receipts and bounces in your connected mailbox and adds them. Nothing is answered or deleted.
+  - **Import:** brings in the spreadsheet you kept so far, without doubles, and keeps following one another agent keeps.
+- **Your sidebar, your apps.** Right-click an app to take it out of the sidebar; All apps brings it back.
+- **New app icon:** the Mochi, close up.
+- **Chat reads like a document.** Calmer type, links and file paths you can click, small buttons beside pictures and files, and a much longer history, also on the phone.
+- **Skills** stay in the skill library; the store shows apps only.
+
 ## 0.4.1
 
 - **Website Studio, new.** The skill now builds websites the way a top studio does: facts and copy, then two or three directions, each with a lead figure in 3D and a short scene. You choose; only then is the page built, the scene first. At the end Mochi puts the site next to award-winning sites and judges it honestly. A handbook of colour, type, space, motion and 3D, and analyses of about 40 award sites, come with the skill.
