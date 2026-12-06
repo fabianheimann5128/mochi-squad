@@ -30,7 +30,7 @@ struct ChatSnapshot {
     static let answer = """
     ## Die Seite steht
 
-    Ich habe die Startseite für **NoMoneyNoHoney** gebaut und lokal gestartet. Du kannst sie hier ansehen: http://127.0.0.1:4173/ – oder als [Vorschau im Browser](http://localhost:4173/preview).
+    Ich habe die Startseite für **Honigladen** gebaut und lokal gestartet. Du kannst sie hier ansehen: http://127.0.0.1:4173/ – oder als [Vorschau im Browser](http://localhost:4173/preview).
 
     Die wichtigsten Dateien:
 
@@ -55,7 +55,7 @@ struct ChatSnapshot {
         defer { try? FileManager.default.removeItem(at: squad) }
         try Self.picture(CGSize(width: 1600, height: 1000)).write(to: shots.appendingPathComponent("hero.png"))
 
-        let lines = [ChatLine(id: 1, role: "user", text: "Bau mir die Startseite für NoMoneyNoHoney und zeig sie mir.", timestamp: ""),
+        let lines = [ChatLine(id: 1, role: "user", text: "Bau mir die Startseite für Honigladen und zeig sie mir.", timestamp: ""),
                      ChatLine(id: 2, role: "assistant", text: Self.answer, timestamp: "")]
         let bubbles = Bubble.make(from: lines)
         let chat = VStack(alignment: .leading, spacing: 0) {
@@ -74,7 +74,7 @@ struct ChatSnapshot {
         image.lockFocus()
         NSGradient(starting: NSColor(red: 0.95, green: 0.65, blue: 0.25, alpha: 1), ending: NSColor(red: 0.55, green: 0.25, blue: 0.1, alpha: 1))?
             .draw(in: CGRect(origin: .zero, size: size), angle: -60)
-        NSString(string: "NoMoneyNoHoney").draw(at: CGPoint(x: 120, y: 520),
+        NSString(string: "Honigladen").draw(at: CGPoint(x: 120, y: 520),
                                                 withAttributes: [.font: NSFont.systemFont(ofSize: 150, weight: .black), .foregroundColor: NSColor.black])
         image.unlockFocus()
         let rep = try #require(image.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:)))
