@@ -113,7 +113,10 @@ struct StoreHero<Preview: View>: View {
                     StoreIcon(symbol: symbol, colors: colors, size: 76)
                     VStack(alignment: .leading, spacing: 5) {
                         Text(name).font(.system(size: 32, weight: .bold)).foregroundStyle(Desk.text).lineLimit(1).minimumScaleFactor(0.7)
-                        Text(t("Free · by Mochi Squad", "Kostenlos · von Mochi Squad")).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Desk.faint)
+                        HStack(spacing: 5) {
+                            Text(t("Free · by Mochi Squad", "Kostenlos · von Mochi Squad")).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Desk.faint)
+                            VerifiedBadge(size: 13)
+                        }
                     }
                 }
                 Text(tagline).font(.system(size: 15)).foregroundStyle(Desk.dim).lineSpacing(3)
@@ -498,7 +501,11 @@ private struct AppStorePage: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(app.name.text).font(.system(size: 36, weight: .bold)).tracking(-0.6)
                 Text(app.tagline.text).font(.system(size: 16)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
-                Text("Mochi Squad").font(.system(size: 13, weight: .medium)).foregroundStyle(Desk.accent).padding(.top, 2)
+                HStack(spacing: 5) {
+                    Text("Mochi Squad").font(.system(size: 13, weight: .medium)).foregroundStyle(Desk.accent)
+                    VerifiedBadge(size: 14)
+                }
+                .padding(.top, 2)
             }
             Spacer(minLength: 20)
             VStack(alignment: .trailing, spacing: 6) {
@@ -608,7 +615,7 @@ private struct AppStorePage: View {
 
     private var information: some View {
         let rows: [(String, String)] = [
-            (t("Publisher", "Anbieter"), "Mochi Squad"),
+            (t("Publisher", "Anbieter"), t("Mochi Squad (verified)", "Mochi Squad (verifiziert)")),
             (t("Category", "Kategorie"), app.category.text),
             (t("Works with", "Läuft mit"), t("Your Claude or ChatGPT plan", "Deinem Claude- oder ChatGPT-Abo")),
             (t("Requires", "Voraussetzung"), t("macOS 14 or later", "macOS 14 oder neuer")),
@@ -629,5 +636,19 @@ private struct AppStorePage: View {
                 }
             }
         }
+    }
+}
+
+
+/// The publisher is verified: Mochi Squad checks and publishes every app in the store itself.
+struct VerifiedBadge: View {
+    var size: CGFloat = 14
+    var body: some View {
+        Image(systemName: "checkmark.seal.fill")
+            .font(.system(size: size, weight: .semibold))
+            .symbolRenderingMode(.palette)
+            .foregroundStyle(.white, Desk.accent)
+            .help(t("Verified publisher: checked and published by Mochi Squad", "Verifizierter Anbieter: von Mochi Squad geprüft und veröffentlicht"))
+            .accessibilityLabel(t("Verified", "Verifiziert"))
     }
 }
