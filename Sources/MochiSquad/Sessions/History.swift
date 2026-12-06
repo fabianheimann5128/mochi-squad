@@ -218,8 +218,9 @@ struct ActivityEvent: Decodable, Identifiable, Equatable {
     /// The opened file behind `file`: a file replaced under the same name (even with the same size) is read anew.
     private var identity: FileIdentity?
     private var generation = UUID()
-    private var limit = 40
-    /// Messages of the first page; "earlier messages" adds 60 each time.
+    private var limit = 150
+    /// Messages of the first page; "earlier messages" (or scrolling to the top) adds `step` each time. The page used
+    /// to be 40 lines, which in a long chat read like a cap of about 30 messages.
     private let pageSize: Int
     private var busy = false
     /// Whose history this is (the agent of the chat on screen). A read started for another chat is dropped.
@@ -229,7 +230,9 @@ struct ActivityEvent: Decodable, Identifiable, Equatable {
     /// From this many lines on, a first page is prepared in the background.
     static let backgroundFrom = 300
 
-    init(pageSize: Int = 40) {
+    static let step = 200
+
+    init(pageSize: Int = 150) {
         self.pageSize = pageSize
         limit = pageSize
     }
@@ -267,7 +270,7 @@ struct ActivityEvent: Decodable, Identifiable, Equatable {
         guard !busy else { return }
         // "Earlier messages" reads more than is on screen now, never less: a chat open for a long time may show far
         // more lines than its first page (up to the page plus keepLines).
-        if more { limit = max(limit, lines.count) + 60; position = 0 }
+        if more { limit = max(limit, lines.count) + Self.step; position = 0 }
         let now = FileIdentity(URL(fileURLWithPath: path))
         if now != identity, identity != nil { position = 0 }
         guard let size = (try? FileManager.default.attributesOfItem(atPath: path)[.size] as? NSNumber)?.intValue,

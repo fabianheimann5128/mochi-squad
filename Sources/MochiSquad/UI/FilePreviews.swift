@@ -13,6 +13,14 @@ extension EnvironmentValues {
     }
 }
 
+private struct FileActionsShownKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    var fileActionsShown: Bool {
+        get { self[FileActionsShownKey.self] }
+        set { self[FileActionsShownKey.self] = newValue }
+    }
+}
+
 /// Which file a preview was made for: device and inode of the resolved path. A file renamed and replaced by another
 /// one under the same name has a different identity, so a card drawn earlier never acts on the new content.
 struct FileIdentity: Equatable, Sendable {
@@ -248,32 +256,45 @@ struct FilePreviewList: View {
     }
 }
 
-/// One file: the matching preview and, below it, its name with "Quick Look", "Show in Finder" and "Open".
+/// One file: the matching preview, and beside it a slim column of round buttons ("Quick Look", "Show in Finder",
+/// "Open", whiteboard) that shows while the pointer is over the file or it has the focus. Name and size are in the
+/// tooltip, not in a bar. A file without a preview (or one only loaded on request) is a small chip with its name.
 struct FilePreview: View {
     let file: URL
     let quickLook: () -> Void
     @FocusState private var focused: Bool
     @State private var allowed: Bool?
+    @State private var hovering = false
+    @State private var size: String?
+    /// Pictures of the chat (ChatSnapshot) show the buttons without a pointer.
+    @Environment(\.fileActionsShown) private var alwaysShown
+
+    private var kind: FileMentions.Kind { FileMentions.kind(of: file) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if allowed == true {
-                switch FileMentions.kind(of: file) {
-                case .image, .pdf: ThumbnailPreview(file: file, open: quickLook)
-                case .video: VideoPreview(file: file)
-                case .audio: AudioPreview(file: file)
-                case .table: TableFilePreview(file: file, quickLook: quickLook)
-                case .text: TextFilePreview(file: file)
-                case .other: EmptyView()
+        HStack(alignment: .top, spacing: 8) {
+            Group {
+                if allowed == true, kind != .other {
+                    switch kind {
+                    case .image, .pdf: ThumbnailPreview(file: file, open: quickLook)
+                    case .video: VideoPreview(file: file)
+                    case .audio: AudioPreview(file: file)
+                    case .table: TableFilePreview(file: file, quickLook: quickLook)
+                    case .text: TextFilePreview(file: file)
+                    case .other: EmptyView()
+                    }
+                } else if allowed != nil {
+                    FileChip(file: file, quickLook: quickLook, loadPreview: allowed == false && kind != .other ? { allowed = true } : nil)
                 }
-            } else if allowed == false, FileMentions.kind(of: file) != .other {
-                Button(t("Load preview", "Vorschau laden")) { allowed = true }
-                    .buttonStyle(.link).font(.system(size: 12.5))
-                    .help(t("This file is large, on a network volume or not downloaded yet, so it is not previewed on its own.",
-                            "Diese Datei ist groß, liegt auf einem Netzlaufwerk oder ist noch nicht geladen, darum gibt es die Vorschau nur auf Wunsch."))
             }
-            FileBar(file: file, quickLook: quickLook)
+            .help(file.lastPathComponent + (size.map { " · " + $0 } ?? ""))
+            FileActionRail(file: file, quickLook: quickLook)
+                .opacity(hovering || focused || alwaysShown ? 1 : 0)
+                .animation(.easeOut(duration: 0.12), value: hovering || focused)
         }
+        .fixedSize(horizontal: false, vertical: true)
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
         .focusable()
         .focused($focused)
         .focusEffectDisabled()
@@ -281,7 +302,79 @@ struct FilePreview: View {
         .contextMenu { FileActions(file: file, quickLook: quickLook) }
         .task(id: file) {
             allowed = await Task.detached(priority: .utility) { PreviewBudget.automatic(file) }.value
+            let bytes = (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize
+            size = bytes.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) }
         }
+    }
+}
+
+/// A file without a picture: its icon and name in a quiet chip; a click shows it large. For large or remote files the
+/// chip also offers to load the preview.
+private struct FileChip: View {
+    let file: URL
+    let quickLook: () -> Void
+    var loadPreview: (() -> Void)?
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Button(action: quickLook) {
+                HStack(spacing: 8) {
+                    Image(nsImage: NSWorkspace.shared.icon(forFile: file.path)).resizable().frame(width: 18, height: 18)
+                    Text(file.lastPathComponent).font(.system(size: 13)).foregroundStyle(Desk.text).lineLimit(1).truncationMode(.middle)
+                }
+            }.buttonStyle(.press)
+            if let loadPreview {
+                Button(t("Load preview", "Vorschau laden"), action: loadPreview)
+                    .buttonStyle(.link).font(.system(size: 12.5))
+                    .help(t("This file is large, on a network volume or not downloaded yet, so it is not previewed on its own.",
+                            "Diese Datei ist groß, liegt auf einem Netzlaufwerk oder ist noch nicht geladen, darum gibt es die Vorschau nur auf Wunsch."))
+            }
+        }
+        .padding(.horizontal, 10).frame(height: 34).frame(maxWidth: 360, alignment: .leading)
+        .background(Desk.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Desk.edge) }
+    }
+}
+
+/// The actions of a file as small round buttons in a column, beside its preview.
+private struct FileActionRail: View {
+    let file: URL
+    let quickLook: () -> Void
+    @Environment(\.openOnBoard) private var openOnBoard
+
+    var body: some View {
+        VStack(spacing: 6) {
+            button("eye", t("Quick Look (space bar)", "Übersicht (Leertaste)"), quickLook)
+            if FileMentions.mayOpen(file) {
+                button("arrow.up.forward", t("Open with default app", "Mit Standard-App öffnen")) { FileAction.open(file) }
+            }
+            button("folder", t("Show in Finder", "Im Finder zeigen")) { FileAction.reveal(file) }
+            if let openOnBoard {
+                button("rectangle.righthalf.inset.filled", t("Open on the whiteboard", "Auf dem Whiteboard öffnen")) { openOnBoard(file) }
+            }
+        }
+    }
+
+    private func button(_ symbol: String, _ help: String, _ action: @escaping () -> Void) -> some View {
+        RailButton(symbol: symbol, action: action).help(help).accessibilityLabel(help)
+    }
+}
+
+private struct RailButton: View {
+    let symbol: String
+    let action: () -> Void
+    @State private var hovered = false
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(hovered ? Desk.text : Desk.dim)
+                .frame(width: 28, height: 28)
+                .background(hovered ? Desk.pillSelected : Desk.card, in: Circle())
+                .overlay { Circle().strokeBorder(Desk.edge) }
+                .contentShape(Circle())
+        }
+        .buttonStyle(.press)
+        .onHover { hovered = $0 }
     }
 }
 
@@ -309,45 +402,6 @@ struct FileActions: View {
         if FileMentions.mayOpen(file) {
             Button(t("Open with Default App", "Mit Standard-App öffnen")) { FileAction.open(file) }
         }
-    }
-}
-
-/// Icon, name and size of the file with its actions as small buttons.
-private struct FileBar: View {
-    let file: URL
-    let quickLook: () -> Void
-    @State private var size: String?
-    @Environment(\.openOnBoard) private var openOnBoard
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: file.path)).resizable().frame(width: 20, height: 20)
-            Text(file.lastPathComponent).font(.system(size: 13)).foregroundStyle(Desk.text).lineLimit(1).truncationMode(.middle)
-                .help(file.path)
-            if let size { Text(size).font(.system(size: 12)).foregroundStyle(Desk.faint).monospacedDigit().fixedSize() }
-            Spacer(minLength: 6)
-            if let openOnBoard {
-                icon("rectangle.righthalf.inset.filled", t("Open on the whiteboard", "Auf dem Whiteboard öffnen")) { openOnBoard(file) }
-            }
-            icon("eye", t("Quick Look (space bar)", "Übersicht (Leertaste)"), quickLook)
-            icon("folder", t("Show in Finder", "Im Finder zeigen")) { FileAction.reveal(file) }
-            if FileMentions.mayOpen(file) {
-                icon("arrow.up.forward.square", t("Open with default app", "Mit Standard-App öffnen")) { FileAction.open(file) }
-            }
-        }
-        .padding(.horizontal, 10).frame(height: 36).frame(maxWidth: 420)
-        .background(Desk.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Desk.edge) }
-        .task(id: file) {
-            let bytes = (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize
-            size = bytes.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) }
-        }
-    }
-
-    private func icon(_ symbol: String, _ help: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 13)).foregroundStyle(Desk.dim).frame(width: 26, height: 26).contentShape(Rectangle())
-        }.buttonStyle(.press).help(help).accessibilityLabel(help)
     }
 }
 

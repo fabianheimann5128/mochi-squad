@@ -10,6 +10,8 @@ struct TextRow: Equatable, Identifiable {
     var text: AttributedString
     /// A Markdown table: header row first, then the body. `text` is empty then.
     var table: [[AttributedString]]? = nil
+    /// Level of a Markdown heading (1 for "#", 2 for "##" …), nil for everything else.
+    var heading: Int? = nil
 
     /// Splits a block of Markdown into rows. Headings become bold lines, list items keep their marker,
     /// consecutive plain lines stay one paragraph.
@@ -45,8 +47,9 @@ struct TextRow: Equatable, Identifiable {
                 result.append(TextRow(id: result.count, marker: item.marker, text: rich(item.text)))
             } else if line.range(of: #"^#{1,6}\s+\S"#, options: .regularExpression) != nil {
                 flush()
+                let level = line.prefix { $0 == "#" }.count
                 let title = line.drop { $0 == "#" }.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "**", with: "")
-                result.append(TextRow(id: result.count, marker: nil, text: rich("**" + title + "**")))
+                result.append(TextRow(id: result.count, marker: nil, text: rich(title), heading: level))
             } else {
                 plain.append(line)
             }
@@ -94,17 +97,114 @@ struct TextRow: Equatable, Identifiable {
         return (number, String(line[match.upperBound...]))
     }
 
-    /// Inline Markdown; code spans get a monospaced face on a quiet background so file names stand out.
+    /// Inline Markdown. Web addresses (also bare ones such as http://127.0.0.1:4173 or localhost:3000) become links;
+    /// file paths, in code spans or plain, become file links (`FileLink`) drawn like words, not like code; other code
+    /// spans get a slightly smaller monospaced face on a quiet background.
     static func rich(_ markdown: String) -> AttributedString {
-        // Plain text without any Markdown mark needs no parser (most lines of a long chat).
-        if !markdown.contains(where: { "*_`[]<>#~\\!&".contains($0) }) { return AttributedString(markdown) }
+        // Plain text without any mark, address or path needs no parser (most lines of a long chat).
+        if !markdown.contains(where: { "*_`[]<>#~\\!&/:".contains($0) }) { return AttributedString(markdown) }
         var text = (try? AttributedString(markdown: markdown, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
             ?? AttributedString(markdown)
-        for run in text.runs where run.inlinePresentationIntent?.contains(.code) == true {
-            text[run.range].font = .system(size: 13.5, design: .monospaced)
-            text[run.range].backgroundColor = Color.white.opacity(0.09)
+        // Attribute changes keep the characters, but not necessarily the indices: runs are remembered as offsets.
+        let spans = text.runs.map { run in
+            (start: text.characters.distance(from: text.startIndex, to: run.range.lowerBound),
+             length: text.characters.distance(from: run.range.lowerBound, to: run.range.upperBound),
+             code: run.inlinePresentationIntent?.contains(.code) == true, link: run.link)
+        }
+        for span in spans.reversed() {
+            let from = text.characters.index(text.startIndex, offsetBy: span.start)
+            let range = from..<text.characters.index(from, offsetBy: span.length)
+            if span.code {
+                let inner = String(text[range].characters)
+                if let link = FileLink.url(for: inner) ?? WebLink.url(for: inner) {
+                    text[range].inlinePresentationIntent = nil
+                    text[range].link = link
+                } else {
+                    text[range].font = .system(size: 13, design: .monospaced)
+                    text[range].backgroundColor = Color.white.opacity(0.07)
+                    text[range].foregroundColor = Color(white: 0.88)
+                }
+            } else if let link = span.link {
+                // [Name](site/index.html): a link to a file of the squad.
+                if link.scheme == nil || link.isFileURL {
+                    text[range].link = FileLink.url(for: link.isFileURL ? link.path : link.relativeString) ?? link
+                }
+            } else {
+                linkify(&text, in: range)
+            }
         }
         return text
+    }
+
+    /// Bare web addresses and file paths inside one plain run become links.
+    private static func linkify(_ text: inout AttributedString, in range: Range<AttributedString.Index>) {
+        let plain = String(text[range].characters)
+        guard plain.contains("/") || plain.contains(":") else { return }
+        let ns = plain as NSString
+        var found = [(NSRange, URL)]()
+        for match in WebLink.pattern.matches(in: plain, range: NSRange(location: 0, length: ns.length)) {
+            if let url = WebLink.url(for: ns.substring(with: match.range)) { found.append((match.range, url)) }
+        }
+        for match in FileLink.pattern.matches(in: plain, range: NSRange(location: 0, length: ns.length)) {
+            let span = match.range(at: 1)
+            guard !found.contains(where: { NSIntersectionRange($0.0, span).length > 0 }),
+                  let url = FileLink.url(for: ns.substring(with: span)) else { continue }
+            found.append((span, url))
+        }
+        for (span, url) in found.sorted(by: { $0.0.location > $1.0.location }) {
+            guard let lower = Range(span, in: plain) else { continue }
+            let start = plain.distance(from: plain.startIndex, to: lower.lowerBound), length = plain.distance(from: lower.lowerBound, to: lower.upperBound)
+            let from = text.characters.index(range.lowerBound, offsetBy: start)
+            let to = text.characters.index(from, offsetBy: length)
+            text[from..<to].link = url
+        }
+    }
+}
+
+/// Web addresses in an answer, with or without "http://": local servers (localhost, 127.0.0.1, 0.0.0.0) and the web.
+enum WebLink {
+    static let pattern: NSRegularExpression = {
+        let local = #"(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?::\d{2,5})?(?:/[^\s<>"'`)\]]*)?"#
+        return (try? NSRegularExpression(pattern: #"(?<![\w@/.-])(?:https?://[^\s<>"'`)\]]+|"# + local + ")",
+                                         options: [.caseInsensitive])) ?? NSRegularExpression()
+    }()
+
+    /// The address as a link, without trailing punctuation; local servers without a scheme get "http://".
+    static func url(for raw: String) -> URL? {
+        var value = raw.trimmingCharacters(in: .whitespaces)
+        while let last = value.last, ".,;:!?".contains(last) { value.removeLast() }
+        guard value.range(of: #"^(?:https?://\S+|(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?::\d{2,5})?(?:/\S*)?)$"#,
+                          options: [.regularExpression, .caseInsensitive]) != nil else { return nil }
+        if !value.lowercased().hasPrefix("http") { value = "http://" + value }
+        guard let url = URL(string: value), url.host?.isEmpty == false else { return nil }
+        return url
+    }
+}
+
+/// A file named in an answer, as a link the chat opens itself (RowsView): "mochi-file:" plus the path as written.
+/// Which file it is, and whether it may be opened, is decided only on the click (FileMentions.resolve).
+enum FileLink {
+    static let scheme = "mochi-file"
+    /// Absolute and home paths in plain text, and relative paths with a folder, ending in a file extension.
+    static let pattern: NSRegularExpression = {
+        (try? NSRegularExpression(pattern: #"(?<![\w/.~@:-])((?:~/|/|\.{1,2}/)?[\p{L}\p{N}_.+-]+(?:/[\p{L}\p{N}_.+-]+)*/[\p{L}\p{N}_.+-]+\.[A-Za-z][A-Za-z0-9]{0,7}|(?:~/|/)[\p{L}\p{N}_.+-]+\.[A-Za-z][A-Za-z0-9]{0,7})(?::\d+(?::\d+)?)?(?![\w/-])"#))
+            ?? NSRegularExpression()
+    }()
+
+    static func url(for raw: String) -> URL? {
+        let value = raw.trimmingCharacters(in: .whitespaces)
+        let ext = (FileMentions.stripLocation(value) as NSString).pathExtension.lowercased()
+        guard FileMentions.looksLikePath(value), value.contains("/") || FileMentions.knownTypes.contains(ext) else { return nil }
+        var parts = URLComponents()
+        parts.scheme = scheme
+        parts.path = value
+        return parts.url
+    }
+
+    /// The path a file link carries.
+    static func path(of url: URL) -> String? {
+        guard url.scheme == scheme else { return nil }
+        return URLComponents(url: url, resolvingAgainstBaseURL: false)?.path
     }
 }
 
@@ -186,7 +286,7 @@ struct Bubble: Identifiable, Equatable {
                 result.append(Bubble(id: "\(line.id).\(k)", kind: part.code ? .code : .agent, rows: rows, plain: part.text,
                                      relayedFrom: nil, relayedVia: nil, mentions: k == parts.count - 1 ? mentions : [], message: line.text, synthetic: line.synthetic == true,
                                      day: k == 0 ? day : nil,
-                                     gap: first && k == 0 ? 0 : (k > 0 || follows ? 4 : 14)))
+                                     gap: first && k == 0 ? 0 : (k > 0 ? (part.text.hasPrefix("#") ? 16 : 6) : follows ? 4 : 18)))
             }
         }
         return result

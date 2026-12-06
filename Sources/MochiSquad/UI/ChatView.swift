@@ -365,7 +365,9 @@ struct TranscriptList<Extras: View>: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if transcript.older, let reload = loadEarlier {
+                        // Scrolling up to the top loads the earlier messages by itself; the button stays for keyboards.
                         Button(t("Load earlier messages", "Frühere Nachrichten laden"), action: reload).buttonStyle(.pill).frame(maxWidth: .infinity).padding(.bottom, 10)
+                            .onAppear { if !transcript.bubbles.isEmpty, !transcript.loading { reload() } }
                     }
                     if let issue = transcript.issue { NoticeLine(text: issue) }
                     if transcript.loading && transcript.bubbles.isEmpty { ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.top, 40) }
@@ -455,30 +457,79 @@ struct AttachmentPreview: View {
     }
 }
 
-/// Draws the rows of a message: paragraphs, and list items with their marker set off so wrapped lines stay aligned.
+/// Draws the rows of a message: paragraphs, headings, and list items with their marker set off so wrapped lines stay
+/// aligned. Spacing follows the reading rhythm of a document: more room above a heading and between paragraphs, less
+/// between the items of one list.
 struct RowsView: View {
     let rows: [TextRow]
-    var font: Font = .system(size: 15)
+    var font: Font = ChatType.body
+    @Environment(\.projectFolder) private var project
+    @Environment(\.sessionFolder) private var sessionFolder
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            ForEach(rows) { row in
-                if let table = row.table {
-                    CellGrid(rows: table)
-                } else if let marker = row.marker {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(marker).monospacedDigit().foregroundStyle(Desk.dim).frame(minWidth: 12, alignment: .trailing)
-                        Text(row.text).frame(maxWidth: .infinity, alignment: .leading)
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                Group {
+                    if let table = row.table {
+                        CellGrid(rows: table)
+                    } else if let level = row.heading {
+                        Text(row.text).font(ChatType.heading(level)).foregroundStyle(Desk.text)
+                    } else if let marker = row.marker {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(marker).monospacedDigit().foregroundStyle(Desk.faint).frame(minWidth: 14, alignment: .trailing)
+                            Text(row.text).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    } else {
+                        Text(row.text)
                     }
-                } else {
-                    Text(row.text)
                 }
+                .padding(.top, index == 0 ? 0 : Self.gap(above: row, after: rows[index - 1]))
             }
         }
-        .font(font).foregroundStyle(Desk.text).lineSpacing(4).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-        // Links in a message come from a model: only web and mail addresses open; files, apps and custom schemes do not
-        // (files have their own cards with their checks).
-        .environment(\.openURL, OpenURLAction { url in SafeLinks.allowed(url) ? .systemAction : .discarded })
+        .font(font).foregroundStyle(ChatType.ink).lineSpacing(ChatType.leading).tint(ChatType.link)
+        .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+        // Links in a message come from a model: web and mail addresses open in the browser (local servers too);
+        // file links are looked up in the squad and its session folder and opened only after the usual checks.
+        .environment(\.openURL, OpenURLAction { url in
+            if FileLink.path(of: url) != nil {
+                FileLinkAction.open(url, bases: [project, sessionFolder].compactMap { $0 })
+                return .handled
+            }
+            return SafeLinks.allowed(url) ? .systemAction : .discarded
+        })
+    }
+
+    /// Room above a row: a heading stands apart from what came before, list items sit close together.
+    static func gap(above row: TextRow, after previous: TextRow) -> CGFloat {
+        if row.heading != nil { return 14 }
+        if previous.heading != nil { return 6 }
+        if row.marker != nil, previous.marker != nil { return 6 }
+        return 10
+    }
+}
+
+/// Type scale of the chat: one reading size with generous leading, headings a step or two above it.
+enum ChatType {
+    static let body = Font.system(size: 14.5)
+    static let ink = Color(white: 0.9)
+    static let leading: CGFloat = 5
+    static let link = Desk.accent
+    static func heading(_ level: Int) -> Font {
+        switch level {
+        case 1: .system(size: 19, weight: .semibold)
+        case 2: .system(size: 16.5, weight: .semibold)
+        default: .system(size: 14.5, weight: .semibold)
+        }
+    }
+}
+
+/// What a click on a file link in a message does. The path is resolved like the previews (FileMentions.resolve: inside
+/// the squad or session folder, outside protected places). Passive documents open with their app, everything else
+/// (and a found file that may not be opened) is shown in Finder. A path that resolves to nothing does nothing.
+enum FileLinkAction {
+    @MainActor static func open(_ url: URL, bases: [URL]) {
+        guard let path = FileLink.path(of: url), let file = FileMentions.resolve(path, bases: bases) else { NSSound.beep(); return }
+        if FileMentions.mayOpen(file) { NSWorkspace.shared.open(file) } else { NSWorkspace.shared.activateFileViewerSelecting([file]) }
     }
 }
 
@@ -593,7 +644,7 @@ struct BubbleView: View, Equatable {
                 }
             }
             // Answers read like a document, a little wider than a bubble; own messages stay bubbles.
-            .frame(maxWidth: outgoing ? 620 : 720, alignment: outgoing ? .trailing : .leading)
+            .frame(maxWidth: outgoing ? 560 : 680, alignment: outgoing ? .trailing : .leading)
             if !outgoing { Spacer(minLength: 40) }
         }.frame(maxWidth: .infinity, alignment: outgoing ? .trailing : .leading)
     }
@@ -607,10 +658,10 @@ struct BubbleView: View, Equatable {
                     Text(bubble.relayedVia ?? "").font(.system(size: 12)).foregroundStyle(Desk.dim)
                 }
             }
-            RowsView(rows: bubble.rows, font: bubble.kind == .code ? .system(size: 13, design: .monospaced) : .system(size: 15))
+            RowsView(rows: bubble.rows, font: bubble.kind == .code ? .system(size: 12.5, design: .monospaced) : ChatType.body)
         }
         // An agent's words stand on the background like a page, without a bubble; code keeps a quiet card.
-        .padding(.horizontal, bubble.kind == .agent ? 2 : 16).padding(.vertical, bubble.kind == .agent ? 4 : 10)
+        .padding(.horizontal, bubble.kind == .agent ? 2 : 14).padding(.vertical, bubble.kind == .agent ? 3 : 9)
         .background(outgoing ? (bubble.relayedFrom == nil ? Desk.bubble : Desk.relayed) : (bubble.kind == .agent ? Color.clear : Desk.incoming),
                     in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
