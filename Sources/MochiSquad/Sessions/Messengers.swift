@@ -604,9 +604,13 @@ enum Keychain {
 
     /// The conversation as the phone shows it: the user's lines, the coordinator's answers and notices. The file
     /// names of the answers are looked up off the main thread (FileMentions checks the disk for every name).
+    static let phoneHistoryLines = TeamLog.page
+
     private func phoneHistory() async -> [PhoneLine] {
         guard let project = settings.messengerProject else { return [] }
-        let lines = team.recent(project: project.path)
+        // The team log holds every agent's lines; only the coordinator's and the user's are shown. 60 lines used to
+        // leave the phone with about 30 messages; the frame budget (LinkChannel.historyBudget) still caps the size.
+        let lines = team.recent(project: project.path, count: Self.phoneHistoryLines)
         await lookUpFiles(lines.filter { $0.kind == .agent && manager.isCoordinator($0.agent) }, project: project)
         return lines.compactMap(chatLine)
     }
@@ -620,7 +624,7 @@ enum Keychain {
             for (id, text) in open { names[id] = FileMentions.files(in: text, bases: [project]).map(\.lastPathComponent) }
             return names
         }.value
-        if phoneFiles.count + found.count > 500 { phoneFiles.removeAll() }
+        if phoneFiles.count + found.count > 2_000 { phoneFiles.removeAll() }
         phoneFiles.merge(found) { $1 }
     }
 
