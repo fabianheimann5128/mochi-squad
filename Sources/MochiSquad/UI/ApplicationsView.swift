@@ -586,6 +586,7 @@ private struct ApplicationDetail: View {
                     field(t("Contact", "Ansprechpartner"), item.contact)
                     field(t("E-mail", "E-Mail"), item.email)
                     field(t("Channel", "Kanal"), item.channel)
+                    field(t("Sent through", "Gesendet über"), item.via)
                     field(t("Found via", "Gefunden über"), item.source)
                     field(t("Work model", "Arbeitsmodell"), item.workModel)
                     field(t("Category", "Kategorie"), item.category)
@@ -659,6 +660,18 @@ private struct SendingPlanView: View {
                         }
                         Spacer()
                         Toggle("", isOn: $draft.active).toggleStyle(.switch).labelsHidden().controlSize(.large)
+                    }
+                }
+                Panel {
+                    HStack(spacing: 14) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(t("Look for replies in my mailbox", "Antworten in meinem Postfach suchen")).font(.system(size: 14, weight: .semibold))
+                            Text(t("Every hour from 7 to 22, \(mochi) checks your connected mailbox and adds replies, receipts and bounces with date and time. Nothing is answered or deleted.",
+                                   "Jede Stunde von 7 bis 22 Uhr schaut \(mochi) in dein verbundenes Postfach und trägt Antworten, Eingangsbestätigungen und Rückläufer mit Datum und Uhrzeit ein. Beantwortet oder gelöscht wird nichts."))
+                                .font(.system(size: 12.5)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer()
+                        Toggle("", isOn: Binding(get: { draft.repliesOn }, set: { draft.checkReplies = $0 })).toggleStyle(.switch).labelsHidden()
                     }
                 }
                 Panel(title: t("How often", "Wie oft")) {

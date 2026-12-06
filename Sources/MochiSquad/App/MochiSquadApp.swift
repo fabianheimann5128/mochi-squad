@@ -24,11 +24,53 @@ import SwiftUI
         messengers = MessengerHub(manager: manager, settings: settings, team: team)
         messengers.routines = routines
         JobApplicationStore.shared.onPlanChange = { [weak self] plan in self?.followSendingPlan(plan) }
+        // The app "Job applications" keeps up by itself while Mochi runs: new rows of another agent's spreadsheet,
+        // files in its inboxes, and the list of open applications the reply check reads.
+        Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                if let self, MochiApps.shared.isInstalled(JobApplicationStore.appID) {
+                    let store = JobApplicationStore.shared
+                    await store.follow()
+                    store.readInbox(projects: self.settings.projects)
+                    store.writeOpenList(projects: self.settings.projects)
+                }
+                try? await Task.sleep(for: .seconds(120))
+            }
+        }
+    }
+
+    /// Mochi checks the connected mailbox for replies to applications: a paced routine every hour from 07 to 22.
+    private func followReplyCheck(_ plan: SendingPlan, lead: Agent?) {
+        let id = "app-" + JobApplicationStore.appID + "-replies"
+        let existing = routines.routines.first { $0.id == id }
+        guard let lead, MochiApps.shared.isInstalled(JobApplicationStore.appID) else {
+            if let existing { routines.remove(existing) }
+            return
+        }
+        var routine = existing ?? Routine(agent: lead)
+        routine.id = id
+        routine.trigger = .hours
+        routine.every = 1
+        routine.active = plan.repliesOn
+        routine.allowWeb = true
+        routine.quiet = true
+        routine.pace = .init(minutes: 60, from: 7, until: 22, days: [], limit: 0)
+        let folder = JobApplicationStore.inbox(in: URL(fileURLWithPath: lead.project, isDirectory: true))
+        routine.task = """
+        Check the user's connected mailbox for replies to job applications, following the skill "Job applications".
+        The applications still waiting are in \(folder.deletingLastPathComponent().appendingPathComponent("open.json").path) (company, email, key, sent).
+        Look only at mail of the last two days. For every reply, bounce or automatic receipt that belongs to one of them, write one \
+        JSON file into \(folder.path) with: key (from open.json), company, stage (received, talking, offer, rejected or bounced), \
+        reply (one sentence: what they said), replied (ISO date and time of their mail), reply_proof (link to the mail if there is one), \
+        via "Mochi". Never answer, archive or delete mail. If no mailbox is connected, say so in one line. If nothing is new, say so in one line.
+        """
+        routines.save(routine, agent: lead)
     }
 
     /// The sending plan of the app "Job applications" runs as a paced routine of the coordinator: macOS starts it
     /// every few minutes, routine.py lets it work only inside the plan's hours and days and up to its daily limit.
     func followSendingPlan(_ plan: SendingPlan) {
+        followReplyCheck(plan, lead: settings.projects.first.flatMap { agents.coordinator(in: $0) })
         let id = "app-" + JobApplicationStore.appID
         let existing = routines.routines.first { $0.id == id }
         guard MochiApps.shared.isInstalled(JobApplicationStore.appID),
@@ -49,7 +91,7 @@ import SwiftUI
         Send the next job application, following the skill "Job applications".
         What to look for: \(plan.brief.isEmpty ? "see Mochi Memory (the user's job search)." : plan.brief)
         Send exactly one application in this run. Afterwards write one JSON file into \(inbox) with company, role, stage "sent", \
-        key (the sent mail's id), posting, email, channel, resume, proof and a short note. If no fitting posting is found, \
+        key (the sent mail's id), posting, email, channel, resume, proof, via "Mochi" and a short note. If no fitting posting is found, \
         send nothing and say so in one line.
         """
         routines.save(routine, agent: lead)

@@ -87,6 +87,8 @@ struct JobApplication: Codable, Identifiable, Equatable {
     var sentProof: String?
     var replyProof: String?
     var notes: String?
+    /// Through what it went out: Codex, Mochi, a browser, computer use, by hand.
+    var via: String?
     var events: [Event] = []
 
     init(company: String, role: String) {
@@ -118,6 +120,9 @@ struct SendingPlan: Codable, Equatable {
     var dailyLimit = 30
     /// What kind of jobs, where, and what to leave out: the brief the sending routine works with.
     var brief = ""
+    /// Mochi looks through the connected mailbox every hour (07–22) for replies; nil counts as on.
+    var checkReplies: Bool?
+    var repliesOn: Bool { checkReplies != false }
 
     static let minuteChoices = [10, 15, 20, 30, 45, 60, 90, 120]
 
@@ -289,23 +294,33 @@ struct ApplicationStats: Equatable {
             let value = fields[key]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             return value.isEmpty || value == "-" ? nil : String(value.prefix(limit))
         }
-        guard let company = field("company", 160), let role = field("role", 200) else { return .failure(.missing) }
         let key = field("key", 120)
-        var item = key.flatMap { k in items.first { $0.key == k } } ?? JobApplication(company: company, role: role)
-        item.company = company; item.role = role; item.key = key ?? item.key
+        // A reply needs only the key of the application it answers; a new entry needs company and role.
+        let known = key.flatMap { k in items.first { $0.key == k || $0.key == "gmail-" + k || "gmail-" + ($0.key ?? "") == k } }
+        guard let company = field("company", 160) ?? known?.company, let role = field("role", 200) ?? known?.role else { return .failure(.missing) }
+        var item = known ?? JobApplication(company: company, role: role)
+        item.company = company; item.role = role; item.key = item.key ?? key
         let stage = field("stage").map(JobApplication.Stage.init(rawValue:)) ?? nil
         let newStage = stage ?? field("stage").map(JobApplication.Stage.guess) ?? (item.events.isEmpty ? .sent : item.stage)
         for (path, keyName) in [(\JobApplication.posting, "posting"), (\.website, "website"), (\.email, "email"), (\.contact, "contact"),
                                 (\.channel, "channel"), (\.source, "source"), (\.location, "location"), (\.category, "category"),
-                                (\.resume, "resume"), (\.coverLetter, "cover_letter"), (\.sentProof, "proof"), (\.nextStep, "next_step")] as [(WritableKeyPath<JobApplication, String?>, String)] {
+                                (\.resume, "resume"), (\.coverLetter, "cover_letter"), (\.sentProof, "proof"), (\.nextStep, "next_step"),
+                                (\.reply, "reply"), (\.replyProof, "reply_proof"), (\.via, "via")] as [(WritableKeyPath<JobApplication, String?>, String)] {
             if let value = field(keyName, 600) { item[keyPath: path] = value }
         }
         if let note = field("note", 2000) { item.notes = [item.notes, note].compactMap { $0 }.joined(separator: "\n") }
         if item.sent == nil, newStage != .draft { item.sent = Self.date(fields["sent"]) ?? now }
-        if newStage != item.stage || item.events.isEmpty {
-            item.events.append(.init(date: now, text: field("note", 300) ?? newStage.title, stage: newStage, link: field("proof", 600)))
+        let replied = Self.date(fields["replied"])
+        if newStage != item.stage || item.events.isEmpty || replied != nil {
+            let when = replied ?? (newStage == .sent ? item.sent ?? now : now)
+            let duplicate = item.events.contains { abs($0.date.timeIntervalSince(when)) < 60 && $0.stage == newStage }
+            if !duplicate {
+                item.events.append(.init(date: when, text: field("reply", 300) ?? field("note", 300) ?? newStage.title, stage: newStage,
+                                         link: field("reply_proof", 600) ?? field("proof", 600)))
+            }
         }
-        if [.received, .talking, .offer, .rejected].contains(newStage), item.stage != newStage { item.lastReply = now }
+        if let replied { item.lastReply = max(item.lastReply ?? replied, replied) }
+        else if [.received, .talking, .offer, .rejected].contains(newStage), item.stage != newStage { item.lastReply = now }
         item.stage = newStage
         upsert(item)
         return .success(items.first { $0.id == item.id || ($0.key != nil && $0.key == item.key) } ?? item)
@@ -316,8 +331,7 @@ struct ApplicationStats: Equatable {
     /// Every inbox file is read once and then removed. The inbox lies in the project folder, where agents may write.
     func readInbox(projects: [URL]) {
         let fm = FileManager.default
-        for project in projects {
-            let inbox = Self.inbox(in: project)
+        for inbox in projects.map(Self.inbox(in:)) + [Self.sharedInbox] {
             for file in (try? fm.contentsOfDirectory(at: inbox, includingPropertiesForKeys: nil)) ?? [] where file.pathExtension == "json" {
                 defer { try? fm.removeItem(at: file) }
                 guard let data = AppPaths.readSmallFile(file, limit: 64_000),
@@ -327,6 +341,48 @@ struct ApplicationStats: Equatable {
         }
     }
 
+    /// One inbox for agents outside Mochi (Codex, a browser agent, a script): ~/Library/Caches/dev.mochisquad.app/apps/applications/inbox.
+    nonisolated static var sharedInbox: URL {
+        let folder = AppPaths.shared.appendingPathComponent("apps/applications/inbox", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }
+
+    /// What the reply check reads: the applications that still wait, with address and key. Written into the project.
+    func writeOpenList(projects: [URL]) {
+        let open = sorted.filter { [.sent, .received, .talking].contains($0.stage) }.prefix(400).map { item -> [String: String] in
+            var row = ["company": item.company, "role": item.role, "stage": item.stage.rawValue, "key": item.key ?? ""]
+            if let email = item.email { row["email"] = email }
+            if let sent = item.sent { row["sent"] = ISO8601DateFormatter().string(from: sent) }
+            return row
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: Array(open), options: [.prettyPrinted]) else { return }
+        for project in projects {
+            let folder = Self.inbox(in: project).deletingLastPathComponent()
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try? data.write(to: folder.appendingPathComponent("open.json"), options: .atomic)
+        }
+    }
+
+    // MARK: Following other tools
+
+    /// The spreadsheet last taken over and its date: a newer copy is imported again, so whatever another agent
+    /// (Codex, a browser agent) adds or updates shows up here by itself.
+    private var followed: (path: String, date: Date)?
+
+    /// Looks for a newer spreadsheet kept by another agent and takes it over. Cheap when nothing changed.
+    func follow() async {
+        guard let newest = Self.foundSpreadsheets(limit: 1).first,
+              let date = (try? newest.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate else { return }
+        let known = followed ?? (JSONFile.load(Followed.self, from: folder.appendingPathComponent("followed.json")).map { ($0.path, $0.date) })
+        if let known, known.date >= date { followed = known; return }
+        guard await importSpreadsheet(newest, via: "Codex") != nil else { return }
+        followed = (newest.path, date)
+        try? JSONFile.save(Followed(path: newest.path, date: date), to: folder.appendingPathComponent("followed.json"))
+    }
+
+    private struct Followed: Codable { let path: String; let date: Date }
+
     nonisolated static func inbox(in project: URL) -> URL {
         project.appendingPathComponent(".mochi/apps/applications/inbox", isDirectory: true)
     }
@@ -335,7 +391,7 @@ struct ApplicationStats: Equatable {
 
     /// Imports a spreadsheet (headers as the Lagebild/Codex tracker writes them, or close to them). Rows whose key is
     /// known are updated, not doubled. Returns how many were new and how many updated.
-    func importSpreadsheet(_ file: URL) async -> (new: Int, updated: Int)? {
+    func importSpreadsheet(_ file: URL, via: String? = nil) async -> (new: Int, updated: Int)? {
         guard let script = AppPaths.script("xlsx_rows") else { return nil }
         let output: Data? = await Task.detached {
             let process = Process(), pipe = Pipe()
@@ -352,11 +408,19 @@ struct ApplicationStats: Equatable {
         var fresh = 0, updated = 0
         for row in table.rows {
             guard var item = Self.item(from: row) else { continue }
+            item.via = via ?? item.via
             if let index = items.firstIndex(where: { $0.key != nil && $0.key == item.key }) {
                 item.id = items[index].id
                 // What the user changed by hand in the app (stage, follow-up) stays, unless the sheet knows of a reply.
                 if items[index].stage != .sent, item.stage == .sent { item.stage = items[index].stage }
                 item.followUp = items[index].followUp
+                // Events added in Mochi (a reply found in the mailbox, a move by hand) stay.
+                let extra = items[index].events.filter { old in !item.events.contains { abs($0.date.timeIntervalSince(old.date)) < 60 && $0.stage == old.stage } }
+                item.events += extra
+                if let mine = items[index].lastReply, mine > (item.lastReply ?? .distantPast) { item.lastReply = mine }
+                if items[index].stage != .sent, ![.sent].contains(items[index].stage), item.stage == .received || item.stage == .sent {
+                    if extra.contains(where: { $0.stage == items[index].stage }) { item.stage = items[index].stage }
+                }
                 items[index] = item
                 updated += 1
             } else {
