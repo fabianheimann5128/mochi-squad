@@ -456,6 +456,15 @@ extension FinanceStore {
     func connect(open: (URL) -> Void) async {
         busy = true; defer { busy = false }
         do {
+            // Use the bank's exact name as Enable Banking lists it ("Revolut" may be listed under another country).
+            for country in [link.country] + ["DE", "LT", "IE", "GB"].filter({ $0 != link.country }) {
+                let banks = (try? await EnableBanking.banks(country: country, appID: link.appID)) ?? []
+                if let hit = banks.first(where: { $0.name.lowercased() == link.bank.lowercased() })
+                    ?? banks.first(where: { $0.name.lowercased().contains(link.bank.lowercased()) }) {
+                    link.bank = hit.name; link.country = country
+                    break
+                }
+            }
             let login = try await EnableBanking.startLogin(bank: link.bank, country: link.country, appID: link.appID, days: 180)
             link.pendingState = login.state
             link.lastError = nil
