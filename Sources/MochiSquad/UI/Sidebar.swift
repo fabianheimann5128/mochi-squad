@@ -55,7 +55,7 @@ struct IconRail: View {
                 .tourAnchor(.coordinator)
                 .padding(.bottom, 6)
             }
-            RailButton(label: t("Skills: teach \(settings.value.coordinatorName) something new", "Skills: \(settings.value.coordinatorName) etwas Neues beibringen"), active: marketplaceOpen, action: openMarketplace) {
+            RailButton(label: t("\(Store.name): apps and skills for \(settings.value.coordinatorName)", "\(Store.name): Apps und Skills für \(settings.value.coordinatorName)"), active: marketplaceOpen, action: openMarketplace) {
                 Image(systemName: "storefront")
             }
             .tourAnchor(.skills)

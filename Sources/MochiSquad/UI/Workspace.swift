@@ -228,7 +228,7 @@ struct Workspace: View {
                 _ = await JobApplicationStore.shared.importSpreadsheet(URL(fileURLWithPath: file))
             }
             try? await Task.sleep(for: .seconds(1))
-            if open == "marketplace" { showMarketplace = true } else { nav.app = String(open.split(separator: "/").first ?? "") }
+            if open.hasPrefix("marketplace") { showMarketplace = true } else { nav.app = String(open.split(separator: "/").first ?? "") }
         }
         .task(id: current) { await open(current) }
         // The coordinator opened a place of the app while explaining it.

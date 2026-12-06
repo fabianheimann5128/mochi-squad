@@ -18,6 +18,20 @@ struct MarketplaceView: View {
     @State private var category: SkillListing.Category?
     @State private var arrived: SkillListing?
     @State private var problem: String?
+    @State private var section = StoreSection.discover
+    @State private var shownApp: String?
+
+    enum StoreSection: String, CaseIterable, Identifiable {
+        case discover, apps, skills
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .discover: return t("Discover", "Entdecken")
+            case .apps: return t("Apps", "Apps")
+            case .skills: return t("Skills", "Skills")
+            }
+        }
+    }
 
     init(close: @escaping () -> Void, market: Marketplace? = nil) {
         self.close = close
@@ -40,6 +54,9 @@ struct MarketplaceView: View {
                 if let detail {
                     SkillPage(skill: detail, mochi: mochi, state: state(detail), learn: { learn(detail) })
                         .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .opacity))
+                } else if let app = shownApp.flatMap({ id in MochiAppListing.all.first { $0.id == id } }) {
+                    AppPage(app: app, installed: apps.isInstalled(app.id), install: { install(app) }, open: { openApp(app) })
+                        .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .opacity))
                 } else {
                     home.transition(.opacity)
                 }
@@ -57,7 +74,14 @@ struct MarketplaceView: View {
         .alert(AppPaths.appName, isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
             Button("OK") { problem = nil }
         } message: { Text(problem ?? "") }
-        .task { await market.refresh() }
+        .task {
+            // Test copies only: open an entry's page at launch (MOCHI_OPEN=marketplace/<id>).
+            let parts = (TestHook.open ?? "").split(separator: "/").map(String.init)
+            if parts.count > 1, parts[0] == "marketplace" {
+                if MochiAppListing.all.contains(where: { $0.id == parts[1] }) { shownApp = parts[1] } else { shown = parts[1] }
+            }
+            await market.refresh()
+        }
     }
 
     /// The folder whose Mochi is told about a new skill: the open one.
@@ -66,12 +90,14 @@ struct MarketplaceView: View {
     // MARK: Top bar
 
     private var topBar: some View {
-        PageHeader(symbol: "storefront.fill", title: t("Skills", "Skills"),
-                   back: detail != nil ? { withAnimation(.easeOut(duration: 0.22)) { shown = nil } } : nil,
-                   backHelp: t("Back to all skills", "Zurück zu allen Skills"),
-                   close: close, closeHelp: t("Close the skills", "Skills schließen")) {
-            if detail == nil, !market.skills.isEmpty {
-                PageSearchField(prompt: t("Search skills", "Skills suchen"), text: $query)
+        PageHeader(symbol: "storefront.fill", title: Store.name,
+                   back: detail != nil || shownApp != nil ? { withAnimation(.easeOut(duration: 0.22)) { shown = nil; shownApp = nil } } : nil,
+                   backHelp: t("Back to the store", "Zurück zum Store"),
+                   close: close, closeHelp: t("Close the store", "Store schließen")) {
+            if detail == nil, shownApp == nil { sections.padding(.leading, 14) }
+        } trailing: {
+            if detail == nil, shownApp == nil {
+                PageSearchField(prompt: t("Search apps and skills", "Apps und Skills suchen"), text: $query)
             }
         }
     }
@@ -93,55 +119,102 @@ struct MarketplaceView: View {
         }
     }
 
+    private var sections: some View {
+        HStack(spacing: 4) {
+            ForEach(StoreSection.allCases) { item in
+                Button { withAnimation(.easeOut(duration: 0.18)) { section = item; category = nil } } label: {
+                    Text(item.title).font(.system(size: 13, weight: section == item ? .semibold : .medium))
+                        .foregroundStyle(section == item ? Desk.text : Desk.dim)
+                        .padding(.horizontal, 14).frame(height: 30)
+                        .background(section == item ? Desk.pillSelected : .clear, in: Capsule())
+                        .contentShape(Capsule())
+                }.buttonStyle(.press)
+            }
+        }
+        .padding(3).background(Desk.hover, in: Capsule()).overlay { Capsule().strokeBorder(Desk.edge) }
+    }
+
+    private var searching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    private var filteredApps: [MochiAppListing] {
+        let words = query.trimmingCharacters(in: .whitespaces).lowercased()
+        return MochiAppListing.all.filter { words.isEmpty || [$0.name.text, $0.tagline.text].contains { $0.lowercased().contains(words) } }
+    }
+
     private var shop: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 30) {
-                if query.isEmpty, category == nil, let star = market.skills.first(where: { $0.featured == true }) ?? market.skills.first {
-                    FeaturedBanner(skill: star, mochi: mochi, state: state(star), open: { open(star) }, learn: { learn(star) }).rise(0, distance: 18)
-                }
-                if query.isEmpty, category == nil { appsSection.rise(0.04) }
-                categories.rise(0.08)
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(category?.title ?? t("All skills", "Alle Skills")).font(.system(size: 19, weight: .semibold))
-                        Text("\(filtered.count)").font(.system(size: 13, weight: .medium).monospacedDigit()).foregroundStyle(Desk.faint)
-                        Spacer()
+            VStack(alignment: .leading, spacing: 34) {
+                if section == .discover, !searching, let app = MochiAppListing.all.first {
+                    StoreHero(eyebrow: t("New in the \(Store.name)", "Neu im \(Store.name)"), symbol: app.symbol, colors: app.colors,
+                              name: app.name.text, tagline: app.tagline.text, button: appButton(app), more: { openPage(app) }) {
+                        ApplicationsSketch()
                     }
-                    if filtered.isEmpty {
-                        empty
-                    } else {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 270, maximum: 420), spacing: 18)], alignment: .leading, spacing: 18) {
-                            ForEach(Array(filtered.enumerated()), id: \.element.id) { index, skill in
-                                SkillTile(skill: skill, state: state(skill)) { open(skill) }
-                                    .transition(.opacity.combined(with: .scale(scale: 0.97)))
-                            }
+                    .rise(0, distance: 16)
+                }
+                if section != .skills, !filteredApps.isEmpty {
+                    shelf(t("Apps", "Apps"), note: t("With a page of their own in \(mochi)", "Mit eigener Seite in \(mochi)")) {
+                        grid { ForEach(filteredApps) { app in appRow(app) } }
+                    }
+                    .rise(0.05)
+                }
+                if section != .apps {
+                    shelf(t("Skills", "Skills"), note: t("What \(mochi) learns in one click", "Was \(mochi) mit einem Klick lernt")) {
+                        if section == .skills { categories }
+                        if filtered.isEmpty { empty } else {
+                            grid { ForEach(filtered) { skill in skillRow(skill) } }
+                                .animation(.spring(response: 0.4, dampingFraction: 0.85), value: filtered.map(\.id))
                         }
-                        .animation(.spring(response: 0.4, dampingFraction: 0.85), value: filtered.map(\.id))
-                        // Once for the whole grid: a lazy grid rebuilds its tiles while scrolling, which would replay it.
-                        .rise(0.14, distance: 16)
                     }
+                    .rise(0.1)
                 }
-                trustNote.rise(0.3)
+                trustNote.rise(0.2)
             }
             .padding(.horizontal, 32).padding(.top, 26).padding(.bottom, 40)
             .frame(maxWidth: 1180).frame(maxWidth: .infinity)
         }
     }
 
+    private func shelf<Content: View>(_ title: String, note: String, @ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(title).font(.system(size: 20, weight: .semibold))
+                Text(note).font(.system(size: 13)).foregroundStyle(Desk.faint)
+                Spacer()
+            }
+            content()
+        }
+    }
+
+    private func grid<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], alignment: .leading, spacing: 14, content: content)
+    }
+
+    private func appButton(_ app: MochiAppListing) -> StoreButton {
+        apps.isInstalled(app.id) ? StoreButton(title: t("Open", "Öffnen"), prominent: false) { openApp(app) }
+                                 : StoreButton(title: t("Get", "Laden")) { install(app) }
+    }
+
+    private func appRow(_ app: MochiAppListing) -> some View {
+        StoreRow(symbol: app.symbol, colors: app.colors, name: app.name.text, kind: t("App · Office", "App · Büro"),
+                 tagline: app.tagline.text, button: appButton(app), open: { openPage(app) })
+    }
+
+    private func skillRow(_ skill: SkillListing) -> some View {
+        let s = state(skill)
+        let button = StoreButton(title: s == .learned ? t("Learned", "Gelernt") : s == .update ? t("Update", "Aktualisieren") : t("Learn", "Lernen"),
+                                 prominent: s == .new, done: s == .learned) { learn(skill) }
+        return StoreRow(symbol: skill.symbol, colors: skill.palette, name: skill.name.text,
+                        kind: t("Skill", "Skill") + (skill.kind.map { " · " + $0.title } ?? ""),
+                        tagline: skill.tagline.text, button: button, open: { open(skill) })
+    }
+
+    private func openPage(_ app: MochiAppListing) {
+        withAnimation(.easeOut(duration: 0.25)) { shownApp = app.id }
+    }
+
     // MARK: Apps
 
     @ObservedObject private var apps = MochiApps.shared
-
-    private var appsSection: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(t("Apps", "Apps")).font(.system(size: 19, weight: .semibold))
-                Text(t("a page of their own in \(mochi)", "mit eigener Seite in \(mochi)")).font(.system(size: 13)).foregroundStyle(Desk.faint)
-                Spacer()
-            }
-            ForEach(MochiAppListing.all) { app in AppCard(app: app, installed: apps.isInstalled(app.id), install: { install(app) }, open: { openApp(app) }) }
-        }
-    }
 
     private func install(_ app: MochiAppListing) {
         guard apps.install(app, skills: library) else {
@@ -154,6 +227,7 @@ struct MarketplaceView: View {
     }
 
     private func openApp(_ app: MochiAppListing) {
+        shownApp = nil
         close()
         withAnimation(.easeOut(duration: 0.2)) { nav.app = app.id }
     }
@@ -482,102 +556,6 @@ private struct LearnButton: View {
     }
 }
 
-private struct FeaturedBanner: View {
-    let skill: SkillListing
-    let mochi: String
-    let state: LearnState
-    let open: () -> Void
-    let learn: () -> Void
-
-    var body: some View {
-        ZStack(alignment: .leading) {
-            SkillArt(skill: skill)
-            HStack(alignment: .bottom, spacing: 0) {
-                VStack(alignment: .leading, spacing: 14) {
-                    Label(t("Featured skill", "Empfohlener Skill"), systemImage: "star.fill").font(.system(size: 11.5, weight: .bold))
-                        .textCase(.uppercase).tracking(0.8).foregroundStyle(.white.opacity(0.85))
-                    Text(skill.name.text).font(.system(size: 38, weight: .bold)).foregroundStyle(.white).lineLimit(2).minimumScaleFactor(0.7)
-                    Text(skill.tagline.text).font(.system(size: 15)).foregroundStyle(.white.opacity(0.86)).lineSpacing(3)
-                        .fixedSize(horizontal: false, vertical: true).frame(maxWidth: 400, alignment: .leading)
-                    HStack(spacing: 10) {
-                        LearnButton(mochi: mochi, state: state, onArt: true, action: learn)
-                        Button(action: open) {
-                            Text(t("Learn more", "Mehr erfahren")).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(.white)
-                                .padding(.horizontal, 18).frame(height: 38).background(.white.opacity(0.16), in: Capsule())
-                                .overlay { Capsule().strokeBorder(.white.opacity(0.25)) }
-                        }.buttonStyle(.press)
-                    }.padding(.top, 4)
-                }
-                .padding(.leading, 36).padding(.vertical, 34)
-                Spacer(minLength: 20)
-                ViewThatFits(in: .horizontal) {
-                    MochiTroupe(skill: skill, size: 108, lively: true).padding(.trailing, 36).padding(.bottom, 26)
-                    MochiTroupe(skill: skill, size: 80, lively: true).padding(.trailing, 24).padding(.bottom, 26)
-                    Color.clear.frame(width: 0)
-                }
-            }
-        }
-        .frame(height: 300)
-        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(.white.opacity(0.12)) }
-        .shadow(color: .black.opacity(0.35), radius: 24, y: 12)
-        .contentShape(Rectangle())
-        .onTapGesture(perform: open)
-    }
-}
-
-private struct SkillTile: View {
-    let skill: SkillListing
-    let state: LearnState
-    let open: () -> Void
-    @State private var hovered = false
-
-    var body: some View {
-        Button(action: open) {
-            VStack(alignment: .leading, spacing: 0) {
-                ZStack(alignment: .bottom) {
-                    SkillArt(skill: skill)
-                    // As big as the tile allows: the troupe fills most of the width, the mochis overlap a little.
-                    GeometryReader { geometry in
-                        let count = CGFloat(max(1, skill.members.count))
-                        let size = min(112, (geometry.size.width - 36) / (count * 0.88 + 0.12))
-                        MochiTroupe(skill: skill, size: size, lively: hovered)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).padding(.bottom, 8)
-                    }
-                }
-                .frame(height: 170).clipped()
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 8) {
-                        Text(skill.name.text).font(.system(size: 15.5, weight: .semibold)).foregroundStyle(Desk.text).lineLimit(1)
-                        if state == .new { CheckedSeal() } else { LearnedSeal(update: state == .update) }
-                        Spacer(minLength: 0)
-                    }
-                    Text(skill.tagline.text).font(.system(size: 12.5)).foregroundStyle(Desk.dim).lineSpacing(2).lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true).frame(minHeight: 34, alignment: .topLeading)
-                    HStack(spacing: 14) {
-                        if let kind = skill.kind {
-                            Label(kind.title, systemImage: kind.symbol)
-                        }
-                        Label(t("\(skill.members.count) steps", "\(skill.members.count) Schritte"), systemImage: "list.number")
-                        Spacer(minLength: 0)
-                        Text(t("Free", "Kostenlos")).fontWeight(.semibold).foregroundStyle(Desk.success)
-                    }
-                    .font(.system(size: 11.5, weight: .medium)).foregroundStyle(Desk.faint).labelStyle(.titleAndIcon)
-                    .padding(.top, 2)
-                }
-                .padding(.horizontal, 16).padding(.vertical, 14)
-            }
-            .background(Desk.card)
-            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .overlay { RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.white.opacity(hovered ? 0.2 : 0.08)) }
-            .shadow(color: .black.opacity(hovered ? 0.4 : 0.2), radius: hovered ? 18 : 8, y: hovered ? 10 : 4)
-            .animation(.easeOut(duration: 0.18), value: hovered)
-        }
-        .buttonStyle(.press)
-        .onHover { hovered = $0 }
-    }
-}
-
 // MARK: - A skill's page
 
 private struct SkillPage: View {
@@ -612,20 +590,8 @@ private struct SkillPage: View {
     // Banner with the team, then name, seal and the big button, as on an app's page.
     private var hero: some View {
         VStack(alignment: .leading, spacing: 22) {
-            ZStack(alignment: .bottom) {
-                SkillArt(skill: skill)
-                MochiTroupe(skill: skill, size: 118, lively: true).padding(.bottom, 22)
-            }
-            .frame(height: 250)
-            .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
-            .overlay { RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(.white.opacity(0.12)) }
-
             HStack(alignment: .center, spacing: 18) {
-                Image(systemName: skill.symbol).font(.system(size: 26, weight: .semibold)).foregroundStyle(.white)
-                    .frame(width: 68, height: 68)
-                    .background(LinearGradient(colors: [Mochi.color(skill.palette.0), Mochi.color(skill.palette.1)], startPoint: .topLeading, endPoint: .bottomTrailing),
-                                in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.white.opacity(0.2)) }
+                StoreIcon(symbol: skill.symbol, colors: skill.palette, size: 76)
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 10) {
                         Text(skill.name.text).font(.system(size: 28, weight: .bold))
@@ -650,22 +616,34 @@ private struct SkillPage: View {
             outcome
             section(t("How \(mochi) does it", "So macht \(mochi) das"), note: t("\(mochi) leads and talks to you. For each step it starts a helper, checks the result and passes it on.",
                                                                                  "\(mochi) führt und spricht mit dir. Für jeden Schritt startet er einen Helfer, prüft das Ergebnis und gibt es weiter.")) {
-                // The whole team in one row where it fits; otherwise rows of equal cards.
-                let perRow = width >= 1100 ? skill.members.count : width >= 700 ? min(3, skill.members.count) : 2
-                let rows = stride(from: 0, to: skill.members.count, by: max(1, perRow)).map { Array(skill.members[$0..<min($0 + max(1, perRow), skill.members.count)]) }
-                VStack(alignment: .leading, spacing: 14) {
-                    ForEach(Array(rows.enumerated()), id: \.offset) { rowIndex, members in
-                        HStack(alignment: .top, spacing: 14) {
-                            ForEach(Array(members.enumerated()), id: \.element.name) { index, member in
-                                MemberCard(skill: skill, member: member, step: rowIndex * max(1, perRow) + index + 1)
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                    .rise(0.3 + Double(rowIndex * perRow + index) * 0.06, distance: 14)
+                // One step per row, in order: who does it, what it does, what it hands on.
+                VStack(spacing: 0) {
+                    ForEach(Array(skill.members.enumerated()), id: \.offset) { index, member in
+                        HStack(alignment: .top, spacing: 16) {
+                            VStack(spacing: 0) {
+                                Text("\(index + 1)").font(.system(size: 12, weight: .bold).monospacedDigit()).foregroundStyle(Desk.onAccentFill)
+                                    .frame(width: 26, height: 26)
+                                    .background(Mochi.color(index % 2 == 0 ? skill.palette.0 : skill.palette.1, factor: 0.95), in: Circle())
+                                if index < skill.members.count - 1 { Rectangle().fill(Desk.edge).frame(width: 1).frame(maxHeight: .infinity) }
                             }
-                            ForEach(members.count..<max(1, perRow), id: \.self) { _ in Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(member.job.text).font(.system(size: 14.5, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+                                Text((member.pitch ?? member.job).text).font(.system(size: 13)).foregroundStyle(Desk.dim).lineSpacing(2)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                if let handoff = member.handoff {
+                                    Label(handoff.text, systemImage: "arrow.turn.down.right").font(.system(size: 11.5, weight: .medium))
+                                        .foregroundStyle(Desk.faint).padding(.top, 2)
+                                }
+                            }
+                            .padding(.bottom, 20)
+                            Spacer(minLength: 0)
                         }
-                        .fixedSize(horizontal: false, vertical: true)
+                        .rise(0.3 + Double(index) * 0.05, distance: 10)
                     }
                 }
+                .padding(20)
+                .background(Desk.selected, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Desk.edge) }
             }
         }
     }
@@ -908,52 +886,64 @@ private struct ArrivalView: View {
 }
 
 
-/// A Mochi app in the marketplace: what it is, what it brings, one button.
-private struct AppCard: View {
+/// An app's own page in the store: what it does, what it brings, what it may do.
+private struct AppPage: View {
     let app: MochiAppListing
     let installed: Bool
     let install: () -> Void
     let open: () -> Void
 
     var body: some View {
-        let colors = (Mochi.color(app.colors.0), Mochi.color(app.colors.1))
-        HStack(alignment: .top, spacing: 22) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .fill(LinearGradient(colors: [colors.0, colors.1], startPoint: .topLeading, endPoint: .bottomTrailing))
-                Image(systemName: app.symbol).font(.system(size: 34, weight: .semibold)).foregroundStyle(.white)
-            }
-            .frame(width: 88, height: 88)
-            .shadow(color: colors.0.opacity(0.35), radius: 18, y: 6)
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(app.name.text).font(.system(size: 20, weight: .semibold))
-                    Text(t("New", "Neu")).font(.system(size: 11, weight: .semibold)).foregroundStyle(Desk.onAccentFill)
-                        .padding(.horizontal, 7).padding(.vertical, 2).background(Desk.accentFill, in: Capsule())
-                }
-                Text(app.tagline.text).font(.system(size: 14)).foregroundStyle(Desk.dim)
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 18, alignment: .topLeading), GridItem(.flexible(), spacing: 18, alignment: .topLeading)], alignment: .leading, spacing: 12) {
-                    ForEach(app.features, id: \.symbol) { feature in
-                        HStack(alignment: .top, spacing: 9) {
-                            Image(systemName: feature.symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(Desk.accent).frame(width: 18)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(feature.title.text).font(.system(size: 12.5, weight: .semibold))
-                                Text(feature.text.text).font(.system(size: 12)).foregroundStyle(Desk.faint).fixedSize(horizontal: false, vertical: true)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 34) {
+                StoreHero(eyebrow: t("App", "App"), symbol: app.symbol, colors: app.colors, name: app.name.text, tagline: app.tagline.text,
+                          button: installed ? StoreButton(title: t("Open", "Öffnen"), prominent: false, action: open)
+                                            : StoreButton(title: t("Get", "Laden"), action: install)) { ApplicationsSketch() }
+                    .rise(0, distance: 16)
+                HStack(alignment: .top, spacing: 32) {
+                    VStack(alignment: .leading, spacing: 22) {
+                        Text(app.description.text).font(.system(size: 15)).foregroundStyle(Desk.dim).lineSpacing(4)
+                            .fixedSize(horizontal: false, vertical: true)
+                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 14, alignment: .top), GridItem(.flexible(), spacing: 14, alignment: .top)], spacing: 14) {
+                            ForEach(app.features, id: \.symbol) { feature in
+                                VStack(alignment: .leading, spacing: 9) {
+                                    Image(systemName: feature.symbol).font(.system(size: 16, weight: .semibold)).foregroundStyle(Mochi.color(app.colors.0, factor: 1.2))
+                                        .frame(width: 38, height: 38).background(Mochi.color(app.colors.0).opacity(0.14), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                                    Text(feature.title.text).font(.system(size: 14.5, weight: .semibold))
+                                    Text(feature.text.text).font(.system(size: 12.5)).foregroundStyle(Desk.dim).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+                                }
+                                .padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                                .background(Desk.selected, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Desk.edge) }
                             }
                         }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .rise(0.08)
+                    VStack(alignment: .leading, spacing: 11) {
+                        Text(t("Details", "Details")).font(.system(size: 12, weight: .semibold)).textCase(.uppercase).tracking(0.6).foregroundStyle(Desk.faint)
+                        detail(t("Your data", "Deine Daten"), t("only on this Mac", "nur auf diesem Mac"))
+                        detail(t("Runs on", "Läuft mit"), t("your own plan", "deinem eigenen Abo"))
+                        detail(t("Sends", "Sendet"), t("only with the plan switched on", "nur mit eingeschaltetem Plan"))
+                        detail(t("Price", "Preis"), t("Free", "Kostenlos"))
+                        detail(t("Publisher", "Herausgeber"), "Mochi Squad")
+                    }
+                    .padding(16).frame(width: 290, alignment: .leading)
+                    .background(Desk.selected, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Desk.edge) }
+                    .rise(0.14)
                 }
-                .padding(.top, 4)
             }
-            Spacer(minLength: 10)
-            if installed {
-                Button(t("Open", "Öffnen"), action: open).buttonStyle(.pill)
-            } else {
-                Button(t("Add", "Hinzufügen"), action: install).buttonStyle(.primaryPill)
-            }
+            .padding(.horizontal, 32).padding(.top, 24).padding(.bottom, 48)
+            .frame(maxWidth: 1180).frame(maxWidth: .infinity)
         }
-        .padding(22)
-        .background(Desk.selected, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Desk.edge) }
+    }
+
+    private func detail(_ label: String, _ value: String) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(label).font(.system(size: 12.5)).foregroundStyle(Desk.faint)
+            Spacer(minLength: 10)
+            Text(value).font(.system(size: 12.5, weight: .medium)).multilineTextAlignment(.trailing)
+        }
     }
 }

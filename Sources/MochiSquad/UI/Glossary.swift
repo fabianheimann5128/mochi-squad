@@ -551,7 +551,7 @@ struct Glossary: View {
                   about: t("A skill is a small package of know-how, for example how to build a website or read a PDF. Your Mochi and its helpers use it when a task needs it. You get skills from the marketplace, from Claude Code or Codex, or you add your own.",
                            "Ein Skill ist ein kleines Paket Wissen, zum Beispiel wie man eine Webseite baut oder ein PDF liest. Dein Mochi und seine Helfer nutzen ihn, wenn eine Aufgabe ihn braucht. Skills bekommst du aus dem Marketplace, aus Claude Code oder Codex, oder du fügst eigene hinzu."),
                   steps: [t("Open Tools › Learned skills in the left bar.", "Öffne Werkzeuge › Gelernte Skills in der linken Leiste."),
-                          t("There you add skills or remove them. New ones you find in the marketplace.", "Dort fügst du Skills hinzu oder entfernst sie. Neue findest du im Marketplace."),
+                          t("There you add skills or remove them. New ones you find in the App Store.", "Dort fügst du Skills hinzu oder entfernst sie. Neue findest du im App Store."),
                           t("Your Mochi uses a skill by itself when it fits, and tells its helpers which one to read.", "Dein Mochi nutzt einen Skill von selbst, wenn er passt, und sagt seinen Helfern, welchen sie lesen sollen.")],
                   related: ["marketplace", "showMe", "helper"],
                   sections: [
@@ -1139,7 +1139,7 @@ struct Glossary: View {
                           t("**Teach Mochi** teaches it. Your Mochi then writes in the chat what it can do now.", "**Mochi beibringen** bringt ihn bei. Dein Mochi schreibt dann im Chat, was er jetzt kann.")],
                   related: ["skills", "coordinator", "helper"],
                   sections: [
-                    Section(title: t("What a skill from the marketplace is", "Was ein Skill aus dem Marketplace ist"),
+                    Section(title: t("What a skill from the App Store is", "Was ein Skill aus dem App Store ist"),
                             text: t("It is a text, a `SKILL.md` file, that says how one kind of work is done, step by step. Nothing in it runs by itself. When a task fits, your Mochi reads it and starts one helper per step.",
                                     "Er ist ein Text, eine Datei `SKILL.md`, der Schritt für Schritt sagt, wie eine Art von Arbeit geht. Nichts darin läuft von selbst. Passt eine Aufgabe, liest dein Mochi ihn und startet je Schritt einen Helfer."),
                             points: [
