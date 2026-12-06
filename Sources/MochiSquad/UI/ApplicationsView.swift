@@ -102,7 +102,10 @@ struct ApplicationsView: View {
             store.readInbox(projects: settings.projects)
             let parts = (TestHook.open ?? "").split(separator: "/").map(String.init)
             if parts.count > 1, let wanted = Tab(rawValue: parts[1]) { tab = wanted }
-            if parts.count > 2 { selected = store.sorted.first { $0.company.localizedCaseInsensitiveContains(parts[2]) }?.id }
+            if parts.count > 2 {
+                let matches = store.sorted.filter { $0.company.localizedCaseInsensitiveContains(parts[2]) }
+                selected = (matches.first { $0.stage == .talking } ?? matches.first)?.id
+            }
         }
     }
 
@@ -302,7 +305,7 @@ private struct ApplicationsOverview: View {
         let items: [(String, String, String)] = [
             (t("Sent this week", "Diese Woche gesendet"), "\(stats.thisWeek)", t("\(stats.total) in total", "\(stats.total) insgesamt")),
             (t("Reply rate", "Antwortquote"), stats.replyRate.formatted(.percent.precision(.fractionLength(0))), t("\(stats.answered) of \(stats.delivered) delivered", "\(stats.answered) von \(stats.delivered) zugestellt")),
-            (t("In talks", "Im Gespräch"), "\(stats.talking + stats.offers)", stats.offers > 0 ? t("\(stats.offers) offers", "\(stats.offers) Angebote") : t("no offer yet", "noch kein Angebot")),
+            (t("In talks", "Im Gespräch"), "\(stats.talking + stats.offers)", stats.offers == 1 ? t("1 offer", "1 Angebot") : stats.offers > 1 ? t("\(stats.offers) offers", "\(stats.offers) Angebote") : t("no offer yet", "noch kein Angebot")),
             (t("Follow up", "Nachfassen"), "\(stats.followUp)", t("no reply after \(JobApplication.followUpDays) days", "ohne Antwort nach \(JobApplication.followUpDays) Tagen")),
         ]
         return HStack(spacing: 0) {

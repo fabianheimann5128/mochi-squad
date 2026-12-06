@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 /// Mochi apps: things Mochi can do that come with a page of their own (a dashboard, a board, a list), not only a skill.
@@ -90,6 +91,22 @@ struct MochiAppListing: Identifiable, Equatable {
     static let all: [MochiAppListing] = [.applications]
     /// Everything the store shows, the announced ones last.
     static let shelf: [MochiAppListing] = [.applications, .clients, .projects]
+}
+
+extension MochiAppListing {
+    /// Pictures of the app for its store page (made with invented data): file in Marketplace/apps/<id>/ and a caption.
+    var screenshots: [(file: String, caption: SkillListing.Words)] {
+        guard id == "applications" else { return [] }
+        return [("1-uebersicht.jpg", .init(en: "Everything at a glance", de: "Alles auf einen Blick")),
+                ("2-pipeline.jpg", .init(en: "Every application on its way", de: "Jede Bewerbung auf ihrem Weg")),
+                ("3-liste.jpg", .init(en: "The whole list, searchable", de: "Die ganze Liste, durchsuchbar")),
+                ("4-versandplan.jpg", .init(en: "Sending on your schedule", de: "Versand nach deinem Plan"))]
+    }
+
+    /// A picture from the app's folder in the bundle.
+    func picture(_ file: String) -> NSImage? {
+        SkillCatalog.packs.flatMap { NSImage(contentsOf: $0.appendingPathComponent("apps").appendingPathComponent(id).appendingPathComponent(file)) }
+    }
 }
 
 /// Which apps are installed. The list lies in the app data; an app's own data stays when it is removed.
