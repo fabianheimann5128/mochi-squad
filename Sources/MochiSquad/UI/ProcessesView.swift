@@ -63,9 +63,9 @@ struct ProcessesView: View {
         let otherSquad: String?
         let open: () -> Void
         let stop: () -> Void
-        @State private var hovered = false
+        @SwiftUI.State private var hovered = false
         /// The latest step from the history, read every two seconds off the main thread.
-        @State private var step: String?
+        @SwiftUI.State private var step: String?
 
         var body: some View {
             let state = ProcessesView.state(of: session)
