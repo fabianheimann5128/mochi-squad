@@ -223,6 +223,7 @@ struct MarketplaceView: View {
             return
         }
         AppState.shared.followSendingPlan(JobApplicationStore.shared.plan)
+        AppState.shared.followPriceChecks()
         openApp(app)
     }
 

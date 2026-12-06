@@ -1,5 +1,13 @@
 # What's new
 
+## Next version
+
+- **New app: Shopping.** Tell Mochi what you need. It asks at most two questions, compares price comparison sites and the merchants themselves, and checks the real final price with shipping on the merchant's own page. You get three options, the best first, with delivery date and one sentence why.
+  - **Coupons, honestly:** Mochi tries the codes it finds where it can, and you see which ones really worked.
+  - **Watchlist:** every product with its price history, the lowest price and how it moved since you added it.
+  - **Price alerts:** set a target price or ask to hear when something is back in stock. Mochi checks every few hours, on the merchant's page, and speaks up only when it matters.
+  - **No affiliate links, and Mochi never buys.** Mochi earns nothing on what you buy; you buy at the merchant yourself.
+
 ## 0.5.0
 
 - **Mochi Store, new.** Apps for your Mochi: each one gives Mochi a page of its own in the window. One click on Get, and the app sits in your sidebar. Every app is checked and published by Mochi Squad; your data stays on your Mac.

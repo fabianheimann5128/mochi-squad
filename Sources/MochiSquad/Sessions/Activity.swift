@@ -144,6 +144,9 @@ enum Activity {
             case "applications_overview": return t("Looks at your applications", "Schaut in deine Bewerbungen")
             case "applications_record": return t("Records an application", "Trägt eine Bewerbung ein")
             case "applications_plan": return t("Changes the sending plan", "Ändert den Versandplan")
+            case "shopping_overview": return t("Looks at your shopping", "Schaut in dein Shopping")
+            case "shopping_save_search": return t("Saves the options", "Speichert die Optionen")
+            case "shopping_watch": return t("Updates your watchlist", "Aktualisiert deine Merkliste")
             default: return t("Looks at what is running", "Schaut nach, was gerade läuft")
             }
         }

@@ -1,5 +1,13 @@
 # Was ist neu
 
+## Nächste Version
+
+- **Neue App: Shopping.** Sag Mochi, was du brauchst. Er fragt höchstens zweimal nach, vergleicht Preisvergleicher und die Händler selbst und prüft den echten Endpreis mit Versand direkt auf der Händlerseite. Du bekommst drei Optionen, die beste zuerst, mit Lieferdatum und einem Satz, warum.
+  - **Gutscheine, ehrlich:** Mochi probiert gefundene Codes aus, wo es geht, und du siehst, welche wirklich funktioniert haben.
+  - **Merkliste:** jedes Produkt mit Preisverlauf, Tiefstpreis und wie sich der Preis seit dem Merken bewegt hat.
+  - **Preisalarme:** Leg einen Wunschpreis fest oder lass dir sagen, wenn etwas wieder lieferbar ist. Mochi prüft alle paar Stunden auf der Händlerseite und meldet sich nur, wenn es zählt.
+  - **Keine Affiliate-Links, und Mochi kauft nie.** Mochi verdient nichts an deinem Einkauf; kaufen tust du selbst beim Händler.
+
 ## 0.5.0
 
 - **Mochi Store, neu.** Apps für deinen Mochi: Jede gibt Mochi eine eigene Seite im Fenster. Ein Klick auf Laden, und die App sitzt in deiner Seitenleiste. Jede App ist von Mochi Squad geprüft und veröffentlicht, deine Daten bleiben auf deinem Mac.

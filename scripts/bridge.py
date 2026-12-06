@@ -99,6 +99,24 @@ TOOLS = dict([
          ("from_hour", "First hour of the day that sends, 0–23, or '-'."), ("until_hour", "Last hour that still sends, 0–23, or '-'."),
          ("days", "Days as numbers 1=Mon … 7=Sun, comma separated ('1,2,3,4,5'), 'all', or '-'."),
          ("daily_limit", "At most this many a day, 0 = no limit, or '-'.")),
+    tool("shopping_overview", "The Mochi app 'Shopping', if the user installed it: the watchlist with current and lowest prices, "
+         "target prices and alerts, the price-check schedule and the latest searches. Read it before answering questions about "
+         "the user's shopping."),
+    tool("shopping_save_search", "Save a finished product search in the Mochi app 'Shopping', so the user sees the options there. "
+         "Only prices you read on the merchant's own page count as checked. Never with affiliate or tracking links.",
+         ("query", "What the user is looking for, in their words, e.g. 'Noise-cancelling headphones under 250 €'."),
+         ("note", "What you assumed or were told (budget, by when, must-haves), one or two sentences; '-' if nothing."),
+         ("offers", "JSON array, the best option first, up to 5. Each: title, merchant, price (number), shipping (number, 0 = free), "
+          "currency ('EUR'), delivery ('Tue, 9 Dec' or '2–3 days'), link (plain product page), image (picture URL), reason (one "
+          "sentence why), checked (true if you read the price on the merchant's page), coupon (code), coupon_saving (number), "
+          "coupon_state ('works' or 'failed' only if you really tried it, else 'untested').")),
+    tool("shopping_watch", "Put a product on the watchlist of the Mochi app 'Shopping', or change one: a new price, a target price "
+         "('tell me below 200 €'), a back-in-stock alert, bought, or remove. The link is the key: the same link updates the same entry.",
+         ("link", "The product page (plain, without affiliate or tracking parameters)."),
+         ("title", "The product's name, or '-' to keep it."),
+         ("details", "JSON object with any of: merchant, price (number, without shipping), shipping (number), currency, image (URL), "
+          "in_stock (true/false), target_price (number, or null to clear), stock_alert (true/false), bought (true/false), "
+          "remove (true), note. '{}' when there is nothing more.")),
 ])
 
 

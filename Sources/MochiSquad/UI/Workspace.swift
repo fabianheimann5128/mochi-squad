@@ -150,6 +150,17 @@ struct Workspace: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .transition(.opacity)
                 }
+                if nav.app == ShoppingStore.appID, !showMarketplace, !showMemory, !nav.showSettings, !nav.showGlossary {
+                    Rectangle().fill(Desk.rule).frame(width: 1)
+                    ShoppingView(close: { withAnimation(.easeOut(duration: 0.2)) { nav.app = nil } }, ask: { text, send in
+                        guard let lead = agents.coordinator(in: current) else { return }
+                        withAnimation(.easeOut(duration: 0.2)) { nav.app = nil }
+                        nav.selection = .agent(lead.id)
+                        if send { askMochi(text, lead: lead) } else { nav.forwardDraft = ForwardDraft(agent: lead.id, text: text) }
+                    })
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .transition(.opacity)
+                }
                 if showMarketplace, !nav.showSettings, !nav.showGlossary {
                     // The marketplace is a page of its own: it takes the room of the chat list, the chat and the panel.
                     Rectangle().fill(Desk.rule).frame(width: 1)
@@ -468,6 +479,14 @@ struct Workspace: View {
             agents.attach(routineJournal: journal, to: id, lastLine: (run.output ?? "").split(separator: "\n").last.map(String.init),
                           finished: Timestamp.date(run.end ?? run.start) ?? Date())
         }
+    }
+
+    /// Sends a sentence to Mochi as if the user had typed it into the chat (an app's search field), shown at once.
+    private func askMochi(_ text: String, lead: Agent) {
+        let typed = RelayedMessage.neutral(text)
+        if manager.liveSession(for: lead.id) != nil { manager.post(typed, to: lead.id); return }
+        do { try manager.launch(lead, task: typed, parentChat: manager.resumableChat(for: lead)) }
+        catch { nav.forwardDraft = ForwardDraft(agent: lead.id, text: text) }
     }
 
     private func open(_ folder: URL) async {
