@@ -25,13 +25,16 @@ final class SpeedUITests: XCTestCase {
         }
         let render = try XCTUnwrap(value("render")), burst = try XCTUnwrap(value("burst"))
         let root = try XCTUnwrap(value("root")), restore = try XCTUnwrap(value("restore"))
+        // The shared CI runners are several times slower than a Mac at a desk (tools/test.sh sets MOCHI_CI there):
+        // the limits stay strict here and get room there, so a slow runner does not hide a real regression nor fake one.
+        let slack: Double = ProcessInfo.processInfo.environment["MOCHI_CI"] == "1" ? 3 : 1
         // Generous for a simulator; a long conversation must not hold up the first chat for seconds.
-        XCTAssertLessThan(render, 3000)
-        XCTAssertLessThan(burst, 3000)
+        XCTAssertLessThan(render, 3000 * slack)
+        XCTAssertLessThan(burst, 3000 * slack)
         // The parts apart (finding B07): reading the conversation, the app's way to its first screen, and drawing the chat.
-        XCTAssertLessThan(restore, 500, "reading the saved conversation")
-        XCTAssertLessThan(root, 1000, "from the app's code starting to its first screen")
-        XCTAssertLessThan(render - root, 2000, "drawing the long chat")
+        XCTAssertLessThan(restore, 500 * slack, "reading the saved conversation")
+        XCTAssertLessThan(root, 1000 * slack, "from the app's code starting to its first screen")
+        XCTAssertLessThan(render - root, 2000 * slack, "drawing the long chat")
         // The conversation keeps its window on the phone.
         XCTAssertTrue(label.contains("lines=300"))
         // Written in the background, and complete.

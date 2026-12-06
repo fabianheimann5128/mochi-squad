@@ -556,7 +556,7 @@ struct BoardCanvas: View {
                         .transition(still ? .opacity : .opacity.combined(with: .scale(scale: 0.96)))
                 }
                 if model.doc.nodes.isEmpty {
-                    Group { if model.editable || model.missing { empty } else { broken } }.frame(width: area.size.width, height: area.size.height)
+                    Group { if model.editable || model.missing { self.empty } else { self.broken } }.frame(width: area.size.width, height: area.size.height)
                 }
                 // A file that never was a board shows its own explanation, without tools.
                 let broken = !model.editable && !model.missing && model.doc.nodes.isEmpty

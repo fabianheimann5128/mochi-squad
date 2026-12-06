@@ -71,6 +71,8 @@ for suite in "${suites[@]}"; do
             skipped+=(iphone); continue
         fi
         # Simulator builds need no Apple team (see Mobile/Signing.xcconfig).
+        # On CI the UI tests learn it (xcodebuild hands TEST_RUNNER_ variables to the tests without the prefix).
+        if [[ -n "${CI:-}" ]]; then export TEST_RUNNER_MOCHI_CI=1; fi
         xcodebuild test -project Mobile/MochiPhone.xcodeproj -scheme MochiPhone \
             -destination "id=$device" -derivedDataPath "$root/.build/iphone" -quiet ;;
     esac

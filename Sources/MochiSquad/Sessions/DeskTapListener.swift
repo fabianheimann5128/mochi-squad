@@ -57,7 +57,7 @@ import os
     private func seedForScreenshots() {
         // MOCHI_TEST_DESKTAP_RUN=<kind>: runs that zone action a few seconds after launch, as a tap would.
         if TestHook.enabled, let kind = ProcessInfo.processInfo.environment["MOCHI_TEST_DESKTAP_RUN"].flatMap(DeskTapAction.Kind.init(rawValue:)) {
-            Task { try? await Task.sleep(for: .seconds(4)); run(DeskTapAction(kind: kind)) }
+            Task { try? await Task.sleep(for: .seconds(4)); self.run(DeskTapAction(kind: kind)) }
         }
         guard TestHook.enabled, let seed = ProcessInfo.processInfo.environment["MOCHI_TEST_DESKTAP"], !seed.isEmpty else { return }
         func tap(_ zone: DeskZone, _ n: Int) -> LabeledTap {
