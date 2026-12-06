@@ -714,7 +714,13 @@ struct BoardPlan: Equatable {
         for (side, sign) in [(right, 1.0), (left, -1.0)] { for id in side { measure(id, depth: 1, sign: sign) } }
         func column(_ depth: Int, sign: Double) -> Double {
             let w = widths[sign] ?? [:]
-            return (1..<depth).reduce(rootHalf + 45 + (w[1] ?? 210) / 2) { x, d in x + (w[d] ?? 210) / 2 + 70 + (w[d + 1] ?? 210) / 2 }
+            // Step by step: one long expression is too much for some compiler versions to type-check.
+            var x: Double = rootHalf + 45 + (w[1] ?? 210) / 2
+            for d in 1..<max(depth, 1) {
+                let here: Double = w[d] ?? 210, next: Double = w[d + 1] ?? 210
+                x += here / 2 + 70 + next / 2
+            }
+            return x
         }
         func place(_ id: String, depth: Int, top: Double, sign: Double) {
             let h = height(id)

@@ -1503,7 +1503,6 @@ import Foundation
             if let days = args["days"], days != "-" {
                 plan.days = days.lowercased() == "all" ? [] : days.split(separator: ",").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
             }
-            if let limit = Int(args["daily_limit"] ?? "") { plan.dailyLimit = limit }
             store.setPlan(plan)
             return ["plan": store.plan.summary, "active": store.plan.active, "per_day": store.plan.perDay,
                     "next": store.plan.next().map { day.string(from: $0) } ?? "off"]

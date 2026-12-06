@@ -400,42 +400,53 @@ struct ChatScreen: View {
         DispatchQueue.main.async { typing = true }
     }
 
+    /// The chat's rows, from "show earlier" to the end marker.
+    @ViewBuilder private var chatRows: some View {
+                    if store.lines.isEmpty { empty }
+                    if store.lines.count > shown {
+                        Button(t("Show earlier messages", "Frühere Nachrichten zeigen")) { shown += 100 }
+                            .font(.footnote.weight(.medium)).foregroundStyle(Desk.accent).padding(.vertical, 6)
+                            .accessibilityIdentifier("show-earlier")
+                    }
+                    ForEach(store.lines.suffix(shown)) { line in
+                        Bubble(line: line, avatar: store.coordinatorAvatar, receipt: line.kind == .user ? store.receipt(for: line) : nil,
+                               retry: { store.retry(line) }, discard: { store.discard(line) }, sentFiles: store.sentFiles[line.id])
+                            .id(line.id)
+                            .contextMenu { menu(for: line) }
+                            // The same actions without a long press (VoiceOver, Switch Control; finding B09).
+                            .accessibilityActions { menu(for: line) }
+                    }
+                    // Where the latest task stands: arrived → working → done, or "needs you".
+                    if let step = store.progress { TaskProgress(step: step).id("progress") }
+                    if store.thinking {
+                        Thinking(avatar: store.coordinatorAvatar, name: store.coordinator, steps: store.coordinatorSteps).id("thinking")
+                    }
+                    // The helpers Mochi started, while they work: who does what. A tap shows them all.
+                    HelpersAtWork().id("helpers")
+                    ForEach(store.approvals) { approval in ApprovalCard(approval: approval).id(approval.id) }
+                    // Said in the chat, where the waiting message is: the Mac gives no sign of life.
+                    TimelineView(.periodic(from: .now, by: 5)) { context in
+                        if store.macSilent(now: context.date) { MacSilentLine().id("silent") }
+                    }
+                    Color.clear.frame(height: 1).id("end")
+                        .onAppear { atEnd = true; newBelow = false }
+                        .onDisappear { atEnd = false }
+    }
+
     var body: some View {
         let _ = clock
         NavigationStack(path: $store.path) {
             VStack(spacing: 0) {
                 ScrollViewReader { scroller in
                     ScrollView {
-                        LazyVStack(spacing: 10) {
-                            if store.lines.isEmpty { empty }
-                            if store.lines.count > shown {
-                                Button(t("Show earlier messages", "Frühere Nachrichten zeigen")) { shown += 100 }
-                                    .font(.footnote.weight(.medium)).foregroundStyle(Desk.accent).padding(.vertical, 6)
-                                    .accessibilityIdentifier("show-earlier")
+                        // A plain stack while few lines are drawn: a lazy one, scrolled to its end before its first layout,
+                        // hides its rows from VoiceOver at the largest text sizes. Long histories stay lazy.
+                        Group {
+                            if min(store.lines.count, shown) <= 30 {
+                                VStack(spacing: 10) { chatRows }
+                            } else {
+                                LazyVStack(spacing: 10) { chatRows }
                             }
-                            ForEach(store.lines.suffix(shown)) { line in
-                                Bubble(line: line, avatar: store.coordinatorAvatar, receipt: line.kind == .user ? store.receipt(for: line) : nil,
-                                       retry: { store.retry(line) }, discard: { store.discard(line) }, sentFiles: store.sentFiles[line.id])
-                                    .id(line.id)
-                                    .contextMenu { menu(for: line) }
-                                    // The same actions without a long press (VoiceOver, Switch Control; finding B09).
-                                    .accessibilityActions { menu(for: line) }
-                            }
-                            // Where the latest task stands: arrived → working → done, or "needs you".
-                            if let step = store.progress { TaskProgress(step: step).id("progress") }
-                            if store.thinking {
-                                Thinking(avatar: store.coordinatorAvatar, name: store.coordinator, steps: store.coordinatorSteps).id("thinking")
-                            }
-                            // The helpers Mochi started, while they work: who does what. A tap shows them all.
-                            HelpersAtWork().id("helpers")
-                            ForEach(store.approvals) { approval in ApprovalCard(approval: approval).id(approval.id) }
-                            // Said in the chat, where the waiting message is: the Mac gives no sign of life.
-                            TimelineView(.periodic(from: .now, by: 5)) { context in
-                                if store.macSilent(now: context.date) { MacSilentLine().id("silent") }
-                            }
-                            Color.clear.frame(height: 1).id("end")
-                                .onAppear { atEnd = true; newBelow = false }
-                                .onDisappear { atEnd = false }
                         }
                         .padding(.horizontal, 14).padding(.vertical, 12)
                     }

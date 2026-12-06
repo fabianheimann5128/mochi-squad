@@ -547,14 +547,16 @@ struct BoardCanvas: View {
                 }
                 // The tools for what is chosen, floating above it.
                 if model.editable, editing == nil, drag == nil, resizing == nil, linking == nil, let box = chosenBox {
+                    // Clear of the card and of its dots on top. Worked out apart: some compilers time out on it inline.
+                    let barX: CGFloat = min(max(box.midX, 190), area.size.width - 190)
+                    let barY: CGFloat = max(box.minY - 44, 70)
                     selectionBar
                         .fixedSize()
-                        // Clear of the card and of its dots on top.
-                        .position(x: min(max(box.midX, 190), area.size.width - 190), y: max(box.minY - 44, 70))
+                        .position(x: barX, y: barY)
                         .transition(still ? .opacity : .opacity.combined(with: .scale(scale: 0.96)))
                 }
                 if model.doc.nodes.isEmpty {
-                    Group { if model.editable || model.missing { empty } else { broken } }.frame(width: area.size.width, height: area.size.height)
+                    Group { if model.editable || model.missing { self.empty } else { self.broken } }.frame(width: area.size.width, height: area.size.height)
                 }
                 // A file that never was a board shows its own explanation, without tools.
                 let broken = !model.editable && !model.missing && model.doc.nodes.isEmpty

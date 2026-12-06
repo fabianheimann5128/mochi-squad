@@ -599,7 +599,7 @@ struct SettingsView: View {
 
     /// The parts of the settings, as in macOS System Settings: one at a time, chosen on the left.
     enum Section: String, CaseIterable, Identifiable {
-        case general, plans, phone, mac, data
+        case general, plans, phone, mac, desk, data
         var id: String { rawValue }
         var title: String {
             switch self {
@@ -607,6 +607,7 @@ struct SettingsView: View {
             case .plans: return t("Plans & programs", "Abos & Programme")
             case .phone: return t("Phone & messengers", "Handy & Messenger")
             case .mac: return t("This Mac", "Dieser Mac")
+            case .desk: return t("Desk taps", "Tippen auf den Tisch")
             case .data: return t("Data", "Daten")
             }
         }
@@ -616,6 +617,7 @@ struct SettingsView: View {
             case .plans: return "creditcard"
             case .phone: return "iphone"
             case .mac: return "desktopcomputer"
+            case .desk: return "hand.tap"
             case .data: return "externaldrive"
             }
         }
@@ -642,7 +644,11 @@ struct SettingsView: View {
             }
         }
         .background(Desk.canvas)
-        .onAppear { name = settings.value.ownerName; coordinator = settings.value.coordinatorName }
+        .onAppear {
+            name = settings.value.ownerName; coordinator = settings.value.coordinatorName
+            // Test copies only: MOCHI_OPEN=settings/<section> opens that section, for screenshots.
+            if let open = TestHook.open, open.hasPrefix("settings/"), let picked = Section(rawValue: String(open.dropFirst(9))) { section = picked }
+        }
         .onDisappear { apply() }
         .task { status = await ClientStatus.load() }
         .sheet(item: $login) { provider in
@@ -709,6 +715,7 @@ struct SettingsView: View {
             accountsSection
         case .phone: MessengerSection()
         case .mac: awakeSection
+        case .desk: DeskTapSection()
         case .data:
             SettingsGroup {
                 SettingsRow(title: t("Keep in the Dock", "Im Dock behalten"), detail: Dock.containsApp ? t("Mochi Squad is in the Dock.", "Mochi Squad ist im Dock.") : nil) {
