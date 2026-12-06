@@ -99,6 +99,22 @@ TOOLS = dict([
          ("from_hour", "First hour of the day that sends, 0–23, or '-'."), ("until_hour", "Last hour that still sends, 0–23, or '-'."),
          ("days", "Days as numbers 1=Mon … 7=Sun, comma separated ('1,2,3,4,5'), 'all', or '-'."),
          ("daily_limit", "At most this many a day, 0 = no limit, or '-'.")),
+    tool("finance_overview", "The Mochi app 'Finance', if the user installed it: a month's income, spending and what is left, "
+         "spending by category and payee, the last 12 months, subscriptions with next payments and cancellation deadlines, "
+         "receipts to check. Read it before answering questions about money.",
+         ("month", "The month as YYYY-MM, or '-' for the current month.")),
+    tool("finance_search", "Bookings of the Mochi app 'Finance' that match, with their sums: for questions like 'what did I "
+         "spend on eating out in November'. '-' leaves a filter out.",
+         ("words", "Words in the title or note (a payee such as 'Rewe'), or '-'."),
+         ("category", "A category such as dining, groceries, media, salary, or '-'."),
+         ("from_date", "First day, YYYY-MM-DD, or '-'."), ("to_date", "Last day, YYYY-MM-DD, or '-'.")),
+    tool("finance_record", "Add, change or remove a booking or a subscription in the Mochi app 'Finance' when the user tells "
+         "you. A booking with the same key (from finance_search) is changed, not doubled. Say in one sentence what changed.",
+         ("kind", "'income', 'expense' or 'subscription'."), ("title", "Payee or name, short (e.g. 'Netflix')."),
+         ("amount", "The amount, e.g. '13.99', or '-' when changing something else."),
+         ("details", "JSON object with any of: date (YYYY-MM-DD), category, currency, note, key (to change a booking), "
+          "recurring / interval (monthly, yearly, …), next (next payment date), cancel_by, active ('no' = cancelled), "
+          "delete ('yes' removes it). '{}' when there is nothing more.")),
 ])
 
 

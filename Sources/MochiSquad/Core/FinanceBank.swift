@@ -1,0 +1,527 @@
+import Foundation
+import Security
+
+/// The bank connection of the app "Finances": the user's own account through Enable Banking (PSD2, read only), and
+/// statements from a CSV export (Revolut and the usual German bank formats) as the way without a connection.
+///
+/// Enable Banking's free mode is for one's own accounts: the user registers an application of their own at
+/// enablebanking.com and gives Mochi its id and private key. The key lies in the macOS keychain only. Mochi has no
+/// server: the bank sends the browser back to the registered address, which hands the code to the app
+/// (mochisquad://bank?code=…), or the user pastes that address into the app.
+
+// MARK: - Keychain
+
+enum BankKeychain {
+    private static let service = "dev.mochisquad.finance.enablebanking"
+
+    static func save(_ value: String, account: String) -> Bool {
+        let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
+        SecItemDelete(base as CFDictionary)
+        var add = base
+        add[kSecValueData as String] = Data(value.utf8)
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
+    }
+
+    static func load(account: String) -> String? {
+        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account,
+                                    kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess, let data = item as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    static func remove(account: String) {
+        SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account] as CFDictionary)
+    }
+}
+
+// MARK: - Signing
+
+enum BankKey {
+    enum Problem: Error { case notAKey, unsupported }
+
+    /// An RSA private key from PEM text: PKCS#1 ("RSA PRIVATE KEY") or PKCS#8 ("PRIVATE KEY", as the browser makes it).
+    static func privateKey(pem: String) throws -> SecKey {
+        let body = pem.components(separatedBy: .newlines).filter { !$0.hasPrefix("-----") }.joined()
+        guard pem.contains("PRIVATE KEY"), var der = Data(base64Encoded: body) else { throw Problem.notAKey }
+        if !pem.contains("RSA PRIVATE KEY") {
+            guard let inner = pkcs1(fromPKCS8: der) else { throw Problem.unsupported }
+            der = inner
+        }
+        let attributes: [String: Any] = [kSecAttrKeyType as String: kSecAttrKeyTypeRSA, kSecAttrKeyClass as String: kSecAttrKeyClassPrivate]
+        var error: Unmanaged<CFError>?
+        guard let key = SecKeyCreateWithData(der as CFData, attributes as CFDictionary, &error) else { throw Problem.notAKey }
+        return key
+    }
+
+    /// PKCS#8 wraps the PKCS#1 key: SEQUENCE { INTEGER version, SEQUENCE algorithm, OCTET STRING key }.
+    static func pkcs1(fromPKCS8 der: Data) -> Data? {
+        let bytes = [UInt8](der)
+        var index = 0
+        func length() -> Int? {
+            guard index < bytes.count else { return nil }
+            let first = Int(bytes[index]); index += 1
+            if first < 0x80 { return first }
+            let count = first & 0x7F
+            guard count <= 4, index + count <= bytes.count else { return nil }
+            var value = 0
+            for _ in 0..<count { value = value << 8 | Int(bytes[index]); index += 1 }
+            return value
+        }
+        func element(_ tag: UInt8) -> Range<Int>? {
+            guard index < bytes.count, bytes[index] == tag else { return nil }
+            index += 1
+            guard let size = length(), index + size <= bytes.count else { return nil }
+            let range = index..<(index + size)
+            return range
+        }
+        guard element(0x30) != nil else { return nil }                       // outer SEQUENCE: step inside
+        guard let version = element(0x02) else { return nil }; index = version.upperBound
+        guard let algorithm = element(0x30) else { return nil }; index = algorithm.upperBound
+        guard let key = element(0x04) else { return nil }
+        return Data(bytes[key])
+    }
+
+    /// The JWT Enable Banking wants: RS256, kid = application id, valid for at most a day.
+    static func jwt(appID: String, key: SecKey, now: Date = Date(), lifetime: TimeInterval = 3600) throws -> String {
+        func encode(_ object: [String: Any]) throws -> String {
+            base64url(try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]))
+        }
+        let iat = Int(now.timeIntervalSince1970)
+        let head = try encode(["typ": "JWT", "alg": "RS256", "kid": appID])
+        let body = try encode(["iss": "enablebanking.com", "aud": "api.enablebanking.com", "iat": iat, "exp": iat + Int(min(lifetime, 86_000))])
+        let input = Data((head + "." + body).utf8)
+        var error: Unmanaged<CFError>?
+        guard let signature = SecKeyCreateSignature(key, .rsaSignatureMessagePKCS1v15SHA256, input as CFData, &error) as Data? else { throw Problem.notAKey }
+        return head + "." + body + "." + base64url(signature)
+    }
+
+    static func base64url(_ data: Data) -> String {
+        data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+    }
+}
+
+// MARK: - The connection
+
+/// What the app remembers of the connection (no secrets: the key is in the keychain).
+struct BankLink: Codable, Equatable {
+    struct Account: Codable, Equatable, Identifiable {
+        var uid: String
+        var iban: String?
+        var name: String?
+        var currency: String?
+        var balance: Cents?
+        var id: String { uid }
+    }
+
+    var appID = ""
+    /// The bank as Enable Banking names it ("Revolut") and its country.
+    var bank = "Revolut"
+    var country = "DE"
+    var session: String?
+    var accounts: [Account] = []
+    /// Until when the bank's consent lasts; afterwards the user logs in once more.
+    var validUntil: Date?
+    var lastSync: Date?
+    /// The `state` of a login in progress, to check the answer belongs to it.
+    var pendingState: String?
+    var lastError: String?
+
+    var connected: Bool { session != nil && !accounts.isEmpty && (validUntil ?? .distantFuture) > Date() }
+    var expiresSoon: Bool { guard let validUntil else { return false }; return validUntil.timeIntervalSinceNow < 14 * 86_400 }
+
+    /// Where the bank sends the browser back to; registered in the user's Enable Banking application.
+    static let redirect = "https://mochi-squad.com/bank/"
+}
+
+enum EnableBanking {
+    static let base = URL(string: "https://api.enablebanking.com")!
+
+    enum Failure: LocalizedError {
+        case noKey, http(Int, String), answer
+        var errorDescription: String? {
+            switch self {
+            case .noKey: return t("The application's key is missing or not readable.", "Der Schlüssel der Anwendung fehlt oder ist nicht lesbar.")
+            case let .http(code, text): return "Enable Banking \(code): " + String(text.prefix(200))
+            case .answer: return t("Enable Banking sent an answer Mochi could not read.", "Enable Banking hat eine Antwort geschickt, die Mochi nicht lesen konnte.")
+            }
+        }
+    }
+
+    static func call(_ path: String, method: String = "GET", body: [String: Any]? = nil, query: [URLQueryItem] = [], appID: String) async throws -> [String: Any] {
+        guard let pem = BankKeychain.load(account: "key"), let key = try? BankKey.privateKey(pem: pem) else { throw Failure.noKey }
+        var components = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
+        if !query.isEmpty { components.queryItems = query }
+        var request = URLRequest(url: components.url!)
+        request.httpMethod = method
+        request.timeoutInterval = 40
+        request.setValue("Bearer " + (try BankKey.jwt(appID: appID, key: key)), forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let body {
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(code) else { throw Failure.http(code, String(data: data, encoding: .utf8) ?? "") }
+        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw Failure.answer }
+        return object
+    }
+
+    /// The banks of a country with their exact names and how long a consent may last (seconds).
+    static func banks(country: String, appID: String) async throws -> [(name: String, maxSeconds: Int?)] {
+        let answer = try await call("aspsps", query: [.init(name: "country", value: country), .init(name: "psu_type", value: "personal")], appID: appID)
+        return (answer["aspsps"] as? [[String: Any]] ?? []).compactMap { bank in
+            (bank["name"] as? String).map { ($0, bank["maximum_consent_validity"] as? Int) }
+        }
+    }
+
+    /// Starts a login at the bank; returns the address to open in the browser and the state to expect back.
+    static func startLogin(bank: String, country: String, appID: String, days: Int) async throws -> (url: URL, state: String, validUntil: Date) {
+        var seconds = days * 86_400
+        if let max = try? await banks(country: country, appID: appID).first(where: { $0.name.lowercased() == bank.lowercased() })?.maxSeconds { seconds = min(seconds, max - 600) }
+        let until = Date().addingTimeInterval(Double(seconds))
+        let state = UUID().uuidString
+        let answer = try await call("auth", method: "POST", body: [
+            "access": ["valid_until": ISO8601DateFormatter().string(from: until), "balances": true, "transactions": true],
+            "aspsp": ["name": bank, "country": country],
+            "state": state, "redirect_url": BankLink.redirect, "psu_type": "personal",
+        ], appID: appID)
+        guard let text = answer["url"] as? String, let url = URL(string: text) else { throw Failure.answer }
+        return (url, state, until)
+    }
+
+    /// Turns the code from the bank's redirect into a session with its accounts.
+    static func finishLogin(code: String, appID: String) async throws -> (session: String, accounts: [BankLink.Account], validUntil: Date?) {
+        let answer = try await call("sessions", method: "POST", body: ["code": code], appID: appID)
+        guard let session = answer["session_id"] as? String else { throw Failure.answer }
+        let accounts = (answer["accounts"] as? [[String: Any]] ?? []).compactMap { account -> BankLink.Account? in
+            guard let uid = account["uid"] as? String else { return nil }
+            return BankLink.Account(uid: uid, iban: (account["account_id"] as? [String: Any])?["iban"] as? String,
+                                    name: account["name"] as? String, currency: account["currency"] as? String)
+        }
+        let until = ((answer["access"] as? [String: Any])?["valid_until"] as? String).flatMap { ISO8601DateFormatter.flexible($0) }
+        return (session, accounts, until)
+    }
+
+    static func balance(account: String, appID: String) async throws -> Cents? {
+        let answer = try await call("accounts/\(account)/balances", appID: appID)
+        let balances = answer["balances"] as? [[String: Any]] ?? []
+        let preferred = balances.first { ["CLAV", "ITAV", "ITBD", "CLBD", "XPCD"].contains($0["balance_type"] as? String ?? "") } ?? balances.first
+        return ((preferred?["balance_amount"] as? [String: Any])?["amount"] as? String).flatMap(Money.cents)
+    }
+
+    /// Booked transactions since `from`, every page.
+    static func transactions(account: String, from: Date, appID: String) async throws -> [BankTransaction] {
+        var found = [BankTransaction](), key: String?
+        let day = from.local()
+        for _ in 0..<40 {
+            var query = [URLQueryItem(name: "date_from", value: day)]
+            if let key { query.append(.init(name: "continuation_key", value: key)) }
+            let answer = try await call("accounts/\(account)/transactions", query: query, appID: appID)
+            found += (answer["transactions"] as? [[String: Any]] ?? []).compactMap(BankTransaction.init(api:))
+            key = answer["continuation_key"] as? String
+            if key == nil { break }
+        }
+        return found
+    }
+}
+
+extension ISO8601DateFormatter {
+    static func flexible(_ text: String) -> Date? {
+        let formatter = ISO8601DateFormatter()
+        if let date = formatter.date(from: text) { return date }
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter.date(from: text) ?? JobApplicationStore.date(String(text.prefix(19)))
+    }
+}
+
+// MARK: - Transactions from the bank or a CSV export
+
+struct BankTransaction: Equatable {
+    /// Stable per account: Enable Banking's entry_reference, or a hash of date, amount and text.
+    var reference: String
+    var date: Date
+    /// Signed: money in is positive.
+    var amount: Cents
+    var currency: String
+    var counterpart: String
+    var text: String
+    /// What the bank calls the kind (Revolut: TOPUP, EXCHANGE, TRANSFER, CARD_PAYMENT).
+    var type: String?
+
+    init(reference: String, date: Date, amount: Cents, currency: String, counterpart: String, text: String, type: String? = nil) {
+        self.reference = reference; self.date = date; self.amount = amount; self.currency = currency
+        self.counterpart = counterpart; self.text = text; self.type = type
+    }
+
+    init?(api: [String: Any]) {
+        guard (api["status"] as? String ?? "BOOK") == "BOOK",
+              let money = api["transaction_amount"] as? [String: Any], let value = (money["amount"] as? String).flatMap(Money.cents),
+              let dateText = (api["booking_date"] ?? api["value_date"] ?? api["transaction_date"]) as? String,
+              let date = JobApplicationStore.date(dateText) else { return nil }
+        let credit = (api["credit_debit_indicator"] as? String) == "CRDT"
+        amount = credit ? abs(value) : -abs(value)
+        currency = money["currency"] as? String ?? "EUR"
+        self.date = date
+        let party = (credit ? api["debtor"] : api["creditor"]) as? [String: Any]
+        let remittance = (api["remittance_information"] as? [String] ?? []).joined(separator: " ")
+        counterpart = (party?["name"] as? String)?.trimmingCharacters(in: .whitespaces) ?? ""
+        text = remittance
+        let fallback = [dateText, String(amount), counterpart, remittance].joined(separator: "|")
+        reference = (api["entry_reference"] as? String) ?? (api["transaction_id"] as? String) ?? BankTransaction.hash(fallback)
+    }
+
+    static func hash(_ text: String) -> String {
+        var value: UInt64 = 0xcbf29ce484222325
+        for byte in text.utf8 { value = (value ^ UInt64(byte)) &* 0x100000001b3 }
+        return String(value, radix: 16)
+    }
+
+    /// Own transfers that are neither income nor spending.
+    var isInternal: Bool {
+        let kind = (type ?? "").uppercased()
+        let words = (counterpart + " " + text).lowercased()
+        return ["TOPUP", "EXCHANGE"].contains(kind) || words.contains("savings vault") || words.contains("pocket") || words.contains("to eur")
+            || words.contains("sparkonto") || words.hasPrefix("exchanged to") || words.contains("umbuchung")
+    }
+
+    var title: String {
+        let name = counterpart.isEmpty ? text : counterpart
+        let cleaned = name.replacingOccurrences(of: #"^(?i)(card payment|kartenzahlung|payment from|transfer (to|from))\s*:?\s*"#, with: "", options: .regularExpression)
+        return String((cleaned.isEmpty ? name : cleaned).prefix(80)).trimmingCharacters(in: .whitespaces)
+    }
+}
+
+/// Reads bank statement exports: Revolut ("Type,Product,Started Date,Completed Date,Description,Amount,Fee,Currency,State,Balance")
+/// and the usual German formats (Buchungstag; Betrag; Empfänger/Auftraggeber; Verwendungszweck).
+enum StatementCSV {
+    static func parse(_ text: String) -> [BankTransaction] {
+        var lines = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        // German banks put a few lines of account data above the table: start at the first line that looks like a header.
+        if let header = lines.firstIndex(where: { line in let l = line.lowercased(); return (l.contains("datum") || l.contains("date") || l.contains("buchungstag")) && (l.contains("betrag") || l.contains("amount")) }) {
+            lines = Array(lines[header...])
+        }
+        guard let first = lines.first else { return [] }
+        let separator: Character = first.filter { $0 == ";" }.count > first.filter { $0 == "," }.count ? ";" : (first.contains("\t") ? "\t" : ",")
+        let header = split(first, separator).map { $0.lowercased().trimmingCharacters(in: .whitespaces) }
+        func column(_ names: [String]) -> Int? {
+            for name in names { if let index = header.firstIndex(where: { $0 == name }) { return index } }
+            for name in names { if let index = header.firstIndex(where: { $0.hasPrefix(name) }) { return index } }
+            return nil
+        }
+        let date = column(["completed date", "buchungstag", "buchungsdatum", "date", "datum", "started date", "valuta", "wertstellung"])
+        let amount = column(["amount", "betrag (€)", "betrag (eur)", "betrag", "umsatz"])
+        let fee = column(["fee"])
+        let currency = column(["currency", "währung", "waehrung"])
+        let state = column(["state", "status"])
+        let type = column(["type", "umsatzart", "buchungstext"])
+        let name = column(["description", "zahlungsempfänger", "empfänger", "beguenstigter/zahlungspflichtiger", "begünstigter/zahlungspflichtiger", "name zahlungsbeteiligter", "auftraggeber", "name", "payee"])
+        let purpose = column(["verwendungszweck", "reference", "purpose", "buchungstext"])
+        guard let date, let amount else { return [] }
+        return lines.dropFirst().compactMap { line in
+            let cells = split(line, separator)
+            func cell(_ index: Int?) -> String { index.flatMap { $0 < cells.count ? cells[$0].trimmingCharacters(in: .whitespaces) : nil } ?? "" }
+            if let state, !cell(state).isEmpty, !["completed", "gebucht", "booked"].contains(cell(state).lowercased()) { return nil }
+            guard let when = JobApplicationStore.date(String(cell(date).prefix(19))) ?? JobApplicationStore.date(String(cell(date).prefix(10))),
+                  var value = Money.cents(cell(amount)) else { return nil }
+            if let fee, let charge = Money.cents(cell(fee)) { value -= abs(charge) }
+            let counterpart = cell(name), text = cell(purpose) == counterpart ? "" : cell(purpose)
+            return BankTransaction(reference: BankTransaction.hash([cell(date), String(value), counterpart, text].joined(separator: "|")),
+                                   date: when, amount: value, currency: cell(currency).isEmpty ? "EUR" : cell(currency).uppercased(),
+                                   counterpart: counterpart, text: text, type: cell(type))
+        }
+    }
+
+    /// Splits one CSV line, honouring quotes.
+    static func split(_ line: String, _ separator: Character) -> [String] {
+        var cells = [String](), current = "", quoted = false
+        var iterator = line.makeIterator()
+        while let char = iterator.next() {
+            if char == "\"" { quoted.toggle(); continue }
+            if char == separator, !quoted { cells.append(current); current = ""; continue }
+            current.append(char)
+        }
+        cells.append(current)
+        return cells
+    }
+}
+
+// MARK: - The store's side
+
+extension FinanceStore {
+    var bankFile: URL { folder.appendingPathComponent("bank.json") }
+
+    /// Takes transactions in: new ones become bookings, known ones are left alone, and a booking that came from a
+    /// receipt with the same amount within a few days is joined with its transaction instead of counted twice.
+    @discardableResult
+    func importTransactions(_ items: [BankTransaction], account: String, source: String) -> (new: Int, joined: Int) {
+        var fresh = 0, joined = 0
+        var all = entries
+        for item in items where item.amount != 0 {
+            let key = "bank-\(account)-\(item.reference)"
+            if all.contains(where: { $0.key == key }) { continue }
+            let kind: FinanceEntry.Kind = item.amount > 0 ? .income : .expense
+            if let index = Self.receiptMatch(in: all, amount: abs(item.amount), kind: kind, date: item.date) {
+                all[index].key = key
+                all[index].date = item.date
+                all[index].via = source
+                joined += 1
+                continue
+            }
+            var entry = FinanceEntry(kind: kind, title: item.title.isEmpty ? t("Bank transaction", "Bankumsatz") : item.title,
+                                     amount: abs(item.amount), date: item.date)
+            entry.key = key
+            entry.currency = item.currency
+            entry.via = source
+            if !item.text.isEmpty, item.text != entry.title { entry.note = String(item.text.prefix(300)) }
+            let words = item.counterpart + " " + item.text
+            entry.category = item.isInternal ? .transfer
+                : kind == .income ? (words.lowercased().contains("gehalt") || words.lowercased().contains("salary") || words.lowercased().contains("lohn") ? .salary
+                                     : words.lowercased().contains("erstattung") || words.lowercased().contains("refund") ? .refund : .otherIncome)
+                : (Self.remembered(in: all, title: entry.title) ?? FinanceCategory.fromText(words))
+            all.append(entry)
+            fresh += 1
+        }
+        replaceEntries(all)
+        return (fresh, joined)
+    }
+
+    /// A booking from a receipt (no bank key yet) with this amount and direction, within six days.
+    nonisolated static func receiptMatch(in entries: [FinanceEntry], amount: Cents, kind: FinanceEntry.Kind, date: Date) -> Int? {
+        entries.indices.filter { index in
+            let e = entries[index]
+            return e.document != nil && !(e.key ?? "").hasPrefix("bank-") && e.amount == amount && e.kind == kind && abs(e.date.timeIntervalSince(date)) <= 6 * 86_400
+        }.min { abs(entries[$0].date.timeIntervalSince(date)) < abs(entries[$1].date.timeIntervalSince(date)) }
+    }
+
+    /// A bank booking without a receipt that a new receipt belongs to.
+    nonisolated static func bankMatch(in entries: [FinanceEntry], amount: Cents, kind: FinanceEntry.Kind, date: Date) -> Int? {
+        entries.indices.filter { index in
+            let e = entries[index]
+            return e.document == nil && (e.key ?? "").hasPrefix("bank-") && e.amount == amount && e.kind == kind && abs(e.date.timeIntervalSince(date)) <= 6 * 86_400
+        }.min { abs(entries[$0].date.timeIntervalSince(date)) < abs(entries[$1].date.timeIntervalSince(date)) }
+    }
+
+    /// The category the user (or Mochi) gave the same payee before: learned like Actual's payee rules.
+    nonisolated static func remembered(in entries: [FinanceEntry], title: String) -> FinanceCategory? {
+        let wanted = title.lowercased()
+        return entries.last { $0.title.lowercased() == wanted && $0.category != .other && $0.category != .transfer }?.category
+    }
+
+    /// Reads a statement export (CSV) and takes its transactions in.
+    func importStatement(_ file: URL) -> (new: Int, joined: Int)? {
+        guard let data = AppPaths.readSmallFile(file, limit: 20_000_000, follow: true) else { return nil }
+        let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) ?? ""
+        let items = StatementCSV.parse(text)
+        guard !items.isEmpty else { return nil }
+        let account = file.lastPathComponent.lowercased().contains("revolut") || text.contains("Started Date") ? "revolut-csv" : "csv"
+        return importTransactions(items, account: account, source: account == "revolut-csv" ? "Revolut" : "CSV")
+    }
+}
+
+/// The live connection's state and work, for the page.
+@MainActor final class BankConnection: ObservableObject {
+    static let shared = BankConnection()
+
+    @Published private(set) var link: BankLink
+    @Published private(set) var busy = false
+    private let store: FinanceStore
+
+    init(store: FinanceStore? = nil) {
+        let store = store ?? .shared
+        self.store = store
+        link = JSONFile.load(BankLink.self, from: store.bankFile) ?? BankLink()
+    }
+
+    var hasKey: Bool { BankKeychain.load(account: "key") != nil }
+
+    private func save() { try? JSONFile.save(link, to: store.bankFile) }
+
+    /// Keeps the application id and the private key (the key into the keychain). False if the key is not usable.
+    func setUp(appID: String, pem: String) -> Bool {
+        guard (try? BankKey.privateKey(pem: pem)) != nil, BankKeychain.save(pem, account: "key") else { return false }
+        link.appID = appID.trimmingCharacters(in: .whitespacesAndNewlines)
+        link.lastError = nil
+        save()
+        return true
+    }
+
+    func setBank(_ name: String, country: String) {
+        link.bank = name; link.country = country; save()
+    }
+
+    /// Opens the bank's login in the browser.
+    func connect(open: (URL) -> Void) async {
+        busy = true; defer { busy = false }
+        do {
+            let login = try await EnableBanking.startLogin(bank: link.bank, country: link.country, appID: link.appID, days: 180)
+            link.pendingState = login.state
+            link.lastError = nil
+            save()
+            open(login.url)
+        } catch {
+            link.lastError = error.localizedDescription; save()
+        }
+    }
+
+    /// The bank's answer: mochisquad://bank?code=…&state=… or the pasted address of the redirect page.
+    @discardableResult
+    func finish(_ address: String) async -> Bool {
+        guard let parts = URLComponents(string: address.trimmingCharacters(in: .whitespacesAndNewlines)) else { return false }
+        let value = { (name: String) in parts.queryItems?.first { $0.name == name }?.value }
+        if let problem = value("error") { link.lastError = value("error_description") ?? problem; save(); return false }
+        guard let code = value("code"), let expected = link.pendingState, value("state") == expected else {
+            link.lastError = t("This answer does not belong to the last login. Please connect again.", "Diese Antwort gehört nicht zum letzten Login. Bitte verbinde noch einmal.")
+            save(); return false
+        }
+        busy = true; defer { busy = false }
+        do {
+            let session = try await EnableBanking.finishLogin(code: code, appID: link.appID)
+            link.session = session.session
+            link.accounts = session.accounts
+            link.validUntil = session.validUntil ?? link.validUntil
+            link.pendingState = nil
+            link.lastError = nil
+            save()
+            await sync(full: true)
+            return true
+        } catch {
+            link.lastError = error.localizedDescription; save(); return false
+        }
+    }
+
+    /// Fetches what is new: the last 90 days the first time, afterwards from a few days before the last sync.
+    /// Banks allow only a few unattended fetches a day, so automatic syncs keep six hours apart.
+    func sync(full: Bool = false, automatic: Bool = false) async {
+        guard link.connected, !busy else { return }
+        if automatic, let last = link.lastSync, Date().timeIntervalSince(last) < 6 * 3600 { return }
+        busy = true; defer { busy = false }
+        let from = full || link.lastSync == nil ? Date().addingTimeInterval(-90 * 86_400) : (link.lastSync ?? Date()).addingTimeInterval(-4 * 86_400)
+        do {
+            for index in link.accounts.indices {
+                let account = link.accounts[index]
+                let items = try await EnableBanking.transactions(account: account.uid, from: from, appID: link.appID)
+                store.importTransactions(items, account: account.uid, source: link.bank)
+                link.accounts[index].balance = try? await EnableBanking.balance(account: account.uid, appID: link.appID)
+            }
+            link.lastSync = Date()
+            link.lastError = nil
+        } catch {
+            link.lastError = error.localizedDescription
+        }
+        save()
+    }
+
+    /// Ends the connection: the session goes, the key stays unless `forget`.
+    func disconnect(forget: Bool = false) {
+        if let session = link.session {
+            let appID = link.appID
+            Task { _ = try? await EnableBanking.call("sessions/\(session)", method: "DELETE", appID: appID) }
+        }
+        link.session = nil; link.accounts = []; link.validUntil = nil; link.pendingState = nil
+        if forget { BankKeychain.remove(account: "key"); link.appID = "" }
+        save()
+    }
+}
