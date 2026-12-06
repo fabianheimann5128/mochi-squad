@@ -150,6 +150,17 @@ struct Workspace: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .transition(.opacity)
                 }
+                if nav.app == FinanceStore.appID, !showMarketplace, !showMemory, !nav.showSettings, !nav.showGlossary {
+                    Rectangle().fill(Desk.rule).frame(width: 1)
+                    FinanceView(close: { withAnimation(.easeOut(duration: 0.2)) { nav.app = nil } }, ask: { text in
+                        guard let lead = agents.coordinator(in: current) else { return }
+                        withAnimation(.easeOut(duration: 0.2)) { nav.app = nil }
+                        nav.selection = .agent(lead.id)
+                        nav.forwardDraft = ForwardDraft(agent: lead.id, text: text)
+                    })
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .transition(.opacity)
+                }
                 if showMarketplace, !nav.showSettings, !nav.showGlossary {
                     // The marketplace is a page of its own: it takes the room of the chat list, the chat and the panel.
                     Rectangle().fill(Desk.rule).frame(width: 1)

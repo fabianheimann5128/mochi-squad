@@ -413,6 +413,7 @@ struct AppStoreView: View {
             return
         }
         AppState.shared.followSendingPlan(JobApplicationStore.shared.plan)
+        AppState.shared.followFinance(FinanceStore.shared.settings)
         openApp(app)
     }
 
@@ -592,13 +593,22 @@ private struct AppStorePage: View {
             Text(t("Privacy", "Datenschutz")).font(.system(size: 20, weight: .semibold))
             VStack(alignment: .leading, spacing: 14) {
                 Image(systemName: "hand.raised.fill").font(.system(size: 22)).foregroundStyle(Desk.accent)
-                Text(t("No data leaves your Mac through this app", "Diese App gibt keine Daten von deinem Mac weiter"))
+                Text(app.id == FinanceStore.appID ? t("Your money data stays on your Mac", "Deine Finanzdaten bleiben auf deinem Mac")
+                                                  : t("No data leaves your Mac through this app", "Diese App gibt keine Daten von deinem Mac weiter"))
                     .font(.system(size: 14.5, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
                 VStack(alignment: .leading, spacing: 9) {
-                    point(t("Applications are stored on this Mac only", "Bewerbungen liegen nur auf diesem Mac"))
-                    point(t("No Mochi server, no tracking", "Kein Mochi-Server, kein Tracking"))
-                    point(t("Mail is read and sent only through services you connected", "Mails nur über Dienste, die du verbunden hast"))
-                    point(t("Nothing is sent before you switch the plan on", "Gesendet wird erst, wenn du den Plan einschaltest"))
+                    if app.id == FinanceStore.appID {
+                        point(t("Bookings and receipts are stored on this Mac only", "Buchungen und Belege liegen nur auf diesem Mac"))
+                        point(t("Bank access is read only; it can never pay", "Bankzugriff nur lesend, zahlen kann er nie"))
+                        point(t("Your bank key stays in the macOS keychain", "Dein Bankschlüssel bleibt im macOS-Schlüsselbund"))
+                        point(t("Receipts are read by your own Claude or ChatGPT plan, or on the Mac only if you choose", "Belege liest dein eigenes Claude- oder ChatGPT-Abo, oder auf Wunsch nur der Mac"))
+                        point(t("No Mochi server, no tracking", "Kein Mochi-Server, kein Tracking"))
+                    } else {
+                        point(t("Applications are stored on this Mac only", "Bewerbungen liegen nur auf diesem Mac"))
+                        point(t("No Mochi server, no tracking", "Kein Mochi-Server, kein Tracking"))
+                        point(t("Mail is read and sent only through services you connected", "Mails nur über Dienste, die du verbunden hast"))
+                        point(t("Nothing is sent before you switch the plan on", "Gesendet wird erst, wenn du den Plan einschaltest"))
+                    }
                 }
             }
             .padding(20)

@@ -1520,6 +1520,37 @@ import Foundation
         }
     }
 
+    /// The Mochi app "Finance": its tools answer only when the user installed it.
+    private func financeTool(_ name: String, _ args: [String: String]) async -> [String: Any] {
+        guard MochiApps.shared.isInstalled(FinanceStore.appID) else {
+            return ["error": "The app 'Finance' is not installed. The user can add it in the Mochi Store."]
+        }
+        let store = FinanceStore.shared
+        await store.readInbox()
+        func value(_ key: String) -> String? { args[key].flatMap { $0 == "-" || $0.isEmpty ? nil : $0 } }
+        switch name {
+        case "finance_search":
+            return store.search(words: value("words"), category: value("category"),
+                                from: value("from_date").flatMap { JobApplicationStore.date($0) }, to: value("to_date").flatMap { JobApplicationStore.date($0) })
+        case "finance_record":
+            var fields = [String: String]()
+            if let data = args["details"]?.data(using: .utf8), let extra = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+                for (key, value) in extra { fields[key] = value as? String ?? (value as? NSNumber)?.stringValue }
+            }
+            fields["kind"] = args["kind"]; fields["title"] = args["title"]
+            if let amount = value("amount") { fields["amount"] = amount }
+            // Changes through the chat never point at a receipt file: documents are the app's own.
+            fields["document"] = nil
+            switch store.record(fields) {
+            case .success(let text): return ["saved": text]
+            case .failure(.missing(let what)): return ["error": "Missing: \(what)."]
+            }
+        default:
+            let month = value("month").flatMap { JobApplicationStore.date($0 + "-01") } ?? Date()
+            return store.overview(month: month)
+        }
+    }
+
     /// The squad open_whiteboard draws in: the one named, or the coordinator's own when none is named. A path that names
     /// no squad (any more, say after a rename) is refused, never replaced by the coordinator's own squad.
     nonisolated static func boardSquad(_ named: String?, own: String, projects: [URL]) -> URL? {
@@ -1541,6 +1572,8 @@ import Foundation
             return ["projects": settings.projects.map(overview)]
         case "applications_overview", "applications_record", "applications_plan":
             return applicationsTool(name, args)
+        case "finance_overview", "finance_search", "finance_record":
+            return await financeTool(name, args)
         case "show_in_app":
             guard let place = AppPlace(rawValue: args["place"] ?? "") else {
                 return ["error": "Unknown place. Use one of: " + AppPlace.allCases.map(\.rawValue).joined(separator: ", ") + "."]

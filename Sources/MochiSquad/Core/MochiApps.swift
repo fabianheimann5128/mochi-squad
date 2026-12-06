@@ -75,6 +75,30 @@ struct MochiAppListing: Identifiable, Equatable {
         """
     )
 
+    static let finance = MochiAppListing(
+        id: FinanceStore.appID,
+        symbol: "eurosign.circle",
+        colors: ("12B886", "0B7A75"),
+        name: .init(en: "Finance", de: "Finanzen"),
+        tagline: .init(en: "Income, spending and subscriptions at a glance. Drop a receipt, Mochi files it.",
+                       de: "Einnahmen, Ausgaben und Abos auf einen Blick. Beleg reinziehen, Mochi sortiert ihn ein."),
+        description: .init(
+            en: "Mochi keeps your money in view: what came in, what went out, where it went and what is due next. Connect your bank read only (Revolut and most European banks, through Enable Banking with your own free key) or import a statement as CSV. Drop invoices and receipts onto the page: Mochi reads who, when and how much, sorts each into its category, spots subscriptions and names the file so you find it again. Charts show the month, the last year and where the money goes. Ask in the chat: “What did I spend on eating out in November?”",
+            de: "Mochi behält dein Geld im Blick: was reinkam, was rausging, wohin es ging und was als Nächstes fällig ist. Verbinde deine Bank nur lesend (Revolut und die meisten europäischen Banken, über Enable Banking mit deinem eigenen kostenlosen Schlüssel) oder importiere einen Kontoauszug als CSV. Zieh Rechnungen und Belege auf die Seite: Mochi liest, von wem, wann und wie viel, sortiert jeden in seine Kategorie, erkennt Abos und benennt die Datei, damit du sie wiederfindest. Diagramme zeigen den Monat, das letzte Jahr und wohin das Geld fließt. Frag im Chat: „Was hab ich im November fürs Essengehen ausgegeben?“"),
+        features: [
+            .init(symbol: "chart.pie", title: .init(en: "Dashboard", de: "Dashboard"),
+                  text: .init(en: "Income, spending, what is left and your fixed costs, month by month.", de: "Einnahmen, Ausgaben, was übrig bleibt und deine Fixkosten, Monat für Monat.")),
+            .init(symbol: "doc.viewfinder", title: .init(en: "Receipts", de: "Belege"),
+                  text: .init(en: "Drop a PDF or photo; Mochi reads it, files it and names it.", de: "PDF oder Foto reinziehen; Mochi liest, sortiert und benennt es.")),
+            .init(symbol: "arrow.triangle.2.circlepath", title: .init(en: "Subscriptions", de: "Abos"),
+                  text: .init(en: "Every subscription with its next payment and cancellation deadline.", de: "Jedes Abo mit nächster Zahlung und Kündigungsfrist.")),
+            .init(symbol: "building.columns", title: .init(en: "Bank", de: "Bank"),
+                  text: .init(en: "Read-only connection or a CSV statement, never counted twice.", de: "Nur lesende Verbindung oder CSV-Auszug, nie doppelt gezählt.")),
+        ],
+        skill: FinanceSkill.text,
+        category: .init(en: "Finance", de: "Finanzen")
+    )
+
     static let clients = MochiAppListing(
         id: "clients", symbol: "person.2.fill", colors: ("FF8A3D", "E8456B"),
         name: .init(en: "Clients", de: "Kunden"),
@@ -88,14 +112,20 @@ struct MochiAppListing: Identifiable, Equatable {
         description: .init(en: "", de: ""), features: [], skill: "", category: .init(en: "Productivity", de: "Produktivität"), soon: true)
 
     /// Apps that can be installed now.
-    static let all: [MochiAppListing] = [.applications]
+    static let all: [MochiAppListing] = [.finance, .applications]
     /// Everything the store shows, the announced ones last.
-    static let shelf: [MochiAppListing] = [.applications]
+    static let shelf: [MochiAppListing] = [.finance, .applications]
 }
 
 extension MochiAppListing {
     /// Pictures of the app for its store page (made with invented data): file in Marketplace/apps/<id>/ and a caption.
     var screenshots: [(file: String, caption: SkillListing.Words)] {
+        if id == FinanceStore.appID {
+            return [("1-uebersicht.jpg", .init(en: "Your money at a glance", de: "Dein Geld auf einen Blick")),
+                    ("2-analyse.jpg", .init(en: "Where the money goes", de: "Wohin das Geld fließt")),
+                    ("3-abos.jpg", .init(en: "Every subscription and its deadline", de: "Jedes Abo und seine Frist")),
+                    ("4-belege.jpg", .init(en: "Receipts read and filed", de: "Belege gelesen und abgelegt"))]
+        }
         guard id == "applications" else { return [] }
         return [("1-uebersicht.jpg", .init(en: "Everything at a glance", de: "Alles auf einen Blick")),
                 ("2-pipeline.jpg", .init(en: "Every application on its way", de: "Jede Bewerbung auf ihrem Weg")),
