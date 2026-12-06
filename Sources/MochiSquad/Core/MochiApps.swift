@@ -24,8 +24,8 @@ struct MochiAppListing: Identifiable, Equatable {
 
     static let applications = MochiAppListing(
         id: JobApplicationStore.appID,
-        symbol: "briefcase.fill",
-        colors: ("2A6BFF", "00BA69"),
+        symbol: "paperplane",
+        colors: ("2A6BFF", "7A5CFF"),
         name: .init(en: "Job applications", de: "Bewerbungen"),
         tagline: .init(en: "Every application in one place: who, when, which job, and who replied.",
                        de: "Jede Bewerbung an einem Ort: wer, wann, welche Stelle, und wer geantwortet hat."),
@@ -90,7 +90,7 @@ struct MochiAppListing: Identifiable, Equatable {
     /// Apps that can be installed now.
     static let all: [MochiAppListing] = [.applications]
     /// Everything the store shows, the announced ones last.
-    static let shelf: [MochiAppListing] = [.applications, .clients, .projects]
+    static let shelf: [MochiAppListing] = [.applications]
 }
 
 extension MochiAppListing {

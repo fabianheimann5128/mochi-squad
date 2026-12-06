@@ -64,11 +64,8 @@ struct IconRail: View {
             ForEach(apps.pinned) { app in
                 RailButton(label: app.name.text, active: nav.app == app.id,
                            action: { withAnimation(.easeOut(duration: 0.2)) { nav.app = nav.app == app.id ? nil : app.id } }) {
-                    if let icon = app.icon {
-                        Image(nsImage: icon).resizable().interpolation(.high).frame(width: 26, height: 26)
-                    } else {
-                        Image(systemName: app.symbol)
-                    }
+                    // Monochrome like the other symbols of the rail; the coloured logo stays for the store.
+                    Image(systemName: app.symbol)
                 }
                 .contextMenu {
                     Button(t("Open", "Öffnen")) { withAnimation(.easeOut(duration: 0.2)) { nav.app = app.id } }

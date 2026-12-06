@@ -130,7 +130,7 @@ struct ApplicationsView: View {
 
     private var empty: some View {
         VStack(spacing: 16) {
-            Image(systemName: "briefcase").font(.system(size: 38, weight: .light)).foregroundStyle(Desk.accent)
+            Image(systemName: "paperplane").font(.system(size: 38, weight: .light)).foregroundStyle(Desk.accent)
             Text(t("No applications yet", "Noch keine Bewerbungen")).font(.system(size: 20, weight: .semibold))
             Text(t("Import the spreadsheet you kept so far, or let \(settings.value.coordinatorName) send the first ones.",
                    "Übernimm deine bisherige Tabelle, oder lass \(settings.value.coordinatorName) die ersten verschicken."))
