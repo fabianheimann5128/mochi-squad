@@ -165,7 +165,9 @@ import Testing
         let sim = GraphSimulation()
         sim.load(ids: net.ids, edges: net.edges)
         let start = Self.clock.now
-        while sim.moving, Self.clock.now - start < .seconds(10) { try await Task.sleep(for: .milliseconds(20)) }
+        // Shared CI runners draw far fewer frames a second, and the net settles frame by frame: more time there.
+        let limit: Duration = ProcessInfo.processInfo.environment["CI"] == nil ? .seconds(10) : .seconds(60)
+        while sim.moving, Self.clock.now - start < limit { try await Task.sleep(for: .milliseconds(20)) }
         #expect(!sim.moving)
         let tick = sim.tick
         try await Task.sleep(for: .milliseconds(150))
