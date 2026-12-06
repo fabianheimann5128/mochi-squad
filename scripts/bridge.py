@@ -84,6 +84,21 @@ TOOLS = dict([
          ("task", "What to look at, and what to do once the condition is met (report, write a draft and ask)."),
          ("minutes", "Minutes between two checks: 15, 30, 60, 120, 240, 480 or 1440."),
          ("web", "'yes' if checking needs the internet, otherwise 'no'.")),
+    tool("applications_overview", "The Mochi app 'Job applications', if the user installed it: numbers, the sending plan and the "
+         "latest applications with stage, company, role and dates. Read it before answering questions about applications."),
+    tool("applications_record", "Add or update one job application in the Mochi app 'Job applications' after it was sent or when "
+         "a reply came in. The same key updates the same entry, so nothing is doubled.",
+         ("company", "Company name."), ("role", "Job title or 'Initiative application: <field>'."),
+         ("stage", "draft, sent, received, talking, offer, rejected, bounced or withdrawn."),
+         ("key", "A stable id: the Gmail message id of the sent mail, or another id; '-' if there is none."),
+         ("details", "JSON object with any of: posting, website, email, contact, channel, source, location, category, resume, "
+          "cover_letter, proof (link to the sent mail), next_step, note, sent (ISO date). '{}' when there is nothing more.")),
+    tool("applications_plan", "Change the sending plan of the Mochi app 'Job applications' when the user asks. '-' keeps a value. "
+         "Nothing is sent while active is 'no'. Tell the user in one sentence what changed.",
+         ("active", "'yes', 'no' or '-'."), ("minutes", "Minutes between two applications (5–1440) or '-'."),
+         ("from_hour", "First hour of the day that sends, 0–23, or '-'."), ("until_hour", "Last hour that still sends, 0–23, or '-'."),
+         ("days", "Days as numbers 1=Mon … 7=Sun, comma separated ('1,2,3,4,5'), 'all', or '-'."),
+         ("daily_limit", "At most this many a day, 0 = no limit, or '-'.")),
 ])
 
 

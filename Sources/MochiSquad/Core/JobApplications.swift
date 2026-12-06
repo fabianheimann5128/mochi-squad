@@ -1,0 +1,449 @@
+import Foundation
+
+/// The job-application tracker, the first Mochi app. Its data lives in the app data (apps/applications), never in the
+/// repository: the code is public, the user's applications are not. Agents add entries through Mochi's tools or by
+/// dropping a JSON file into the app's inbox in the project folder; an existing spreadsheet can be imported.
+struct JobApplication: Codable, Identifiable, Equatable {
+    enum Stage: String, Codable, CaseIterable, Identifiable {
+        case draft, sent, received, talking, offer, rejected, bounced, withdrawn
+        var id: String { rawValue }
+
+        /// The pipeline's columns, in order; the rest are endings.
+        static let pipeline: [Stage] = [.draft, .sent, .received, .talking, .offer]
+        static let endings: [Stage] = [.rejected, .bounced, .withdrawn]
+
+        var title: String {
+            switch self {
+            case .draft: return t("Draft", "Entwurf")
+            case .sent: return t("Sent", "Gesendet")
+            case .received: return t("Confirmed", "Eingang bestätigt")
+            case .talking: return t("Talking", "Im Gespräch")
+            case .offer: return t("Offer", "Angebot")
+            case .rejected: return t("Rejected", "Absage")
+            case .bounced: return t("Undeliverable", "Unzustellbar")
+            case .withdrawn: return t("Withdrawn", "Zurückgezogen")
+            }
+        }
+        var symbol: String {
+            switch self {
+            case .draft: return "pencil"
+            case .sent: return "paperplane"
+            case .received: return "tray.and.arrow.down"
+            case .talking: return "bubble.left.and.bubble.right"
+            case .offer: return "star"
+            case .rejected: return "xmark"
+            case .bounced: return "exclamationmark.arrow.triangle.2.circlepath"
+            case .withdrawn: return "arrow.uturn.backward"
+            }
+        }
+        var open: Bool { Self.pipeline.contains(self) }
+
+        /// Free-text states as agents and spreadsheets write them ("Versandt – Gmail bestätigt", "Absage erhalten").
+        static func guess(_ text: String) -> Stage {
+            let s = text.lowercased()
+            if s.contains("unzustell") || s.contains("nicht zugestellt") || s.contains("bounce") || s.contains("undeliver") { return .bounced }
+            if s.contains("absage") || s.contains("abgesagt") || s.contains("reject") || s.contains("nicht weiterverfolgt") { return .rejected }
+            if s.contains("zurückgezogen") || s.contains("withdraw") || s.contains("zurückgestellt") { return .withdrawn }
+            if s.contains("angebot") || s.contains("offer") || s.contains("zusage") { return .offer }
+            if s.contains("gespräch") || s.contains("einladung") || s.contains("interview") || s.contains("kennenlernen") { return .talking }
+            if s.contains("eingang") || s.contains("prüfung") || s.contains("received") || s.contains("talentpool") { return .received }
+            if s.contains("entwurf") || s.contains("draft") { return .draft }
+            return .sent
+        }
+    }
+
+    /// Something that happened: sent, a reply, a bounce, a talk. The timeline of an application.
+    struct Event: Codable, Equatable, Identifiable {
+        var id = UUID()
+        var date: Date
+        var text: String
+        var stage: Stage?
+        var link: String?
+    }
+
+    var id = UUID()
+    /// Where it came from, to recognise it again (a Gmail message id, a row id); never two entries with the same key.
+    var key: String?
+    var company: String
+    var role: String
+    var stage: Stage = .sent
+    var website: String?
+    var posting: String?
+    var source: String?
+    var contact: String?
+    var email: String?
+    var channel: String?
+    var location: String?
+    var workModel: String?
+    var category: String?
+    var focus: String?
+    var sent: Date?
+    var lastReply: Date?
+    var reply: String?
+    var nextStep: String?
+    var followUp: Date?
+    var resume: String?
+    var coverLetter: String?
+    var sentProof: String?
+    var replyProof: String?
+    var notes: String?
+    var events: [Event] = []
+
+    init(company: String, role: String) {
+        self.company = company
+        self.role = role
+    }
+
+    /// Waiting for an answer longer than this counts as "follow up".
+    static let followUpDays = 10
+
+    func dueForFollowUp(now: Date = Date()) -> Bool {
+        if let followUp { return followUp <= now && stage.open }
+        guard stage == .sent, lastReply == nil, let sent else { return false }
+        return now.timeIntervalSince(sent) > Double(Self.followUpDays) * 86_400
+    }
+}
+
+/// How often and when Mochi sends the next application. Set in the app or by telling Mochi in the chat.
+struct SendingPlan: Codable, Equatable {
+    var active = false
+    /// Minutes between two applications.
+    var minutes = 20
+    /// Only between these hours (local time); `until` is the last hour that still sends (21 = until 21:59).
+    var from = 5
+    var until = 21
+    /// 1 = Monday … 7 = Sunday; empty = every day.
+    var days: [Int] = [1, 2, 3, 4, 5]
+    /// At most this many a day; 0 = no limit.
+    var dailyLimit = 30
+    /// What kind of jobs, where, and what to leave out: the brief the sending routine works with.
+    var brief = ""
+
+    static let minuteChoices = [10, 15, 20, 30, 45, 60, 90, 120]
+
+    var perDay: Int {
+        let hours = max(0, until - from + 1)
+        let possible = hours * 60 / max(minutes, 1)
+        return dailyLimit > 0 ? min(possible, dailyLimit) : possible
+    }
+
+    func inWindow(_ date: Date, calendar: Calendar = .current) -> Bool {
+        let hour = calendar.component(.hour, from: date)
+        let weekday = (calendar.component(.weekday, from: date) + 5) % 7 + 1  // Sunday = 1 → 7
+        return hour >= from && hour <= until && (days.isEmpty || days.contains(weekday))
+    }
+
+    /// The next moment an application goes out, or nil when the plan is off.
+    func next(after date: Date = Date(), calendar: Calendar = .current) -> Date? {
+        guard active, minutes > 0, from <= until else { return nil }
+        var probe = date
+        for _ in 0..<(8 * 24 * 60 / max(minutes, 5)) {
+            probe = probe.addingTimeInterval(Double(minutes) * 60)
+            if inWindow(probe, calendar: calendar) { return probe }
+            if calendar.component(.hour, from: probe) > until || !inWindow(probe.addingTimeInterval(3600), calendar: calendar) {
+                // Jump to the start of the next window instead of stepping through the night.
+                var parts = calendar.dateComponents([.year, .month, .day], from: probe)
+                parts.hour = from; parts.minute = 0
+                if let start = calendar.date(from: parts), start > probe, inWindow(start, calendar: calendar) { return start }
+            }
+        }
+        return nil
+    }
+
+    /// "every 20 minutes, 05:00–21:59, Mon–Fri"
+    var summary: String {
+        let names = Routine.dayNames
+        let dayText = days.isEmpty || days.count == 7 ? t("every day", "täglich")
+            : days == [1, 2, 3, 4, 5] ? t("Mon–Fri", "Mo–Fr")
+            : days.sorted().map { names[$0] }.joined(separator: ", ")
+        return t("every \(minutes) min", "alle \(minutes) Min.") + " · " + String(format: "%02d:00–%02d:59", from, until) + " · " + dayText
+    }
+
+    mutating func clamp() {
+        minutes = min(max(minutes, 5), 24 * 60)
+        from = min(max(from, 0), 23)
+        until = min(max(until, from), 23)
+        days = Array(Set(days.filter { (1...7).contains($0) })).sorted()
+        dailyLimit = min(max(dailyLimit, 0), 500)
+        brief = String(brief.prefix(4000))
+    }
+}
+
+/// Numbers for the dashboard.
+struct ApplicationStats: Equatable {
+    var total = 0
+    var thisWeek = 0
+    var answered = 0
+    var talking = 0
+    var offers = 0
+    var rejected = 0
+    var bounced = 0
+    var followUp = 0
+    /// Applications sent per week, oldest first (up to 12 weeks).
+    var weeks: [(start: Date, count: Int)] = []
+
+    static func == (a: Self, b: Self) -> Bool {
+        a.total == b.total && a.thisWeek == b.thisWeek && a.answered == b.answered && a.talking == b.talking
+            && a.offers == b.offers && a.rejected == b.rejected && a.bounced == b.bounced && a.followUp == b.followUp
+            && a.weeks.map(\.count) == b.weeks.map(\.count)
+    }
+
+    var delivered: Int { max(total - bounced, 0) }
+    var replyRate: Double { delivered == 0 ? 0 : Double(answered) / Double(delivered) }
+
+    init() {}
+
+    init(_ items: [JobApplication], now: Date = Date(), calendar: Calendar = .current) {
+        var calendar = calendar
+        calendar.firstWeekday = 2
+        let real = items.filter { $0.stage != .draft }
+        total = real.count
+        let weekStart = calendar.dateInterval(of: .weekOfYear, for: now)?.start ?? now
+        thisWeek = real.filter { ($0.sent ?? .distantPast) >= weekStart }.count
+        answered = real.filter { $0.lastReply != nil || [.received, .talking, .offer, .rejected].contains($0.stage) }.count
+        talking = real.filter { $0.stage == .talking }.count
+        offers = real.filter { $0.stage == .offer }.count
+        rejected = real.filter { $0.stage == .rejected }.count
+        bounced = real.filter { $0.stage == .bounced }.count
+        followUp = real.filter { $0.dueForFollowUp(now: now) }.count
+        weeks = (0..<12).reversed().map { back in
+            let start = calendar.date(byAdding: .weekOfYear, value: -back, to: weekStart) ?? weekStart
+            let end = calendar.date(byAdding: .weekOfYear, value: 1, to: start) ?? start
+            return (start, real.filter { guard let sent = $0.sent else { return false }; return sent >= start && sent < end }.count)
+        }
+    }
+}
+
+@MainActor final class JobApplicationStore: ObservableObject {
+    nonisolated static let appID = "applications"
+    static let shared = JobApplicationStore()
+
+    @Published private(set) var items: [JobApplication]
+    @Published private(set) var plan: SendingPlan
+    @Published private(set) var lastImport: String?
+
+    private let folder: URL
+
+    init(folder: URL = AppPaths.folder("apps").appendingPathComponent(JobApplicationStore.appID, isDirectory: true)) {
+        self.folder = folder
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        items = JSONFile.load([JobApplication].self, from: folder.appendingPathComponent("applications.json")) ?? []
+        plan = JSONFile.load(SendingPlan.self, from: folder.appendingPathComponent("plan.json")) ?? SendingPlan()
+    }
+
+    var stats: ApplicationStats { ApplicationStats(items) }
+
+    /// Newest first.
+    var sorted: [JobApplication] { items.sorted { ($0.sent ?? .distantPast) > ($1.sent ?? .distantPast) } }
+
+    func items(in stage: JobApplication.Stage) -> [JobApplication] { sorted.filter { $0.stage == stage } }
+
+    // MARK: Changes
+
+    func upsert(_ item: JobApplication) {
+        if let index = items.firstIndex(where: { $0.id == item.id || ($0.key != nil && $0.key == item.key) }) {
+            var merged = item
+            merged.id = items[index].id
+            items[index] = merged
+        } else {
+            items.append(item)
+        }
+        persist()
+    }
+
+    func move(_ id: UUID, to stage: JobApplication.Stage, note: String? = nil) {
+        guard let index = items.firstIndex(where: { $0.id == id }), items[index].stage != stage else { return }
+        items[index].stage = stage
+        items[index].events.append(.init(date: Date(), text: note ?? t("Moved to “\(stage.title)”", "Verschoben nach „\(stage.title)“"), stage: stage))
+        if [.received, .talking, .offer, .rejected].contains(stage) { items[index].lastReply = items[index].lastReply ?? Date() }
+        persist()
+    }
+
+    func remove(_ id: UUID) {
+        items.removeAll { $0.id == id }
+        persist()
+    }
+
+    func setPlan(_ new: SendingPlan) {
+        var new = new
+        new.clamp()
+        guard new != plan else { return }
+        plan = new
+        try? JSONFile.save(plan, to: folder.appendingPathComponent("plan.json"))
+        onPlanChange?(plan)
+    }
+
+    /// Called when the plan changed, so the sending routine follows it (set by the app).
+    var onPlanChange: ((SendingPlan) -> Void)?
+
+    private func persist() {
+        try? JSONFile.save(items, to: folder.appendingPathComponent("applications.json"))
+    }
+
+    // MARK: Agents
+
+    /// An entry from an agent (tool call or inbox file). Keys as in `fields`; unknown keys are ignored.
+    @discardableResult
+    func record(_ fields: [String: String], now: Date = Date()) -> Result<JobApplication, RecordError> {
+        func field(_ key: String, _ limit: Int = 400) -> String? {
+            let value = fields[key]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return value.isEmpty || value == "-" ? nil : String(value.prefix(limit))
+        }
+        guard let company = field("company", 160), let role = field("role", 200) else { return .failure(.missing) }
+        let key = field("key", 120)
+        var item = key.flatMap { k in items.first { $0.key == k } } ?? JobApplication(company: company, role: role)
+        item.company = company; item.role = role; item.key = key ?? item.key
+        let stage = field("stage").map(JobApplication.Stage.init(rawValue:)) ?? nil
+        let newStage = stage ?? field("stage").map(JobApplication.Stage.guess) ?? (item.events.isEmpty ? .sent : item.stage)
+        for (path, keyName) in [(\JobApplication.posting, "posting"), (\.website, "website"), (\.email, "email"), (\.contact, "contact"),
+                                (\.channel, "channel"), (\.source, "source"), (\.location, "location"), (\.category, "category"),
+                                (\.resume, "resume"), (\.coverLetter, "cover_letter"), (\.sentProof, "proof"), (\.nextStep, "next_step")] as [(WritableKeyPath<JobApplication, String?>, String)] {
+            if let value = field(keyName, 600) { item[keyPath: path] = value }
+        }
+        if let note = field("note", 2000) { item.notes = [item.notes, note].compactMap { $0 }.joined(separator: "\n") }
+        if item.sent == nil, newStage != .draft { item.sent = Self.date(fields["sent"]) ?? now }
+        if newStage != item.stage || item.events.isEmpty {
+            item.events.append(.init(date: now, text: field("note", 300) ?? newStage.title, stage: newStage, link: field("proof", 600)))
+        }
+        if [.received, .talking, .offer, .rejected].contains(newStage), item.stage != newStage { item.lastReply = now }
+        item.stage = newStage
+        upsert(item)
+        return .success(items.first { $0.id == item.id || ($0.key != nil && $0.key == item.key) } ?? item)
+    }
+
+    enum RecordError: Error { case missing }
+
+    /// Every inbox file is read once and then removed. The inbox lies in the project folder, where agents may write.
+    func readInbox(projects: [URL]) {
+        let fm = FileManager.default
+        for project in projects {
+            let inbox = Self.inbox(in: project)
+            for file in (try? fm.contentsOfDirectory(at: inbox, includingPropertiesForKeys: nil)) ?? [] where file.pathExtension == "json" {
+                defer { try? fm.removeItem(at: file) }
+                guard let data = AppPaths.readSmallFile(file, limit: 64_000),
+                      let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
+                record(object.compactMapValues { $0 as? String ?? ($0 as? NSNumber)?.stringValue })
+            }
+        }
+    }
+
+    nonisolated static func inbox(in project: URL) -> URL {
+        project.appendingPathComponent(".mochi/apps/applications/inbox", isDirectory: true)
+    }
+
+    // MARK: Import
+
+    /// Imports a spreadsheet (headers as the Lagebild/Codex tracker writes them, or close to them). Rows whose key is
+    /// known are updated, not doubled. Returns how many were new and how many updated.
+    func importSpreadsheet(_ file: URL) async -> (new: Int, updated: Int)? {
+        guard let script = AppPaths.script("xlsx_rows") else { return nil }
+        let output: Data? = await Task.detached {
+            let process = Process(), pipe = Pipe()
+            process.executableURL = AppPaths.python
+            process.arguments = ["-I", "-B", script.path, file.path]
+            process.standardOutput = pipe
+            process.standardError = FileHandle.nullDevice
+            guard (try? process.run()) != nil else { return nil }
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            return process.terminationStatus == 0 ? data : nil
+        }.value
+        guard let output, let table = try? JSONDecoder().decode(Table.self, from: output) else { return nil }
+        var fresh = 0, updated = 0
+        for row in table.rows {
+            guard var item = Self.item(from: row) else { continue }
+            if let index = items.firstIndex(where: { $0.key != nil && $0.key == item.key }) {
+                item.id = items[index].id
+                // What the user changed by hand in the app (stage, follow-up) stays, unless the sheet knows of a reply.
+                if items[index].stage != .sent, item.stage == .sent { item.stage = items[index].stage }
+                item.followUp = items[index].followUp
+                items[index] = item
+                updated += 1
+            } else {
+                items.append(item)
+                fresh += 1
+            }
+        }
+        persist()
+        lastImport = file.lastPathComponent
+        return (fresh, updated)
+    }
+
+    private struct Table: Decodable {
+        let rows: [[String: String]]
+    }
+
+    /// One spreadsheet row → an application. Column names in German or English.
+    nonisolated static func item(from row: [String: String]) -> JobApplication? {
+        func value(_ names: String...) -> String? {
+            for name in names {
+                if let hit = row.first(where: { $0.key.lowercased().hasPrefix(name.lowercased()) })?.value,
+                   !hit.isEmpty, !hit.hasSuffix("öffnen") { return hit }
+            }
+            return nil
+        }
+        func link(_ names: String...) -> String? {
+            for name in names { if let v = value(name), v.hasPrefix("http") { return v } }
+            return nil
+        }
+        guard let company = value("Firma", "Company"), let role = value("Jobbezeichnung", "Stelle", "Role", "Position"),
+              company.lowercased() != "firma" else { return nil }
+        var item = JobApplication(company: company, role: role)
+        item.key = value("ID", "Key")
+        let status = value("Status") ?? ""
+        item.stage = JobApplication.Stage.guess(status)
+        item.reply = value("Antwort", "Reply")
+        if let reply = item.reply?.lowercased(), item.stage == .sent, reply.contains("einladung") || reply.contains("gespräch") { item.stage = .talking }
+        item.sent = date(value("Versandt", "Sent"))
+        item.lastReply = date(value("Antwort am", "Replied"))
+        item.contact = value("Ansprechpartner", "Contact")
+        item.email = value("E-Mail", "Email")
+        item.website = link("Webseite", "Website")
+        item.source = value("Fundquelle", "Source")
+        item.posting = link("Link zur Jobanzeige", "Posting", "Job link")
+        item.channel = value("Bewerbungsweg", "Channel")
+        item.nextStep = value("Nächster Schritt", "Next step")
+        item.notes = value("Notizen", "Notes")
+        item.sentProof = link("Bewerbungsbeleg", "Proof")
+        item.replyProof = link("Antwortbeleg")
+        item.location = value("Firmenland", "Country")
+        item.workModel = value("Arbeitsmodell", "Work model")
+        item.category = value("Jobkategorie", "Category")
+        item.focus = value("Fachlicher Schwerpunkt", "Focus")
+        if let sent = item.sent { item.events.append(.init(date: sent, text: t("Sent", "Gesendet") + (item.channel.map { " · " + $0 } ?? ""), stage: .sent, link: item.sentProof)) }
+        if let replied = item.lastReply {
+            item.events.append(.init(date: replied, text: item.reply ?? status, stage: item.stage, link: item.replyProof))
+        } else if item.stage != .sent, !status.isEmpty {
+            item.events.append(.init(date: item.sent ?? Date(), text: status, stage: item.stage))
+        }
+        return item
+    }
+
+    nonisolated static func date(_ text: String?) -> Date? {
+        guard let text = text?.trimmingCharacters(in: .whitespaces), !text.isEmpty else { return nil }
+        let local = DateFormatter()
+        local.locale = Locale(identifier: "en_US_POSIX")
+        for format in ["yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm", "yyyy-MM-dd", "dd.MM.yyyy HH:mm:ss", "dd.MM.yyyy HH:mm", "dd.MM.yyyy"] {
+            local.dateFormat = format
+            if let date = local.date(from: text) { return date }
+        }
+        return ISO8601DateFormatter().date(from: text)
+    }
+
+    /// Spreadsheets a job-application agent keeps (Codex "dot-applications" working folders), newest first.
+    nonisolated static func foundSpreadsheets(limit: Int = 5) -> [URL] {
+        let fm = FileManager.default
+        var found = [(URL, Date)]()
+        let roots = [URL(fileURLWithPath: "/private/tmp"), fm.homeDirectoryForCurrentUser.appendingPathComponent(".codex")]
+        for root in roots {
+            for folder in (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? [] where folder.lastPathComponent.hasPrefix("dot-applications") {
+                guard let walker = fm.enumerator(at: folder, includingPropertiesForKeys: [.contentModificationDateKey], options: [.skipsHiddenFiles]) else { continue }
+                for case let file as URL in walker where file.pathExtension == "xlsx" && file.lastPathComponent.lowercased().contains("bewerb") {
+                    let date = (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                    found.append((file, date))
+                }
+            }
+        }
+        return found.sorted { $0.1 > $1.1 }.prefix(limit).map(\.0)
+    }
+}

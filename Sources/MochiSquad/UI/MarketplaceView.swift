@@ -99,6 +99,7 @@ struct MarketplaceView: View {
                 if query.isEmpty, category == nil, let star = market.skills.first(where: { $0.featured == true }) ?? market.skills.first {
                     FeaturedBanner(skill: star, mochi: mochi, state: state(star), open: { open(star) }, learn: { learn(star) }).rise(0, distance: 18)
                 }
+                if query.isEmpty, category == nil { appsSection.rise(0.04) }
                 categories.rise(0.08)
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(alignment: .firstTextBaseline) {
@@ -125,6 +126,36 @@ struct MarketplaceView: View {
             .padding(.horizontal, 32).padding(.top, 26).padding(.bottom, 40)
             .frame(maxWidth: 1180).frame(maxWidth: .infinity)
         }
+    }
+
+    // MARK: Apps
+
+    @ObservedObject private var apps = MochiApps.shared
+
+    private var appsSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(t("Apps", "Apps")).font(.system(size: 19, weight: .semibold))
+                Text(t("a page of their own in \(mochi)", "mit eigener Seite in \(mochi)")).font(.system(size: 13)).foregroundStyle(Desk.faint)
+                Spacer()
+            }
+            ForEach(MochiAppListing.all) { app in AppCard(app: app, installed: apps.isInstalled(app.id), install: { install(app) }, open: { openApp(app) }) }
+        }
+    }
+
+    private func install(_ app: MochiAppListing) {
+        guard apps.install(app, skills: library) else {
+            problem = t("The app could not be installed. Check that there is room on your Mac and try again.",
+                        "Die App ließ sich nicht installieren. Prüf, ob auf deinem Mac noch Platz ist, und versuch es noch einmal.")
+            return
+        }
+        AppState.shared.followSendingPlan(JobApplicationStore.shared.plan)
+        openApp(app)
+    }
+
+    private func openApp(_ app: MochiAppListing) {
+        close()
+        withAnimation(.easeOut(duration: 0.2)) { nav.app = app.id }
     }
 
     private var categories: some View {
@@ -873,5 +904,56 @@ private struct ArrivalView: View {
     }
     static func learned(_ skill: SkillListing) -> some View {
         ArrivalView(skill: skill, mochi: "Mochi", coordinator: MochiLook.coordinator.key, open: {}, stay: {})
+    }
+}
+
+
+/// A Mochi app in the marketplace: what it is, what it brings, one button.
+private struct AppCard: View {
+    let app: MochiAppListing
+    let installed: Bool
+    let install: () -> Void
+    let open: () -> Void
+
+    var body: some View {
+        let colors = (Mochi.color(app.colors.0), Mochi.color(app.colors.1))
+        HStack(alignment: .top, spacing: 22) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .fill(LinearGradient(colors: [colors.0, colors.1], startPoint: .topLeading, endPoint: .bottomTrailing))
+                Image(systemName: app.symbol).font(.system(size: 34, weight: .semibold)).foregroundStyle(.white)
+            }
+            .frame(width: 88, height: 88)
+            .shadow(color: colors.0.opacity(0.35), radius: 18, y: 6)
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(app.name.text).font(.system(size: 20, weight: .semibold))
+                    Text(t("New", "Neu")).font(.system(size: 11, weight: .semibold)).foregroundStyle(Desk.onAccentFill)
+                        .padding(.horizontal, 7).padding(.vertical, 2).background(Desk.accentFill, in: Capsule())
+                }
+                Text(app.tagline.text).font(.system(size: 14)).foregroundStyle(Desk.dim)
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 18, alignment: .topLeading), GridItem(.flexible(), spacing: 18, alignment: .topLeading)], alignment: .leading, spacing: 12) {
+                    ForEach(app.features, id: \.symbol) { feature in
+                        HStack(alignment: .top, spacing: 9) {
+                            Image(systemName: feature.symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(Desk.accent).frame(width: 18)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(feature.title.text).font(.system(size: 12.5, weight: .semibold))
+                                Text(feature.text.text).font(.system(size: 12)).foregroundStyle(Desk.faint).fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+                }
+                .padding(.top, 4)
+            }
+            Spacer(minLength: 10)
+            if installed {
+                Button(t("Open", "Öffnen"), action: open).buttonStyle(.pill)
+            } else {
+                Button(t("Add", "Hinzufügen"), action: install).buttonStyle(.primaryPill)
+            }
+        }
+        .padding(22)
+        .background(Desk.selected, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Desk.edge) }
     }
 }

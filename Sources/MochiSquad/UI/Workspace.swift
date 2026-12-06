@@ -34,6 +34,8 @@ enum PanelTab: String, CaseIterable, Identifiable {
     @Published var shownBoard: URL?
     /// A sheet of the rail the coordinator asked to open (watchers, glossary).
     @Published var place: AppPlace?
+    /// A Mochi app shown as a page of its own (its id), like the memory and the skills.
+    @Published var app: String?
 }
 
 /// Main window: the icon rail on the left and one chat, Mochi's. Beside it, on demand: the whiteboard or the right
@@ -62,7 +64,7 @@ struct Workspace: View {
     @State private var showMarketplace = false
     @EnvironmentObject private var memory: MemoryStore
     /// A page of its own fills the room of the chat list, the chat and the panel: the marketplace or the memory.
-    private var onPage: Bool { showMarketplace || showMemory || nav.showSettings || nav.showGlossary }
+    private var onPage: Bool { showMarketplace || showMemory || nav.showSettings || nav.showGlossary || nav.app != nil }
     /// The tour's first card is shown: set once the coordinator is in sight (or after a short wait), so a tour
     /// started over a full page never points at a coordinator that is hidden behind it.
     @State private var tourShown = false
@@ -90,7 +92,7 @@ struct Workspace: View {
     private func home() {
         withAnimation(.easeOut(duration: 0.2)) {
             showMemory = false; showMarketplace = false; nav.showSettings = false; nav.showGlossary = false; showProcesses = false
-            showHelpers = false
+            showHelpers = false; nav.app = nil
         }
         if let lead = agents.coordinator(in: current) { nav.selection = .agent(lead.id) }
     }
@@ -135,6 +137,18 @@ struct Workspace: View {
                     MemoryPage(folder: memory.folder, close: { withAnimation(.easeOut(duration: 0.2)) { showMemory = false } })
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .transition(.opacity)
+                }
+                if nav.app == JobApplicationStore.appID, !showMarketplace, !showMemory, !nav.showSettings, !nav.showGlossary {
+                    // A Mochi app: a page of its own.
+                    Rectangle().fill(Desk.rule).frame(width: 1)
+                    ApplicationsView(close: { withAnimation(.easeOut(duration: 0.2)) { nav.app = nil } }, ask: { text in
+                        guard let lead = agents.coordinator(in: current) else { return }
+                        withAnimation(.easeOut(duration: 0.2)) { nav.app = nil }
+                        nav.selection = .agent(lead.id)
+                        nav.forwardDraft = ForwardDraft(agent: lead.id, text: text)
+                    })
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .transition(.opacity)
                 }
                 if showMarketplace, !nav.showSettings, !nav.showGlossary {
                     // The marketplace is a page of its own: it takes the room of the chat list, the chat and the panel.
@@ -207,6 +221,15 @@ struct Workspace: View {
         // Anything else picked on the rail leads out of the marketplace.
         .onChange(of: showProcesses) { _, now in if now { showMarketplace = false; showMemory = false } }
         .modifier(PageKeeping(showMemory: $showMemory, showMarketplace: $showMarketplace, showProcesses: $showProcesses))
+        .task {
+            // Test copies only: open a page at launch (MOCHI_OPEN=marketplace | <app id>[/tab[/company]]), for screenshots.
+            guard let open = TestHook.open else { return }
+            if let file = TestHook.importFile {
+                _ = await JobApplicationStore.shared.importSpreadsheet(URL(fileURLWithPath: file))
+            }
+            try? await Task.sleep(for: .seconds(1))
+            if open == "marketplace" { showMarketplace = true } else { nav.app = String(open.split(separator: "/").first ?? "") }
+        }
         .task(id: current) { await open(current) }
         // The coordinator opened a place of the app while explaining it.
         .onChange(of: manager.requestedBoard) { _, request in
@@ -521,15 +544,16 @@ private struct PageKeeping: ViewModifier {
             .task(id: memory.folder) { MemoryKeeper.shared.watch(memory.folder) }
             // Choosing a chat leaves a page.
             .onChange(of: nav.selection) { _, _ in
-                if showMemory || nav.showSettings || showMarketplace || nav.showGlossary {
-                    withAnimation(.easeOut(duration: 0.2)) { showMemory = false; nav.showSettings = false; showMarketplace = false; nav.showGlossary = false }
+                if showMemory || nav.showSettings || showMarketplace || nav.showGlossary || nav.app != nil {
+                    withAnimation(.easeOut(duration: 0.2)) { showMemory = false; nav.showSettings = false; showMarketplace = false; nav.showGlossary = false; nav.app = nil }
                 }
             }
             // One page at a time.
-            .onChange(of: nav.showSettings) { _, now in if now { showMemory = false; showMarketplace = false; showProcesses = false; nav.showGlossary = false } }
+            .onChange(of: nav.showSettings) { _, now in if now { showMemory = false; showMarketplace = false; showProcesses = false; nav.showGlossary = false; nav.app = nil } }
             .onChange(of: nav.showGlossary) { _, now in if now { showMemory = false; showMarketplace = false; showProcesses = false; nav.showSettings = false } }
-            .onChange(of: showMemory) { _, now in if now { nav.showSettings = false; nav.showGlossary = false } }
-            .onChange(of: showMarketplace) { _, now in if now { nav.showSettings = false; nav.showGlossary = false } }
+            .onChange(of: showMemory) { _, now in if now { nav.showSettings = false; nav.showGlossary = false; nav.app = nil } }
+            .onChange(of: showMarketplace) { _, now in if now { nav.showSettings = false; nav.showGlossary = false; nav.app = nil } }
+            .onChange(of: nav.app) { _, now in if now != nil { showMemory = false; showMarketplace = false; showProcesses = false; nav.showSettings = false; nav.showGlossary = false } }
             .onChange(of: showProcesses) { _, now in if now { nav.showGlossary = false; nav.showSettings = false } }
     }
 }

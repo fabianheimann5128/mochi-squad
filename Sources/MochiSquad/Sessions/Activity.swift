@@ -141,6 +141,9 @@ enum Activity {
             case "propose_watcher": return t("Proposes a watcher", "Schlägt einen Beobachter vor")
             case "show_in_app": return t("Shows you a place in the app", "Zeigt dir eine Stelle in der App")
             case "propose_setting": return t("Suggests a change", "Schlägt eine Änderung vor")
+            case "applications_overview": return t("Looks at your applications", "Schaut in deine Bewerbungen")
+            case "applications_record": return t("Records an application", "Trägt eine Bewerbung ein")
+            case "applications_plan": return t("Changes the sending plan", "Ändert den Versandplan")
             default: return t("Looks at what is running", "Schaut nach, was gerade läuft")
             }
         }

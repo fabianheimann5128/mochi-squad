@@ -42,6 +42,17 @@ struct Routine: Codable, Identifiable, Equatable {
     var key: String?
     /// A watcher: it checks a condition at its own interval and reports only when the condition is met.
     var watch: Watch?
+    /// A paced routine (an app's sending plan): every `minutes`, only inside its hours and days, at most `limit` a day.
+    var pace: Pace?
+
+    /// routine.py keeps the rules: outside the hours or days, or with the day's limit reached, a start costs nothing.
+    struct Pace: Codable, Equatable {
+        var minutes: Int
+        var from: Int
+        var until: Int
+        var days: [Int]
+        var limit: Int
+    }
 
     /// What a watcher looks for and how often. routine.py keeps the rules: nothing at night (unless `night` is false),
     /// and after a report a rest of `cooldown` hours before it checks again.
@@ -93,7 +104,8 @@ struct Routine: Codable, Identifiable, Equatable {
     var plan: [String] {
         [task, "\(hour)", "\(minute)", days.map(String.init).joined(separator: ","), "\(active)", "\(allowWeb)",
          kind.rawValue, "\(hours)", folder ?? "", "\(quiet == true)", keyword ?? "", key ?? "",
-         watch.map { "\($0.condition)|\($0.interval)|\($0.cooldown ?? 6)|\($0.night ?? true)" } ?? ""]
+         watch.map { "\($0.condition)|\($0.interval)|\($0.cooldown ?? 6)|\($0.night ?? true)" } ?? "",
+         pace.map { "\($0.minutes)|\($0.from)|\($0.until)|\($0.days)|\($0.limit)" } ?? ""]
     }
 
     /// "#Report " → "#report"; nil when nothing usable is left. One word, so it cannot swallow normal sentences.
@@ -413,7 +425,7 @@ struct RoutineRun: Decodable, Identifiable {
             if let daily = routine.watch?.dailyTime(hour: routine.hour, minute: routine.minute) {
                 content["StartCalendarInterval"] = [["Hour": daily.hour, "Minute": daily.minute]]
             } else {
-                content["StartInterval"] = routine.watch.map { $0.interval * 60 } ?? routine.hours * 3600
+                content["StartInterval"] = routine.pace.map { max($0.minutes, 5) * 60 } ?? routine.watch.map { $0.interval * 60 } ?? routine.hours * 3600
             }
         case .keyword, .link: return
         case .folder:

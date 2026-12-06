@@ -1472,6 +1472,55 @@ import Foundation
         boardWaits.removeValue(forKey: request.id)?.resume(returning: outcome)
     }
 
+    /// The Mochi app "Job applications": its tools answer only when the user installed it.
+    private func applicationsTool(_ name: String, _ args: [String: String]) -> [String: Any] {
+        guard MochiApps.shared.isInstalled(JobApplicationStore.appID) else {
+            return ["error": "The app 'Job applications' is not installed. The user can add it under Skills ▸ Apps."]
+        }
+        let store = JobApplicationStore.shared
+        store.readInbox(projects: settings.projects)
+        let day = ISO8601DateFormatter()
+        day.formatOptions = [.withFullDate, .withTime, .withColonSeparatorInTime]
+        switch name {
+        case "applications_record":
+            var fields = [String: String]()
+            if let data = args["details"]?.data(using: .utf8),
+               let extra = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+                for (key, value) in extra { fields[key] = value as? String ?? (value as? NSNumber)?.stringValue }
+            }
+            fields["company"] = args["company"]; fields["role"] = args["role"]; fields["stage"] = args["stage"]
+            if let key = args["key"], key != "-" { fields["key"] = key }
+            switch store.record(fields) {
+            case .success(let item): return ["saved": item.company + " – " + item.role, "stage": item.stage.rawValue]
+            case .failure: return ["error": "company and role are needed."]
+            }
+        case "applications_plan":
+            var plan = store.plan
+            if let active = args["active"], active != "-" { plan.active = ["yes", "on", "true", "ja"].contains(active.lowercased()) }
+            if let minutes = Int(args["minutes"] ?? "") { plan.minutes = minutes }
+            if let from = Int(args["from_hour"] ?? "") { plan.from = from }
+            if let until = Int(args["until_hour"] ?? "") { plan.until = until }
+            if let days = args["days"], days != "-" {
+                plan.days = days.lowercased() == "all" ? [] : days.split(separator: ",").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+            }
+            if let limit = Int(args["daily_limit"] ?? "") { plan.dailyLimit = limit }
+            store.setPlan(plan)
+            return ["plan": store.plan.summary, "active": store.plan.active, "per_day": store.plan.perDay,
+                    "next": store.plan.next().map { day.string(from: $0) } ?? "off"]
+        default:
+            let stats = store.stats
+            return [
+                "total": stats.total, "this_week": stats.thisWeek, "answered": stats.answered, "talking": stats.talking,
+                "offers": stats.offers, "rejected": stats.rejected, "bounced": stats.bounced, "follow_up_due": stats.followUp,
+                "plan": store.plan.summary, "plan_active": store.plan.active,
+                "latest": store.sorted.prefix(25).map { item -> [String: String] in
+                    ["company": item.company, "role": item.role, "stage": item.stage.rawValue,
+                     "sent": item.sent.map { day.string(from: $0) } ?? "", "posting": item.posting ?? ""]
+                },
+            ]
+        }
+    }
+
     /// The squad open_whiteboard draws in: the one named, or the coordinator's own when none is named. A path that names
     /// no squad (any more, say after a rename) is refused, never replaced by the coordinator's own squad.
     nonisolated static func boardSquad(_ named: String?, own: String, projects: [URL]) -> URL? {
@@ -1491,6 +1540,8 @@ import Foundation
             return ["projects": settings.projects.map { ["path": $0.path, "name": $0.lastPathComponent] }]
         case "overview":
             return ["projects": settings.projects.map(overview)]
+        case "applications_overview", "applications_record", "applications_plan":
+            return applicationsTool(name, args)
         case "show_in_app":
             guard let place = AppPlace(rawValue: args["place"] ?? "") else {
                 return ["error": "Unknown place. Use one of: " + AppPlace.allCases.map(\.rawValue).joined(separator: ", ") + "."]

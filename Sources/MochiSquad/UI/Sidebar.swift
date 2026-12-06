@@ -32,6 +32,7 @@ struct IconRail: View {
     @State private var showHelp = false
     @State private var showWatchers = false
     @ObservedObject private var updates = Updates.shared
+    @ObservedObject private var apps = MochiApps.shared
     @EnvironmentObject private var nav: Navigation
 
     private func startTour() { nav.tour = .coordinator }
@@ -58,6 +59,13 @@ struct IconRail: View {
                 Image(systemName: "storefront")
             }
             .tourAnchor(.skills)
+            // Installed Mochi apps: one button each, right under the skills they came from.
+            ForEach(apps.apps) { app in
+                RailButton(label: app.name.text + ": " + app.tagline.text, active: nav.app == app.id,
+                           action: { withAnimation(.easeOut(duration: 0.2)) { nav.app = nav.app == app.id ? nil : app.id } }) {
+                    Image(systemName: app.symbol)
+                }
+            }
             RailButton(label: t("Running tasks: what is happening right now", "Laufende Aufgaben: was gerade passiert"), active: showProcesses, action: { showProcesses = true }) {
                 Image(systemName: "waveform.path.ecg")
             }

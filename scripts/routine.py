@@ -159,6 +159,44 @@ def watch_rest(routine_id, routine, now_local=None, data=None):
     return None
 
 
+def pace_rest(routine_id, routine, now_local=None, data=None):
+    """Why a paced routine (an app's sending plan) does not run now ("hours", "day", "limit") or None."""
+    pace = routine.get("pace") if isinstance(routine.get("pace"), dict) else None
+    if not pace:
+        return None
+    now_local = now_local or datetime.datetime.now()
+    start, end = pace.get("from"), pace.get("until")
+    if not (isinstance(start, int) and isinstance(end, int) and start <= now_local.hour <= end):
+        return "hours"
+    days = [d for d in pace.get("days") or [] if isinstance(d, int)]
+    if days and now_local.isoweekday() not in days:
+        return "day"
+    limit = pace.get("limit") if isinstance(pace.get("limit"), int) else 0
+    if limit > 0:
+        counter = last_file(routine_id, data, ".paced")
+        try:
+            day, count = counter.read_text().split()
+            if day == now_local.date().isoformat() and int(count) >= limit:
+                return "limit"
+        except (OSError, ValueError):
+            pass
+    return None
+
+
+def note_paced(routine_id, data=None, when=None):
+    """One more run of a paced routine today."""
+    today = (when or datetime.datetime.now()).date().isoformat()
+    counter = last_file(routine_id, data, ".paced")
+    count = 0
+    try:
+        day, number = counter.read_text().split()
+        count = int(number) if day == today else 0
+    except (OSError, ValueError):
+        pass
+    counter.parent.mkdir(parents=True, exist_ok=True)
+    counter.write_text(f"{today} {count + 1}")
+
+
 def note_fired(routine_id, data=None, when=None):
     """A watcher reported: it rests for its cooldown from now on."""
     target = last_file(routine_id, data, ".fired")
@@ -435,8 +473,10 @@ def main(argv):
             routine = still_runnable(routine_id, manual)
             if routine is None:
                 return
-        if not manual and watch_rest(routine_id, routine):
+        if not manual and (watch_rest(routine_id, routine) or pace_rest(routine_id, routine)):
             return
+        if routine.get("pace"):
+            note_paced(routine_id)
         if watched and not manual:
             # The folder is looked at under the lock: a change while another run works is not used up here; that run
             # looks again when it is done. A watch that fires without a real change does nothing.

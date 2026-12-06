@@ -23,6 +23,36 @@ import SwiftUI
         manager.memory = memory
         messengers = MessengerHub(manager: manager, settings: settings, team: team)
         messengers.routines = routines
+        JobApplicationStore.shared.onPlanChange = { [weak self] plan in self?.followSendingPlan(plan) }
+    }
+
+    /// The sending plan of the app "Job applications" runs as a paced routine of the coordinator: macOS starts it
+    /// every few minutes, routine.py lets it work only inside the plan's hours and days and up to its daily limit.
+    func followSendingPlan(_ plan: SendingPlan) {
+        let id = "app-" + JobApplicationStore.appID
+        let existing = routines.routines.first { $0.id == id }
+        guard MochiApps.shared.isInstalled(JobApplicationStore.appID),
+              let project = settings.projects.first, let lead = agents.coordinator(in: project) else {
+            if let existing { routines.remove(existing) }
+            return
+        }
+        var routine = existing ?? Routine(agent: lead)
+        routine.id = id
+        routine.trigger = .hours
+        routine.every = 1
+        routine.active = plan.active
+        routine.allowWeb = true
+        routine.quiet = true
+        routine.pace = .init(minutes: plan.minutes, from: plan.from, until: plan.until, days: plan.days, limit: plan.dailyLimit)
+        let inbox = JobApplicationStore.inbox(in: URL(fileURLWithPath: lead.project, isDirectory: true)).path
+        routine.task = """
+        Send the next job application, following the skill "Job applications".
+        What to look for: \(plan.brief.isEmpty ? "see Mochi Memory (the user's job search)." : plan.brief)
+        Send exactly one application in this run. Afterwards write one JSON file into \(inbox) with company, role, stage "sent", \
+        key (the sent mail's id), posting, email, channel, resume, proof and a short note. If no fitting posting is found, \
+        send nothing and say so in one line.
+        """
+        routines.save(routine, agent: lead)
     }
 }
 
