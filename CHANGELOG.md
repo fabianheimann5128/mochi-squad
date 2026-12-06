@@ -1,6 +1,6 @@
 # What's new
 
-## Next version
+## 0.5.1
 
 - **Desk taps.** The desk beside your MacBook becomes four buttons. Under Settings › Desk taps, Mochi learns your desk with ten taps on each spot; then a tap talks to Mochi, shows Mochi your screen, opens the whiteboard, or starts a routine, an app, a website or a shortcut. It listens through the built-in microphone, on the Mac only, and pauses while you dictate. Tap detection comes from Holo (MIT).
 - **Job applications: replies the moment they arrive.** Set up instant replies with a Gmail app password, and Mochi keeps a read-only connection to your inbox: every reply, receipt and bounce is matched to its application within seconds, with a notification on your Mac and no model run. Without it, Mochi looks every 30 minutes.
