@@ -31,6 +31,7 @@ struct IconRail: View {
     @State private var showTools = false
     @State private var showHelp = false
     @State private var showWatchers = false
+    @State private var showApps = false
     @ObservedObject private var updates = Updates.shared
     @ObservedObject private var apps = MochiApps.shared
     @EnvironmentObject private var nav: Navigation
@@ -55,15 +56,28 @@ struct IconRail: View {
                 .tourAnchor(.coordinator)
                 .padding(.bottom, 6)
             }
-            RailButton(label: t("\(Store.name): apps and skills for \(settings.value.coordinatorName)", "\(Store.name): Apps und Skills für \(settings.value.coordinatorName)"), active: marketplaceOpen, action: openMarketplace) {
+            RailButton(label: t("\(Store.name): apps for \(settings.value.coordinatorName)", "\(Store.name): Apps für \(settings.value.coordinatorName)"), active: marketplaceOpen, action: openMarketplace) {
                 Image(systemName: "storefront")
             }
             .tourAnchor(.skills)
-            // Installed Mochi apps: one button each, right under the skills they came from.
-            ForEach(apps.apps) { app in
-                RailButton(label: app.name.text + ": " + app.tagline.text, active: nav.app == app.id,
+            // Installed Mochi apps the user keeps in the sidebar; a right click takes one out. All of them are behind "Apps".
+            ForEach(apps.pinned) { app in
+                RailButton(label: app.name.text, active: nav.app == app.id,
                            action: { withAnimation(.easeOut(duration: 0.2)) { nav.app = nav.app == app.id ? nil : app.id } }) {
                     Image(systemName: app.symbol)
+                }
+                .contextMenu {
+                    Button(t("Open", "Öffnen")) { withAnimation(.easeOut(duration: 0.2)) { nav.app = app.id } }
+                    Button(t("Remove from sidebar", "Aus der Seitenleiste entfernen")) { apps.setPinned(app.id, false) }
+                }
+            }
+            if !apps.apps.isEmpty {
+                RailButton(label: t("All apps", "Alle Apps"), active: showApps, action: { showApps = true }) {
+                    Image(systemName: "square.stack.3d.up")
+                }
+                .popover(isPresented: $showApps, arrowEdge: .trailing) {
+                    AllAppsPanel(open: { id in showApps = false; withAnimation(.easeOut(duration: 0.2)) { nav.app = id } },
+                                 store: { showApps = false; openMarketplace() })
                 }
             }
             RailButton(label: t("Running tasks: what is happening right now", "Laufende Aufgaben: was gerade passiert"), active: showProcesses, action: { showProcesses = true }) {
@@ -863,5 +877,59 @@ private struct AgentActionSheet: View {
             }
         }
         .padding(24).frame(width: 420)
+    }
+}
+
+
+/// "All apps": every installed app in a small grid. A right click pins an app to the sidebar or takes it out.
+struct AllAppsPanel: View {
+    let open: (String) -> Void
+    let store: () -> Void
+    @ObservedObject private var apps = MochiApps.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(t("Your apps", "Deine Apps")).font(.system(size: 13, weight: .semibold))
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(84), spacing: 10), count: 3), spacing: 14) {
+                ForEach(apps.apps) { app in
+                    Button { open(app.id) } label: {
+                        VStack(spacing: 7) {
+                            StoreIcon(symbol: app.symbol, colors: app.colors, size: 52)
+                                .overlay(alignment: .topTrailing) {
+                                    if apps.isPinned(app.id) {
+                                        Image(systemName: "pin.fill").font(.system(size: 8, weight: .bold)).foregroundStyle(Desk.onPrimary)
+                                            .frame(width: 16, height: 16).background(Desk.primary, in: Circle()).offset(x: 5, y: -5)
+                                    }
+                                }
+                            Text(app.name.text).font(.system(size: 11.5, weight: .medium)).lineLimit(1)
+                        }
+                        .frame(width: 84)
+                    }
+                    .buttonStyle(.press)
+                    .contextMenu {
+                        Button(t("Open", "Öffnen")) { open(app.id) }
+                        if apps.isPinned(app.id) {
+                            Button(t("Remove from sidebar", "Aus der Seitenleiste entfernen")) { apps.setPinned(app.id, false) }
+                        } else {
+                            Button(t("Keep in sidebar", "In der Seitenleiste behalten")) { apps.setPinned(app.id, true) }
+                        }
+                    }
+                }
+                Button(action: store) {
+                    VStack(spacing: 7) {
+                        Image(systemName: "plus").font(.system(size: 18, weight: .semibold)).foregroundStyle(Desk.dim)
+                            .frame(width: 52, height: 52)
+                            .background(Desk.hover, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Desk.edge, style: StrokeStyle(lineWidth: 1, dash: [3, 3])) }
+                        Text(t("More apps", "Weitere Apps")).font(.system(size: 11.5, weight: .medium)).foregroundStyle(Desk.dim).lineLimit(1)
+                    }
+                    .frame(width: 84)
+                }
+                .buttonStyle(.press)
+            }
+            Text(t("Right-click an app to keep it in the sidebar or take it out.", "Rechtsklick auf eine App: in der Seitenleiste behalten oder herausnehmen."))
+                .font(.system(size: 11)).foregroundStyle(Desk.faint).frame(width: 272, alignment: .leading)
+        }
+        .padding(18)
     }
 }

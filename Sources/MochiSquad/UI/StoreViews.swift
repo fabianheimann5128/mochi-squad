@@ -31,13 +31,14 @@ struct StoreButton: View {
     let title: String
     var prominent = true
     var done = false
+    var large = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Text(title).font(.system(size: 12.5, weight: .bold)).lineLimit(1).fixedSize()
+            Text(title).font(.system(size: large ? 14 : 12.5, weight: .bold)).lineLimit(1).fixedSize()
                 .foregroundStyle(done ? Desk.dim : prominent ? Desk.onAccentFill : Desk.accent)
-                .padding(.horizontal, 16).frame(height: 28)
+                .padding(.horizontal, large ? 22 : 16).frame(height: large ? 34 : 28)
                 .background(done ? Desk.hover : prominent ? Desk.accentFill : Desk.accent.opacity(0.14), in: Capsule())
         }
         .buttonStyle(.press).disabled(done)
@@ -135,52 +136,76 @@ struct StoreHero<Preview: View>: View {
     }
 }
 
-/// A quiet sketch of the applications app for the hero: its pipeline with empty cards, no invented numbers.
+/// A drawing of the applications app for the store: a small window with its overview. Shapes only, no numbers or
+/// names, so it never pretends to be real data.
 struct ApplicationsSketch: View {
+    private let bars: [CGFloat] = [0.18, 0.3, 0.22, 0.46, 0.38, 0.62, 0.5, 0.74, 0.58, 0.86, 0.7, 1]
+
     var body: some View {
-        let stages: [JobApplication.Stage] = [.sent, .received, .talking, .offer]
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(spacing: 0) {
             HStack(spacing: 6) {
-                ForEach([t("Overview", "Übersicht"), t("Pipeline", "Pipeline"), t("All", "Alle"), t("Sending plan", "Versandplan")], id: \.self) { tab in
-                    Text(tab).font(.system(size: 10, weight: tab == t("Pipeline", "Pipeline") ? .semibold : .medium))
-                        .foregroundStyle(tab == t("Pipeline", "Pipeline") ? Desk.text : Desk.faint)
-                        .padding(.horizontal, 8).frame(height: 20)
-                        .background(tab == t("Pipeline", "Pipeline") ? Desk.pillSelected : .clear, in: Capsule())
+                ForEach([Color(red: 1, green: 0.37, blue: 0.34), Color(red: 1, green: 0.74, blue: 0.18), Color(red: 0.16, green: 0.79, blue: 0.25)], id: \.self) { color in
+                    Circle().fill(color.opacity(0.85)).frame(width: 9, height: 9)
                 }
+                Spacer()
+                HStack(spacing: 4) {
+                    ForEach(0..<4, id: \.self) { index in
+                        Capsule().fill(index == 0 ? Desk.pillSelected : .clear).frame(width: 46, height: 16)
+                            .overlay { Capsule().fill(Desk.text.opacity(index == 0 ? 0.7 : 0.28)).frame(width: 26, height: 4) }
+                    }
+                }
+                Spacer()
+                Color.clear.frame(width: 39, height: 1)
             }
-            HStack(alignment: .top, spacing: 8) {
-                ForEach(Array(stages.enumerated()), id: \.offset) { index, stage in
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 4) {
-                            Circle().fill(stage.tint).frame(width: 5, height: 5)
-                            Text(stage.title).font(.system(size: 9.5, weight: .semibold)).foregroundStyle(Desk.dim).lineLimit(1)
-                        }
-                        ForEach(0..<max(1, 4 - index), id: \.self) { card in
-                            VStack(alignment: .leading, spacing: 5) {
-                                HStack(spacing: 5) {
-                                    RoundedRectangle(cornerRadius: 3).fill(Color(hue: Double((index * 3 + card) % 7) / 7, saturation: 0.4, brightness: 0.45)).frame(width: 12, height: 12)
-                                    Capsule().fill(Desk.text.opacity(0.55)).frame(width: CGFloat(34 + (card * 13 + index * 7) % 26), height: 5)
-                                }
-                                Capsule().fill(Desk.text.opacity(0.18)).frame(height: 4)
-                                Capsule().fill(Desk.text.opacity(0.12)).frame(width: 40, height: 4)
+            .padding(.horizontal, 14).frame(height: 34)
+            Rectangle().fill(Desk.rule).frame(height: 1)
+            HStack(spacing: 0) {
+                VStack(spacing: 10) {
+                    ForEach(0..<5, id: \.self) { index in
+                        RoundedRectangle(cornerRadius: 6, style: .continuous).fill(index == 1 ? Desk.accent.opacity(0.85) : Desk.hover).frame(width: 20, height: 20)
+                    }
+                    Spacer()
+                }
+                .padding(.vertical, 14).frame(width: 40)
+                Rectangle().fill(Desk.rule).frame(width: 1)
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack(spacing: 0) {
+                        ForEach(0..<4, id: \.self) { index in
+                            VStack(alignment: .leading, spacing: 6) {
+                                Capsule().fill(Desk.text.opacity(0.3)).frame(width: 44, height: 4)
+                                Capsule().fill(Desk.text.opacity(0.85)).frame(width: index == 1 ? 30 : 38, height: 11)
                             }
-                            .padding(7)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Desk.card, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                            .overlay { RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(index == 2 && card == 0 ? stage.tint.opacity(0.7) : Desk.edge) }
+                            if index < 3 { Rectangle().fill(Desk.rule).frame(width: 1, height: 28).padding(.trailing, 12) }
                         }
                     }
-                    .padding(6)
-                    .frame(maxWidth: .infinity, alignment: .top)
-                    .background(Desk.canvas.opacity(0.6), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    HStack(alignment: .bottom, spacing: 5) {
+                        ForEach(Array(bars.enumerated()), id: \.offset) { index, height in
+                            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                                .fill(index == bars.count - 1 ? Desk.accent : Desk.text.opacity(0.22))
+                                .frame(height: 80 * height)
+                        }
+                    }
+                    .frame(height: 80, alignment: .bottom)
+                    VStack(spacing: 0) {
+                        ForEach(0..<4, id: \.self) { index in
+                            HStack(spacing: 10) {
+                                Capsule().fill(Desk.text.opacity(0.6)).frame(width: CGFloat(60 + index * 11 % 30), height: 5)
+                                Capsule().fill(Desk.text.opacity(0.22)).frame(width: CGFloat(90 - index * 9), height: 5)
+                                Spacer()
+                                Capsule().fill([Desk.accent, Desk.warning, Desk.text.opacity(0.3), Desk.success][index].opacity(0.8)).frame(width: 34, height: 8)
+                            }
+                            .frame(height: 22)
+                            if index < 3 { Rectangle().fill(Desk.rule).frame(height: 1) }
+                        }
+                    }
                 }
+                .padding(16)
             }
         }
-        .padding(14)
         .background(Desk.canvas, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.1)) }
-        .shadow(color: .black.opacity(0.45), radius: 24, y: 14)
-        .rotation3DEffect(.degrees(-6), axis: (x: 0, y: 1, z: 0), perspective: 0.6)
+        .overlay { RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.12)) }
+        .shadow(color: .black.opacity(0.5), radius: 30, y: 18)
         .accessibilityHidden(true)
     }
 }
@@ -213,5 +238,274 @@ struct SkillStepsSketch: View {
         .background(Desk.canvas, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay { RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.1)) }
         .accessibilityHidden(true)
+    }
+}
+
+// MARK: - The App Store page
+
+/// The App Store: apps for Mochi, each with a page of its own in the window. One click and the app sits in the
+/// sidebar. Skills are not sold here; they are added in the skill library.
+struct AppStoreView: View {
+    let close: () -> Void
+
+    @ObservedObject private var apps = MochiApps.shared
+    @EnvironmentObject private var library: SkillStore
+    @EnvironmentObject private var nav: Navigation
+    @EnvironmentObject private var settings: SettingsStore
+    @State private var shown: String?
+    @State private var problem: String?
+
+    private var mochi: String { settings.value.coordinatorName }
+    private var page: MochiAppListing? { shown.flatMap { id in MochiAppListing.all.first { $0.id == id } } }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            PageHeader(symbol: "storefront.fill", title: Store.name,
+                       back: page != nil ? { withAnimation(.easeOut(duration: 0.22)) { shown = nil } } : nil,
+                       backHelp: t("Back to all apps", "Zurück zu allen Apps"),
+                       close: close, closeHelp: t("Close the store", "Store schließen")) { EmptyView() } trailing: { EmptyView() }
+            Rectangle().fill(Desk.rule).frame(height: 1)
+            ZStack {
+                if let page {
+                    AppStorePage(app: page, installed: apps.isInstalled(page.id), install: { install(page) }, open: { openApp(page) })
+                        .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .opacity))
+                } else {
+                    front.transition(.opacity)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background(Desk.canvas)
+        .alert(AppPaths.appName, isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+            Button("OK") { problem = nil }
+        } message: { Text(problem ?? "") }
+        .task {
+            // Test copies only: open an app's page at launch (MOCHI_OPEN=marketplace/<id>).
+            let parts = (TestHook.open ?? "").split(separator: "/").map(String.init)
+            if parts.count > 1, parts[0] == "marketplace" { shown = parts[1] }
+        }
+    }
+
+    private var front: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 44) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(t("Apps for \(mochi)", "Apps für \(mochi)")).font(.system(size: 40, weight: .bold)).tracking(-0.8)
+                    Text(t("Each app gives \(mochi) a page of its own for one part of your work. One click, and it sits in your sidebar.",
+                           "Jede App gibt \(mochi) eine eigene Seite für einen Teil deiner Arbeit. Ein Klick, und sie sitzt in deiner Seitenleiste."))
+                        .font(.system(size: 16)).foregroundStyle(Desk.dim).frame(maxWidth: 620, alignment: .leading)
+                }
+                .rise(0, distance: 12)
+                if let star = MochiAppListing.all.first { featured(star).rise(0.05, distance: 16) }
+                VStack(alignment: .leading, spacing: 16) {
+                    Text(t("All apps", "Alle Apps")).font(.system(size: 20, weight: .semibold))
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)], spacing: 16) {
+                        ForEach(MochiAppListing.shelf) { app in card(app) }
+                    }
+                }
+                .rise(0.1)
+                HStack(spacing: 10) {
+                    Image(systemName: "lock.shield").foregroundStyle(Desk.faint)
+                    Text(t("Apps bring no code of their own. Your data stays on this Mac; \(mochi) works with your own Claude or ChatGPT plan.",
+                           "Apps bringen keinen eigenen Code mit. Deine Daten bleiben auf diesem Mac, \(mochi) arbeitet mit deinem eigenen Claude- oder ChatGPT-Abo."))
+                        .font(.system(size: 12.5)).foregroundStyle(Desk.faint)
+                }
+            }
+            .padding(.horizontal, 48).padding(.top, 40).padding(.bottom, 56)
+            .frame(maxWidth: 1200).frame(maxWidth: .infinity)
+        }
+    }
+
+    private func featured(_ app: MochiAppListing) -> some View {
+        let glow = Mochi.color(app.colors.0)
+        return HStack(alignment: .center, spacing: 40) {
+            VStack(alignment: .leading, spacing: 20) {
+                Text(t("New", "Neu")).font(.system(size: 11, weight: .bold)).textCase(.uppercase).tracking(1.2)
+                    .foregroundStyle(Mochi.color(app.colors.0, factor: 1.3))
+                StoreIcon(symbol: app.symbol, colors: app.colors, size: 84)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(app.name.text).font(.system(size: 34, weight: .bold)).tracking(-0.5)
+                    Text(app.tagline.text).font(.system(size: 15.5)).foregroundStyle(Desk.dim).lineSpacing(3)
+                        .fixedSize(horizontal: false, vertical: true).frame(maxWidth: 380, alignment: .leading)
+                }
+                HStack(spacing: 14) {
+                    getButton(app, large: true)
+                    Button { withAnimation(.easeOut(duration: 0.22)) { shown = app.id } } label: {
+                        Text(t("Details", "Details")).font(.system(size: 13, weight: .semibold)).foregroundStyle(Desk.text)
+                            .padding(.horizontal, 18).frame(height: 34).background(Desk.hover, in: Capsule())
+                            .overlay { Capsule().strokeBorder(Desk.edge) }
+                    }.buttonStyle(.press)
+                }
+                HStack(spacing: 16) {
+                    fact("gift", t("Free", "Kostenlos"))
+                    fact("internaldrive", t("Data on your Mac", "Daten auf deinem Mac"))
+                    fact("person.crop.circle.badge.checkmark", t("Your own plan", "Dein eigenes Abo"))
+                }
+                .padding(.top, 4)
+            }
+            .frame(width: 400, alignment: .leading)
+            ApplicationsSketch().frame(maxWidth: .infinity).padding(.vertical, 6)
+        }
+        .padding(40)
+        .background {
+            ZStack {
+                Desk.selected
+                RadialGradient(colors: [glow.opacity(0.28), .clear], center: UnitPoint(x: 0.85, y: 0.15), startRadius: 0, endRadius: 600)
+                RadialGradient(colors: [Mochi.color(app.colors.1).opacity(0.14), .clear], center: UnitPoint(x: 0.05, y: 1.05), startRadius: 0, endRadius: 480)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .strokeBorder(LinearGradient(colors: [.white.opacity(0.16), .white.opacity(0.04)], startPoint: .top, endPoint: .bottom))
+        }
+        .shadow(color: .black.opacity(0.4), radius: 30, y: 16)
+    }
+
+    private func fact(_ symbol: String, _ text: String) -> some View {
+        Label(text, systemImage: symbol).font(.system(size: 12, weight: .medium)).foregroundStyle(Desk.faint)
+    }
+
+    private func card(_ app: MochiAppListing) -> some View {
+        AppStoreCard(app: app, button: getButton(app), open: { if !app.soon { withAnimation(.easeOut(duration: 0.22)) { shown = app.id } } })
+    }
+
+    @ViewBuilder private func getButton(_ app: MochiAppListing, large: Bool = false) -> some View {
+        if app.soon {
+            Text(t("Soon", "Bald")).font(.system(size: 12, weight: .semibold)).foregroundStyle(Desk.faint)
+                .padding(.horizontal, 14).frame(height: 28).background(Desk.hover, in: Capsule())
+        } else if apps.isInstalled(app.id) {
+            StoreButton(title: t("Open", "Öffnen"), prominent: false, large: large) { openApp(app) }
+        } else {
+            StoreButton(title: t("Get", "Laden"), large: large) { install(app) }
+        }
+    }
+
+    private func install(_ app: MochiAppListing) {
+        guard apps.install(app, skills: library) else {
+            problem = t("The app could not be installed. Check that there is room on your Mac and try again.",
+                        "Die App ließ sich nicht installieren. Prüf, ob auf deinem Mac noch Platz ist, und versuch es noch einmal.")
+            return
+        }
+        AppState.shared.followSendingPlan(JobApplicationStore.shared.plan)
+        openApp(app)
+    }
+
+    private func openApp(_ app: MochiAppListing) {
+        close()
+        withAnimation(.easeOut(duration: 0.2)) { nav.app = app.id }
+    }
+}
+
+/// An app in the store's grid.
+private struct AppStoreCard<Button: View>: View {
+    let app: MochiAppListing
+    let button: Button
+    let open: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top) {
+                StoreIcon(symbol: app.symbol, colors: app.colors, size: 60).saturation(app.soon ? 0.35 : 1).opacity(app.soon ? 0.75 : 1)
+                Spacer()
+                button
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(app.name.text).font(.system(size: 16, weight: .semibold))
+                Text(app.category.text).font(.system(size: 12, weight: .medium)).foregroundStyle(Desk.faint)
+            }
+            Text(app.tagline.text).font(.system(size: 13)).foregroundStyle(Desk.dim).lineSpacing(2).lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, minHeight: 200, alignment: .topLeading)
+        .background(hovered && !app.soon ? Desk.hover : Desk.selected, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.white.opacity(hovered && !app.soon ? 0.14 : 0.07)) }
+        .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .onTapGesture(perform: open)
+        .onHover { hovered = $0 }
+        .animation(.easeOut(duration: 0.15), value: hovered)
+    }
+}
+
+/// An app's page: the large card, what it does, what it may do.
+private struct AppStorePage: View {
+    let app: MochiAppListing
+    let installed: Bool
+    let install: () -> Void
+    let open: () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 36) {
+                HStack(alignment: .center, spacing: 22) {
+                    StoreIcon(symbol: app.symbol, colors: app.colors, size: 96)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(app.name.text).font(.system(size: 34, weight: .bold)).tracking(-0.5)
+                        Text(app.tagline.text).font(.system(size: 15)).foregroundStyle(Desk.dim)
+                        Text(app.category.text + " · " + t("Free · by Mochi Squad", "Kostenlos · von Mochi Squad")).font(.system(size: 12.5)).foregroundStyle(Desk.faint)
+                    }
+                    Spacer()
+                    if installed { StoreButton(title: t("Open", "Öffnen"), prominent: false, large: true, action: open) }
+                    else { StoreButton(title: t("Get", "Laden"), large: true, action: install) }
+                }
+                ApplicationsSketch().frame(height: 330).frame(maxWidth: .infinity)
+                    .padding(28)
+                    .background {
+                        ZStack {
+                            Desk.selected
+                            RadialGradient(colors: [Mochi.color(app.colors.0).opacity(0.22), .clear], center: .top, startRadius: 0, endRadius: 520)
+                        }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    .overlay { RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Color.white.opacity(0.08)) }
+                HStack(alignment: .top, spacing: 40) {
+                    VStack(alignment: .leading, spacing: 26) {
+                        Text(app.description.text).font(.system(size: 15)).foregroundStyle(Desk.dim).lineSpacing(4)
+                            .fixedSize(horizontal: false, vertical: true)
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(Array(app.features.enumerated()), id: \.offset) { index, feature in
+                                HStack(alignment: .top, spacing: 14) {
+                                    Image(systemName: feature.symbol).font(.system(size: 15, weight: .medium)).foregroundStyle(Desk.text)
+                                        .frame(width: 22)
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(feature.title.text).font(.system(size: 14, weight: .semibold))
+                                        Text(feature.text.text).font(.system(size: 13)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+                                    }
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(.vertical, 14)
+                                if index < app.features.count - 1 { Rectangle().fill(Desk.rule).frame(height: 1) }
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text(t("Information", "Informationen")).font(.system(size: 13, weight: .semibold))
+                        row(t("Your data", "Deine Daten"), t("only on this Mac", "nur auf diesem Mac"))
+                        row(t("Runs on", "Läuft mit"), t("your own plan", "deinem eigenen Abo"))
+                        row(t("Sends", "Sendet"), t("only with the plan on", "nur mit eingeschaltetem Plan"))
+                        row(t("Price", "Preis"), t("Free", "Kostenlos"))
+                        row(t("Publisher", "Herausgeber"), "Mochi Squad")
+                    }
+                    .frame(width: 280, alignment: .leading)
+                }
+            }
+            .padding(.horizontal, 48).padding(.top, 36).padding(.bottom, 56)
+            .frame(maxWidth: 1200).frame(maxWidth: .infinity)
+        }
+    }
+
+    private func row(_ label: String, _ value: String) -> some View {
+        VStack(spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(label).font(.system(size: 12.5)).foregroundStyle(Desk.faint)
+                Spacer(minLength: 10)
+                Text(value).font(.system(size: 12.5, weight: .medium)).multilineTextAlignment(.trailing)
+            }
+            Rectangle().fill(Desk.rule).frame(height: 1)
+        }
     }
 }

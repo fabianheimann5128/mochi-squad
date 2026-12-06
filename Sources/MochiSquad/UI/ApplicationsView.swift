@@ -16,7 +16,7 @@ struct ApplicationsView: View {
             switch self {
             case .overview: return t("Overview", "Übersicht")
             case .pipeline: return t("Pipeline", "Pipeline")
-            case .list: return t("All", "Alle")
+            case .list: return t("List", "Liste")
             case .plan: return t("Sending plan", "Versandplan")
             }
         }
@@ -217,17 +217,17 @@ private struct StageBadge: View {
     }
 }
 
-/// The company's initials on a calm coloured square, the same colour every time.
+/// The company's initials on a quiet neutral square.
 private struct CompanyMark: View {
     let name: String
     var size: CGFloat = 32
     var body: some View {
         let letters = name.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined().uppercased()
-        let hue = Double(abs(name.unicodeScalars.reduce(0) { ($0 &* 31) &+ Int($1.value) }) % 360) / 360
         Text(letters.isEmpty ? "?" : letters)
-            .font(.system(size: size * 0.38, weight: .bold)).foregroundStyle(.white.opacity(0.92))
+            .font(.system(size: size * 0.36, weight: .semibold)).foregroundStyle(Desk.dim)
             .frame(width: size, height: size)
-            .background(Color(hue: hue, saturation: 0.45, brightness: 0.42), in: RoundedRectangle(cornerRadius: size * 0.28, style: .continuous))
+            .background(Desk.hover, in: RoundedRectangle(cornerRadius: size * 0.26, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: size * 0.26, style: .continuous).strokeBorder(Desk.edge) }
     }
 }
 
@@ -238,6 +238,8 @@ private extension Date {
 
 // MARK: - Overview
 
+/// The overview: the plan in one line, four figures, the weekly rhythm, where everything stands and the latest news.
+/// Hairlines instead of boxes, one accent colour, numbers in tabular figures.
 private struct ApplicationsOverview: View {
     @ObservedObject var store: JobApplicationStore
     let select: (UUID) -> Void
@@ -246,142 +248,154 @@ private struct ApplicationsOverview: View {
     var body: some View {
         let stats = store.stats
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                HStack(spacing: 14) {
-                    number(t("Sent this week", "Diese Woche gesendet"), "\(stats.thisWeek)", t("\(stats.total) in total", "\(stats.total) insgesamt"), Desk.accent)
-                    number(t("Reply rate", "Antwortquote"), stats.replyRate.formatted(.percent.precision(.fractionLength(0))),
-                           t("\(stats.answered) of \(stats.delivered) delivered", "\(stats.answered) von \(stats.delivered) zugestellt"), Color(red: 0.48, green: 0.42, blue: 1))
-                    number(t("Talking", "Im Gespräch"), "\(stats.talking + stats.offers)",
-                           stats.offers > 0 ? t("\(stats.offers) offer", "\(stats.offers) Angebot") : t("invitations and interviews", "Einladungen und Interviews"), Desk.warning)
-                    number(t("Follow up", "Nachfassen"), "\(stats.followUp)", t("no answer after \(JobApplication.followUpDays) days", "ohne Antwort nach \(JobApplication.followUpDays) Tagen"), Desk.success)
-                }
-                .rise(0, distance: 14)
-                HStack(alignment: .top, spacing: 14) {
-                    Panel(title: t("Applications per week", "Bewerbungen pro Woche"), trailing: t("last 12 weeks", "letzte 12 Wochen")) {
-                        Chart(Array(stats.weeks.enumerated()), id: \.offset) { _, week in
-                            BarMark(x: .value("Week", week.start, unit: .weekOfYear), y: .value("Sent", week.count), width: .ratio(0.62))
-                                .foregroundStyle(LinearGradient(colors: [Desk.accent, Desk.bubble], startPoint: .top, endPoint: .bottom))
-                                .cornerRadius(5)
-                        }
-                        .chartXAxis {
-                            AxisMarks(values: .stride(by: .weekOfYear, count: 2)) { _ in
-                                AxisValueLabel(format: .dateTime.day().month(.abbreviated)).foregroundStyle(Desk.faint)
-                            }
-                        }
-                        .chartYAxis {
-                            AxisMarks(position: .leading) { _ in
-                                AxisGridLine().foregroundStyle(Desk.rule)
-                                AxisValueLabel().foregroundStyle(Desk.faint)
-                            }
-                        }
-                        .frame(height: 190)
+            VStack(alignment: .leading, spacing: 0) {
+                planLine.padding(.bottom, 26)
+                figures(stats).padding(.bottom, 30)
+                HStack(alignment: .top, spacing: 40) {
+                    VStack(alignment: .leading, spacing: 14) {
+                        heading(t("Sent per week", "Gesendet pro Woche"), t("last 12 weeks", "letzte 12 Wochen"))
+                        weekly(stats)
                     }
-                    Panel(title: t("Where they stand", "Wo sie stehen")) { funnel(stats) }
-                        .frame(width: 340)
+                    .frame(maxWidth: .infinity)
+                    VStack(alignment: .leading, spacing: 14) {
+                        heading(t("Where they stand", "Stand"), "\(stats.total)")
+                        standing
+                    }
+                    .frame(width: 330)
                 }
-                .rise(0.06, distance: 14)
-                HStack(alignment: .top, spacing: 14) {
-                    Panel(title: t("Latest news", "Neuigkeiten"), trailing: t("replies first", "Antworten zuerst")) { news }
-                    planCard.frame(width: 340)
-                }
-                .rise(0.12, distance: 14)
+                .padding(.bottom, 34)
+                heading(t("Latest", "Neueste Ereignisse"), t("replies first", "Antworten zuerst")).padding(.bottom, 6)
+                activity
             }
-            .padding(.horizontal, 28).padding(.vertical, 24)
+            .padding(.horizontal, 36).padding(.vertical, 28)
             .frame(maxWidth: 1240).frame(maxWidth: .infinity)
         }
     }
 
-    private func number(_ title: String, _ value: String, _ note: String, _ tint: Color) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 7) {
-                Circle().fill(tint).frame(width: 7, height: 7)
-                Text(title).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Desk.dim)
-            }
-            Text(value).font(.system(size: 34, weight: .semibold).monospacedDigit()).contentTransition(.numericText())
-            Text(note).font(.system(size: 12)).foregroundStyle(Desk.faint).lineLimit(1)
+    private func heading(_ title: String, _ note: String) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(title).font(.system(size: 13, weight: .semibold))
+            Spacer()
+            Text(note).font(.system(size: 12).monospacedDigit()).foregroundStyle(Desk.faint)
         }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Desk.selected, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Desk.edge) }
     }
 
-    private func funnel(_ stats: ApplicationStats) -> some View {
-        let rows: [(String, Int, Color)] = [
-            (t("Delivered", "Zugestellt"), stats.delivered, Desk.accent),
-            (t("Answered", "Geantwortet"), stats.answered, Color(red: 0.48, green: 0.42, blue: 1)),
-            (t("Talking", "Im Gespräch"), stats.talking + stats.offers, Desk.warning),
-            (t("Offer", "Angebot"), stats.offers, Desk.success),
+    private var planLine: some View {
+        let next = store.plan.next()
+        return HStack(spacing: 10) {
+            Circle().fill(store.plan.active ? Desk.success : Desk.faint).frame(width: 7, height: 7)
+            Text(store.plan.active ? t("Sending", "Versand läuft") : t("Sending paused", "Versand pausiert")).font(.system(size: 12.5, weight: .semibold))
+            Text(store.plan.summary).font(.system(size: 12.5)).foregroundStyle(Desk.dim)
+            if store.plan.active, let next { Text("· " + t("next ", "nächste ") + next.shortTime).font(.system(size: 12.5)).foregroundStyle(Desk.dim) }
+            if store.plan.repliesOn { Text("· " + t("mailbox checked hourly", "Postfach wird stündlich geprüft")).font(.system(size: 12.5)).foregroundStyle(Desk.dim) }
+            Spacer()
+            Button(t("Change", "Ändern"), action: plan).buttonStyle(.plain).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Desk.accent)
+        }
+        .padding(.horizontal, 14).frame(height: 38)
+        .background(Desk.selected, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Desk.edge) }
+    }
+
+    private func figures(_ stats: ApplicationStats) -> some View {
+        let items: [(String, String, String)] = [
+            (t("Sent this week", "Diese Woche gesendet"), "\(stats.thisWeek)", t("\(stats.total) in total", "\(stats.total) insgesamt")),
+            (t("Reply rate", "Antwortquote"), stats.replyRate.formatted(.percent.precision(.fractionLength(0))), t("\(stats.answered) of \(stats.delivered) delivered", "\(stats.answered) von \(stats.delivered) zugestellt")),
+            (t("In talks", "Im Gespräch"), "\(stats.talking + stats.offers)", stats.offers > 0 ? t("\(stats.offers) offers", "\(stats.offers) Angebote") : t("no offer yet", "noch kein Angebot")),
+            (t("Follow up", "Nachfassen"), "\(stats.followUp)", t("no reply after \(JobApplication.followUpDays) days", "ohne Antwort nach \(JobApplication.followUpDays) Tagen")),
         ]
-        let top = max(rows.first?.1 ?? 1, 1)
-        return VStack(alignment: .leading, spacing: 13) {
-            ForEach(rows, id: \.0) { row in
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack {
-                        Text(row.0).font(.system(size: 12.5)).foregroundStyle(Desk.dim)
+        return HStack(spacing: 0) {
+            ForEach(Array(items.enumerated()), id: \.offset) { index, item in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(item.0).font(.system(size: 12, weight: .medium)).foregroundStyle(Desk.faint)
+                    Text(item.1).font(.system(size: 32, weight: .semibold).monospacedDigit()).tracking(-0.5).contentTransition(.numericText())
+                    Text(item.2).font(.system(size: 12).monospacedDigit()).foregroundStyle(Desk.dim).lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, index == 0 ? 0 : 24)
+                if index < items.count - 1 { Rectangle().fill(Desk.edge).frame(width: 1, height: 62) }
+            }
+        }
+        .padding(.vertical, 18)
+        .overlay(alignment: .top) { Rectangle().fill(Desk.edge).frame(height: 1) }
+        .overlay(alignment: .bottom) { Rectangle().fill(Desk.edge).frame(height: 1) }
+    }
+
+    private func weekly(_ stats: ApplicationStats) -> some View {
+        let last = stats.weeks.last?.start
+        return Chart(Array(stats.weeks.enumerated()), id: \.offset) { _, week in
+            BarMark(x: .value("Week", week.start, unit: .weekOfYear), y: .value("Sent", week.count), width: .ratio(0.55))
+                .foregroundStyle(week.start == last ? Desk.accent : Desk.text.opacity(0.22))
+                .cornerRadius(2)
+                .annotation(position: .top, spacing: 4) {
+                    if week.count > 0 { Text("\(week.count)").font(.system(size: 10).monospacedDigit()).foregroundStyle(Desk.faint) }
+                }
+        }
+        .chartXAxis {
+            AxisMarks(values: .stride(by: .weekOfYear, count: 2)) { _ in
+                AxisValueLabel(format: .dateTime.day().month(.abbreviated)).foregroundStyle(Desk.faint)
+            }
+        }
+        .chartYAxis(.hidden)
+        .frame(height: 190)
+        .padding(.top, 6)
+    }
+
+    private var standing: some View {
+        let stages: [JobApplication.Stage] = [.sent, .received, .talking, .offer, .rejected, .bounced]
+        let counts = stages.map { stage in (stage, store.items(in: stage).count) }
+        let total = max(1, counts.map(\.1).reduce(0, +))
+        return VStack(alignment: .leading, spacing: 14) {
+            GeometryReader { geo in
+                HStack(spacing: 2) {
+                    ForEach(counts.filter { $0.1 > 0 }, id: \.0) { stage, count in
+                        Rectangle().fill(stage.tint).frame(width: max(3, (geo.size.width - 12) * CGFloat(count) / CGFloat(total)))
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
+            }
+            .frame(height: 10)
+            VStack(spacing: 0) {
+                ForEach(counts, id: \.0) { stage, count in
+                    HStack(spacing: 10) {
+                        RoundedRectangle(cornerRadius: 2).fill(stage.tint).frame(width: 8, height: 8)
+                        Text(stage.title).font(.system(size: 12.5)).foregroundStyle(Desk.dim)
                         Spacer()
-                        Text("\(row.1)").font(.system(size: 13, weight: .semibold).monospacedDigit())
+                        Text("\(count)").font(.system(size: 12.5, weight: .semibold).monospacedDigit())
+                        Text((Double(count) / Double(total)).formatted(.percent.precision(.fractionLength(0))))
+                            .font(.system(size: 12).monospacedDigit()).foregroundStyle(Desk.faint).frame(width: 40, alignment: .trailing)
                     }
-                    GeometryReader { geo in
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(Desk.hover)
-                            Capsule().fill(row.2).frame(width: max(6, geo.size.width * CGFloat(row.1) / CGFloat(top)))
-                        }
-                    }
-                    .frame(height: 7)
+                    .frame(height: 30)
+                    Rectangle().fill(Desk.rule).frame(height: 1)
                 }
             }
-            HStack(spacing: 14) {
-                Label("\(stats.rejected) " + t("rejections", "Absagen"), systemImage: "xmark").foregroundStyle(Desk.faint)
-                Label("\(stats.bounced) " + t("undeliverable", "unzustellbar"), systemImage: "exclamationmark.triangle").foregroundStyle(Desk.faint)
-            }
-            .font(.system(size: 11.5)).padding(.top, 2)
         }
     }
 
-    private var news: some View {
+    private var activity: some View {
         let replied = store.items.filter { $0.lastReply != nil || [.talking, .offer, .received, .rejected, .bounced].contains($0.stage) }
             .sorted { ($0.lastReply ?? $0.sent ?? .distantPast) > ($1.lastReply ?? $1.sent ?? .distantPast) }
         let sent = store.sorted.filter { $0.stage == .sent }
-        let shown = Array((replied.prefix(4) + sent.prefix(6 - min(replied.count, 4))).prefix(6))
-        return VStack(spacing: 2) {
+        let shown = Array((replied.prefix(5) + sent.prefix(8 - min(replied.count, 5))).prefix(8))
+        return VStack(spacing: 0) {
             ForEach(shown) { item in
                 Button { select(item.id) } label: {
-                    HStack(spacing: 12) {
-                        CompanyMark(name: item.company)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(item.company).font(.system(size: 13.5, weight: .semibold)).lineLimit(1)
-                            Text(item.role).font(.system(size: 12)).foregroundStyle(Desk.dim).lineLimit(1)
+                    HStack(spacing: 16) {
+                        Text((item.lastReply ?? item.sent)?.shortTime ?? "–").font(.system(size: 12).monospacedDigit()).foregroundStyle(Desk.faint)
+                            .frame(width: 110, alignment: .leading)
+                        Text(item.company).font(.system(size: 13, weight: .semibold)).lineLimit(1).frame(width: 220, alignment: .leading)
+                        Text(item.reply ?? item.role).font(.system(size: 13)).foregroundStyle(Desk.dim).lineLimit(1)
+                        Spacer(minLength: 12)
+                        HStack(spacing: 6) {
+                            RoundedRectangle(cornerRadius: 2).fill(item.stage.tint).frame(width: 7, height: 7)
+                            Text(item.stage.title).font(.system(size: 12)).foregroundStyle(Desk.dim)
                         }
-                        Spacer(minLength: 10)
-                        VStack(alignment: .trailing, spacing: 3) {
-                            StageBadge(stage: item.stage)
-                            Text((item.lastReply ?? item.sent)?.short ?? "").font(.system(size: 11)).foregroundStyle(Desk.faint)
-                        }
+                        .frame(width: 140, alignment: .leading)
                     }
-                    .padding(.horizontal, 8).padding(.vertical, 7)
+                    .padding(.horizontal, 10).frame(height: 40)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(RowHover())
-            }
-        }
-    }
-
-    private var planCard: some View {
-        let next = store.plan.next()
-        return Panel(title: t("Sending plan", "Versandplan")) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 8) {
-                    Circle().fill(store.plan.active ? Desk.success : Desk.faint).frame(width: 8, height: 8)
-                        .shadow(color: store.plan.active ? Desk.success.opacity(0.7) : .clear, radius: 5)
-                    Text(store.plan.active ? t("Running", "Läuft") : t("Paused", "Pausiert")).font(.system(size: 13, weight: .semibold))
-                }
-                Text(store.plan.summary).font(.system(size: 13)).foregroundStyle(Desk.dim)
-                if let next, store.plan.active {
-                    Text(t("Next one ", "Nächste ") + next.shortTime).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Desk.accent)
-                }
-                Text(t("about \(store.plan.perDay) a day", "etwa \(store.plan.perDay) am Tag")).font(.system(size: 12)).foregroundStyle(Desk.faint)
-                Button(t("Change", "Anpassen"), action: plan).buttonStyle(.pill)
+                Rectangle().fill(Desk.rule).frame(height: 1)
             }
         }
     }
@@ -520,18 +534,25 @@ private struct ApplicationsList: View {
                 .padding(.horizontal, 24).padding(.vertical, 14)
             }
             Table(rows, selection: $selected) {
-                TableColumn(t("Company", "Firma")) { item in
-                    HStack(spacing: 9) { CompanyMark(name: item.company, size: 22); Text(item.company).fontWeight(.medium) }
+                TableColumn(t("Company", "Firma")) { item in Text(item.company).font(.system(size: 13, weight: .semibold)) }
+                    .width(min: 160, ideal: 230)
+                TableColumn(t("Job", "Stelle")) { item in Text(item.role).font(.system(size: 13)).foregroundStyle(Desk.dim) }
+                    .width(min: 200, ideal: 360)
+                TableColumn(t("Stage", "Stufe")) { item in
+                    HStack(spacing: 6) {
+                        RoundedRectangle(cornerRadius: 2).fill(item.stage.tint).frame(width: 7, height: 7)
+                        Text(item.stage.title).font(.system(size: 12.5))
+                    }
                 }
-                .width(min: 160, ideal: 220)
-                TableColumn(t("Job", "Stelle"), value: \.role).width(min: 180, ideal: 320)
-                TableColumn(t("Stage", "Stufe")) { item in StageBadge(stage: item.stage) }.width(130)
+                .width(140)
                 TableColumn(t("Sent", "Gesendet")) { item in Text(item.sent?.short ?? "–").foregroundStyle(Desk.dim) }.width(80)
                 TableColumn(t("Reply", "Antwort")) { item in Text(item.lastReply?.short ?? "–").foregroundStyle(Desk.dim) }.width(80)
                 TableColumn(t("Channel", "Kanal")) { item in Text(item.channel ?? "–").foregroundStyle(Desk.dim) }.width(min: 80, ideal: 120)
+                TableColumn(t("Through", "Über")) { item in Text(item.via ?? "–").foregroundStyle(Desk.dim) }.width(min: 60, ideal: 80)
             }
             .scrollContentBackground(.hidden)
-            .tableStyle(.inset(alternatesRowBackgrounds: false))
+            .tableStyle(.inset(alternatesRowBackgrounds: true))
+            .environment(\.defaultMinListRowHeight, 34)
         }
     }
 
@@ -559,40 +580,73 @@ private struct ApplicationDetail: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                HStack(alignment: .top, spacing: 12) {
-                    CompanyMark(name: item.company, size: 42)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(item.company).font(.system(size: 17, weight: .semibold))
-                        Text(item.role).font(.system(size: 13)).foregroundStyle(Desk.dim)
+                // Head: who and what, the stage to change, when; then the three links side by side.
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(item.company).font(.system(size: 19, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 8)
+                        Button(action: close) {
+                            Image(systemName: "xmark").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Desk.dim).frame(width: 24, height: 24)
+                                .background(Desk.hover, in: Circle())
+                        }.buttonStyle(.press).help(t("Close", "Schließen"))
                     }
-                    Spacer(minLength: 0)
-                    Button(action: close) {
-                        Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).frame(width: 26, height: 26)
-                            .background(Desk.hover, in: Circle())
-                    }.buttonStyle(.press)
-                }
-                Menu {
-                    ForEach(JobApplication.Stage.allCases) { stage in
-                        Button { store.move(item.id, to: stage) } label: { Label(stage.title, systemImage: stage.symbol) }
+                    Text(item.role).font(.system(size: 13.5)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 10) {
+                        Menu {
+                            ForEach(JobApplication.Stage.allCases) { stage in
+                                Button { store.move(item.id, to: stage) } label: { Label(stage.title, systemImage: stage.symbol) }
+                            }
+                        } label: { StageBadge(stage: item.stage) }
+                        .menuStyle(.borderlessButton).fixedSize()
+                        if let sent = item.sent {
+                            Text(t("sent ", "gesendet ") + sent.shortTime).font(.system(size: 12).monospacedDigit()).foregroundStyle(Desk.faint)
+                        }
                     }
-                } label: { StageBadge(stage: item.stage) }
-                .menuStyle(.borderlessButton).fixedSize()
-                HStack(spacing: 8) {
-                    link(t("Job posting", "Anzeige"), "doc.text.magnifyingglass", item.posting)
-                    link(t("Sent mail", "Gesendet"), "paperplane", item.sentProof)
-                    link(t("Reply", "Antwort"), "arrowshape.turn.up.left", item.replyProof)
                 }
-                VStack(alignment: .leading, spacing: 9) {
-                    field(t("Contact", "Ansprechpartner"), item.contact)
-                    field(t("E-mail", "E-Mail"), item.email)
-                    field(t("Channel", "Kanal"), item.channel)
-                    field(t("Sent through", "Gesendet über"), item.via)
-                    field(t("Found via", "Gefunden über"), item.source)
-                    field(t("Work model", "Arbeitsmodell"), item.workModel)
-                    field(t("Category", "Kategorie"), item.category)
-                    field(t("CV", "Lebenslauf"), item.resume)
-                    field(t("Next step", "Nächster Schritt"), item.nextStep)
+                let links = [(t("Posting", "Anzeige"), "doc.text.magnifyingglass", item.posting),
+                             (t("Sent mail", "Gesendet"), "paperplane", item.sentProof),
+                             (t("Reply", "Antwort"), "arrowshape.turn.up.left", item.replyProof)]
+                    .filter { $0.2.map { $0.hasPrefix("http") } ?? false }
+                if !links.isEmpty {
+                    HStack(spacing: 6) {
+                        ForEach(links, id: \.0) { link in
+                            Button { if let url = link.2.flatMap(URL.init(string:)) { NSWorkspace.shared.open(url) } } label: {
+                                Label(link.0, systemImage: link.1).font(.system(size: 12, weight: .medium)).foregroundStyle(Desk.text)
+                                    .frame(maxWidth: .infinity).frame(height: 30)
+                                    .background(Desk.hover, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                    .overlay { RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Desk.edge) }
+                            }.buttonStyle(.press)
+                        }
+                    }
                 }
+                Rectangle().fill(Desk.rule).frame(height: 1)
+                // Facts: label above value, two columns, only what is known.
+                let facts = [(t("Contact", "Ansprechpartner"), item.contact), (t("E-mail", "E-Mail"), item.email),
+                             (t("Channel", "Kanal"), item.channel), (t("Sent through", "Gesendet über"), item.via),
+                             (t("Work model", "Arbeitsmodell"), item.workModel), (t("Category", "Kategorie"), item.category),
+                             (t("Found via", "Gefunden über"), item.source), (t("CV", "Lebenslauf"), item.resume)]
+                    .compactMap { pair in pair.1.flatMap { $0.isEmpty ? nil : (pair.0, $0) } }
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 16, alignment: .topLeading), GridItem(.flexible(), spacing: 16, alignment: .topLeading)],
+                          alignment: .leading, spacing: 14) {
+                    ForEach(facts, id: \.0) { fact in
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(fact.0).font(.system(size: 11, weight: .medium)).foregroundStyle(Desk.faint)
+                            Text(fact.1).font(.system(size: 12.5)).lineLimit(3).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+                if let next = item.nextStep, !next.isEmpty {
+                    HStack(alignment: .top, spacing: 9) {
+                        Image(systemName: "arrow.forward.circle").foregroundStyle(Desk.accent)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(t("Next step", "Nächster Schritt")).font(.system(size: 11, weight: .medium)).foregroundStyle(Desk.faint)
+                            Text(next).font(.system(size: 12.5)).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Desk.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+                Rectangle().fill(Desk.rule).frame(height: 1)
                 if !item.events.isEmpty {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(t("Timeline", "Verlauf")).font(.system(size: 13, weight: .semibold)).padding(.bottom, 10)

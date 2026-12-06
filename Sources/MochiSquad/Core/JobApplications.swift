@@ -440,9 +440,13 @@ struct ApplicationStats: Equatable {
     /// One spreadsheet row → an application. Column names in German or English.
     nonisolated static func item(from row: [String: String]) -> JobApplication? {
         func value(_ names: String...) -> String? {
+            // An exact header wins ("Antwort"); only then one that starts with the name ("Versandt am (Berlin)").
+            // Headers are compared in a fixed order, so "Antwort" never picks "Antwort am" by chance.
             for name in names {
-                if let hit = row.first(where: { $0.key.lowercased().hasPrefix(name.lowercased()) })?.value,
-                   !hit.isEmpty, !hit.hasSuffix("öffnen") { return hit }
+                let wanted = name.lowercased()
+                let exact = row.first { $0.key.lowercased() == wanted }
+                let prefixed = row.keys.sorted().first { $0.lowercased().hasPrefix(wanted) }.flatMap { key in row[key].map { (key: key, value: $0) } }
+                if let hit = (exact ?? prefixed)?.value, !hit.isEmpty, !hit.hasSuffix("öffnen") { return hit }
             }
             return nil
         }

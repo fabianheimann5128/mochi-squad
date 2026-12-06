@@ -14,6 +14,10 @@ struct MochiAppListing: Identifiable, Equatable {
     let features: [SkillListing.Outcome]
     /// The skill Mochi learns with the app (written into the skill library on install).
     let skill: String
+    /// What kind of app it is, for the store ("Office", "Sales").
+    var category: SkillListing.Words = .init(en: "Office", de: "Büro")
+    /// Announced, not yet ready: shown in the store without a button.
+    var soon = false
 
     static func == (a: Self, b: Self) -> Bool { a.id == b.id }
 
@@ -70,7 +74,22 @@ struct MochiAppListing: Identifiable, Equatable {
         """
     )
 
+    static let clients = MochiAppListing(
+        id: "clients", symbol: "person.2.fill", colors: ("FF8A3D", "E8456B"),
+        name: .init(en: "Clients", de: "Kunden"),
+        tagline: .init(en: "Every client, every offer, every invoice and what was agreed.", de: "Jeder Kunde, jedes Angebot, jede Rechnung und was abgemacht war."),
+        description: .init(en: "", de: ""), features: [], skill: "", category: .init(en: "Sales", de: "Vertrieb"), soon: true)
+
+    static let projects = MochiAppListing(
+        id: "projects", symbol: "rectangle.split.3x1.fill", colors: ("7A5CFF", "3D6BFF"),
+        name: .init(en: "Projects", de: "Projekte"),
+        tagline: .init(en: "A board for your work that Mochi keeps up to date.", de: "Ein Board für deine Arbeit, das Mochi selbst aktuell hält."),
+        description: .init(en: "", de: ""), features: [], skill: "", category: .init(en: "Productivity", de: "Produktivität"), soon: true)
+
+    /// Apps that can be installed now.
     static let all: [MochiAppListing] = [.applications]
+    /// Everything the store shows, the announced ones last.
+    static let shelf: [MochiAppListing] = [.applications, .clients, .projects]
 }
 
 /// Which apps are installed. The list lies in the app data; an app's own data stays when it is removed.
@@ -78,11 +97,26 @@ struct MochiAppListing: Identifiable, Equatable {
     static let shared = MochiApps()
 
     @Published private(set) var installed: [String]
+    /// Installed apps the user took out of the sidebar; they stay in "All apps".
+    @Published private(set) var hidden: [String]
     private let file: URL
+    private let hiddenFile: URL
 
-    init(file: URL = AppPaths.file("apps.json")) {
+    init(file: URL = AppPaths.file("apps.json"), hiddenFile: URL = AppPaths.file("apps-hidden.json")) {
         self.file = file
+        self.hiddenFile = hiddenFile
         installed = (JSONFile.load([String].self, from: file) ?? []).filter { id in MochiAppListing.all.contains { $0.id == id } }
+        hidden = JSONFile.load([String].self, from: hiddenFile) ?? []
+    }
+
+    /// The apps shown in the sidebar.
+    var pinned: [MochiAppListing] { apps.filter { !hidden.contains($0.id) } }
+    func isPinned(_ id: String) -> Bool { !hidden.contains(id) }
+
+    func setPinned(_ id: String, _ on: Bool) {
+        hidden.removeAll { $0 == id }
+        if !on { hidden.append(id) }
+        try? JSONFile.save(hidden, to: hiddenFile)
     }
 
     var apps: [MochiAppListing] { installed.compactMap { id in MochiAppListing.all.first { $0.id == id } } }
@@ -102,6 +136,7 @@ struct MochiAppListing: Identifiable, Equatable {
         }
         if !installed.contains(listing.id) { installed.append(listing.id) }
         try? JSONFile.save(installed, to: file)
+        setPinned(listing.id, true)
         return true
     }
 

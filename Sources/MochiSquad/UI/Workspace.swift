@@ -153,7 +153,7 @@ struct Workspace: View {
                 if showMarketplace, !nav.showSettings, !nav.showGlossary {
                     // The marketplace is a page of its own: it takes the room of the chat list, the chat and the panel.
                     Rectangle().fill(Desk.rule).frame(width: 1)
-                    MarketplaceView(close: { withAnimation(.easeOut(duration: 0.2)) { showMarketplace = false } })
+                    AppStoreView(close: { withAnimation(.easeOut(duration: 0.2)) { showMarketplace = false } })
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .transition(.opacity)
                 }
