@@ -1,5 +1,14 @@
 # What's new
 
+## 0.6.0
+
+- **New app: Shopping.** Tell Mochi what you need. It asks at most two questions, compares price comparison sites and the merchants themselves, and checks the real final price with shipping on the merchant's own page. You get three options, the best first, with delivery date and one sentence why.
+  - **Coupons, honestly:** Mochi tries the codes it finds where it can, and you see which ones really worked.
+  - **Watchlist:** every product with its price history, the lowest price and how it moved since you added it.
+  - **Price alerts:** set a target price or ask to hear when something is back in stock. Mochi checks every few hours, on the merchant's page, and speaks up only when it matters.
+  - **No affiliate links, and Mochi never buys.** Mochi earns nothing on what you buy; you buy at the merchant yourself.
+- **New app: Finance.** Income, spending and subscriptions at a glance. Connect your bank read only (Revolut and most European banks, through Enable Banking with your own free key) or import a statement as CSV. Drop invoices and receipts onto the page: Mochi reads who, when and how much, files them and spots subscriptions with their cancellation deadlines. Ask in the chat what you spent on what.
+
 ## 0.5.1
 
 - **Desk taps.** The desk beside your MacBook becomes four buttons. Under Settings › Desk taps, Mochi learns your desk with ten taps on each spot; then a tap talks to Mochi, shows Mochi your screen, opens the whiteboard, or starts a routine, an app, a website or a shortcut. It listens through the built-in microphone, on the Mac only, and pauses while you dictate. Tap detection comes from Holo (MIT).

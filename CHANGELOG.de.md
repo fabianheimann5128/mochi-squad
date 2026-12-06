@@ -1,5 +1,14 @@
 # Was ist neu
 
+## 0.6.0
+
+- **Neue App: Shopping.** Sag Mochi, was du brauchst. Er fragt höchstens zweimal nach, vergleicht Preisvergleicher und die Händler selbst und prüft den echten Endpreis mit Versand direkt auf der Händlerseite. Du bekommst drei Optionen, die beste zuerst, mit Lieferdatum und einem Satz, warum.
+  - **Gutscheine, ehrlich:** Mochi probiert gefundene Codes aus, wo es geht, und du siehst, welche wirklich funktioniert haben.
+  - **Merkliste:** jedes Produkt mit Preisverlauf, Tiefstpreis und wie sich der Preis seit dem Merken bewegt hat.
+  - **Preisalarme:** Leg einen Wunschpreis fest oder lass dir sagen, wenn etwas wieder lieferbar ist. Mochi prüft alle paar Stunden auf der Händlerseite und meldet sich nur, wenn es zählt.
+  - **Keine Affiliate-Links, und Mochi kauft nie.** Mochi verdient nichts an deinem Einkauf; kaufen tust du selbst beim Händler.
+- **Neue App: Finanzen.** Einnahmen, Ausgaben und Abos auf einen Blick. Verbinde deine Bank nur lesend (Revolut und die meisten europäischen Banken, über Enable Banking mit deinem eigenen kostenlosen Schlüssel) oder importiere einen Kontoauszug als CSV. Zieh Rechnungen und Belege auf die Seite: Mochi liest, von wem, wann und wie viel, sortiert sie ein und erkennt Abos mit ihren Kündigungsfristen. Frag im Chat, wofür du was ausgegeben hast.
+
 ## 0.5.1
 
 - **Tippen auf den Tisch.** Der Tisch neben deinem MacBook wird zu vier Knöpfen. Unter Einstellungen › Tippen auf den Tisch lernt Mochi deinen Tisch mit zehn Tipps je Stelle; danach spricht ein Tipp mit Mochi, zeigt Mochi den Bildschirm, öffnet das Whiteboard oder startet eine Routine, App, Webseite oder einen Kurzbefehl. Mochi hört über das eingebaute Mikrofon, nur auf dem Mac, und pausiert, solange du diktierst. Die Tipp-Erkennung stammt aus Holo (MIT).

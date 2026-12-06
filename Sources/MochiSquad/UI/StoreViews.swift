@@ -311,7 +311,7 @@ struct AppStoreView: View {
                         .font(.system(size: 16)).foregroundStyle(Desk.dim).frame(maxWidth: 620, alignment: .leading)
                 }
                 .rise(0, distance: 12)
-                if let star = MochiAppListing.all.first { featured(star).rise(0.05, distance: 16) }
+                featured(MochiAppListing.featured).rise(0.05, distance: 16)
                 VStack(alignment: .leading, spacing: 16) {
                     Text(t("All apps", "Alle Apps")).font(.system(size: 20, weight: .semibold))
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)], spacing: 16) {
@@ -414,6 +414,7 @@ struct AppStoreView: View {
         }
         AppState.shared.followSendingPlan(JobApplicationStore.shared.plan)
         AppState.shared.followFinance(FinanceStore.shared.settings)
+        AppState.shared.followPriceChecks()
         openApp(app)
     }
 
@@ -597,18 +598,7 @@ private struct AppStorePage: View {
                                                   : t("No data leaves your Mac through this app", "Diese App gibt keine Daten von deinem Mac weiter"))
                     .font(.system(size: 14.5, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
                 VStack(alignment: .leading, spacing: 9) {
-                    if app.id == FinanceStore.appID {
-                        point(t("Bookings and receipts are stored on this Mac only", "Buchungen und Belege liegen nur auf diesem Mac"))
-                        point(t("Bank access is read only; it can never pay", "Bankzugriff nur lesend, zahlen kann er nie"))
-                        point(t("Your bank key stays in the macOS keychain", "Dein Bankschlüssel bleibt im macOS-Schlüsselbund"))
-                        point(t("Receipts are read by your own Claude or ChatGPT plan, or on the Mac only if you choose", "Belege liest dein eigenes Claude- oder ChatGPT-Abo, oder auf Wunsch nur der Mac"))
-                        point(t("No Mochi server, no tracking", "Kein Mochi-Server, kein Tracking"))
-                    } else {
-                        point(t("Applications are stored on this Mac only", "Bewerbungen liegen nur auf diesem Mac"))
-                        point(t("No Mochi server, no tracking", "Kein Mochi-Server, kein Tracking"))
-                        point(t("Mail is read and sent only through services you connected", "Mails nur über Dienste, die du verbunden hast"))
-                        point(t("Nothing is sent before you switch the plan on", "Gesendet wird erst, wenn du den Plan einschaltest"))
-                    }
+                    ForEach(app.privacy, id: \.en) { line in point(line.text) }
                 }
             }
             .padding(20)

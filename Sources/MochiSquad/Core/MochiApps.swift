@@ -19,6 +19,8 @@ struct MochiAppListing: Identifiable, Equatable {
     var category: SkillListing.Words = .init(en: "Office", de: "Büro")
     /// Announced, not yet ready: shown in the store without a button.
     var soon = false
+    /// How the app treats data, for the privacy label of its store page.
+    var privacy: [SkillListing.Words] = []
 
     static func == (a: Self, b: Self) -> Bool { a.id == b.id }
 
@@ -72,7 +74,92 @@ struct MochiAppListing: Identifiable, Equatable {
         write a specific application in the user's voice with the CV version named in Mochi Memory, send it through the user's
         connected mail, then record it. Never invent experience, never send twice to the same company in 30 days, never pay
         for anything, and stop and tell the user when something is unclear.
-        """
+        """,
+        privacy: [.init(en: "Applications are stored on this Mac only", de: "Bewerbungen liegen nur auf diesem Mac"),
+                  .init(en: "No Mochi server, no tracking", de: "Kein Mochi-Server, kein Tracking"),
+                  .init(en: "Mail is read and sent only through services you connected", de: "Mails nur über Dienste, die du verbunden hast"),
+                  .init(en: "Nothing is sent before you switch the plan on", de: "Gesendet wird erst, wenn du den Plan einschaltest")]
+    )
+
+    static let shopping = MochiAppListing(
+        id: ShoppingStore.appID,
+        symbol: "bag",
+        colors: ("FF8A3D", "FF5E7A"),
+        name: .init(en: "Shopping", de: "Shopping"),
+        tagline: .init(en: "Mochi finds it, compares the real final price and tells you when it gets cheaper.",
+                       de: "Mochi findet es, vergleicht den echten Endpreis und sagt dir, wenn es günstiger wird."),
+        description: .init(
+            en: "Tell Mochi what you need. It asks at most two questions, searches price comparison sites and the merchants themselves, opens the merchant's page and checks the real price with shipping. Coupons it finds are tried where it can, and you see whether one really worked. You get three options, the best first, each with price, delivery and one sentence why. Keep products on your watchlist with their price history, set a target price, and Mochi checks for you and speaks up once it is reached. No affiliate links, no paid placements: Mochi earns nothing on what you buy. And Mochi never buys: you do.",
+            de: "Sag Mochi, was du brauchst. Er fragt höchstens zweimal nach, sucht bei Preisvergleichern und direkt bei den Händlern, öffnet die Händlerseite und prüft den echten Endpreis mit Versand. Gefundene Gutscheine probiert er aus, wo es geht, und du siehst, ob einer wirklich funktioniert hat. Du bekommst drei Optionen, die beste zuerst, jeweils mit Preis, Lieferzeit und einem Satz, warum. Produkte merkst du dir mit Preisverlauf, legst einen Wunschpreis fest, und Mochi prüft für dich und meldet sich, sobald er erreicht ist. Keine Affiliate-Links, keine bezahlten Plätze: Mochi verdient nichts an deinem Einkauf. Und Mochi kauft nie: das machst du."),
+        features: [
+            .init(symbol: "magnifyingglass", title: .init(en: "Search", de: "Suche"),
+                  text: .init(en: "Comparison sites and merchants, at most two questions to you.", de: "Preisvergleicher und Händler, höchstens zwei Rückfragen an dich.")),
+            .init(symbol: "eurosign", title: .init(en: "Real final price", de: "Echter Endpreis"),
+                  text: .init(en: "Checked on the merchant's page, shipping included.", de: "Auf der Händlerseite geprüft, mit Versand.")),
+            .init(symbol: "ticket", title: .init(en: "Coupons", de: "Gutscheine"),
+                  text: .init(en: "Tried where possible; you see which ones really worked.", de: "Ausprobiert, wo es geht; du siehst, welche wirklich funktionieren.")),
+            .init(symbol: "chart.line.downtrend.xyaxis", title: .init(en: "Watchlist", de: "Merkliste"),
+                  text: .init(en: "Price history, the lowest price, and how it moved.", de: "Preisverlauf, Tiefstpreis und wie er sich bewegt hat.")),
+            .init(symbol: "bell.badge", title: .init(en: "Price alerts", de: "Preisalarm"),
+                  text: .init(en: "Mochi checks every few hours and tells you when your price is reached.", de: "Mochi prüft alle paar Stunden und meldet sich bei deinem Wunschpreis.")),
+            .init(symbol: "hand.raised", title: .init(en: "You buy", de: "Du kaufst"),
+                  text: .init(en: "Mochi never orders and never enters payment details.", de: "Mochi bestellt nie und gibt keine Zahlungsdaten ein.")),
+        ],
+        skill: """
+        ---
+        name: Shopping
+        description: Find, compare and watch things to buy with the Mochi app "Shopping". Use it whenever the user wants to buy something, asks for the best price, a coupon, a product comparison, or wants to be told when something gets cheaper or is back in stock.
+        ---
+
+        # Shopping
+
+        The user installed the Mochi app "Shopping". It keeps the user's searches with their options, a watchlist with
+        price history, and price alerts. The user sees it as a page in Mochi. You find and compare; the user buys.
+
+        ## Rules
+
+        - Never buy, order, reserve, sign up or enter payment, address or login details. Never put anything in a cart
+          except to test a coupon, and empty it again. The user buys.
+        - No affiliate or tracking links: link to the plain product page. Mochi earns nothing on what the user buys,
+          and you favour no merchant.
+        - Ask at most two questions, and only what really changes the result: what exactly (size, model, use),
+          the budget, by when. Otherwise decide and say what you assumed.
+        - Search price comparison sites (for Germany e.g. idealo, geizhals, billiger.de) and the merchants directly.
+          Then open the merchant's own product page for every option and read the price there: comparison prices are
+          often stale. Read the item price, not a saving, a monthly rate or a bundle; the product's structured data
+          (schema.org offers) is the most reliable source. Add shipping. If the page shows no clear price, say so
+          instead of guessing.
+        - Prefer known, trustworthy merchants. Mention marketplace sellers, imports without EU warranty, and refurbished
+          or used items plainly.
+        - Coupons: look for codes for the merchant. Test a code only where it works without an account or payment
+          (enter it in the cart, read the result, empty the cart). Set coupon_state to "works" or "failed" only after
+          you really tried it; otherwise "untested". Never claim a saving you did not see.
+        - Answer with three options, the best first, each with final price (shipping included), delivery time, merchant
+          and one sentence why. Then save them with `shopping_save_search`.
+
+        ## Tools
+
+        - `shopping_overview`: the watchlist with prices and alerts, the price-check schedule and the latest searches.
+          Read it before you answer questions about the user's shopping.
+        - `shopping_save_search`: save a finished search with its options (best first). The user sees it in the app.
+        - `shopping_watch`: put a product on the watchlist ("remember this"), update its price, set or clear a target
+          price ("tell me below 200 €" = target_price 200), a back-in-stock alert, mark it bought or remove it. The
+          link is the key: the same link updates the same entry.
+
+        Helpers and routines without these tools write one JSON file into `.mochi/apps/shopping/inbox/` in the project
+        folder: a watch entry with the fields of `shopping_watch` (link, title, price, shipping, in_stock, …), or
+        `{"kind": "search", "query": …, "note": …, "offers": [ … ]}` for a search. Mochi picks them up.
+
+        ## Price checks
+
+        When the price-check routine runs: open each watched product's page, read price, shipping and availability,
+        and record them. Tell the user only what matters: a target price reached, back in stock, or a big drop.
+        """,
+        category: .init(en: "Shopping", de: "Shopping"),
+        privacy: [.init(en: "Your watchlist and searches stay on this Mac", de: "Merkliste und Suchen bleiben auf diesem Mac"),
+                  .init(en: "No affiliate links, no tracking, no Mochi server", de: "Keine Affiliate-Links, kein Tracking, kein Mochi-Server"),
+                  .init(en: "Mochi never buys and never enters payment details", de: "Mochi kauft nie und gibt keine Zahlungsdaten ein"),
+                  .init(en: "Prices are checked only while the alerts are on", de: "Preise werden nur geprüft, solange die Alarme an sind")]
     )
 
     static let finance = MochiAppListing(
@@ -96,7 +183,12 @@ struct MochiAppListing: Identifiable, Equatable {
                   text: .init(en: "Read-only connection or a CSV statement, never counted twice.", de: "Nur lesende Verbindung oder CSV-Auszug, nie doppelt gezählt.")),
         ],
         skill: FinanceSkill.text,
-        category: .init(en: "Finance", de: "Finanzen")
+        category: .init(en: "Finance", de: "Finanzen"),
+        privacy: [.init(en: "Bookings and receipts are stored on this Mac only", de: "Buchungen und Belege liegen nur auf diesem Mac"),
+                  .init(en: "Bank access is read only; it can never pay", de: "Bankzugriff nur lesend, zahlen kann er nie"),
+                  .init(en: "Your bank key stays in the macOS keychain", de: "Dein Bankschlüssel bleibt im macOS-Schlüsselbund"),
+                  .init(en: "Receipts are read by your own Claude or ChatGPT plan, or on the Mac only if you choose", de: "Belege liest dein eigenes Claude- oder ChatGPT-Abo, oder nur auf dem Mac, wenn du willst"),
+                  .init(en: "No Mochi server, no tracking", de: "Kein Mochi-Server, kein Tracking")]
     )
 
     static let clients = MochiAppListing(
@@ -112,9 +204,11 @@ struct MochiAppListing: Identifiable, Equatable {
         description: .init(en: "", de: ""), features: [], skill: "", category: .init(en: "Productivity", de: "Produktivität"), soon: true)
 
     /// Apps that can be installed now.
-    static let all: [MochiAppListing] = [.finance, .applications]
+    static let all: [MochiAppListing] = [.shopping, .finance, .applications]
     /// Everything the store shows, the announced ones last.
-    static let shelf: [MochiAppListing] = [.finance, .applications]
+    static let shelf: [MochiAppListing] = [.shopping, .finance, .applications]
+    /// The newest app, shown large at the top of the store.
+    static var featured: MochiAppListing { .shopping }
 }
 
 extension MochiAppListing {
@@ -125,6 +219,12 @@ extension MochiAppListing {
                     ("2-analyse.jpg", .init(en: "Where the money goes", de: "Wohin das Geld fließt")),
                     ("3-abos.jpg", .init(en: "Every subscription and its deadline", de: "Jedes Abo und seine Frist")),
                     ("4-belege.jpg", .init(en: "Receipts read and filed", de: "Belege gelesen und abgelegt"))]
+        }
+        if id == ShoppingStore.appID {
+            return [("1-suche.jpg", .init(en: "Three options, the best first", de: "Drei Optionen, die beste zuerst")),
+                    ("2-merkliste.jpg", .init(en: "Your watchlist with price history", de: "Deine Merkliste mit Preisverlauf")),
+                    ("3-produkt.jpg", .init(en: "Every price, every merchant", de: "Jeder Preis, jeder Händler")),
+                    ("4-alarme.jpg", .init(en: "Told when your price is reached", de: "Bescheid, wenn dein Preis erreicht ist"))]
         }
         guard id == "applications" else { return [] }
         return [("1-uebersicht.jpg", .init(en: "Everything at a glance", de: "Alles auf einen Blick")),

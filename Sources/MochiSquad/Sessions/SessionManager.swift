@@ -1551,6 +1551,58 @@ import Foundation
         }
     }
 
+    /// The Mochi app "Shopping": its tools answer only when the user installed it.
+    private func shoppingTool(_ name: String, _ args: [String: String]) -> [String: Any] {
+        guard MochiApps.shared.isInstalled(ShoppingStore.appID) else {
+            return ["error": "The app 'Shopping' is not installed. The user can add it in the Mochi Store."]
+        }
+        let store = ShoppingStore.shared
+        store.readInbox(projects: settings.projects)
+        let day = ISO8601DateFormatter()
+        func json(_ text: String?) -> Any? { text.flatMap { $0.data(using: .utf8) }.flatMap { try? JSONSerialization.jsonObject(with: $0) } }
+        switch name {
+        case "shopping_save_search":
+            guard let offers = json(args["offers"]) as? [[String: Any]] else { return ["error": "offers must be a JSON array of objects."] }
+            switch store.saveSearch(query: args["query"] ?? "", note: args["note"], offers: offers) {
+            case .success(let search):
+                return ["saved": search.query, "options": search.offers.count, "note": "The user sees it in the app under Search."]
+            case .failure: return ["error": "query and at least one offer with title, merchant and price are needed."]
+            }
+        case "shopping_watch":
+            var fields = (json(args["details"]) as? [String: Any]) ?? [:]
+            fields["link"] = args["link"]
+            if let title = args["title"], title != "-" { fields["title"] = title }
+            switch store.record(fields) {
+            case .success(let item):
+                var answer: [String: Any] = ["saved": item.title, "watching": store.items.contains { $0.id == item.id }]
+                if let total = item.total { answer["total"] = total }
+                if let target = item.target { answer["target_price"] = target; answer["target_reached"] = item.targetReached }
+                return answer
+            case .failure: return ["error": "A product page link (http…) is needed, and a title for a new entry."]
+            }
+        default:
+            return [
+                "price_checks": store.plan.active ? store.plan.summary : "off",
+                "watchlist": store.watchlist.prefix(60).map { item -> [String: Any] in
+                    var row: [String: Any] = ["title": item.title, "link": item.link, "currency": item.currency]
+                    if let merchant = item.merchant { row["merchant"] = merchant }
+                    if let total = item.total { row["total"] = total }
+                    if let lowest = item.lowest { row["lowest"] = lowest }
+                    if let target = item.target { row["target_price"] = target; row["target_reached"] = item.targetReached }
+                    if item.stockAlert == true { row["stock_alert"] = true }
+                    if let inStock = item.inStock { row["in_stock"] = inStock }
+                    if let checked = item.checked { row["checked"] = day.string(from: checked) }
+                    if item.bought != nil { row["bought"] = true }
+                    return row
+                },
+                "searches": store.recent.prefix(10).map { search -> [String: Any] in
+                    ["query": search.query, "date": day.string(from: search.date),
+                     "best": search.offers.first.map { $0.title + " · " + $0.merchant + " · " + String(format: "%.2f", $0.total) } ?? ""]
+                },
+            ]
+        }
+    }
+
     /// The squad open_whiteboard draws in: the one named, or the coordinator's own when none is named. A path that names
     /// no squad (any more, say after a rename) is refused, never replaced by the coordinator's own squad.
     nonisolated static func boardSquad(_ named: String?, own: String, projects: [URL]) -> URL? {
@@ -1574,6 +1626,8 @@ import Foundation
             return applicationsTool(name, args)
         case "finance_overview", "finance_search", "finance_record":
             return await financeTool(name, args)
+        case "shopping_overview", "shopping_save_search", "shopping_watch":
+            return shoppingTool(name, args)
         case "show_in_app":
             guard let place = AppPlace(rawValue: args["place"] ?? "") else {
                 return ["error": "Unknown place. Use one of: " + AppPlace.allCases.map(\.rawValue).joined(separator: ", ") + "."]

@@ -44,6 +44,7 @@ import SwiftUI
         }
         // Replies the moment they arrive, if the user set up the mailbox.
         Task { @MainActor in ReplyWatch.shared.restart() }
+        ShoppingStore.shared.onChange = { [weak self] in self?.followPriceChecks() }
         // The app "Job applications" keeps up by itself while Mochi runs: new rows of another agent's spreadsheet,
         // files in its inboxes, and the list of open applications the reply check reads.
         Task { @MainActor [weak self] in
@@ -53,6 +54,11 @@ import SwiftUI
                     await store.follow()
                     store.readInbox(projects: self.settings.projects)
                     store.writeOpenList(projects: self.settings.projects)
+                }
+                if let self, MochiApps.shared.isInstalled(ShoppingStore.appID) {
+                    let store = ShoppingStore.shared
+                    store.readInbox(projects: self.settings.projects)
+                    store.writeWatchList(projects: self.settings.projects)
                 }
                 try? await Task.sleep(for: .seconds(120))
             }
@@ -143,6 +149,39 @@ import SwiftUI
         JSON file into \(folder.path) with: key (from open.json), company, stage (received, talking, offer, rejected or bounced), \
         reply (one sentence: what they said), replied (ISO date and time of their mail), reply_proof (link to the mail if there is one), \
         via "Mochi". Never answer, archive or delete mail. If no mailbox is connected, say so in one line. If nothing is new, say so in one line.
+        """
+        routines.save(routine, agent: lead)
+    }
+
+    /// The app "Shopping" checks the watchlist's prices as a routine of the coordinator, every few hours, while the
+    /// price checks are on and something is watched. It runs quietly: the user hears from it only when it matters.
+    func followPriceChecks() {
+        let id = "app-" + ShoppingStore.appID + "-prices"
+        let existing = routines.routines.first { $0.id == id }
+        let store = ShoppingStore.shared
+        guard MochiApps.shared.isInstalled(ShoppingStore.appID),
+              let project = settings.projects.first, let lead = agents.coordinator(in: project) else {
+            if let existing { routines.remove(existing) }
+            return
+        }
+        store.writeWatchList(projects: settings.projects)
+        var routine = existing ?? Routine(agent: lead)
+        routine.id = id
+        routine.trigger = .hours
+        routine.every = store.plan.hours
+        routine.active = store.plan.active && !store.watching.isEmpty
+        routine.allowWeb = true
+        routine.quiet = true
+        let folder = ShoppingStore.inbox(in: URL(fileURLWithPath: lead.project, isDirectory: true))
+        routine.task = """
+        Check the prices on the user's shopping watchlist, following the skill "Shopping".
+        The products are in \(folder.deletingLastPathComponent().appendingPathComponent("watch.json").path) (link, title, last_total, \
+        target_price, stock_alert, in_stock, already_told). Open each product page and read the item price, shipping and \
+        availability on the merchant's own page. For each product write one JSON file into \(folder.path) with: link, price \
+        (number, without shipping), shipping (number), in_stock (true/false). If a page shows no clear price, write nothing for it.
+        Then tell the user in one short line per product only what matters: a target price reached that was not already_told, \
+        back in stock where stock_alert is set, or a drop of more than 10 %. Name price, merchant and link. If nothing matters, \
+        say nothing new in one line. Never put anything in a cart, never buy, never log in.
         """
         routines.save(routine, agent: lead)
     }
