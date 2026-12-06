@@ -72,15 +72,6 @@ struct IconRail: View {
                     Button(t("Remove from sidebar", "Aus der Seitenleiste entfernen")) { apps.setPinned(app.id, false) }
                 }
             }
-            if !apps.apps.isEmpty {
-                RailButton(label: t("All apps", "Alle Apps"), active: showApps, action: { showApps = true }) {
-                    Image(systemName: "square.stack.3d.up")
-                }
-                .popover(isPresented: $showApps, arrowEdge: .trailing) {
-                    AllAppsPanel(open: { id in showApps = false; withAnimation(.easeOut(duration: 0.2)) { nav.app = id } },
-                                 store: { showApps = false; openMarketplace() })
-                }
-            }
             RailButton(label: t("Running tasks: what is happening right now", "Laufende Aufgaben: was gerade passiert"), active: showProcesses, action: { showProcesses = true }) {
                 Image(systemName: "waveform.path.ecg")
             }
@@ -133,6 +124,16 @@ struct IconRail: View {
                 UpdateBadge().transition(.scale(scale: 0.4).combined(with: .opacity))
             }
             UsageGauge()
+            // All apps, between the subscriptions and the help: what is installed, to keep in the sidebar or take out.
+            if !apps.apps.isEmpty {
+                RailButton(label: t("All apps", "Alle Apps"), active: showApps, action: { showApps = true }) {
+                    Image(systemName: "square.stack.3d.up")
+                }
+                .popover(isPresented: $showApps, arrowEdge: .trailing) {
+                    AllAppsPanel(open: { id in showApps = false; withAnimation(.easeOut(duration: 0.2)) { nav.app = id } },
+                                 store: { showApps = false; openMarketplace() })
+                }
+            }
             RailButton(label: t("Help and feedback", "Hilfe und Feedback"), active: showHelp, action: { showHelp = true }) {
                 Image(systemName: "questionmark.bubble")
             }
