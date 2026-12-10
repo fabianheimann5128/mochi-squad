@@ -1049,7 +1049,7 @@ struct DemoCards: View {
                 }
                 Spacer(minLength: 12)
                 if estimate.stuck || waiting.unreadable {
-                    Button(t("Send again", "Nochmal senden")) { center.resend(agent, manager: manager) }.buttonStyle(.primaryPill)
+                    Button(t("Send again", "Erneut senden")) { center.resend(agent, manager: manager) }.buttonStyle(.primaryPill)
                 }
                 Button(t("Stop waiting", "Nicht mehr warten")) { center.abandon(agent.id) }.buttonStyle(.pill)
             }
