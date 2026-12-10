@@ -282,7 +282,7 @@ struct AppStoreView: View {
             Rectangle().fill(Desk.rule).frame(height: 1)
             ZStack {
                 if let page {
-                    AppStorePage(app: page, installed: apps.isInstalled(page.id), dataFolder: apps.dataFolder(page.id),
+                    AppStorePage(app: page, mochi: mochi, installed: apps.isInstalled(page.id), dataFolder: apps.dataFolder(page.id),
                                  install: { install(page) }, open: { openApp(page) }, remove: { remove(page, deleteData: $0) })
                         .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .opacity))
                 } else {
@@ -468,6 +468,7 @@ private struct AppStoreCard<Button: View>: View {
 /// does, how it treats your data and the details.
 private struct AppStorePage: View {
     let app: MochiAppListing
+    let mochi: String
     let installed: Bool
     let dataFolder: URL
     let install: () -> Void
@@ -552,8 +553,8 @@ private struct AppStorePage: View {
         if installed, confirming {
             VStack(alignment: .leading, spacing: 12) {
                 Text(t("Remove \(app.name.text)?", "\(app.name.text) entfernen?")).font(.system(size: 15, weight: .semibold))
-                Text(t("The app leaves your sidebar, its scheduled checks stop and Mochi forgets how to use it. Your data stays in \(place), so it is all there if you add the app again.",
-                       "Die App verschwindet aus deiner Seitenleiste, ihre geplanten Prüfungen hören auf und Mochi vergisst, wie sie geht. Deine Daten bleiben in \(place); holst du die App wieder, ist alles noch da."))
+                Text(t("The app leaves your sidebar, its scheduled checks stop and \(mochi) forgets how to use it. Your data stays in \(place), so it is all there if you add the app again.",
+                       "Die App verschwindet aus deiner Seitenleiste, ihre geplanten Prüfungen hören auf und \(mochi) vergisst, wie sie geht. Deine Daten bleiben in \(place); holst du die App wieder, ist alles noch da."))
                     .font(.system(size: 13)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                 Toggle(isOn: $deleteData) {
                     Text(app.id == FinanceStore.appID
