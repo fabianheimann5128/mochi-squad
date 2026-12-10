@@ -380,7 +380,7 @@ struct MemoryPage: View {
 
     /// Today's daily note, made from the template if it is not there yet.
     private func openToday() {
-        let path = VaultLayout.dailyPath()
+        let path = VaultLayout.dailyPath(in: vault.root)
         do {
             if vault.scan.notes[path] == nil, !FileManager.default.fileExists(atPath: try vault.url(for: path).path) {
                 let folder = (path as NSString).deletingLastPathComponent

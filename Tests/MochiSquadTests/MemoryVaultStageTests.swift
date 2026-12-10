@@ -10,14 +10,14 @@ import Testing
         return root.resolvingSymlinksInPath()
     }
 
-    @Test func theLayoutHasItsFoldersAndAnOverviewPerSquad() throws {
+    @Test(.language(.de)) func theLayoutHasItsFoldersAndAnOverviewPerSquad() throws {
         let root = try folder()
         defer { try? FileManager.default.removeItem(at: root) }
         // A squad note of an earlier version on the top level moves into its folder.
         try "---\nmochi: project\nproject: /tmp/Shop\n---\n# Shop\n- Sells mugs\n".write(to: root.appendingPathComponent("Shop.md"), atomically: true, encoding: .utf8)
         let store = MemoryStore(folder: root)
         store.arrange(projects: [URL(fileURLWithPath: "/tmp/Shop"), URL(fileURLWithPath: "/tmp/Blog")])
-        for name in VaultLayout.folders { #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent(name).path)) }
+        for name in VaultLayout.folders(in: root) { #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent(name).path)) }
         #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("02 Squads/Shop/Shop.md").path))
         #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("Shop.md").path))
         #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("02 Squads/Blog/Blog.md").path))
@@ -31,11 +31,11 @@ import Testing
         #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("02 Squads/Garden/Garden.md").path))
     }
 
-    @Test func theDailyNoteHasItsPlaceAndAnIndex() {
+    @Test(.language(.de)) func theDailyNoteHasItsPlaceAndAnIndex() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "Europe/Berlin")!
         let date = calendar.date(from: DateComponents(year: 2026, month: 12, day: 1, hour: 10))!
-        #expect(VaultLayout.dailyPath(for: date, calendar: calendar) == "01 Tagesnotizen/2026-12/2026-12-01.md")
+        #expect(VaultLayout.dailyPath(in: URL(fileURLWithPath: "/nonexistent-vault"), for: date, calendar: calendar) == "01 Tagesnotizen/2026-12/2026-12-01.md")
         let template = VaultLayout.dailyTemplate(for: date)
         #expect(template.contains("## Index") && template.contains("created: 2026-12-01"))
     }

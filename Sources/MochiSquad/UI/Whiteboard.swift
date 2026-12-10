@@ -164,11 +164,12 @@ private struct WebBoard: NSViewRepresentable {
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
             guard let url = action.request.url else { decisionHandler(.cancel); return }
             // The page itself, its anchors and frames from its own folder stay; a clicked link to the web opens in the browser.
-            if url.isFileURL, url.path.hasPrefix(file.deletingLastPathComponent().path) { decisionHandler(.allow); return }
-            if action.navigationType == .linkActivated, ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
+            if BoardLinks.staysInside(url, folder: file.deletingLastPathComponent()) { decisionHandler(.allow); return }
+            let clicked = (webView as? BoardWebView)?.userJustActed ?? false
+            if BoardLinks.opensInBrowser(url, type: action.navigationType, userJustActed: clicked) {
                 NSWorkspace.shared.open(url)
             }
-            decisionHandler(action.targetFrame?.isMainFrame == false && ["http", "https"].contains(url.scheme?.lowercased() ?? "") ? .allow : .cancel)
+            decisionHandler(action.targetFrame?.isMainFrame == false && BoardLinks.web(url) ? .allow : .cancel)
         }
     }
 
@@ -179,7 +180,7 @@ private struct WebBoard: NSViewRepresentable {
         configuration.websiteDataStore = .nonPersistent()
         // SVG never needs scripts; a page may.
         configuration.defaultWebpagePreferences.allowsContentJavaScript = file.pathExtension.lowercased() != "svg"
-        let view = WKWebView(frame: .zero, configuration: configuration)
+        let view = BoardWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = context.coordinator
         view.setValue(false, forKey: "drawsBackground")
         let load = { view.loadFileURL(file, allowingReadAccessTo: file.deletingLastPathComponent()) }
@@ -205,6 +206,37 @@ private struct WebBoard: NSViewRepresentable {
         let text = t("The page was not opened: blocking content from the internet did not work. Use the network button above to open it with internet access, or open it again later.",
                      "Die Seite wurde nicht geöffnet: Inhalte aus dem Internet ließen sich nicht sperren. Mit dem Netz-Knopf oben öffnest du sie mit Internetzugang, oder versuch es später noch einmal.")
         return "<html><body style=\"font:13px -apple-system;color:#999;padding:24px\">\(text)</body></html>"
+    }
+}
+
+/// The web view of a board page. It notes the user's own clicks and key presses: a script on the page cannot make
+/// those, so a link opens in the browser only right after one of them.
+final class BoardWebView: WKWebView {
+    private var acted = Date.distantPast
+
+    /// The user clicked or pressed a key in the page within the last second.
+    var userJustActed: Bool { Date().timeIntervalSince(acted) < 1 }
+
+    override func mouseDown(with event: NSEvent) { acted = Date(); super.mouseDown(with: event) }
+    override func mouseUp(with event: NSEvent) { acted = Date(); super.mouseUp(with: event) }
+    override func otherMouseUp(with event: NSEvent) { acted = Date(); super.otherMouseUp(with: event) }
+    override func keyDown(with event: NSEvent) { acted = Date(); super.keyDown(with: event) }
+}
+
+/// Which navigations of a board page are let through, and which links leave for the browser.
+enum BoardLinks {
+    static func web(_ url: URL) -> Bool { ["http", "https"].contains(url.scheme?.lowercased() ?? "") }
+
+    /// A file in the page's own folder (the page, its anchors, its frames), not one beside the folder that merely starts
+    /// with the same name ("Board" and "Board copy").
+    static func staysInside(_ url: URL, folder: URL) -> Bool {
+        url.isFileURL && url.standardizedFileURL.path.hasPrefix(folder.standardizedFileURL.path + "/")
+    }
+
+    /// Only a web link the user really clicked (or chose with the keyboard) opens in the browser: a link the page's
+    /// script "clicks" or a page that sends itself elsewhere opens nothing.
+    static func opensInBrowser(_ url: URL, type: WKNavigationType, userJustActed: Bool) -> Bool {
+        web(url) && type == .linkActivated && userJustActed
     }
 }
 

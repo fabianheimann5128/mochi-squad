@@ -47,11 +47,19 @@ import os
     nonisolated static let keep = 30
     /// What stands where a secret was taken out of a line.
     nonisolated static let redaction = "‹" + t("removed: looked like a password", "entfernt: sah aus wie ein Passwort") + "›"
-    /// At most one version a minute per note: typing (saved every few seconds) does not fill the list.
+    /// At most one version a minute per note while the same one keeps writing it: typing (saved every few seconds)
+    /// does not fill the list. When someone else writes the note (an agent after the user, or the other way round), the
+    /// text before is always kept.
     nonisolated static let spacing: TimeInterval = 60
+
+    /// Who changed a note: the user in the app, or anyone else (an agent, Obsidian, another app).
+    enum Writer: Sendable { case user, other }
 
     private let history: URL
     private let worker: Worker
+    /// The notes the app saved for the user, with the state of the file right after: a change that leaves a note in
+    /// that state was the user's. Shared with the worker without waiting for it, so a look never misses a save.
+    private let saves: UserSaves
     private var folder: URL?
     private var watching: Task<Void, Never>?
     /// Kept versions being moved after the app moved notes; a look waits for it.
@@ -59,7 +67,15 @@ import os
 
     init(history: URL) {
         self.history = history
-        worker = Worker(history: history)
+        let saves = UserSaves()
+        self.saves = saves
+        worker = Worker(history: history, saves: saves)
+    }
+
+    /// The app just saved this note for the user (the editor, a rename fixing links): the next change found there is
+    /// the user's, not an agent's.
+    func saved(_ url: URL) {
+        if let stamp = NoteStamp(url) { saves.add(url.standardizedFileURL.path, stamp) }
     }
 
     /// The vault to keep (the one in use), without watching it yet: the next look is its first, which only notes.
@@ -203,47 +219,79 @@ import os
     }
 }
 
-/// The keeper's work, off the main thread, one look at a time.
-private actor Worker {
-    /// What a look compares: a note counts as changed when any of these differs.
-    struct Stamp: Equatable {
-        var size: Int64
-        var seconds: Int
-        var nanoseconds: Int
-        var inode: UInt64
+/// What a look compares: a note counts as changed when any of these differs.
+struct NoteStamp: Equatable, Sendable {
+    var size: Int64
+    var seconds: Int
+    var nanoseconds: Int
+    var inode: UInt64
 
-        init?(_ url: URL) {
-            var info = stat()
-            guard lstat(url.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else { return nil }
-            size = Int64(info.st_size)
-            seconds = info.st_mtimespec.tv_sec
-            nanoseconds = info.st_mtimespec.tv_nsec
-            inode = UInt64(info.st_ino)
-        }
-
-        var modified: Date { Date(timeIntervalSince1970: TimeInterval(seconds) + TimeInterval(nanoseconds) / 1e9) }
+    init?(_ url: URL) {
+        var info = stat()
+        guard lstat(url.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else { return nil }
+        self.init(info)
     }
 
+    init(_ info: stat) {
+        size = Int64(info.st_size)
+        seconds = info.st_mtimespec.tv_sec
+        nanoseconds = info.st_mtimespec.tv_nsec
+        inode = UInt64(info.st_ino)
+    }
+
+    var modified: Date { Date(timeIntervalSince1970: TimeInterval(seconds) + TimeInterval(nanoseconds) / 1e9) }
+}
+
+/// The notes the app saved for the user lately (path → state of the file right after), for any thread.
+final class UserSaves: Sendable {
+    private let saves = OSAllocatedUnfairLock(initialState: [String: NoteStamp]())
+
+    func add(_ path: String, _ stamp: NoteStamp) {
+        saves.withLock { saves in
+            // Only the latest few matter: a look comes within seconds.
+            if saves.count > 200 { saves.removeAll() }
+            saves[path] = stamp
+        }
+    }
+
+    /// Whether the note is in the state the app left it in for the user; asked once per change.
+    func take(_ path: String, _ stamp: NoteStamp) -> Bool {
+        saves.withLock { saves in
+            guard saves[path] == stamp else { return false }
+            saves[path] = nil
+            return true
+        }
+    }
+}
+
+/// The keeper's work, off the main thread, one look at a time.
+private actor Worker {
     struct Found: Sendable { let name: String; let new: Bool }
 
     private let history: URL
     private var root: URL?
     /// Path in the vault → its stamp when last seen. Small: no texts.
-    private var stamps = [String: Stamp]()
+    private var stamps = [String: NoteStamp]()
+    /// Path in the vault → who changed it last (since the app started).
+    private var writers = [String: MemoryKeeper.Writer]()
+    private let saves: UserSaves
     private var noted = false
 
-    init(history: URL) { self.history = history }
+    init(history: URL, saves: UserSaves) {
+        self.history = history
+        self.saves = saves
+    }
 
     private func place(_ path: String, _ root: URL) -> URL { MemoryKeeper.place(of: path, root: root, history: history) }
     /// The text a note had when last seen (or written by the keeper).
     private func seen(_ path: String, _ root: URL) -> URL { place(path, root).appendingPathComponent("seen.txt") }
 
     func look(root: URL) -> [Found] {
-        if root != self.root { self.root = root; stamps = [:]; noted = false }
-        var now = [String: Stamp]()
+        if root != self.root { self.root = root; stamps = [:]; writers = [:]; noted = false }
+        var now = [String: NoteStamp]()
         for url in MemoryStore.markdown(in: root) {
             let path = url.standardizedFileURL.path.replacingOccurrences(of: root.standardizedFileURL.path + "/", with: "")
-            if let stamp = Stamp(url) { now[path] = stamp }
+            if let stamp = NoteStamp(url) { now[path] = stamp }
         }
         // The first look: what is there is only noted.
         guard noted else {
@@ -260,9 +308,11 @@ private actor Worker {
             guard let stamp = now[path], let old = gone.removeValue(forKey: stamp.inode) else { continue }
             migrate(old, to: path, root)
             stamps[path] = stamps.removeValue(forKey: old)
+            writers[path] = writers.removeValue(forKey: old)
         }
         for path in gone.values {
             stamps[path] = nil
+            writers[path] = nil
             try? FileManager.default.removeItem(at: seen(path, root))
         }
         var found = [Found]()
@@ -273,16 +323,16 @@ private actor Worker {
     }
 
     /// A note as it is now becomes the one last seen, without a check (the first look).
-    private func note(_ path: String, _ stamp: Stamp, _ root: URL) {
+    private func note(_ path: String, _ stamp: NoteStamp, _ root: URL) {
         let seen = seen(path, root)
         // Seen in this state before (an earlier run): nothing to read.
-        if let last = Stamp(seen), last.size == stamp.size, abs(last.modified.timeIntervalSince(stamp.modified)) < 0.001 { return }
+        if let last = NoteStamp(seen), last.size == stamp.size, abs(last.modified.timeIntervalSince(stamp.modified)) < 0.001 { return }
         guard let data = AppPaths.readSmallFile(root.appendingPathComponent(path), limit: VaultFile.maxNote) else { return }
         remember(path, String(decoding: data, as: UTF8.self), stamp, root)
     }
 
     /// One changed or new note: the version before is kept, what looks secret in new lines is taken out.
-    private func check(_ path: String, _ stamp: Stamp, new: Bool, _ root: URL) -> Found? {
+    private func check(_ path: String, _ stamp: NoteStamp, new: Bool, _ root: URL) -> Found? {
         let url = root.appendingPathComponent(path)
         // Too large to be a memory note: not the keeper's.
         guard let data = AppPaths.readSmallFile(url, limit: VaultFile.maxNote) else { stamps[path] = stamp; return nil }
@@ -298,22 +348,26 @@ private actor Worker {
             return nil
         }
         guard new || before != text else { stamps[path] = stamp; return nil }
-        if !new { try? MemoryKeeper.keepVersion(before, in: place(path, root)) }
+        // The spacing holds only while the same one goes on writing: when the writer changes (or is not known yet,
+        // after the app started), what was there before is always kept, so nobody's text is lost to the other's.
+        let writer: MemoryKeeper.Writer = saves.take(url.standardizedFileURL.path, stamp) ? .user : .other
+        if !new { try? MemoryKeeper.keepVersion(before, in: place(path, root), always: writers[path] != writer) }
+        writers[path] = writer
         let checked = MemoryKeeper.withoutSecrets(text, before: before)
         guard checked != text else { remember(path, text, stamp, root); return nil }
         // Only while the file is still what was read: a change since (an agent writing on) is never written over. It
         // stays unremembered, so the next look reads it again.
-        guard Stamp(url) == stamp else { return nil }
+        guard NoteStamp(url) == stamp else { return nil }
         switch MemoryKeeper.replace(url, ifStill: data, with: checked) {
         case .changed: return nil
         case .failed: remember(path, text, stamp, root); return nil
-        case .done: remember(path, checked, Stamp(url) ?? stamp, root)
+        case .done: remember(path, checked, NoteStamp(url) ?? stamp, root)
         }
         return Found(name: url.deletingPathExtension().lastPathComponent, new: new)
     }
 
     /// The note's text and stamp as last seen; the text on disk, dated like the note (so the next run knows it).
-    private func remember(_ path: String, _ text: String, _ stamp: Stamp, _ root: URL) {
+    private func remember(_ path: String, _ text: String, _ stamp: NoteStamp, _ root: URL) {
         stamps[path] = stamp
         let place = place(path, root), seen = seen(path, root)
         try? FileManager.default.createDirectory(at: place, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -356,25 +410,26 @@ private actor Worker {
         for pair in paths {
             migrate(pair.from, to: pair.to, root)
             if let stamp = stamps.removeValue(forKey: pair.from) { stamps[pair.to] = stamp }
+            if let writer = writers.removeValue(forKey: pair.from) { writers[pair.to] = writer }
         }
     }
 
     func restore(_ version: URL, to path: String, root: URL) throws {
         guard let data = AppPaths.readSmallFile(version, limit: VaultFile.maxNote) else { throw Vault.Failure.notFound }
         let url = root.appendingPathComponent(path)
-        if Stamp(url) != nil {
+        if NoteStamp(url) != nil {
             guard let current = AppPaths.readSmallFile(url, limit: VaultFile.maxNote) else { throw Vault.Failure.tooLarge }
             try MemoryKeeper.keepVersion(String(decoding: current, as: UTF8.self), in: place(path, root), always: true)
         }
         do { try data.write(to: url, options: .atomic) } catch { throw Vault.Failure.unwritable }
         // Put back on purpose: not a change to check.
-        if root == self.root, let stamp = Stamp(url) { remember(path, String(decoding: data, as: UTF8.self), stamp, root) }
+        if root == self.root, let stamp = NoteStamp(url) { remember(path, String(decoding: data, as: UTF8.self), stamp, root) }
     }
 }
 
 /// File system events for the vault (FSEvents). They only say that something below it changed, which is all the
-/// keeper needs to take its next look.
-private final class FolderEvents: @unchecked Sendable {
+/// keeper (and the memory page) needs to take its next look.
+final class FolderEvents: @unchecked Sendable {
     private var stream: FSEventStreamRef?
     private let changed = OSAllocatedUnfairLock(initialState: false)
 
