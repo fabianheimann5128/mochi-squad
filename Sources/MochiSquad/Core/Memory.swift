@@ -273,6 +273,7 @@ struct MemoryNote: Identifiable, Equatable {
         }
         func exists(_ url: URL) -> Bool { var info = stat(); return lstat(url.path, &info) == 0 }
         func isFolder(_ url: URL) -> Bool { var info = stat(); return lstat(url.path, &info) == 0 && (info.st_mode & S_IFMT) == S_IFDIR }
+        let inside = target.resolvingSymlinksInPath().path.lowercased()
         func inTarget(_ url: URL) -> String { String(url.path.dropFirst(target.path.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/")) }
         // Paths given out in this move (lowercased, as most Macs ignore case in names): two moved files never meet.
         var given = Set<String>()
@@ -304,8 +305,10 @@ struct MemoryNote: Identifiable, Equatable {
                 guard lstat(item.path, &info) == 0 else { stayed.append(path); continue }
                 switch info.st_mode & S_IFMT {
                 case S_IFDIR:
-                    // The new folder inside the old one: it is not moved into itself.
+                    // The new folder inside the old one: it is not moved into itself, and a folder around it (say the
+                    // vault, when the memory was its parent folder) stays where it is and is reported.
                     if Self.sameItem(item, target) { continue }
+                    if inside.hasPrefix(item.resolvingSymlinksInPath().path.lowercased() + "/") { stayed.append(path); continue }
                     var into = place.appendingPathComponent(name, isDirectory: true)
                     // A folder of that name is joined; a file or link of that name is kept, the folder gets a new name.
                     if isFolder(into), !given.contains(into.path.lowercased()) { given.insert(into.path.lowercased()) } else { into = free(into) }
@@ -666,16 +669,17 @@ struct MemoryNote: Identifiable, Equatable {
 /// words are no secrets. scripts/memory.py (secret_spans) follows the same rules; both must stay alike.
 enum SecretFilter {
     /// A word that names a secret, then (maybe "für Netflix") ":" or "=", then the secret.
-    nonisolated static let named = #"(?i)\b(?:password|passwort|kennwort|passwd|pwd|pw|pin(?:-?code)?|api[_ -]?key|secret|geheimnis|token|zugangsdaten|zugangscode)\b"#
-        + between + #"\s*[:=]\s*"# + value
+    nonisolated static let named = #"(?i)\b(?:password|passwort|kennwort|passwd|pwd|pw|pin(?:-?code)?|api[_ -]?key|secret|geheimnis|token|zugangsdaten|zugangscode)\b[*_]*"#
+        + between + #"[*_]*\s*[:=][\s*_]*"# + value
     /// "My Netflix password is hunter2", "Das Kennwort von X ist Y".
-    nonisolated static let said = #"(?i)\b(?:password|passwort|kennwort|passwd|pin(?:-?code)?|api[_ -]?key|token|zugangscode)\b"#
-        + between + #"\s+(?:is|ist|lautet|heißt|heisst|was|war)\s+"# + value
+    nonisolated static let said = #"(?i)\b(?:password|passwort|kennwort|passwd|pin(?:-?code)?|api[_ -]?key|token|zugangscode)\b[*_]*"#
+        + between + #"\s+(?:is|ist|lautet|heißt|heisst|was|war)(?:\s*[:=]|\s)[\s*_]*"# + value
     /// "für Netflix", "of the shop account": a short phrase that names what the secret is for.
     nonisolated static let between = #"(?:\s+(?:für|fuer|fürs|von|vom|bei|beim|zu|zum|zur|des|der|die|das|dem|den|im|in|for|of|at|on|to|from|auf)(?:\s+[^\s:=]+){0,3}?)?"#
     /// The secret itself: one word, but not one that only says something about it ("Passwort ist abgelaufen"), not the
-    /// marker that already replaced it and not the byline of an entry.
-    nonisolated static let value = #"(?![‹·])(?!(?:"# + ordinary + #")(?!\w))(\S+)"#
+    /// marker that already replaced it and not the byline of an entry. Markdown emphasis around the label or the value
+    /// ("**Passwort:** hunter22") is passed over.
+    nonisolated static let value = #"(?![‹·*_])(?!(?:"# + ordinary + #")(?!\w))(\S+)"#
     nonisolated static let ordinary = "zu|nicht|not|too|falsch|wrong|abgelaufen|expired|korrekt|correct|richtig|geändert|changed|gespeichert|stored|saved"
         + "|sicher|safe|secure|unsicher|insecure|weak|schwach|stark|strong|neu|new|leer|empty|jetzt|now|noch|still|a|an|the|ein|eine|einen"
         + "|der|die|das|dein|deine|mein|meine|my|your|da|there|hier|here|bekannt|unbekannt|vergessen|forgotten|ungültig|invalid|gültig|valid"

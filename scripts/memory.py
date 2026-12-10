@@ -37,12 +37,12 @@ _ORDINARY = ("zu|nicht|not|too|falsch|wrong|abgelaufen|expired|korrekt|correct|r
              "|required|erforderlich|nötig|needed|im|in|on|auf|siehe|see|bitte|please|steht|liegt|und|and|oder|or|per|via|wie|like"
              "|zurückgesetzt|reset|gesperrt|locked|geheim|secret|privat|private|is|ist|was|war|nur|only|immer|always|also|auch|wird|will"
              "|muss|must|should|soll|sollte|kann|can|ändern|change|vergeben|set|gesetzt|missing|fehlt|unknown|unklar|unclear|optional|gleich|same")
-_VALUE = r"(?![‹·])(?!(?:" + _ORDINARY + r")(?!\w))(\S+)"
+_VALUE = r"(?![‹·*_])(?!(?:" + _ORDINARY + r")(?!\w))(\S+)"
 SECRET_VALUES = [re.compile(p) for p in (
-    r"(?i)\b(?:password|passwort|kennwort|passwd|pwd|pw|pin(?:-?code)?|api[_ -]?key|secret|geheimnis|token|zugangsdaten|zugangscode)\b"
-    + _BETWEEN + r"\s*[:=]\s*" + _VALUE,
-    r"(?i)\b(?:password|passwort|kennwort|passwd|pin(?:-?code)?|api[_ -]?key|token|zugangscode)\b"
-    + _BETWEEN + r"\s+(?:is|ist|lautet|heißt|heisst|was|war)\s+" + _VALUE)]
+    r"(?i)\b(?:password|passwort|kennwort|passwd|pwd|pw|pin(?:-?code)?|api[_ -]?key|secret|geheimnis|token|zugangsdaten|zugangscode)\b[*_]*"
+    + _BETWEEN + r"[*_]*\s*[:=][\s*_]*" + _VALUE,
+    r"(?i)\b(?:password|passwort|kennwort|passwd|pin(?:-?code)?|api[_ -]?key|token|zugangscode)\b[*_]*"
+    + _BETWEEN + r"\s+(?:is|ist|lautet|heißt|heisst|was|war)(?:\s*[:=]|\s)[\s*_]*" + _VALUE)]
 SECRET_FORMATS = [re.compile(p) for p in (
     r"-----BEGIN [A-Z ]*(?:PRIVATE KEY|CERTIFICATE)-----",
     r"\bgh[pousr]_[A-Za-z0-9]{20,}", r"\bgithub_pat_[A-Za-z0-9_]{20,}", r"\bAKIA[0-9A-Z]{16}\b",

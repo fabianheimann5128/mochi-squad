@@ -541,8 +541,8 @@ struct MemoryView: View {
         }
         if !result.stayed.isEmpty {
             let list = result.stayed.joined(separator: ", "), place = old.path.replacingOccurrences(of: Obsidian.userHome.path, with: "~")
-            parts.append(t("These files changed while moving or are links, so they stayed in the old folder \(place): \(list).",
-                           "Diese Dateien wurden beim Umzug geändert oder sind Verknüpfungen, deshalb sind sie im alten Ordner \(place) geblieben: \(list)."))
+            parts.append(t("These stayed in the old folder \(place) because they changed while moving, are links or hold the new folder: \(list).",
+                           "Das hier ist im alten Ordner \(place) geblieben, weil es sich beim Umzug geändert hat, eine Verknüpfung ist oder den neuen Ordner enthält: \(list)."))
         }
         return parts.isEmpty ? nil : parts.joined(separator: " ")
     }

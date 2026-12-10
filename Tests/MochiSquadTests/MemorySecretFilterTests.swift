@@ -174,6 +174,24 @@ import Testing
         #expect(MemoryView.moveNotice(.init(switched: true, stayed: []), old: old) == nil)
     }
 
+    @Test func aFolderAroundTheNewOneStaysWhereItIs() throws {
+        let home = try folder(), fm = FileManager.default
+        defer { try? fm.removeItem(at: home) }
+        // The memory was a parent folder of a vault; connecting the vault must not pull the vault into itself.
+        let old = home.appendingPathComponent("Documents", isDirectory: true)
+        let new = old.appendingPathComponent("Notes/Mochi Memory", isDirectory: true)
+        let store = MemoryStore(folder: old)
+        try store.remember("Likes tea", project: nil, author: "Mira", source: MemorySource(user: true))
+        try write("# Vault note\n", old.appendingPathComponent("Notes/Projekt.md"))
+        try write("- mine\n", old.appendingPathComponent("Eigene/Notiz.md"))
+        let result = store.move(to: new)
+        #expect(result.switched && result.stayed == ["Notes"])
+        #expect(try read(old.appendingPathComponent("Notes/Projekt.md")) == "# Vault note\n")
+        #expect(!fm.fileExists(atPath: new.appendingPathComponent("Notes").path))
+        #expect(try read(new.appendingPathComponent("Eigene/Notiz.md")) == "- mine\n")
+        #expect(store.entries(for: nil).map(\.text) == ["Likes tea"])
+    }
+
     @Test func aFailedMoveUndoesEverythingAndLeavesTheOldFolderWhole() throws {
         let home = try folder(), fm = FileManager.default
         defer { try? fm.removeItem(at: home) }
