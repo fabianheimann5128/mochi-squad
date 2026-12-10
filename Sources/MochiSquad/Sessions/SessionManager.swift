@@ -355,7 +355,7 @@ import Foundation
         let id: UUID
         let quietSince: Date
         /// Nobody needs it right now: no coordinator, not working, no open question, nothing waiting for it, not on
-        /// screen, no helper task under way.
+        /// screen, no helper task under way, its chat not being handed over.
         let endable: Bool
     }
 
@@ -370,6 +370,7 @@ import Foundation
             let needed = agents.agent(session.agentID)?.isCoordinator == true || Self.busy(session) || session.prompt != nil
                 || waiting.contains { $0.session == session.id } || pinned.contains(session.id)
                 || helperRuns.contains { $0.session == session.id } || limitOffers.values.contains { $0.session == session.id }
+                || compacting.contains(session.agentID)
             return OpenSession(id: session.id, quietSince: session.quietSince, endable: !needed)
         }
         return Self.longestQuiet(open).flatMap { id in sessions.first { $0.id == id } }
