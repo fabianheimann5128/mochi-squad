@@ -85,6 +85,7 @@ struct AgentChat: View {
                     if agent.isCoordinator {
                         ForEach(manager.watcherProposals.filter { $0.coordinator == agent.id }) { WatcherCard(proposal: $0) }
                         ForEach(manager.settingProposals.filter { $0.project == agent.project }) { SettingCard(proposal: $0) }
+                        if let plan = manager.planProposal, plan.project == agent.project { SendingPlanCard(proposal: plan) }
                     }
                     // "Show me": while the agent reads the recording, and the skill it wrote.
                     DemoCards(agent: agents.agent(agent.id) ?? agent)

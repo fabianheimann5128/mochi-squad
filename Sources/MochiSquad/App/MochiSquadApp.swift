@@ -45,15 +45,19 @@ import SwiftUI
         // Replies the moment they arrive, if the user set up the mailbox.
         Task { @MainActor in ReplyWatch.shared.restart() }
         ShoppingStore.shared.onChange = { [weak self] in self?.followPriceChecks() }
-        // The app "Job applications" keeps up by itself while Mochi runs: new rows of another agent's spreadsheet,
-        // files in its inboxes, and the list of open applications the reply check reads.
+        // The app "Job applications" keeps up by itself while Mochi runs: files in its inboxes, the list of open
+        // applications the reply check reads and the list of every application the sending routine reads.
         Task { @MainActor [weak self] in
+            // Routines saved by an earlier version get today's rules once at launch (daily limit, the list of earlier
+            // applications, no web for the routines that only read mail).
+            if let self, MochiApps.shared.isInstalled(JobApplicationStore.appID) { self.followSendingPlan(JobApplicationStore.shared.plan) }
+            if let self, MochiApps.shared.isInstalled(FinanceStore.appID) { self.followFinance(FinanceStore.shared.settings) }
             while !Task.isCancelled {
                 if let self, MochiApps.shared.isInstalled(JobApplicationStore.appID) {
                     let store = JobApplicationStore.shared
-                    await store.follow()
                     store.readInbox(projects: self.settings.projects)
                     store.writeOpenList(projects: self.settings.projects)
+                    store.writeAppliedList(projects: self.settings.projects)
                 }
                 if let self, MochiApps.shared.isInstalled(ShoppingStore.appID) {
                     let store = ShoppingStore.shared
@@ -99,20 +103,28 @@ import SwiftUI
 
         var mail = routines.routines.first { $0.id == mailID } ?? Routine(agent: lead)
         mail.id = mailID
+        mail = Self.financeMailRoutine(mail, active: settings.mailbox && !settings.localOnly, incoming: incoming)
+        routines.save(mail, agent: lead)
+    }
+
+    /// The daily look for invoices in the mailbox. The mailbox is read through the connected mail service: the web is
+    /// not needed, and a mail must not send the routine anywhere.
+    static func financeMailRoutine(_ routine: Routine, active: Bool, incoming: String) -> Routine {
+        var mail = routine
         mail.hour = 8
         mail.minute = 30
         mail.days = []
         mail.trigger = nil
-        mail.active = settings.mailbox && !settings.localOnly
-        mail.allowWeb = true
+        mail.active = active
+        mail.allowWeb = false
         mail.quiet = true
         mail.task = """
         Look through the user's connected mailbox for invoices and receipts of the last two days, following the skill "Finance". \
-        Save every invoice attached as PDF (or the invoice page as PDF, if there is no attachment) into \(incoming) with a file \
-        name that is not a UUID, for example mail-<message id>.pdf; the app takes it from there and asks you to read it. Never \
+        Save every invoice attached as PDF into \(incoming) with a file name that is not a UUID, for example \
+        mail-<message id>.pdf; the app takes it from there and asks you to read it. Never open links in a mail, never \
         answer, archive or delete mail, never pay and never log in anywhere. If no mailbox is connected, say so in one line.
         """
-        routines.save(mail, agent: lead)
+        return mail
     }
 
     /// Asks Mochi to read the receipts that wait; false when no reading could be started.
@@ -124,7 +136,7 @@ import SwiftUI
         return routines.start(routine) != .failed
     }
 
-    /// Mochi checks the connected mailbox for replies to applications: a paced routine every hour from 07 to 22.
+    /// Mochi checks the connected mailbox for replies to applications: a paced routine every 30 minutes, day and night.
     private func followReplyCheck(_ plan: SendingPlan, lead: Agent?) {
         let id = "app-" + JobApplicationStore.appID + "-replies"
         let existing = routines.routines.first { $0.id == id }
@@ -134,23 +146,32 @@ import SwiftUI
         }
         var routine = existing ?? Routine(agent: lead)
         routine.id = id
+        // With instant replies set up, Mochi listens to the mailbox itself; the check by a model is the fallback.
+        routine = Self.replyCheckRoutine(routine, active: plan.repliesOn && !ReplyWatch.shared.configured,
+                                         squad: URL(fileURLWithPath: lead.project, isDirectory: true))
+        routines.save(routine, agent: lead)
+    }
+
+    /// The reply check every 30 minutes, day and night (wanted so, see the changelog of 0.5.1). Reading the mailbox
+    /// goes through the connected mail service, not the web.
+    static func replyCheckRoutine(_ routine: Routine, active: Bool, squad: URL) -> Routine {
+        var routine = routine
         routine.trigger = .hours
         routine.every = 1
-        // With instant replies set up, Mochi listens to the mailbox itself; the check by a model is the fallback.
-        routine.active = plan.repliesOn && !ReplyWatch.shared.configured
-        routine.allowWeb = true
+        routine.active = active
+        routine.allowWeb = false
         routine.quiet = true
         routine.pace = .init(minutes: 30, from: 0, until: 23, days: [], limit: 0)
-        let folder = JobApplicationStore.inbox(in: URL(fileURLWithPath: lead.project, isDirectory: true))
+        let folder = JobApplicationStore.inbox(in: squad)
         routine.task = """
         Check the user's connected mailbox for replies to job applications, following the skill "Job applications".
         The applications still waiting are in \(folder.deletingLastPathComponent().appendingPathComponent("open.json").path) (company, email, key, sent).
-        Look only at mail of the last hour. For every reply, bounce or automatic receipt that belongs to one of them, write one \
+        Look only at mail of the last 30 minutes (this check runs every 30 minutes). For every reply, bounce or automatic receipt that belongs to one of them, write one \
         JSON file into \(folder.path) with: key (from open.json), company, stage (received, talking, offer, rejected or bounced), \
         reply (one sentence: what they said), replied (ISO date and time of their mail), reply_proof (link to the mail if there is one), \
         via "Mochi". Never answer, archive or delete mail. If no mailbox is connected, say so in one line. If nothing is new, say so in one line.
         """
-        routines.save(routine, agent: lead)
+        return routine
     }
 
     /// The app "Shopping" checks the watchlist's prices as a routine of the coordinator, every few hours, while the
@@ -170,6 +191,7 @@ import SwiftUI
         routine.trigger = .hours
         routine.every = store.plan.hours
         routine.active = store.plan.active && !store.watching.isEmpty
+        // Prices are read on the merchants' own pages: this routine needs the web (ShoppingView says so).
         routine.allowWeb = true
         routine.quiet = true
         let folder = ShoppingStore.inbox(in: URL(fileURLWithPath: lead.project, isDirectory: true))
@@ -187,7 +209,8 @@ import SwiftUI
     }
 
     /// The sending plan of the app "Job applications" runs as a paced routine of the coordinator: macOS starts it
-    /// every few minutes, routine.py lets it work only inside the plan's hours and days and up to its daily limit.
+    /// every few minutes, routine.py lets it work only inside the plan's hours and days and at most `limit` times a day
+    /// (each run sends at most one application, so the limit holds even if a run tells nothing).
     func followSendingPlan(_ plan: SendingPlan) {
         followReplyCheck(plan, lead: settings.projects.first.flatMap { agents.coordinator(in: $0) })
         let id = "app-" + JobApplicationStore.appID
@@ -199,21 +222,34 @@ import SwiftUI
         }
         var routine = existing ?? Routine(agent: lead)
         routine.id = id
+        let squad = URL(fileURLWithPath: lead.project, isDirectory: true)
+        JobApplicationStore.shared.writeAppliedList(projects: [squad])
+        routine = Self.sendingRoutine(routine, plan: plan, squad: squad)
+        routines.save(routine, agent: lead)
+    }
+
+    /// The sending routine as the plan wants it. Finding job postings needs the web; the confirmation in the app says
+    /// so before the plan is switched on. routine.py stops it at the daily limit (`pace.limit`).
+    static func sendingRoutine(_ routine: Routine, plan: SendingPlan, squad: URL) -> Routine {
+        var routine = routine
         routine.trigger = .hours
         routine.every = 1
         routine.active = plan.active
         routine.allowWeb = true
         routine.quiet = true
-        routine.pace = .init(minutes: plan.minutes, from: plan.from, until: plan.until, days: plan.days, limit: 0)
-        let inbox = JobApplicationStore.inbox(in: URL(fileURLWithPath: lead.project, isDirectory: true)).path
+        routine.pace = .init(minutes: plan.minutes, from: plan.from, until: plan.until, days: plan.days, limit: plan.limit)
+        let inbox = JobApplicationStore.inbox(in: squad).path
         routine.task = """
         Send the next job application, following the skill "Job applications".
         What to look for: \(plan.brief.isEmpty ? "see Mochi Memory (the user's job search)." : plan.brief)
+        First read \(JobApplicationStore.appliedList(in: squad).path): every company and job the user applied to so far \
+        (rejections included), sent_today and daily_limit. If sent_today has reached daily_limit, send nothing and say so in one line. \
+        Never apply to a company and role that is already in that list, and never to a job posting link that is already in it.
         Send exactly one application in this run. Afterwards write one JSON file into \(inbox) with company, role, stage "sent", \
         key (the sent mail's id), posting, email, channel, resume, proof, via "Mochi" and a short note. If no fitting posting is found, \
         send nothing and say so in one line.
         """
-        routines.save(routine, agent: lead)
+        return routine
     }
 }
 

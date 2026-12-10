@@ -915,7 +915,8 @@ private struct AlertsTab: View {
                     Text(store.plan.active
                          ? t("\(store.plan.summary.capitalizedFirst), on the merchant's own page, while your Mac is awake. You hear from \(mochi) only when it matters.",
                              "\(store.plan.summary.capitalizedFirst), direkt auf der Händlerseite, solange dein Mac wach ist. \(mochi) meldet sich nur, wenn es zählt.")
-                         : t("Paused. No prices are checked.", "Pausiert. Es werden keine Preise geprüft."))
+                         : t("Paused. No prices are checked. When on, \(mochi) opens the shops' pages on the internet.",
+                             "Pausiert. Es werden keine Preise geprüft. Eingeschaltet öffnet \(mochi) dafür die Seiten der Shops im Internet."))
                         .font(.system(size: 13)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer()
