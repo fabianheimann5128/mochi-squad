@@ -9,6 +9,11 @@ struct ProcessesView: View {
     let open: (AgentSession) -> Void
     @EnvironmentObject private var agents: AgentStore
     @EnvironmentObject private var manager: SessionManager
+    @EnvironmentObject private var routines: RoutineStore
+    /// Routine runs going right now (macOS starts them even when the app is closed), read every two seconds.
+    @SwiftUI.State private var running = [Routine]()
+    /// Runs the user stopped that have not ended yet.
+    @SwiftUI.State private var stopping = Set<String>()
 
     enum State: Int { case waiting, working, ready, ended }
 
@@ -23,7 +28,7 @@ struct ProcessesView: View {
         VStack(spacing: 0) {
             PageHeader(symbol: "waveform.path.ecg", title: t("Running tasks", "Laufende Aufgaben"), close: back,
                        closeHelp: t("Back to the chat", "Zurück zum Chat")) {
-                let working = manager.sessions.filter { Self.state(of: $0) == .working }.count
+                let working = manager.sessions.filter { Self.state(of: $0) == .working }.count + running.count
                 if working > 0 {
                     Text(t("\(working) working", "\(working) arbeiten")).font(.system(size: 13)).foregroundStyle(Desk.dim)
                 }
@@ -31,18 +36,30 @@ struct ProcessesView: View {
             Rectangle().fill(Desk.rule).frame(height: 1)
             list
         }.background(Desk.canvas)
+        .task {
+            while !Task.isCancelled {
+                running = routines.runningNow()
+                stopping.formIntersection(running.map(\.id))
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
     }
 
     private var list: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                if manager.sessions.isEmpty {
+                if manager.sessions.isEmpty, running.isEmpty {
                     VStack(spacing: 10) {
                         Image(systemName: "moon.zzz").font(.system(size: 34, weight: .light)).foregroundStyle(Desk.dim)
                         Text(t("Everyone is free right now", "Gerade sind alle frei")).font(.system(size: 17, weight: .semibold))
                         Text(t("As soon as a Mochi works on a task, you see it here.", "Sobald ein Mochi an etwas arbeitet, siehst du es hier."))
                             .font(.system(size: 13.5)).foregroundStyle(Desk.dim)
                     }.frame(maxWidth: .infinity).padding(.vertical, 70)
+                }
+                ForEach(running) { routine in
+                    RoutineRow(routine: routine, agent: agents.agent(routine.agentID), stopping: stopping.contains(routine.id)) {
+                        if routines.stopRun(routine) { stopping.insert(routine.id) }
+                    }
                 }
                 ForEach(manager.sessions.sorted { a, b in
                     let (x, y) = (Self.state(of: a).rawValue, Self.state(of: b).rawValue)
@@ -54,6 +71,36 @@ struct ProcessesView: View {
                     }
                 }
             }.frame(maxWidth: 860, alignment: .leading).padding(.horizontal, 24).padding(.top, 24).padding(.bottom, 28).frame(maxWidth: .infinity)
+        }
+    }
+
+    /// A routine at work: what it was asked to do, and a way to stop this run (the routine itself stays as it is).
+    private struct RoutineRow: View {
+        let routine: Routine
+        let agent: Agent?
+        let stopping: Bool
+        let stop: () -> Void
+
+        var body: some View {
+            HStack(alignment: .center, spacing: 14) {
+                MochiAvatar(key: agent?.avatar ?? "", size: 44, working: !stopping)
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 8) {
+                        Text(routine.shortTitle).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                        Text(t("Routine", "Routine") + " · " + (agent?.name ?? routine.agent.name)).font(.system(size: 13)).foregroundStyle(Desk.dim).lineLimit(1)
+                        Text(stopping ? t("stopping …", "wird gestoppt …") : t("working", "arbeitet"))
+                            .font(.system(size: 11.5, weight: .medium)).foregroundStyle(stopping ? Desk.faint : Desk.success)
+                            .padding(.horizontal, 8).frame(height: 20).background((stopping ? Desk.faint : Desk.success).opacity(0.12), in: Capsule())
+                    }
+                    Text(routine.summary).font(.system(size: 13.5)).foregroundStyle(Desk.dim).lineLimit(1)
+                }
+                Spacer(minLength: 10)
+                Button(action: stop) { Image(systemName: "stop.fill") }.buttonStyle(.pill).disabled(stopping)
+                    .help(t("Stop this run", "Diesen Lauf stoppen"))
+                    .accessibilityLabel(t("Stop this run", "Diesen Lauf stoppen"))
+            }
+            .padding(16)
+            .background(Desk.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
     }
 

@@ -88,7 +88,8 @@ def failed_runs(data, since, project):
             run = json.loads(line)
         except ValueError:
             continue
-        if not isinstance(run, dict) or run.get("project") != project or run.get("code") in (0, 75, None):
+        # A run the user stopped is no failure to point out.
+        if not isinstance(run, dict) or run.get("project") != project or run.get("code") in (0, 75, None) or run.get("stopped") is True:
             continue
         end = parse_stamp(run.get("end") or run.get("start"))
         if end is None or (since and end <= since):

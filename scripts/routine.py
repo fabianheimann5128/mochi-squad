@@ -12,6 +12,7 @@ import fcntl
 import hashlib
 import json
 import os
+import signal
 import subprocess
 import sys
 import threading
@@ -432,16 +433,49 @@ def append_record(record, path=None):
 
 
 def single_run(routine_id, folder=None):
-    """Lock that keeps one routine from running twice at once. Returns the open file, or None if a run is active."""
+    """Lock that keeps one routine from running twice at once. Returns the open file, or None if a run is active.
+    The lock holds the process id of the run, so the app can show the run and stop it (RoutineStore.stopRun)."""
     folder = Path(folder or common.DATA / "locks")
     folder.mkdir(parents=True, exist_ok=True)
-    handle = open(folder / (routine_id + ".lock"), "w")
+    # Opened without emptying it: a second start must not wipe the process id of the run that holds the lock.
+    handle = open(folder / (routine_id + ".lock"), "a+")
     try:
         fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         handle.close()
         return None
+    handle.seek(0)
+    handle.truncate()
+    handle.write(str(os.getpid()))
+    handle.flush()
     return handle
+
+
+class Stopped(Exception):
+    """The user stopped the run in the app (RoutineStore.stopRun sends SIGTERM)."""
+
+
+STOPPED = threading.Event()
+
+
+def stoppable(manual):
+    """Turns SIGTERM into `Stopped`, so a run the user stops still ends in the log. A run the app started (--now) leads
+    a process group of its own, so the stop reaches the client and what it started, and never the app; a run launchd
+    started stays in its job's group, which launchd ends along with the job when the routine is paused or removed."""
+    if manual:
+        try:
+            os.setpgid(0, 0)
+        except OSError:
+            pass  # already the leader of a session (and so of its group)
+
+    def stop(*_):
+        if not STOPPED.is_set():
+            STOPPED.set()
+            raise Stopped()
+    try:
+        return signal.signal(signal.SIGTERM, stop)
+    except ValueError:
+        return None  # not the main thread (a test): the run simply cannot be stopped
 
 
 def main(argv):
@@ -467,6 +501,7 @@ def main(argv):
     if routine.get("sleeping") is True:
         return
     lock = single_run(routine_id) if common.ACCOUNT_ID.fullmatch(routine_id) else None
+    before = stoppable(manual) if lock is not None else None
     try:
         if lock is not None:
             # Read again under the lock: the user may have archived the agent or removed the routine while waiting.
@@ -484,14 +519,18 @@ def main(argv):
                 return
         run(routine_id, routine, lock, manual, given, source)
         # What changed in the folder while this run worked gets one more run, if the routine is still there and awake.
-        if watched and not manual and lock is not None:
+        if watched and not manual and lock is not None and not STOPPED.is_set():
             follow = still_runnable(routine_id, False)
             if follow is not None and follow.get("trigger") == "folder" and Path(str(follow.get("folder") or "")).is_dir() \
                     and folder_changed(routine_id, follow["folder"]):
                 run(routine_id, follow, lock, False, "", source)
+    except Stopped:
+        pass  # stopped before the run began: nothing to record
     finally:
         if lock is not None:
             lock.close()
+        if before is not None:
+            signal.signal(signal.SIGTERM, before)
 
 
 def still_runnable(routine_id, manual, path=None):
@@ -549,6 +588,8 @@ def run(routine_id, routine, lock, manual, given, source):
                     remember_output(routine_id, output)
                 elif code == 0 and output and common.ACCOUNT_ID.fullmatch(routine_id):
                     remember_output(routine_id, output)
+    except Stopped:
+        record.update(code=143, stopped=True, output=t("Stopped by you.", "Von dir gestoppt."))
     except launcher.SpecError as error:
         record.update(code=2, output=str(error))
     except subprocess.TimeoutExpired:

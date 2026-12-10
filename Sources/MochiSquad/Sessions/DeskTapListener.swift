@@ -19,6 +19,8 @@ import os
         case listening
         /// The microphone is lent to dictation; listening resumes after it.
         case pausedForDictation
+        /// Another microphone (AirPods, a headset) is the Mac's input; listening resumes once the built-in one is back.
+        case pausedForOtherMicrophone(String)
         /// Something stops it; the text says what and how to fix it.
         case blocked(String)
     }
@@ -31,6 +33,8 @@ import os
     @Published private(set) var lastHit: (zone: DeskZone, at: Date)?
     /// A tap was heard but not placed in a zone (for the hint under the desk).
     @Published private(set) var lastMiss: Date?
+    /// What the last action told the user ("Routine started: …"), also shown as a Mac notification.
+    @Published private(set) var notice: String?
     /// Asks the chat's microphone to start or stop (the Composer of the open chat answers). Events, not state: a chat
     /// that appears later must not act on an old tap.
     let dictateRequest = PassthroughSubject<Void, Never>()
@@ -39,6 +43,9 @@ import os
 
     private var engine: AVAudioEngine?
     private var configurationObserver: NSObjectProtocol?
+    /// Watches which microphone is the Mac's input, also while not listening (AirPods connected), so desk taps come
+    /// back by themselves with the built-in microphone.
+    private var inputListener: AudioObjectPropertyListenerBlock?
     private let queue = DispatchQueue(label: "dev.mochisquad.desk-taps", qos: .userInteractive)
     nonisolated(unsafe) private var detector: StreamingTapDetector?
     nonisolated(unsafe) private var extractor: TapFeatureExtractor?
@@ -92,7 +99,7 @@ import os
     func setEnabled(_ on: Bool) {
         config.enabled = on
         DeskTapStore.save(config)
-        if on { Task { await startListening() } } else { stopListening(); state = .off; calibration = nil }
+        if on { Task { await startListening() } } else { stopListening(); unwatchInput(); state = .off; calibration = nil }
     }
 
     func setAction(_ action: DeskTapAction, for zone: DeskZone) {
@@ -116,6 +123,7 @@ import os
     private func idleUnlessEnabled() {
         guard !config.enabled else { return }
         stopListening()
+        unwatchInput()
         state = .off
     }
 
@@ -190,11 +198,13 @@ import os
         stopListening()
         guard await Self.microphoneAllowed() else { state = .blocked(Self.micMessage); return }
         guard config.enabled || calibration != nil else { return }
+        watchInput()
+        // Another start may have run while this one waited for the permission: only one engine listens.
+        stopListening()
         // The classifier learns how this MacBook's own microphone hears the desk; another microphone hears it
         // differently, so taps are only recognised through the built-in one.
-        if let input = BuiltInAudio.defaultInput(), !input.builtIn {
-            state = .blocked(t("Desk taps need the MacBook's own microphone, but “\(input.name)” is selected. Choose “MacBook Microphone” in System Settings › Sound › Input.",
-                               "Tisch-Tippen brauchen das eingebaute Mikrofon, gewählt ist aber „\(input.name)“. Wähle in den Systemeinstellungen › Ton › Eingang das „MacBook-Mikrofon“."))
+        if let paused = Self.pause(for: BuiltInAudio.defaultInput()) {
+            state = paused
             return
         }
         let engine = AVAudioEngine()
@@ -249,6 +259,53 @@ import os
         queue.sync { detector = nil; extractor = nil }
     }
 
+    /// Paused while another microphone is the Mac's input; nil when the built-in one is (or none is known).
+    static func pause(for input: BuiltInAudio.Device?) -> State? {
+        guard let input, !input.builtIn else { return nil }
+        return .pausedForOtherMicrophone(input.name)
+    }
+
+    /// Whether a change of the Mac's input starts listening again: desk taps are wanted and nothing but the microphone
+    /// (or a failed start) holds them back. Not while dictating: dictation hands the microphone back itself.
+    static func restartsOnInputChange(_ state: State, wanted: Bool, dictating: Bool) -> Bool {
+        guard wanted, !dictating else { return false }
+        switch state {
+        case .listening, .pausedForOtherMicrophone, .blocked: return true
+        case .off, .pausedForDictation: return false
+        }
+    }
+
+    private func watchInput() {
+        guard inputListener == nil else { return }
+        var address = BuiltInAudio.defaultInputAddress
+        let listener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            Task { @MainActor [weak self] in self?.inputChanged() }
+        }
+        guard AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, .main, listener) == noErr else { return }
+        inputListener = listener
+    }
+
+    private func unwatchInput() {
+        guard let inputListener else { return }
+        var address = BuiltInAudio.defaultInputAddress
+        AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, .main, inputListener)
+        self.inputListener = nil
+    }
+
+    /// AirPods came or went: a moment for the new input to settle, then listening starts again, which checks the input.
+    private func inputChanged() {
+        guard restartWanted else { return }
+        Task {
+            try? await Task.sleep(for: .milliseconds(300))
+            guard restartWanted else { return }
+            await startListening()
+        }
+    }
+
+    private var restartWanted: Bool {
+        Self.restartsOnInputChange(state, wanted: config.enabled || calibration != nil, dictating: dictating)
+    }
+
     private static func microphoneAllowed() async -> Bool {
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
         case .authorized: return true
@@ -294,6 +351,12 @@ import os
             // The chat's microphone stops when the app is in the background: ask it once the window is in front.
             Task { try? await Task.sleep(for: .milliseconds(250)); dictateRequest.send() }
         case .look:
+            // Without Screen Recording macOS shows only the desktop picture: say how to allow it instead.
+            guard Self.screenAccess() else {
+                tell(Self.screenMessage)
+                if Self.inApp { DemoPermissions.openSettings(screen: true) }
+                return
+            }
             // What the user sees now, before Mochi's window comes forward.
             Task {
                 guard let shot = await Self.screenshot() else { return }
@@ -308,8 +371,7 @@ import os
             guard let project = nav.project ?? AppState.shared.settings.projects.first else { return }
             WhiteboardMode.toggle(in: project, nav: nav)
         case .routine:
-            guard let routine = AppState.shared.routines.routines.first(where: { $0.id == value }) else { return }
-            AppState.shared.routines.runNow(routine)
+            startRoutine(value, in: AppState.shared.routines)
         case .app:
             NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: value), configuration: NSWorkspace.OpenConfiguration())
         case .website:
@@ -320,6 +382,43 @@ import os
             parts?.queryItems = [URLQueryItem(name: "name", value: value)]
             if let url = parts?.url { NSWorkspace.shared.open(url) }
         }
+    }
+
+    /// Starts the zone's routine and says at once what happened: started, still running, gone or paused.
+    /// A paused routine does not run: the user paused it on purpose.
+    func startRoutine(_ id: String, in store: RoutineStore) {
+        guard let routine = store.routines.first(where: { $0.id == id }) else {
+            tell(t("This routine no longer exists. Choose another one in Settings › Desk taps.",
+                   "Diese Routine gibt es nicht mehr. Wähle in den Einstellungen › Tippen auf den Tisch eine andere."))
+            return
+        }
+        let name = routine.shortTitle
+        guard routine.awake else {
+            tell(t("“\(name)” is paused, so it did not start. Switch it on again to use it.",
+                   "„\(name)“ ist pausiert und startet deshalb nicht. Schalte sie wieder ein, um sie zu nutzen."))
+            return
+        }
+        switch store.start(routine) {
+        case .started: tell(t("Routine started: \(name)", "Routine gestartet: \(name)"))
+        case .alreadyRunning: tell(t("“\(name)” is still running.", "„\(name)“ läuft noch."))
+        case .failed: tell(t("“\(name)” could not be started.", "„\(name)“ ließ sich nicht starten."))
+        }
+    }
+
+    /// Instant feedback for a tap whose result is not on screen: a notice and a Mac notification.
+    private func tell(_ text: String) {
+        notice = text
+        Notifier.post(title: t("Desk tap", "Tippen auf den Tisch"), body: text)
+    }
+
+    /// Screen Recording, which "Show the screen" needs. Tests put in their own answer.
+    static var screenAccess: () -> Bool = { CGPreflightScreenCaptureAccess() }
+    /// Only the app itself opens System Settings; a test run does not.
+    private static var inApp: Bool { Bundle.main.bundleURL.pathExtension == "app" }
+
+    static var screenMessage: String {
+        t("Mochi may not see your screen yet. Switch on Mochi Squad in System Settings › Privacy & Security › Screen & System Audio Recording, then tap again.",
+          "Mochi darf deinen Bildschirm noch nicht sehen. Schalte Mochi Squad in den Systemeinstellungen › Datenschutz & Sicherheit › Bildschirm- & Systemaudioaufnahme ein und tipp dann noch einmal.")
     }
 
     /// An http(s) address; "example.com" gets https in front.
@@ -357,9 +456,13 @@ import os
 enum BuiltInAudio {
     struct Device { let name: String; let builtIn: Bool }
 
+    static var defaultInputAddress: AudioObjectPropertyAddress {
+        AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultInputDevice,
+                                   mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+    }
+
     static func defaultInput() -> Device? {
-        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultInputDevice,
-                                                 mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var address = defaultInputAddress
         var device = AudioDeviceID(kAudioObjectUnknown)
         var size = UInt32(MemoryLayout<AudioDeviceID>.size)
         guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device) == noErr,
