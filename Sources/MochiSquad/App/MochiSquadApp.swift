@@ -285,6 +285,8 @@ struct MochiSquadApp: App {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var deliveryTimer: Timer?
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Test copies only: draw mochis large for icon drafts, then quit (MOCHI_RENDER_MOCHI=<folder>).
         if TestHook.enabled, let folder = ProcessInfo.processInfo.environment["MOCHI_RENDER_MOCHI"] {
@@ -359,14 +361,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // The phone hears about the messenger's own project, as with its team chat; the Mac about every project.
             let toPhone = run.project != nil && run.project == settings?.messengerProject?.path
             let who = run.name ?? t("Routine", "Routine")
-            // A start from the app that the helper skipped (another run was still working) is reported as such.
-            let body = run.code == 0 ? Notifier.summary(of: run.output ?? "")
-                     : run.code == 75 ? Notifier.summary(of: run.output ?? "", limit: 160)
-                     : t("The routine failed: ", "Die Routine ist fehlgeschlagen: ") + Notifier.summary(of: run.output ?? "", limit: 160)
-            Notifier.post(title: who, body: body.isEmpty ? t("Done.", "Fertig.") : body)
-            if toPhone, let project = run.project { messengers?.announce(who + ": " + (body.isEmpty ? t("Done.", "Fertig.") : body), project: project) }
+            // A failure is told once with what to do; a result that waited (app closed, night) carries its time.
+            let body = run.message()
+            Notifier.post(title: who, body: body)
+            if toPhone, let project = run.project { messengers?.announce(who + ": " + body, project: project) }
+        }
+        // Many results at once (after a long time closed, or in the morning): one message instead of a burst.
+        state.routines.onDigest = { [weak messengers = state.messengers, weak settings = state.settings] runs in
+            let text = RoutineStore.digest(runs)
+            Notifier.post(title: "Mochi Squad", body: text)
+            if let project = settings?.messengerProject?.path, runs.contains(where: { $0.project == project }) {
+                messengers?.announce(RoutineStore.digest(runs.filter { $0.project == project }), project: project)
+            }
         }
         state.routines.deliverMissed()
+        // What waited through the night is told in the morning, also when no new run comes in then.
+        deliveryTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { _ in
+            Task { @MainActor in AppState.shared.routines.deliverMissed() }
+        }
         state.messengers.start()
         // Which versions of Claude Code and Codex are installed: an agent's chat and the settings offer an update
         // when one is too old for its model.

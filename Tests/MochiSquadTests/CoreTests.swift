@@ -935,7 +935,11 @@ import Testing
         for key in ["routineRunsSeen", "routineRunsDelivered"] { UserDefaults.standard.removeObject(forKey: key) }
         defer { for key in ["routineRunsSeen", "routineRunsDelivered"] { UserDefaults.standard.removeObject(forKey: key) } }
         let runs = home.appendingPathComponent("runs.jsonl")
-        let stamp = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-600))
+        // At noon: runs macOS started at night would wait for the morning.
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let noon = calendar.date(from: DateComponents(year: 2026, month: 12, day: 3, hour: 12))!
+        let stamp = ISO8601DateFormatter().string(from: noon.addingTimeInterval(-600))
         func line(_ run: String, code: Int = 0, silent: Bool = false, manual: Bool = false) -> String {
             "{\"run\":\"\(run)\",\"routine\":\"r\(run)\",\"start\":\"\(stamp)\",\"end\":\"\(stamp)\",\"code\":\(code),\"output\":\"out \(run)\""
                 + (silent ? ",\"silent\":true" : "") + (manual ? ",\"manual\":true" : "") + "}\n"
@@ -945,7 +949,7 @@ import Testing
         var got = [String]()
         var store = RoutineStore(file: home.appendingPathComponent("r.json"), runFile: runs)
         store.onFinished = { got.append($0.run ?? "") }
-        store.deliverMissed()
+        store.deliverMissed(now: noon, calendar: calendar)
         #expect(got == ["a"])
         // B10 / B11: another run of the same second is delivered; quiet and skipped runs do not push it out.
         let more = line("b") + (1...6).map { line("q\($0)", silent: true) }.joined() + line("skip", code: 75) + line("asked", code: 75, manual: true)
@@ -953,13 +957,13 @@ import Testing
         got = []
         store = RoutineStore(file: home.appendingPathComponent("r.json"), runFile: runs)
         store.onFinished = { got.append($0.run ?? "") }
-        store.deliverMissed()
+        store.deliverMissed(now: noon, calendar: calendar)
         #expect(got == ["b", "asked"])
         // Nothing twice.
         got = []
         store = RoutineStore(file: home.appendingPathComponent("r.json"), runFile: runs)
         store.onFinished = { got.append($0.run ?? "") }
-        store.deliverMissed()
+        store.deliverMissed(now: noon, calendar: calendar)
         #expect(got.isEmpty)
         // B13: a keyword holds no whitespace of any kind, as messages are split at any.
         #expect(Routine.normalized(keyword: "one\ttwo") == nil && Routine.normalized(keyword: "#Report ") == "#report")

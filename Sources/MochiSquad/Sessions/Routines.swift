@@ -177,9 +177,51 @@ struct RoutineRun: Decodable, Identifiable {
     let run: String?
     /// Started from the app (a test run, a keyword or a start link) rather than by macOS.
     let manual: Bool?
+    /// A failure the user was already told about that keeps happening (routine.py, note_outcome).
+    let repeated: Bool?
+    /// "first" or "again" (still failing after a day) for a failure the user hears about.
+    let failure: String?
+    /// The first run that worked after failures.
+    let recovered: Bool?
     var id: String { run ?? routine + "|" + start + "|" + (end ?? "") }
-    /// Worth telling the user about: not a quiet "nothing new" and not a run skipped by macOS's own schedule.
-    var deliverable: Bool { silent != true && (code != 75 || manual == true) }
+    /// Worth telling the user about: not a quiet "nothing new", not a run skipped by macOS's own schedule and not a
+    /// failure the user already knows about; the first run that works again after a failure always.
+    var deliverable: Bool {
+        repeated != true && (code != 75 || manual == true) && (silent != true || recovered == true)
+    }
+
+    /// What the notification and the phone say about this run. A result that waited carries its time.
+    func message(now: Date = Date()) -> String {
+        let output = output ?? ""
+        var body: String
+        if code == 0 {
+            body = silent == true ? (seen ?? "") : Notifier.summary(of: output)
+            if recovered == true { body = t("Works again.", "Klappt wieder.") + (body.isEmpty ? "" : " " + body) }
+        } else if code == 75 {
+            body = Notifier.summary(of: output, limit: 160)
+        } else if code == 77 {
+            // A folder macOS keeps closed: the reason itself says what to do.
+            body = Notifier.summary(of: output, limit: 400)
+        } else {
+            let reason = Notifier.summary(of: output, limit: 160)
+            body = (failure == "again" ? t("Still not working: ", "Klappt immer noch nicht: ") : t("This did not work: ", "Das hat nicht geklappt: "))
+                + reason + " " + t("Ask Mochi in the app what to do. I'll tell you once it works again.",
+                                   "Frag Mochi in der App, was zu tun ist. Sobald es wieder klappt, sage ich dir Bescheid.")
+        }
+        if body.isEmpty { body = t("Done.", "Fertig.") }
+        guard let date = Timestamp.date(end ?? start), now.timeIntervalSince(date) > 3600 else { return body }
+        return Self.when(date) + ": " + body
+    }
+
+    /// "Yesterday, 23:10" or "03.12.26, 08:00" for a result that waited.
+    static func when(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = L10n.language.locale
+        formatter.dateStyle = .short
+        formatter.timeStyle = .short
+        formatter.doesRelativeDateFormatting = true
+        return formatter.string(from: date)
+    }
 }
 
 @MainActor final class RoutineStore: ObservableObject {
@@ -189,8 +231,18 @@ struct RoutineRun: Decodable, Identifiable {
     @Published private(set) var scheduleIssues = [String: String]()
     /// Routines whose test run, started from the app, is still going.
     @Published private(set) var testing = Set<String>()
-    /// Called for every run that finished while the app was open (not for those read at launch).
+    /// Called for every run worth telling, once: when it finishes while the app is open, or after launch for the
+    /// runs that finished while it was closed.
     var onFinished: ((RoutineRun) -> Void)?
+    /// Called instead of `onFinished` when more than `digestAbove` results wait at once: one message for all.
+    var onDigest: (([RoutineRun]) -> Void)?
+    static let digestAbove = 3
+    /// Runs macOS started at night (22:00 to 07:00, the watchers' night rest) are told in the morning, not dropped.
+    nonisolated static let quietFrom = 22, quietUntil = 7
+    nonisolated static func quiet(_ date: Date, calendar: Calendar = .current) -> Bool {
+        let hour = calendar.component(.hour, from: date)
+        return hour >= quietFrom || hour < quietUntil
+    }
     private var runsLoaded = false
     private let file: URL
     private let runFile: URL
@@ -339,8 +391,8 @@ struct RoutineRun: Decodable, Identifiable {
         return zip(x, y).reduce(0) { $0 | ($1.0 ^ $1.1) } == 0
     }
 
-    /// Take over new runs from the position read last. Runs read while the app is open are delivered at once and
-    /// remembered as delivered; the ones read at launch wait for `deliverMissed`.
+    /// Take over new runs from the position read last. Runs read while the app is open are delivered at once (at
+    /// night: in the morning) and remembered as delivered; the ones read at launch wait for `deliverMissed`.
     func readRuns() {
         guard let handle = try? FileHandle(forReadingFrom: runFile) else { return }
         defer { try? handle.close() }
@@ -353,37 +405,58 @@ struct RoutineRun: Decodable, Identifiable {
         runOffset += complete.count
         let fresh = complete.split(separator: 10).compactMap { try? JSONDecoder().decode(RoutineRun.self, from: Data($0)) }
         runs = Array((runs + fresh).suffix(500))
-        guard runsLoaded else { return }
-        fresh.forEach { onFinished?($0) }
-        markDelivered(fresh)
+        guard runsLoaded, !fresh.isEmpty else { return }
+        deliverMissed()
     }
 
     private static let seenKey = "routineRunsSeen"
     private static let deliveredKey = "routineRunsDelivered"
 
     /// What was delivered: the end time of the newest run handled, and the ids of the last runs handled, so that two
-    /// runs ending in the same second are told apart.
-    private func markDelivered(_ handled: [RoutineRun]) {
+    /// runs ending in the same second are told apart. The mark never passes a run that waits for the morning.
+    private func markDelivered(_ handled: [RoutineRun], held: [RoutineRun] = []) {
         guard !handled.isEmpty else { return }
         let defaults = UserDefaults.standard
         let ids = (defaults.stringArray(forKey: Self.deliveredKey) ?? []) + handled.map(\.id)
         defaults.set(Array(ids.suffix(300)), forKey: Self.deliveredKey)
-        let newest = handled.map { $0.end ?? $0.start }.max() ?? ""
+        var newest = handled.map { $0.end ?? $0.start }.max() ?? ""
+        if let waiting = held.map({ $0.end ?? $0.start }).min() { newest = min(newest, waiting) }
         if newest > (defaults.string(forKey: Self.seenKey) ?? "") { defaults.set(newest, forKey: Self.seenKey) }
     }
 
-    /// Runs that finished while the app was closed and were not delivered yet: the last five worth telling from the
-    /// past day, once, right after launch, like runs that finish while the app is open.
-    func deliverMissed(now: Date = Date()) {
+    /// Tells every run not told yet, once: right after launch (also when routine.py started the app in the background
+    /// for a result), whenever new runs are read, and in the morning for what waited through the night. Nothing is
+    /// dropped for its age; many results at once become one message (`onDigest`). Only without any mark (a fresh
+    /// install) history older than a day stays untold.
+    func deliverMissed(now: Date = Date(), calendar: Calendar = .current) {
         let defaults = UserDefaults.standard
         let seen = defaults.string(forKey: Self.seenKey) ?? ""
         let delivered = Set(defaults.stringArray(forKey: Self.deliveredKey) ?? [])
         let open = runs.filter { run in
             (run.end ?? run.start) >= seen && !delivered.contains(run.id)
-                && (Timestamp.date(run.end ?? run.start).map { now.timeIntervalSince($0) < 86_400 } ?? false)
+                && (!seen.isEmpty || (Timestamp.date(run.end ?? run.start).map { now.timeIntervalSince($0) < 86_400 } ?? false))
         }
-        open.filter(\.deliverable).suffix(5).forEach { onFinished?($0) }
-        markDelivered(open)
+        // At night only what the user started is answered; what macOS started and is worth telling waits for the morning.
+        let night = Self.quiet(now, calendar: calendar)
+        let held = night ? open.filter { $0.manual != true && $0.deliverable } : []
+        let waiting = Set(held.map(\.id))
+        let handled = open.filter { !waiting.contains($0.id) }
+        let worth = handled.filter(\.deliverable)
+        if worth.count > Self.digestAbove, let onDigest { onDigest(worth) } else { worth.forEach { onFinished?($0) } }
+        markDelivered(handled, held: held)
+    }
+
+    /// One message for many results that waited: how many, and from whom.
+    static func digest(_ runs: [RoutineRun]) -> String {
+        let names = runs.reduce(into: [String]()) { list, run in
+            let name = run.name ?? t("Routine", "Routine")
+            if !list.contains(name) { list.append(name) }
+        }
+        let failed = runs.filter { $0.code != 0 && $0.code != 75 }.count
+        return t("\(runs.count) results are waiting for you (\(names.prefix(5).joined(separator: ", "))). ",
+                 "\(runs.count) Ergebnisse warten auf dich (\(names.prefix(5).joined(separator: ", "))). ")
+            + (failed > 0 ? t("\(failed) of them did not work. ", "\(failed) davon haben nicht geklappt. ") : "")
+            + t("You can read them in the app.", "Du kannst sie in der App lesen.")
     }
 
     /// Sets up the launchd jobs of all routines and checks that macOS really knows them
@@ -399,11 +472,8 @@ struct RoutineRun: Decodable, Identifiable {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/LaunchAgents/\(label)\(id).plist")
     }
 
-    private func install(_ routine: Routine) {
-        // A keyword or a start link starts the routine through the app; macOS has nothing to schedule.
-        guard routine.awake, routine.kind != .keyword, routine.kind != .link, let script = AppPaths.script("routine") else {
-            uninstall(routine.id); return
-        }
+    /// The launchd job of a routine, or nil if macOS has nothing to schedule for it.
+    static func job(_ routine: Routine, label: String, script: URL, bundle: Bundle = .main) -> [String: Any]? {
         let valid = routine.days.filter { (1...7).contains($0) }
         let weekdays = valid.isEmpty ? [nil] : valid.map { Optional($0 % 7) }
         let intervals: [[String: Int]] = weekdays.map { day in
@@ -417,7 +487,7 @@ struct RoutineRun: Decodable, Identifiable {
             "ProgramArguments": ["/usr/bin/caffeinate", "-i", AppPaths.python.path, "-B", script.path, routine.id],
             "StandardErrorPath": AppPaths.file("routine-\(routine.id).log").path,
             // The helper finds the app's data through HOME: it gets the home the app itself uses.
-            "EnvironmentVariables": ["HOME": FileManager.default.homeDirectoryForCurrentUser.path, "MOCHI_LANG": L10n.language.rawValue],
+            "EnvironmentVariables": jobEnvironment(bundle: bundle),
         ]
         switch routine.kind {
         case .time: content["StartCalendarInterval"] = intervals
@@ -427,12 +497,24 @@ struct RoutineRun: Decodable, Identifiable {
             } else {
                 content["StartInterval"] = routine.pace.map { max($0.minutes, 5) * 60 } ?? routine.watch.map { $0.interval * 60 } ?? routine.hours * 3600
             }
-        case .keyword, .link: return
+        case .keyword, .link: return nil
         case .folder:
-            guard let folder = routine.folder else { uninstall(routine.id); return }
+            guard let folder = routine.folder else { return nil }
             // macOS starts the routine itself when the folder changes; a burst of changes starts it at most every two minutes.
             content["WatchPaths"] = [folder]
             content["ThrottleInterval"] = 120
+            // macOS only notices changes right in the folder, not in its subfolders: a look every 15 minutes catches
+            // those. It costs nothing while nothing changed (routine.py compares the folder's fingerprint first).
+            content["StartInterval"] = Self.folderLook
+        }
+        return content
+    }
+
+    private func install(_ routine: Routine) {
+        // A keyword or a start link starts the routine through the app; macOS has nothing to schedule.
+        guard routine.awake, routine.kind != .keyword, routine.kind != .link, let script = AppPaths.script("routine"),
+              let content = Self.job(routine, label: label, script: script) else {
+            uninstall(routine.id); return
         }
         let id = routine.id, target = plist(id)
         let failed = t("macOS did not accept the schedule. The routine will not start on its own; save it again or check ~/Library/LaunchAgents.",
@@ -462,6 +544,18 @@ struct RoutineRun: Decodable, Identifiable {
             let ok = loaded
             await self?.noteSchedule(id, issue: ok ? nil : failed)
         }
+    }
+
+    /// Seconds between two looks at a watched folder besides macOS's own notice.
+    static let folderLook = 900
+
+    /// What the helper gets from launchd: the home the app itself uses (it finds the app's data through HOME), the
+    /// language and, for an installed app, its bundle id: routine.py starts the app with it in the background when a
+    /// result is worth telling and the app is closed.
+    static func jobEnvironment(bundle: Bundle = .main) -> [String: String] {
+        var environment = ["HOME": FileManager.default.homeDirectoryForCurrentUser.path, "MOCHI_LANG": L10n.language.rawValue]
+        if bundle.bundleURL.pathExtension == "app", let id = bundle.bundleIdentifier { environment["MOCHI_APP_BUNDLE"] = id }
+        return environment
     }
 
     private func noteSchedule(_ id: String, issue: String?) { scheduleIssues[id] = issue }
