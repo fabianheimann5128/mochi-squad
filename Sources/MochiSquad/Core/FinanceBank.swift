@@ -325,6 +325,8 @@ struct BankTransaction: Equatable {
     var text: String
     /// What the bank calls the kind (Revolut: TOPUP, EXCHANGE, TRANSFER, CARD_PAYMENT).
     var type: String?
+    /// A statement row's reference as earlier versions made it (from the raw date cell), to recognise rows imported then.
+    var legacyReference: String?
 
     init(reference: String, date: Date, amount: Cents, currency: String, counterpart: String, text: String, type: String? = nil) {
         self.reference = reference; self.date = date; self.amount = amount; self.currency = currency
@@ -395,6 +397,8 @@ enum StatementCSV {
         let name = column(["description", "zahlungsempfänger", "empfänger", "beguenstigter/zahlungspflichtiger", "begünstigter/zahlungspflichtiger", "name zahlungsbeteiligter", "auftraggeber", "name", "payee"])
         let purpose = column(["verwendungszweck", "reference", "purpose", "buchungstext"])
         guard let date, let amount else { return [] }
+        // Equal rows in one file (two coffees for 3,50 € on one day) are two payments: each gets its own reference.
+        var seen = [String: Int]()
         return lines.dropFirst().compactMap { line in
             let cells = split(line, separator)
             func cell(_ index: Int?) -> String { index.flatMap { $0 < cells.count ? cells[$0].trimmingCharacters(in: .whitespaces) : nil } ?? "" }
@@ -403,9 +407,16 @@ enum StatementCSV {
                   var value = Money.cents(cell(amount)) else { return nil }
             if let fee, let charge = Money.cents(cell(fee)) { value -= abs(charge) }
             let counterpart = cell(name), text = cell(purpose) == counterpart ? "" : cell(purpose)
-            return BankTransaction(reference: BankTransaction.hash([cell(date), String(value), counterpart, text].joined(separator: "|")),
-                                   date: when, amount: value, currency: cell(currency).isEmpty ? "EUR" : cell(currency).uppercased(),
-                                   counterpart: counterpart, text: text, type: cell(type))
+            // The reference uses the date as read ("2024-01-15"), not the cell ("15.01.24"), plus which equal row this is.
+            let base = [when.local(), String(value), counterpart, text].joined(separator: "|")
+            let occurrence = (seen[base] ?? 0) + 1
+            seen[base] = occurrence
+            var item = BankTransaction(reference: BankTransaction.hash(occurrence == 1 ? base : base + "|#\(occurrence)"),
+                                       date: when, amount: value, currency: cell(currency).isEmpty ? "EUR" : cell(currency).uppercased(),
+                                       counterpart: counterpart, text: text, type: cell(type))
+            // Earlier versions kept only the first of equal rows, under a reference made from the raw date cell.
+            if occurrence == 1 { item.legacyReference = BankTransaction.hash([cell(date), String(value), counterpart, text].joined(separator: "|")) }
+            return item
         }
     }
 
@@ -429,15 +440,36 @@ extension FinanceStore {
     var bankFile: URL { folder.appendingPathComponent("bank.json") }
 
     /// Takes transactions in: new ones become bookings, known ones are left alone, and a booking that came from a
-    /// receipt with the same amount within a few days is joined with its transaction instead of counted twice.
+    /// receipt with the same amount within a few days is joined with its transaction instead of counted twice. A
+    /// statement row and the bank connection's transaction for the same payment become one booking, in either order.
     @discardableResult
     func importTransactions(_ items: [BankTransaction], account: String, source: String) -> (new: Int, joined: Int) {
         var fresh = 0, joined = 0
         var all = entries
+        let fromStatement = Self.isStatementAccount(account)
+        // Bookings this import already stands for, so two equal payments never both land on one booking.
+        var taken = Set<UUID>()
         for item in items where item.amount != 0 {
             let key = "bank-\(account)-\(item.reference)"
-            if all.contains(where: { $0.key == key }) { continue }
+            if let index = all.firstIndex(where: { $0.key == key }) { taken.insert(all[index].id); continue }
+            if let legacy = item.legacyReference.map({ "bank-\(account)-\($0)" }), let index = all.firstIndex(where: { $0.key == legacy }) {
+                // Imported by an earlier version: the same row, from now on under its new key.
+                all[index].key = key
+                taken.insert(all[index].id)
+                continue
+            }
             let kind: FinanceEntry.Kind = item.amount > 0 ? .income : .expense
+            if let index = Self.otherSourceMatch(in: all, item: item, fromStatement: fromStatement, taken: taken) {
+                taken.insert(all[index].id)
+                // A statement row the bank connection already brought: nothing to add. A bank transaction a statement
+                // already brought: the booking stays and goes on under the bank's key.
+                if !fromStatement {
+                    all[index].key = key
+                    all[index].date = item.date
+                    all[index].via = source
+                }
+                continue
+            }
             if let index = Self.receiptMatch(in: all, amount: abs(item.amount), kind: kind, date: item.date) {
                 all[index].key = key
                 all[index].date = item.date
@@ -469,6 +501,40 @@ extension FinanceStore {
             let e = entries[index]
             return e.document != nil && !(e.key ?? "").hasPrefix("bank-") && e.amount == amount && e.kind == kind && abs(e.date.timeIntervalSince(date)) <= 6 * 86_400
         }.min { abs(entries[$0].date.timeIntervalSince(date)) < abs(entries[$1].date.timeIntervalSince(date)) }
+    }
+
+    /// Statement exports (CSV) are imported under these accounts; everything else is the bank connection.
+    nonisolated static func isStatementAccount(_ account: String) -> Bool { account == "csv" || account == "revolut-csv" }
+    nonisolated static func isStatementKey(_ key: String) -> Bool { key.hasPrefix("bank-csv-") || key.hasPrefix("bank-revolut-csv-") }
+
+    /// The same payment from the other way in: for a statement row, a booking the bank connection brought; for a bank
+    /// transaction, a booking from a statement. Same currency, direction and amount, booked within a day of each other,
+    /// and payee names that fit. Two transactions of the bank connection are never taken for one.
+    nonisolated static func otherSourceMatch(in entries: [FinanceEntry], item: BankTransaction, fromStatement: Bool, taken: Set<UUID>,
+                                             calendar: Calendar = .current) -> Int? {
+        let kind: FinanceEntry.Kind = item.amount > 0 ? .income : .expense
+        let day = calendar.startOfDay(for: item.date)
+        return entries.indices.filter { index in
+            let e = entries[index]
+            guard let key = e.key, key.hasPrefix("bank-"), isStatementKey(key) != fromStatement, !taken.contains(e.id),
+                  e.currency.uppercased() == item.currency.uppercased(), e.kind == kind, e.amount == abs(item.amount) else { return false }
+            let apart = calendar.dateComponents([.day], from: calendar.startOfDay(for: e.date), to: day).day ?? .max
+            return abs(apart) <= 1 && samePayee(e.title, item.title)
+        }.min { abs(entries[$0].date.timeIntervalSince(item.date)) < abs(entries[$1].date.timeIntervalSince(item.date)) }
+    }
+
+    /// Whether two payee names can be the same ("REWE Markt GmbH 1234" and "Rewe"); a missing name fits any.
+    nonisolated static func samePayee(_ a: String, _ b: String) -> Bool {
+        let filler: Set<String> = ["gmbh", "card", "payment", "kartenzahlung", "sepa", "lastschrift", "ueberweisung", "überweisung", "und", "and",
+                                   "from", "von", "www", "com", "bank", "transaction", "bankumsatz"]
+        func words(_ text: String) -> Set<String> {
+            Set(text.lowercased().components(separatedBy: CharacterSet.letters.inverted).filter { $0.count >= 3 && !filler.contains($0) })
+        }
+        let x = words(a), y = words(b)
+        if x.isEmpty || y.isEmpty { return true }
+        if !x.isDisjoint(with: y) { return true }
+        let joinedA = x.sorted().joined(), joinedB = y.sorted().joined()
+        return x.contains { joinedB.contains($0) } || y.contains { joinedA.contains($0) }
     }
 
     /// A bank booking without a receipt that a new receipt belongs to.

@@ -34,12 +34,16 @@ enum Money {
         return sign && cents > 0 && !plain.hasPrefix("+") ? "+" + plain : plain
     }
 
-    /// Reads "39,95", "1.234,56", "1,234.56", "39.95 €", "EUR 12" → cents.
+    /// Reads "39,95", "1.234,56", "1,234.56", "39.95 €", "EUR 12" → cents; "-8,50", "8,50-" and "(8.50)" are negative.
     static func cents(_ text: String?) -> Cents? {
         guard var s = text?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty else { return nil }
         s = s.replacingOccurrences(of: "€", with: "").replacingOccurrences(of: "EUR", with: "").replacingOccurrences(of: "$", with: "")
             .replacingOccurrences(of: "\u{00A0}", with: "").replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "'", with: "")
-        let negative = s.hasPrefix("-") || s.hasPrefix("−")
+        // Accounting writes a debit in brackets: "(12.50)".
+        let bracketed = s.count > 2 && s.hasPrefix("(") && s.hasSuffix(")")
+        if bracketed { s = String(s.dropFirst().dropLast()) }
+        // Some bank exports put the minus behind the number: "1.234,56-".
+        let negative = bracketed || s.hasPrefix("-") || s.hasPrefix("−") || s.hasSuffix("-") || s.hasSuffix("−")
         s = s.trimmingCharacters(in: CharacterSet(charactersIn: "+-−"))
         guard !s.isEmpty, s.allSatisfy({ $0.isNumber || $0 == "," || $0 == "." }) else { return nil }
         let lastComma = s.lastIndex(of: ","), lastDot = s.lastIndex(of: ".")
@@ -239,11 +243,12 @@ struct FinanceEntry: Codable, Identifiable, Equatable {
 /// Something that comes back: a subscription, rent, a salary.
 struct FinanceSubscription: Codable, Identifiable, Equatable {
     enum Interval: String, Codable, CaseIterable, Identifiable {
-        case weekly, monthly, quarterly, halfYearly, yearly
+        case weekly, biweekly, monthly, quarterly, halfYearly, yearly
         var id: String { rawValue }
         var title: String {
             switch self {
             case .weekly: return t("weekly", "wöchentlich")
+            case .biweekly: return t("every 2 weeks", "alle 2 Wochen")
             case .monthly: return t("monthly", "monatlich")
             case .quarterly: return t("quarterly", "vierteljährlich")
             case .halfYearly: return t("every 6 months", "halbjährlich")
@@ -253,6 +258,7 @@ struct FinanceSubscription: Codable, Identifiable, Equatable {
         var short: String {
             switch self {
             case .weekly: return t("/wk", "/Wo.")
+            case .biweekly: return t("/2 wk", "/2 Wo.")
             case .monthly: return t("/mo", "/Mon.")
             case .quarterly: return t("/qtr", "/Quartal")
             case .halfYearly: return t("/6 mo", "/Halbj.")
@@ -263,6 +269,7 @@ struct FinanceSubscription: Codable, Identifiable, Equatable {
         var perMonth: Double {
             switch self {
             case .weekly: return 52.0 / 12
+            case .biweekly: return 26.0 / 12
             case .monthly: return 1
             case .quarterly: return 1.0 / 3
             case .halfYearly: return 1.0 / 6
@@ -272,6 +279,7 @@ struct FinanceSubscription: Codable, Identifiable, Equatable {
         func step(_ date: Date, by count: Int = 1, calendar: Calendar = .current) -> Date {
             switch self {
             case .weekly: return calendar.date(byAdding: .weekOfYear, value: count, to: date) ?? date
+            case .biweekly: return calendar.date(byAdding: .weekOfYear, value: 2 * count, to: date) ?? date
             case .monthly: return calendar.date(byAdding: .month, value: count, to: date) ?? date
             case .quarterly: return calendar.date(byAdding: .month, value: 3 * count, to: date) ?? date
             case .halfYearly: return calendar.date(byAdding: .month, value: 6 * count, to: date) ?? date
@@ -281,7 +289,9 @@ struct FinanceSubscription: Codable, Identifiable, Equatable {
         static func guess(_ text: String?) -> Interval? {
             guard let s = text?.lowercased().trimmingCharacters(in: .whitespaces), !s.isEmpty, !["none", "no", "nein", "-", "once", "einmalig"].contains(s) else { return nil }
             if let exact = Interval(rawValue: s) { return exact }
-            if s.contains("week") || s.contains("woch") { return .weekly }
+            // "biweekly", "alle 2 Wochen", "zweiwöchentlich", "every 14 days": every two weeks, not every week.
+            if ["biweek", "bi-week", "fortnight", "2 week", "two week", "2 woch", "zwei woch", "zweiwöch", "14 day", "14 tag", "14-täg", "14täg"].contains(where: { s.contains($0) }) { return .biweekly }
+            if s.contains("week") || s.contains("woch") || s.contains("wöch") { return .weekly }
             if s.contains("quart") || s.contains("viertel") { return .quarterly }
             if s.contains("half") || s.contains("halb") || s.contains("6") { return .halfYearly }
             if s.contains("year") || s.contains("jahr") || s.contains("annual") || s.contains("jährl") { return .yearly }
@@ -315,10 +325,11 @@ struct FinanceSubscription: Codable, Identifiable, Equatable {
 
     /// The next due date that is not in the past.
     func upcoming(from now: Date = Date(), calendar: Calendar = .current) -> Date {
+        // Counted from `next` each time, so a payment on the 31st stays on the month's last day (31 Jan → 28 Feb → 31 Mar).
         var date = next
         let today = calendar.startOfDay(for: now)
-        var guardSteps = 0
-        while date < today, guardSteps < 600 { date = interval.step(date, calendar: calendar); guardSteps += 1 }
+        var steps = 0
+        while date < today, steps < 600 { steps += 1; date = interval.step(next, by: steps, calendar: calendar) }
         return date
     }
 
@@ -543,10 +554,45 @@ struct FinanceMonth: Equatable {
     init(folder: URL = AppPaths.folder("apps").appendingPathComponent(FinanceStore.appID, isDirectory: true)) {
         self.folder = folder
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        entries = JSONFile.load([FinanceEntry].self, from: folder.appendingPathComponent("entries.json")) ?? []
-        subscriptions = JSONFile.load([FinanceSubscription].self, from: folder.appendingPathComponent("subscriptions.json")) ?? []
+        var entries = JSONFile.load([FinanceEntry].self, from: folder.appendingPathComponent("entries.json")) ?? []
+        var subscriptions = JSONFile.load([FinanceSubscription].self, from: folder.appendingPathComponent("subscriptions.json")) ?? []
+        let repaired = Self.repairYears(&entries, &subscriptions)
+        self.entries = entries
+        self.subscriptions = subscriptions
         documents = JSONFile.load([FinanceDocument].self, from: folder.appendingPathComponent("documents.json")) ?? []
         settings = JSONFile.load(FinanceSettings.self, from: folder.appendingPathComponent("settings.json")) ?? FinanceSettings()
+        if repaired { persist() }
+    }
+
+    /// Earlier versions read a two-digit year ("15.01.24", from DKB or Sparkasse) as a four-digit one: the day became
+    /// the year and the year the day (the year 15, 24 January). Puts such dates back (15 January 2024). Only dates
+    /// before the year 100 are touched, so running it again changes nothing. True if something changed.
+    nonisolated static func repairYears(_ entries: inout [FinanceEntry], _ subscriptions: inout [FinanceSubscription]) -> Bool {
+        var changed = false
+        func fix(_ date: inout Date?) { if let old = date, let good = repairedDate(old) { date = good; changed = true } }
+        for index in entries.indices {
+            if let good = repairedDate(entries[index].date) { entries[index].date = good; changed = true }
+            fix(&entries[index].due)
+        }
+        for index in subscriptions.indices {
+            if let good = repairedDate(subscriptions[index].next) { subscriptions[index].next = good; changed = true }
+            fix(&subscriptions[index].since); fix(&subscriptions[index].cancelBy)
+        }
+        return changed
+    }
+
+    /// The real date behind one read the wrong way; nil for a date that is fine (the year 100 or later).
+    nonisolated static func repairedDate(_ date: Date) -> Date? {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        let parts = calendar.dateComponents([.era, .year, .month, .day], from: date)
+        guard parts.era == 1, let year = parts.year, year < 100, let month = parts.month, let day = parts.day else { return nil }
+        // "dd.MM.yy" read as "yyyy-MM-dd": the wrong year is the real day, the wrong day the real year.
+        if (1...31).contains(year), let swapped = calendar.date(from: DateComponents(year: 2000 + day, month: month, day: year)),
+           calendar.component(.day, from: swapped) == year, calendar.component(.month, from: swapped) == month {
+            return swapped
+        }
+        return calendar.date(byAdding: .year, value: 2000, to: date)
     }
 
     // MARK: Reading the numbers
@@ -556,9 +602,49 @@ struct FinanceMonth: Equatable {
     var reading: [FinanceDocument] { documents.filter { $0.status == .reading } }
     var toCheck: [FinanceDocument] { documents.filter { $0.status == .review || $0.status == .failed } }
 
+    /// The currency every total is in. Bookings in other currencies stay in the lists with their own currency, but are
+    /// never added to these totals: 100 USD are not 100 €.
+    var mainCurrency: String { settings.currency.isEmpty ? "EUR" : settings.currency.uppercased() }
+
+    /// Whether a booking is added up in the totals: in the main currency and not a move between one's own accounts.
+    func counted(_ entry: FinanceEntry) -> Bool { entry.category != .transfer && entry.currency.uppercased() == mainCurrency }
+
+    /// Bookings between `start` and `end` the totals leave out because of their currency, by currency ("USD": 3).
+    func notCounted(from start: Date, to end: Date) -> [String: Int] {
+        var counts = [String: Int]()
+        for entry in entries where entry.category != .transfer && entry.date >= start && entry.date < end && entry.currency.uppercased() != mainCurrency {
+            counts[entry.currency.uppercased(), default: 0] += 1
+        }
+        return counts
+    }
+
+    /// Bookings of a month left out of its totals because of their currency.
+    func notCounted(inMonth date: Date, calendar: Calendar = .current) -> [String: Int] {
+        let interval = calendar.dateInterval(of: .month, for: date) ?? DateInterval(start: date, duration: 0)
+        return notCounted(from: interval.start, to: interval.end)
+    }
+
+    /// Active subscriptions in another currency, left out of `subscriptionsPerMonth`.
+    var subscriptionsNotCounted: [String: Int] {
+        var counts = [String: Int]()
+        for s in subscriptions where s.active && s.kind == .expense && s.currency.uppercased() != mainCurrency { counts[s.currency.uppercased(), default: 0] += 1 }
+        return counts
+    }
+
+    /// "Not counted: 3 transactions in USD" for the page; nil when everything is counted.
+    static func notCountedHint(_ counts: [String: Int], subscriptions: Bool = false) -> String? {
+        guard !counts.isEmpty else { return nil }
+        let parts = counts.sorted { $0.key < $1.key }.map { currency, count in
+            subscriptions
+                ? (count == 1 ? t("1 subscription in \(currency)", "1 Abo in \(currency)") : t("\(count) subscriptions in \(currency)", "\(count) Abos in \(currency)"))
+                : (count == 1 ? t("1 transaction in \(currency)", "1 Buchung in \(currency)") : t("\(count) transactions in \(currency)", "\(count) Buchungen in \(currency)"))
+        }
+        return t("Not counted: ", "Nicht mitgezählt: ") + parts.joined(separator: ", ")
+    }
+
     func month(_ date: Date, calendar: Calendar = .current) -> FinanceMonth {
         let interval = calendar.dateInterval(of: .month, for: date) ?? DateInterval(start: date, duration: 0)
-        let inMonth = entries.filter { interval.contains($0.date) && $0.date < interval.end && $0.category != .transfer }
+        let inMonth = entries.filter { interval.contains($0.date) && $0.date < interval.end && counted($0) }
         return FinanceMonth(start: interval.start, income: inMonth.filter { $0.kind == .income }.map(\.amount).reduce(0, +),
                             expense: inMonth.filter { $0.kind == .expense }.map(\.amount).reduce(0, +))
     }
@@ -572,11 +658,13 @@ struct FinanceMonth: Equatable {
     func spending(in date: Date, calendar: Calendar = .current) -> [(category: FinanceCategory, amount: Cents)] {
         let interval = calendar.dateInterval(of: .month, for: date) ?? DateInterval(start: date, duration: 0)
         var sums = [FinanceCategory: Cents]()
-        for entry in entries where entry.kind == .expense && entry.category != .transfer && entry.date >= interval.start && entry.date < interval.end { sums[entry.category, default: 0] += entry.amount }
+        for entry in entries where entry.kind == .expense && counted(entry) && entry.date >= interval.start && entry.date < interval.end { sums[entry.category, default: 0] += entry.amount }
         return sums.map { ($0.key, $0.value) }.sorted { $0.1 > $1.1 }
     }
 
-    var subscriptionsPerMonth: Cents { subscriptions.filter { $0.active && $0.kind == .expense }.map(\.monthly).reduce(0, +) }
+    var subscriptionsPerMonth: Cents {
+        subscriptions.filter { $0.active && $0.kind == .expense && $0.currency.uppercased() == mainCurrency }.map(\.monthly).reduce(0, +)
+    }
 
     /// Subscriptions due in the next `days` days, soonest first.
     func upcoming(days: Int = 30, now: Date = Date()) -> [(subscription: FinanceSubscription, date: Date)] {
