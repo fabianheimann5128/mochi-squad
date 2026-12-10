@@ -4,11 +4,11 @@ Das hier kannst nur du machen, weil es dein Apple-Konto braucht.
 Der Code ist fertig. Arbeite die Schritte der Reihe nach ab. Hake ab, was erledigt ist.
 
 **Zeichen:**
-- ⏳ = geht erst, wenn eine Mac-Version von Mochi Squad **mit iCloud** veröffentlicht ist (0.3.4 ist es noch nicht).
+- ⏳ = geht erst, wenn eine Mac-Version von Mochi Squad **mit iCloud** veröffentlicht ist (bis einschließlich 0.6.0 ist es keine).
 - 🌐 = im Browser auf developer.apple.com oder appstoreconnect.apple.com.
 - 🖥 = in Xcode auf deinem Mac.
 
-**Wichtig vorab:** Unterwegs (über iCloud) klappt erst, wenn die Mac-App **mit iCloud signiert** ist. Bis einschließlich 0.3.4 ist sie das nicht (geprüft am 02.12.2026).
+**Wichtig vorab:** Unterwegs (über iCloud) klappt erst, wenn die Mac-App **mit iCloud signiert** ist. Bis einschließlich 0.6.0 ist sie das nicht (Stand 10.12.2026). Prüfe es bei jeder neuen Mac-Version (Schritt 9).
 Und: Eine iPhone-App, die du direkt aus Xcode startest, nutzt die **Entwicklungs**-Datenbank von iCloud. Die fertige Mac-App nutzt die **Produktions**-Datenbank. Die beiden sehen sich nicht. Teste „unterwegs" deshalb nur mit einer **TestFlight**-Version auf dem iPhone.
 
 ---
@@ -40,12 +40,14 @@ Und: Eine iPhone-App, die du direkt aus Xcode startest, nutzt die **Entwicklungs
     - Alternativ von Hand, siehe Schritt 13.
 12. 🌐 Öffne icloud.developer.apple.com › **CloudKit Console** › Container `iCloud.dev.mochisquad.link` › **Development** › Schema › Record Types.
 13. Prüfe, dass es genau diesen Typ gibt (sonst „+" und so anlegen):
-    - Record Type **`LinkFrame`** mit drei Feldern:
+    - Record Type **`LinkFrame`** mit vier Feldern:
       - `tag` – String
       - `to` – String
       - `payload` – Bytes
-    - **Indexe: keine nötig.** Die Apps lesen nur „Änderungen in der Zone", nie per Suche. (Wer die Einträge in der Console anschauen will, darf zusätzlich `recordName` als „Queryable" anlegen. Muss aber nicht.)
-    - Die Zone `MochiLink` und das Abo für die Push-Nachricht legen die Apps selbst an. Dafür musst du nichts tun.
+      - `alert` – Int64, mit Index **„Queryable"**
+    - **Nur `alert` braucht einen Index.** Die Apps lesen die Nachrichten nur als „Änderungen in der Zone", nie per Suche. `alert` markiert eine neue Frage eines Agenten: Dafür zeigt iCloud auf dem iPhone eine sichtbare Mitteilung („Mochi hat eine Frage an dich."), auch wenn die App geschlossen ist. (Wer die Einträge in der Console anschauen will, darf zusätzlich `recordName` als „Queryable" anlegen. Muss aber nicht.)
+    - Fehlt `alert` in Production, geht nichts kaputt: Der Mac speichert die Nachricht dann ohne die Markierung, und es bleibt bei der stillen Push-Nachricht.
+    - Die Zone `MochiLink` und die beiden Abos für die Push-Nachrichten legen die Apps selbst an. Dafür musst du nichts tun.
 14. 🌐 Klicke **„Deploy Schema Changes…"** › nach **Production** › bestätigen.
     - Ohne diesen Schritt geht „unterwegs" in TestFlight und im App Store **nicht**.
 
@@ -70,7 +72,7 @@ Und: Eine iPhone-App, die du direkt aus Xcode startest, nutzt die **Entwicklungs
     - Xcode nimmt dein Team aus `Mobile/Signing.local.xcconfig`. Diese Datei bleibt nur bei dir.
 22. 🖥 Im Fenster „Organizer": **Distribute App** › **App Store Connect** › **Upload** › alles bestätigen.
     - Xcode stellt Push und iCloud dabei automatisch auf „Production" um. Das ist richtig.
-23. Version ist **0.3.3**, Build **6**. Beim nächsten Upload muss die Build-Nummer höher sein.
+23. Version und Build stehen in Xcode unter `MARKETING_VERSION` und `CURRENT_PROJECT_VERSION` (beim Schreiben: 0.3.3 und 8). Jeder Upload braucht eine höhere Build-Nummer als der letzte.
 
 ## Teil F: TestFlight (selbst testen)
 
@@ -82,14 +84,14 @@ Und: Eine iPhone-App, die du direkt aus Xcode startest, nutzt die **Entwicklungs
 27. ⏳ **Test zu Hause:** Mac und iPhone im selben WLAN. Code scannen. Nachricht schicken. Antwort kommt in 1–2 Sekunden.
 28. ⏳ **Test unterwegs:** WLAN am iPhone **aus**. Unter dem Namen steht „über iCloud". Nachricht schicken.
     - Bei offener App kommt die Antwort in ca. 5–10 Sekunden.
-    - Ist die App im Hintergrund, kommt eine Mitteilung meist nach Sekunden. iOS kann das aber verzögern (stille Push-Nachrichten werden gedrosselt).
+    - Ist die App im Hintergrund, kommt eine Mitteilung meist nach Sekunden. iOS kann stille Push-Nachrichten verzögern; eine neue Frage eines Agenten kommt trotzdem als sichtbare Mitteilung von iCloud (dafür muss `alert` aus Schritt 13 in Production sein).
     - Steht dort „nur im selben WLAN": Der Mac hat kein iCloud → zurück zu Teil B.
     - Steht dort „iCloud ist aus": Am iPhone in iCloud anmelden.
 29. ⏳ **Test Wechsel:** Mitten im Gespräch WLAN aus- und wieder einschalten. Die Unterhaltung geht weiter, nichts kommt doppelt.
 
 ## Teil G: Zur Prüfung einreichen
 
-30. 🌐 App Store Connect › Version 0.3.3 › Bildschirmfotos und Texte (macht gerade eine andere Sitzung) › Build 6 auswählen.
+30. 🌐 App Store Connect › die neue Version › Bildschirmfotos und Texte › den eben hochgeladenen Build auswählen.
 31. **Hinweise für die Prüfung (Review Notes)** – diesen Text einfügen:
 
     > Mochi is the companion app for Mochi Squad, a free Mac app (mochi-squad.com). It pairs with the user's own Mac by scanning a QR code; there is no account and no server. To try the app without a Mac, tap "Look around first" on the start screen: a demo with a sample squad and fixed, simulated answers opens. You can chat (the reply is a demo note), answer Otto's sample question with "Allow" or "Deny", tap the faces at the top left to open the squad and its routines, start a routine there (a result marked as demo follows after a few seconds) and save one of your messages as a routine (touch and hold it). The gear at the top right opens Settings with the privacy policy and "End the demo and connect a Mac". Pairing, real delivery and iCloud cannot be tried in the demo. Before the first real message the app explains that the Mac hands it to the AI program set up there (Claude Code or Codex) and asks for consent; the privacy policy is in the app (welcome screen and Settings › Privacy). Messages travel directly in the local network or, away from home, end-to-end encrypted through the private database of the user's own iCloud account. The camera is used only to scan the pairing code. The microphone records while the user speaks a message: until they let go of the microphone button, or, after sliding it up or with VoiceOver, until they tap Send or Discard. Speech recognition runs on the device.

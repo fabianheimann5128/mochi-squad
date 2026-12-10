@@ -2,6 +2,7 @@ import MochiLink
 import SwiftUI
 import UserNotifications
 #if os(iOS)
+import BackgroundTasks
 import UIKit
 
 /// Wakes the app when iCloud has a new message from the Mac, and answers questions from a notification.
@@ -12,6 +13,20 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         defer { PhoneStore.mark("delegateDone") }
         #endif
         application.registerForRemoteNotifications()
+        // Registered before the launch ends, as iOS requires: a background refresh reads iCloud, so a waiting
+        // question becomes a notification also when no silent push came.
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: PhoneStore.refreshTask, using: .main) { task in
+            MainActor.assumeIsolated {
+                PhoneStore.shared.scheduleRefresh()
+                let work = Task { @MainActor in
+                    let result = PhoneStore.shared.paired ? await PhoneStore.shared.fetch() : .noData
+                    // Out of time meanwhile: iOS has heard already.
+                    guard !Task.isCancelled else { return }
+                    task.setTaskCompleted(success: result != .failed)
+                }
+                task.expirationHandler = { work.cancel(); task.setTaskCompleted(success: false) }
+            }
+        }
         let center = UNUserNotificationCenter.current()
         center.delegate = self
         // The categories and the clean-up of old notifications wait until the first screen is up (finding B32).
@@ -60,7 +75,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     /// In the open app the chat shows the question as a card; other news shows as usual.
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completion: @escaping (UNNotificationPresentationOptions) -> Void) {
-        completion(notification.request.identifier.hasPrefix("approval-") ? [] : [.banner, .sound])
+        let question = notification.request.identifier.hasPrefix("approval-") || CloudLink.isQuestionAlert(notification.request.content.userInfo)
+        completion(question ? [] : [.banner, .sound])
     }
 
     func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any],

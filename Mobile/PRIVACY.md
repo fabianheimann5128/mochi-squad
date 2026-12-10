@@ -3,7 +3,7 @@
 This is the source of the privacy policy that the iPhone app shows itself (Settings › Privacy, and on the welcome screen,
 `Mobile/MochiPhone/Sources/Privacy.swift`). The same text belongs on the website as its own page for the iPhone app,
 linked in App Store Connect (“Privacy Policy URL”). The website's general privacy page describes the website, not the
-app. Keep app, this file and the web page in step. As of 2 December 2026.
+app. Keep app, this file and the web page in step. As of 10 December 2026.
 
 ## English
 
@@ -22,7 +22,8 @@ encrypted. There is no deletion that runs while neither app is open.
 
 **What stays on the iPhone.** The key of the pairing (keychain, this device only), the latest 300 lines of the
 conversation, messages not yet confirmed by the Mac (at most seven days), the squad, the questions waiting and the
-widget's state. All of it is protected until the first unlock and bound to one pairing; a switch to another Mac
+widget's state. Also the photos, scans and files you attached, until the Mac has them, and the files you fetched from
+the Mac (they can hold personal details, such as receipts). All of it is protected until the first unlock and bound to one pairing; a switch to another Mac
 removes it. “Disconnect” or deleting the app removes everything.
 
 **Dictation, notifications, widget.** Speech is turned into text on the iPhone only; no audio leaves it.
@@ -51,7 +52,8 @@ Löschung, die ohne geöffnete App läuft, gibt es nicht.
 
 **Was auf dem iPhone bleibt.** Der Schlüssel der Kopplung (Schlüsselbund, nur dieses Gerät), die letzten 300 Zeilen
 des Gesprächs, vom Mac noch nicht bestätigte Nachrichten (höchstens sieben Tage), das Squad, die wartenden Fragen und
-der Stand des Widgets. Alles ist bis zur ersten Entsperrung geschützt und an eine Kopplung gebunden; ein Wechsel zu
+der Stand des Widgets. Dazu die Fotos, Scans und Dateien, die du angehängt hast, bis der Mac sie hat, und die Dateien,
+die du vom Mac geholt hast (sie können persönliche Angaben enthalten, etwa Belege). Alles ist bis zur ersten Entsperrung geschützt und an eine Kopplung gebunden; ein Wechsel zu
 einem anderen Mac entfernt es. „Trennen“ oder das Löschen der App entfernt alles.
 
 **Diktat, Mitteilungen, Widget.** Sprache wird nur auf dem iPhone in Text umgewandelt; kein Audio verlässt es.

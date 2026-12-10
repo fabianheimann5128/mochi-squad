@@ -1,5 +1,8 @@
 import Foundation
 import MochiLink
+#if os(iOS)
+import BackgroundTasks
+#endif
 import Security
 import SwiftUI
 import UserNotifications
@@ -12,7 +15,10 @@ import UIKit
 @MainActor final class PhoneStore: ObservableObject {
     static let shared = PhoneStore()
 
-    @Published private(set) var pairing: Pairing?
+    @Published private(set) var pairing: Pairing? {
+        // The widget waits for a paired Mac's first report instead of asking to connect one.
+        didSet { Glance.shared.paired = pairing != nil }
+    }
     @Published private(set) var macName = ""
     @Published private(set) var owner = ""
     @Published private(set) var lines = [ChatLine]()
@@ -31,6 +37,9 @@ import UIKit
     @Published private(set) var cloudAvailable = false
     /// What is wrong with iCloud on this iPhone right now (signed out, storage full), nil if nothing is known to be.
     @Published private(set) var cloudProblem: CloudProblem?
+    /// The user refused Mochi the local network ("Don't Allow"): the Mac is never found in the same Wi-Fi, and only
+    /// the iPhone's settings can change that. A new code would not help.
+    @Published private(set) var localNetworkDenied = false
     /// The Mac said in its welcome whether it reads iCloud: false for a Mac app without iCloud (built from source, or a
     /// download up to 0.3.2), which the phone then reaches only in the same Wi-Fi. Nil: not known yet.
     @Published private(set) var macCloud: Bool?
@@ -82,7 +91,9 @@ import UIKit
     }
 
     /// A look around without a Mac (for people who just installed the app, and for App Review).
-    @Published private(set) var demo = false
+    @Published private(set) var demo = false {
+        didSet { Glance.shared.demo = demo }
+    }
     /// A code of another Mac that was scanned or opened while this phone is paired: nothing changes until the user
     /// confirms the switch (a link opened by mistake must not wipe the conversation or the messages on their way).
     @Published private(set) var candidate: Pairing?
@@ -323,6 +334,8 @@ import UIKit
         self.pairing = pairing
         openedAt = Date()
         if macName.isEmpty { macName = pairing.name }
+        // A new question shows as a notification from iCloud itself, also when iOS holds back the silent push.
+        CloudLink.alertText = t("Mochi has a question for you.", "Mochi hat eine Frage an dich.")
         let link = LinkChannel(pairing: pairing, side: .phone, useCloud: CloudLink.available,
                         changeToken: UserDefaults.standard.data(forKey: Self.tokenKey))
         cloudAvailable = false
@@ -339,6 +352,10 @@ import UIKit
             case nil: self.cloudProblem = nil
             default: break
             }
+        }
+        link.onLocalNetworkDenied = { [weak self, weak link] denied in
+            guard let self, let link, self.link === link else { return }
+            self.localNetworkDenied = denied
         }
         link.onTokenChange = { [weak self, weak link] token in
             Task { @MainActor in
@@ -488,6 +505,8 @@ import UIKit
     func wake() {
         active = true
         UNUserNotificationCenter.current().setBadgeCount(0)
+        // The chat shows the questions now: iCloud's notification for them has done its job.
+        Self.removeQuestionAlerts()
         guard let link else { return }
         link.start()
         Task {
@@ -525,10 +544,38 @@ import UIKit
         direct = false
         // Written before the app is suspended.
         writer.flush()
+        scheduleRefresh()
     }
 
     /// Called on a push from iCloud: what it brought, for iOS.
     func fetch() async -> CloudFetchResult { await link?.fetch() ?? .noData }
+
+    /// iOS's background refresh: one more chance, besides the silent push, to read iCloud while the app is not in use,
+    /// so a waiting question becomes a notification. iOS decides when (and whether) it comes.
+    nonisolated static var refreshTask: String { (Bundle.main.bundleIdentifier ?? "dev.mochisquad.phone") + ".refresh" }
+    static let refreshEvery: TimeInterval = 15 * 60
+
+    /// Asks iOS for the next background refresh, while paired with a Mac that reads iCloud.
+    func scheduleRefresh() {
+        #if os(iOS)
+        #if DEBUG
+        if fixture { return }
+        #endif
+        guard paired, !demo, macCloud != false, CloudLink.available else { return }
+        let request = BGAppRefreshTaskRequest(identifier: Self.refreshTask)
+        request.earliestBeginDate = Date(timeIntervalSinceNow: Self.refreshEvery)
+        try? BGTaskScheduler.shared.submit(request)
+        #endif
+    }
+
+    /// Removes iCloud's own notifications for questions: the app shows the question itself (a card, or its own
+    /// notification with more to say).
+    nonisolated static func removeQuestionAlerts() {
+        UNUserNotificationCenter.current().getDeliveredNotifications { delivered in
+            let ids = delivered.filter { CloudLink.isQuestionAlert($0.request.content.userInfo) }.map(\.request.identifier)
+            if !ids.isEmpty { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids) }
+        }
+    }
 
     // MARK: Messages
 
@@ -756,7 +803,13 @@ import UIKit
         let center = UNUserNotificationCenter.current()
         center.removeDeliveredNotifications(withIdentifiers: announced.subtracting(ids).map { "approval-" + $0 })
         // While the app is open the card in the chat shows the question; a notification is for when it is not.
-        if !active { for approval in list where !announced.contains(approval.id) { notify(approval) } }
+        if !active {
+            let new = list.filter { !announced.contains($0.id) }
+            for approval in new { notify(approval) }
+            // iCloud may have shown its short notification for the same question already: the app's own replaces it.
+            // With no question left (answered on the Mac), it has nothing to point to any more.
+            if !new.isEmpty || list.isEmpty { Self.removeQuestionAlerts() }
+        }
         announced = ids
         UserDefaults.standard.set(Array(ids), forKey: "announcedApprovals")
         Glance.shared.update(team: team, approvals: list)
@@ -1219,6 +1272,9 @@ extension PhoneStore {
         case "welcome":
             handle(Frame(from: .mac, message: .welcome(mac: "Other Mac", owner: "Alex", inbox: true)))
             handle(Frame(from: .mac, message: .snapshot(team("Third", "third-squad"))))
+        // The user tapped "Don't Allow" on the local network question, then allowed it in the settings.
+        case "lan-denied": localNetworkDenied = true
+        case "lan-allowed": localNetworkDenied = false
         default: break
         }
     }
@@ -1239,7 +1295,16 @@ extension PhoneStore {
         // The pairing: still on the code's secret, or on the agreed one with the code's identity kept (finding B23).
         let key = pairing.map { $0.origin == nil ? "code" : $0.identity == fixtureCode?.identity && $0.tag != fixtureCode?.tag ? "agreed" : "other" } ?? "none"
         let late = fixtureRekeyIgnored ? "late-ignored" : "-"
-        return [fixtureSent.last ?? "-", heard, macName, team?.project ?? "-", "\(approvals.count)", "\(lines.count)", "key:" + key, late].joined(separator: " · ")
+        return [fixtureSent.last ?? "-", heard, macName, team?.project ?? "-", "\(approvals.count)", "\(lines.count)", "key:" + key, late,
+                "widget:" + widgetState].joined(separator: " · ")
+    }
+
+    /// What the widget shows now, in one word: none, unpaired, waiting (for the Mac's first report), stale, fresh.
+    var widgetState: String {
+        guard let data = Glance.shared.current else { return "none" }
+        if data.waitingForMac { return "waiting" }
+        if !data.paired { return "unpaired" }
+        return data.stale(at: Date()) ? "stale" : "fresh"
     }
     #endif
 }

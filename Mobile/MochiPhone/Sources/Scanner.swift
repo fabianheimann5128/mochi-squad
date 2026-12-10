@@ -4,13 +4,15 @@ import AVFoundation
 import UIKit
 
 /// The camera, reading QR codes. Calls `found` once per code it sees; a code that is not Mochi Squad's is passed on
-/// too, so the screen can say so.
+/// too, so the screen can say so. `denied` is called when the camera may not be used (the screen says what to do).
 struct QRScanner: UIViewControllerRepresentable {
     let found: (String) -> Void
+    var denied: () -> Void = {}
 
     func makeUIViewController(context: Context) -> ScannerController {
         let controller = ScannerController()
         controller.found = found
+        controller.denied = denied
         return controller
     }
 
@@ -18,33 +20,25 @@ struct QRScanner: UIViewControllerRepresentable {
 
     final class ScannerController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
         var found: ((String) -> Void)?
+        var denied: (() -> Void)?
         private let session = AVCaptureSession()
         private var preview: AVCaptureVideoPreviewLayer?
         private var last: String?
-        private let denied = UILabel()
+        /// Turns the picture with the phone, so it stands upright also in landscape.
+        private var rotation: AVCaptureDevice.RotationCoordinator?
+        private var turning: NSKeyValueObservation?
 
         override func viewDidLoad() {
             super.viewDidLoad()
             view.backgroundColor = .black
-            denied.text = t("Mochi needs the camera to read the code. Allow it in Settings › Mochi, or paste the code instead.",
-                            "Mochi braucht die Kamera, um den Code zu lesen. Erlaube sie unter Einstellungen › Mochi oder füge den Code ein.")
-            denied.numberOfLines = 0
-            denied.textAlignment = .center
-            denied.textColor = .lightGray
-            denied.isHidden = true
-            denied.translatesAutoresizingMaskIntoConstraints = false
-            view.addSubview(denied)
-            NSLayoutConstraint.activate([denied.centerYAnchor.constraint(equalTo: view.centerYAnchor),
-                                         denied.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 32),
-                                         denied.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -32)])
             AVCaptureDevice.requestAccess(for: .video) { granted in
-                DispatchQueue.main.async { granted ? self.setUp() : (self.denied.isHidden = false) }
+                DispatchQueue.main.async { granted ? self.setUp() : self.denied?() }
             }
         }
 
         private func setUp() {
             guard let camera = AVCaptureDevice.default(for: .video), let input = try? AVCaptureDeviceInput(device: camera),
-                  session.canAddInput(input) else { denied.isHidden = false; return }
+                  session.canAddInput(input) else { denied?(); return }
             session.addInput(input)
             let output = AVCaptureMetadataOutput()
             guard session.canAddOutput(output) else { return }
@@ -56,6 +50,13 @@ struct QRScanner: UIViewControllerRepresentable {
             layer.frame = view.bounds
             view.layer.insertSublayer(layer, at: 0)
             preview = layer
+            let rotation = AVCaptureDevice.RotationCoordinator(device: camera, previewLayer: layer)
+            layer.connection?.videoRotationAngle = rotation.videoRotationAngleForHorizonLevelPreview
+            turning = rotation.observe(\.videoRotationAngleForHorizonLevelPreview, options: [.new]) { [weak layer] coordinator, _ in
+                let angle = coordinator.videoRotationAngleForHorizonLevelPreview
+                DispatchQueue.main.async { layer?.connection?.videoRotationAngle = angle }
+            }
+            self.rotation = rotation
             DispatchQueue.global(qos: .userInitiated).async { self.session.startRunning() }
         }
 

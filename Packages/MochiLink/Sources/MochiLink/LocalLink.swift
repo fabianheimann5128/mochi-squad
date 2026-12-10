@@ -170,6 +170,9 @@ public final class LocalClient: @unchecked Sendable {
     public var onChange: ((Bool) -> Void)?
     /// Called when a connection opened and waits for the Mac to prove itself: the moment to say hello.
     public var onOpen: (() -> Void)?
+    /// Called with true when iOS does not let the app look into the local network (the user tapped "Don't Allow" on
+    /// the local network question), with false once it does again. Without that permission the Mac is never found.
+    public var onLocalNetworkDenied: ((Bool) -> Void)?
     private var running = false
     /// Watches the phone's network: after a switch (Wi-Fi to mobile data and back) the connection is made anew at once.
     private var monitor: NWPathMonitor?
@@ -200,8 +203,28 @@ public final class LocalClient: @unchecked Sendable {
                     self.connect(found.endpoint)
                 }
             }
-            browser.start(queue: queue)
+            browser.stateUpdateHandler = { [weak self, weak browser] state in
+                guard let self, let browser, self.browser === browser,
+                      let denied = Self.localNetworkDenied(state) else { return }
+                self.onLocalNetworkDenied?(denied)
+            }
             self.browser = browser
+            browser.start(queue: queue)
+        }
+    }
+
+    /// `kDNSServiceErr_PolicyDenied`: iOS refuses the local network to this app.
+    static let policyDenied: DNSServiceErrorType = -65570
+
+    /// What a state of the browser says about the local network permission: true denied, false allowed (the browser
+    /// runs), nil nothing new (still setting up, or another problem such as no Wi-Fi).
+    static func localNetworkDenied(_ state: NWBrowser.State) -> Bool? {
+        switch state {
+        case .ready: return false
+        case .waiting(let error), .failed(let error):
+            if case .dns(let code) = error, code == policyDenied { return true }
+            return nil
+        default: return nil
         }
     }
 

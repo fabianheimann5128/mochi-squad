@@ -9,8 +9,11 @@ public struct CloudFrame: Equatable, Sendable {
     public let payload: Data
     /// When iCloud stored it (nil before it was stored).
     public let created: Date?
-    public init(id: String = UUID().uuidString, tag: String, to: String, payload: Data, created: Date? = nil) {
-        self.id = id; self.tag = tag; self.to = to; self.payload = payload; self.created = created
+    /// The frame brings a question the phone has not been told about: iCloud shows a visible notification for it on
+    /// the phone, also when the app is not running (only the mark is readable there, never what the question says).
+    public let alert: Bool
+    public init(id: String = UUID().uuidString, tag: String, to: String, payload: Data, created: Date? = nil, alert: Bool = false) {
+        self.id = id; self.tag = tag; self.to = to; self.payload = payload; self.created = created; self.alert = alert
     }
 }
 
@@ -147,10 +150,10 @@ public final class CloudLink: @unchecked Sendable {
     }
 
     /// Stores a sealed frame for the other side. A passing problem (network, busy, a zone to make anew) gets up to
-    /// two more tries.
-    public func send(_ data: Data) async throws {
+    /// two more tries. `alert`: the phone shows a visible notification for it (see `CloudFrame.alert`).
+    public func send(_ data: Data, alert: Bool = false) async throws {
         guard data.count <= Self.maxPayload else { throw CloudProblem.tooLarge }
-        let frame = CloudFrame(tag: tag, to: side.other.rawValue, payload: data)
+        let frame = CloudFrame(tag: tag, to: side.other.rawValue, payload: data, alert: alert)
         var attempt = 0
         while true {
             attempt += 1
@@ -346,7 +349,8 @@ public final class MemoryCloud: CloudBackend, @unchecked Sendable {
             guard account else { throw CloudProblem.noAccount }
             if !failSave.isEmpty { throw failSave.removeFirst() }
             saves += 1
-            let kept = CloudFrame(id: frame.id, tag: frame.tag, to: frame.to, payload: frame.payload, created: frame.created ?? clock())
+            let kept = CloudFrame(id: frame.id, tag: frame.tag, to: frame.to, payload: frame.payload, created: frame.created ?? clock(),
+                                  alert: frame.alert)
             stored[frame.id] = kept
             log.append((frame.id, kept))
         }

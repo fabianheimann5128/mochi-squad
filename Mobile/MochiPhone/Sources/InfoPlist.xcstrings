@@ -31,13 +31,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mochi nutzt die Kamera für den QR-Code deines Macs und für Fotos und Scans, die du deinem Koordinator schickst."
+            "value" : "Mochi nutzt die Kamera für den QR-Code deines Macs und für Fotos und Scans, die du Mochi schickst."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mochi uses the camera for your Mac's QR code and for photos and scans you send to your coordinator."
+            "value" : "Mochi uses the camera for your Mac's QR code and for photos and scans you send to Mochi."
           }
         }
       }
@@ -48,13 +48,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mochi verbindet sich direkt mit deinem Mac, wenn beide Geräte im selben WLAN sind."
+            "value" : "Mochi verbindet sich direkt mit deinem Mac, wenn beide im selben WLAN sind."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mochi talks to Mochi Squad on your Mac directly when both are in the same Wi-Fi."
+            "value" : "Mochi connects directly to your Mac when both are in the same Wi-Fi."
           }
         }
       }
@@ -65,13 +65,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mochi hört zu, während du eine Nachricht an deinen Koordinator sprichst. Die Aufnahme endet, sobald du das Mikrofon loslässt oder auf Senden bzw. Verwerfen tippst."
+            "value" : "Mochi hört zu, während du eine Nachricht sprichst. Die Aufnahme endet, sobald du das Mikrofon loslässt oder auf Senden bzw. Verwerfen tippst."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mochi listens while you speak a message to your coordinator. Recording ends when you let go of the microphone or tap Send or Discard."
+            "value" : "Mochi listens while you speak a message. Recording ends when you let go of the microphone or tap Send or Discard."
           }
         }
       }
@@ -82,13 +82,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mochi macht aus dem Gesprochenen Text für deinen Koordinator, auf diesem iPhone."
+            "value" : "Mochi macht aus dem Gesprochenen Text, auf diesem iPhone."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mochi turns what you say into text for your coordinator, on this iPhone."
+            "value" : "Mochi turns what you say into text, on this iPhone."
           }
         }
       }

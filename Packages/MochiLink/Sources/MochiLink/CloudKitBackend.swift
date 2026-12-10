@@ -5,8 +5,11 @@ import Foundation
 /// the type `LinkFrame` with three fields, and on the phone one zone subscription that wakes the app.
 ///
 /// The schema this needs in the CloudKit Console (Development, then deployed to Production):
-///   record type `LinkFrame`: `tag` String, `to` String, `payload` Bytes. No index is needed: frames are read by
-///   zone changes, never by a query. The zone and the subscription are created by the apps themselves.
+///   record type `LinkFrame`: `tag` String, `to` String, `payload` Bytes, `alert` Int64 (Queryable). Frames are read
+///   by zone changes, never by a query; only `alert` needs its index, for the phone's second subscription, which shows
+///   a visible notification when the Mac stores a frame with a new question (`alert` 1). Until `alert` is deployed to
+///   Production, the Mac stores such frames without it and the phone keeps only the silent push: nothing breaks.
+///   The zone and the subscriptions are created by the apps themselves.
 final class CloudKitBackend: CloudBackend, @unchecked Sendable {
     private let container: CKContainer
     private let database: CKDatabase
@@ -34,6 +37,10 @@ final class CloudKitBackend: CloudBackend, @unchecked Sendable {
                 subscription.notificationInfo = info
                 let saved = try await database.modifySubscriptions(saving: [subscription], deleting: [])
                 _ = try saved.saveResults[subscription.subscriptionID]?.get()
+                // A visible notification for a new question, shown by iOS even when the app was swiped away or iOS
+                // holds back the silent pushes. Without the `alert` field in the schema this fails: then only the
+                // silent push remains, as before.
+                if let text = CloudLink.alertText { try? await saveAlertSubscription(text) }
             case .mac:
                 // Left behind by earlier test builds of the Mac app; it is fine if there is none.
                 _ = try? await database.modifySubscriptions(saving: [], deleting: [Self.subscriptionID(.mac)])
@@ -41,11 +48,32 @@ final class CloudKitBackend: CloudBackend, @unchecked Sendable {
         } catch { throw Self.problem(error) }
     }
 
+    private func saveAlertSubscription(_ text: String) async throws {
+        let subscription = CKQuerySubscription(recordType: CloudLink.recordType, predicate: NSPredicate(format: "alert == 1"),
+                                               subscriptionID: CloudLink.alertSubscriptionID, options: [.firesOnRecordCreation])
+        subscription.zoneID = zone
+        let info = CKSubscription.NotificationInfo()
+        info.alertBody = text
+        info.soundName = "default"
+        subscription.notificationInfo = info
+        let saved = try await database.modifySubscriptions(saving: [subscription], deleting: [])
+        _ = try saved.saveResults[subscription.subscriptionID]?.get()
+    }
+
     func save(_ frame: CloudFrame) async throws {
+        do { try await save(frame, alert: frame.alert) } catch let problem as CloudProblem {
+            // The schema in Production may not know `alert` yet: the frame itself must still arrive.
+            guard frame.alert, case .other = problem else { throw problem }
+            try await save(frame, alert: false)
+        }
+    }
+
+    private func save(_ frame: CloudFrame, alert: Bool) async throws {
         let record = CKRecord(recordType: CloudLink.recordType, recordID: CKRecord.ID(recordName: frame.id, zoneID: zone))
         record["tag"] = frame.tag
         record["to"] = frame.to
         record["payload"] = frame.payload
+        if alert { record["alert"] = 1 as Int64 }
         do {
             let write = try await database.modifyRecords(saving: [record], deleting: [])
             _ = try write.saveResults[record.recordID]?.get()
@@ -108,5 +136,18 @@ final class CloudKitBackend: CloudBackend, @unchecked Sendable {
             return .other(error.localizedDescription)
         default: return .other(error.localizedDescription)
         }
+    }
+}
+
+extension CloudLink {
+    /// The words of the visible notification for a new question, in the phone's language. Set by the phone app before
+    /// its link starts; without them the phone keeps only the silent push.
+    nonisolated(unsafe) public static var alertText: String?
+    static let alertSubscriptionID = "mochi-link-phone-alert"
+
+    /// True for the visible notification iCloud shows for a new question (the app replaces it with its own, or the
+    /// open app shows the question as a card).
+    public static func isQuestionAlert(_ userInfo: [AnyHashable: Any]) -> Bool {
+        CKNotification(fromRemoteNotificationDictionary: userInfo)?.subscriptionID == alertSubscriptionID
     }
 }
