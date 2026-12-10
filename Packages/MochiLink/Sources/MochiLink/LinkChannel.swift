@@ -24,6 +24,9 @@ public final class LinkChannel: @unchecked Sendable {
     public var onDirect: ((Bool) -> Void)?
     /// The phone opened a direct connection that waits for the Mac's first genuine frame: say hello on it.
     public var onOpen: (() -> Void)?
+    /// The phone may not look into the local network (true) or may again (false): only the user can change it, in
+    /// the iPhone's settings.
+    public var onLocalNetworkDenied: ((Bool) -> Void)?
     public var onTokenChange: ((Data?) -> Void)? {
         didSet { cloud?.onTokenChange = onTokenChange }
     }
@@ -72,6 +75,7 @@ public final class LinkChannel: @unchecked Sendable {
             client.onFrame = { [weak self] in self?.receive($0) ?? false }
             client.onChange = { [weak self] up in DispatchQueue.main.async { self?.onDirect?(up) } }
             client.onOpen = { [weak self] in DispatchQueue.main.async { self?.onOpen?() } }
+            client.onLocalNetworkDenied = { [weak self] denied in DispatchQueue.main.async { self?.onLocalNetworkDenied?(denied) } }
         }
     }
 
@@ -110,9 +114,27 @@ public final class LinkChannel: @unchecked Sendable {
         // A long conversation goes with as many of its latest lines as fit into one frame (and one iCloud record).
         if case .history(let lines) = message { message = .history(ChatLine.fitting(lines, budget: Self.historyBudget)) }
         let data = try sealer.seal(message)
+        let alert = announces(message)
         if await local.deliver(data, beforeProof: message.introduces) { return true }
         guard viaCloud, let cloud else { return false }
-        do { try await cloud.send(data); return true } catch { return false }
+        do { try await cloud.send(data, alert: alert); return true } catch { return false }
+    }
+
+    /// The questions the Mac has told the phone about in this run, so each one makes a visible notification only once.
+    private var announced = Set<String>()
+    private let announcing = NSLock()
+
+    /// True for the Mac's list of questions when it holds one the phone has not heard of: through iCloud that frame
+    /// is marked for a visible notification. The list is sent again on every hello and after every answer; those
+    /// make no second notification.
+    func announces(_ message: LinkMessage) -> Bool {
+        guard side == .mac, case .approvals(let list, _) = message else { return false }
+        let ids = Set(list.map(\.id))
+        return announcing.withLock {
+            let new = !ids.subtracting(announced).isEmpty
+            announced = ids
+            return new
+        }
     }
 
     /// The most a history may take in a frame: well inside a frame and an iCloud record, quick to send.
