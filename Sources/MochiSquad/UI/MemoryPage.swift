@@ -39,15 +39,15 @@ struct MemoryPage: View {
         VStack(spacing: 0) {
             header
             Rectangle().fill(Desk.rule).frame(height: 1)
-            // A line that looked like a password or key was taken out of a note lately: said once, quietly.
+            // Something that looked like a password or key was taken out of a note lately: said once, quietly.
             if let notice = keeper.removed.first, notice.date > Date().addingTimeInterval(-3600) {
                 HStack(spacing: 8) {
                     Image(systemName: "lock.shield").foregroundStyle(Desk.success)
                     Text(notice.new
-                         ? t("Mochi took a line that looked like a password or key out of the new note “\(notice.note)”.",
-                             "Mochi hat aus der neuen Notiz „\(notice.note)“ eine Zeile entfernt, die wie ein Passwort oder Schlüssel aussah.")
-                         : t("Mochi took a line that looked like a password or key out of “\(notice.note)”. The version before is under Earlier versions.",
-                             "Mochi hat aus „\(notice.note)“ eine Zeile entfernt, die wie ein Passwort oder Schlüssel aussah. Die Version davor liegt unter Frühere Versionen."))
+                         ? t("Mochi took something that looked like a password or key out of the new note “\(notice.note)”. The rest of the line stayed.",
+                             "Mochi hat aus der neuen Notiz „\(notice.note)“ etwas entfernt, das wie ein Passwort oder Schlüssel aussah. Der Rest der Zeile ist geblieben.")
+                         : t("Mochi took something that looked like a password or key out of “\(notice.note)”. The rest of the line stayed. The version before is under Earlier versions.",
+                             "Mochi hat aus „\(notice.note)“ etwas entfernt, das wie ein Passwort oder Schlüssel aussah. Der Rest der Zeile ist geblieben. Die Version davor liegt unter Frühere Versionen."))
                         .foregroundStyle(Desk.dim).lineLimit(2)
                     Spacer(minLength: 0)
                 }

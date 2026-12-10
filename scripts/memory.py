@@ -26,18 +26,96 @@ MAX_CHARS = 6000
 MAX_ENTRY = 400
 MAX_NOTE = 512 * 1024
 
-# The same patterns as the app's (Core/Memory.swift, looksSecret): such lines never reach a briefing.
-SECRETS = [re.compile(p) for p in (
-    r"(?i)\b(password|passwort|kennwort|passwd|pwd|pin|api[_ -]?key|secret|geheimnis|token|zugangsdaten)\b\s*[:=]",
-    r"(?i)\b(my|mein|meine|the|das|der|die)\s+(password|passwort|kennwort|pin|api[_ -]?key|token|secret)\s+(is|ist|lautet|=)\b",
-    r"-----BEGIN [A-Z ]*(PRIVATE KEY|CERTIFICATE)-----",
-    r"\b(sk|pk|rk)-[A-Za-z0-9_-]{16,}", r"\bgh[pousr]_[A-Za-z0-9]{20,}", r"\bAKIA[0-9A-Z]{16}\b",
-    r"\bxox[abposr]-[A-Za-z0-9-]{10,}", r"\bAIza[0-9A-Za-z_-]{30,}",
-    r"\b\d{8,10}:AA[A-Za-z0-9_-]{30,}", r"[A-Za-z0-9+/=_-]{40,}")]
+# What looks like a password, key or token: the same rules as the app's (Core/Memory.swift, SecretFilter); both must
+# stay alike. Only the secret part of a line counts: file paths, web addresses and long names made of words are no
+# secrets. Lines with a secret never reach a briefing.
+_BETWEEN = (r"(?:\s+(?:für|fuer|fürs|von|vom|bei|beim|zu|zum|zur|des|der|die|das|dem|den|im|in|for|of|at|on|to|from|auf)"
+            r"(?:\s+[^\s:=]+){0,3}?)?")
+_ORDINARY = ("zu|nicht|not|too|falsch|wrong|abgelaufen|expired|korrekt|correct|richtig|geändert|changed|gespeichert|stored|saved"
+             "|sicher|safe|secure|unsicher|insecure|weak|schwach|stark|strong|neu|new|leer|empty|jetzt|now|noch|still|a|an|the|ein|eine|einen"
+             "|der|die|das|dein|deine|mein|meine|my|your|da|there|hier|here|bekannt|unbekannt|vergessen|forgotten|ungültig|invalid|gültig|valid"
+             "|required|erforderlich|nötig|needed|im|in|on|auf|siehe|see|bitte|please|steht|liegt|und|and|oder|or|per|via|wie|like"
+             "|zurückgesetzt|reset|gesperrt|locked|geheim|secret|privat|private|is|ist|was|war|nur|only|immer|always|also|auch|wird|will"
+             "|muss|must|should|soll|sollte|kann|can|ändern|change|vergeben|set|gesetzt|missing|fehlt|unknown|unklar|unclear|optional|gleich|same")
+_VALUE = r"(?![‹·])(?!(?:" + _ORDINARY + r")(?!\w))(\S+)"
+SECRET_VALUES = [re.compile(p) for p in (
+    r"(?i)\b(?:password|passwort|kennwort|passwd|pwd|pw|pin(?:-?code)?|api[_ -]?key|secret|geheimnis|token|zugangsdaten|zugangscode)\b"
+    + _BETWEEN + r"\s*[:=]\s*" + _VALUE,
+    r"(?i)\b(?:password|passwort|kennwort|passwd|pin(?:-?code)?|api[_ -]?key|token|zugangscode)\b"
+    + _BETWEEN + r"\s+(?:is|ist|lautet|heißt|heisst|was|war)\s+" + _VALUE)]
+SECRET_FORMATS = [re.compile(p) for p in (
+    r"-----BEGIN [A-Z ]*(?:PRIVATE KEY|CERTIFICATE)-----",
+    r"\bgh[pousr]_[A-Za-z0-9]{20,}", r"\bgithub_pat_[A-Za-z0-9_]{20,}", r"\bAKIA[0-9A-Z]{16}\b",
+    r"\bxox[abposr]-[A-Za-z0-9-]{10,}", r"\bAIza[0-9A-Za-z_-]{30,}", r"\b\d{8,10}:AA[A-Za-z0-9_-]{30,}",
+    r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}",
+    r"\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{16,}")]
+# Keys like "sk-ant-…" outside paths and addresses, unless made of words; long runs only when they look random.
+SECRET_KEYS = re.compile(r"\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}")
+SECRET_RUNS = re.compile(r"[A-Za-z0-9+/=_-]{40,}")
+_PIECE = re.compile(r"[A-Z]+(?=[A-Z][a-z])|[A-Z]?[a-z]+|[A-Z]+|[0-9]+")
+_WORD = re.compile(r"(?:[A-Z]?[a-z]+|[A-Z]+|[0-9]+)")
+_ALNUM = re.compile(r"[A-Za-z0-9]+")
+_HEX = re.compile(r"[0-9A-Fa-f]{32,}")
+
+
+def _in_address(text, start, end):
+    """Part of a web address or a file path: the whole word around the run tells."""
+    while start > 0 and not text[start - 1].isspace():
+        start -= 1
+    while end < len(text) and not text[end].isspace():
+        end += 1
+    word = text[start:end]
+    if "://" in word:
+        return True
+    bare = word.lstrip("([{<\"'`*„“‚‘«»")
+    return bare.startswith(("/", "~/", "./", "../")) or bare.lower().startswith("www.")
+
+
+def made_of_words(run):
+    """Four or more parts (between "/", "_", "-", …), at least half of them words or numbers: a name or a path."""
+    parts = _ALNUM.findall(run)
+    words = [part for part in parts if len(part) >= 2 and _WORD.fullmatch(part)]
+    return len(parts) >= 4 and len(words) * 2 >= len(parts)
+
+
+def looks_random(run):
+    """Long hex, or letters and digits (or both cases) mixed in short pieces, not words."""
+    if made_of_words(run):
+        return False
+    parts = _ALNUM.findall(run)
+    letters = sum(c.isascii() and c.isalpha() for c in run)
+    digits = sum(c.isascii() and c.isdigit() for c in run)
+    if _HEX.fullmatch(run) and letters and digits:
+        return True
+    upper = any("A" <= c <= "Z" for c in run)
+    lower = any("a" <= c <= "z" for c in run)
+    if not ((upper and lower) or (letters and digits)):
+        return False
+    pieces = sum(len(_PIECE.findall(part)) for part in parts)
+    return pieces > 0 and (letters + digits) / pieces < 3.5
+
+
+def secret_spans(text):
+    """The secret parts of a text as (start, end), in order, overlapping ones joined."""
+    found = []
+    for pattern in SECRET_VALUES:
+        found += [m.span(1) for m in pattern.finditer(text)]
+    for pattern in SECRET_FORMATS:
+        found += [m.span() for m in pattern.finditer(text)]
+    for pattern, test in ((SECRET_KEYS, lambda run: not made_of_words(run)), (SECRET_RUNS, looks_random)):
+        found += [m.span() for m in pattern.finditer(text)
+                  if not _in_address(text, m.start(), m.end()) and test(m.group())]
+    merged = []
+    for start, end in sorted(span for span in found if span[1] > span[0]):
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    return merged
 
 
 def looks_secret(text):
-    return any(pattern.search(text) for pattern in SECRETS)
+    return bool(secret_spans(text))
 
 
 def folder(settings=None, home=None):

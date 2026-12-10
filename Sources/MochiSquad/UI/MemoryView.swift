@@ -502,7 +502,8 @@ struct MemoryView: View {
         return areas.flatMap(forms).contains { area in chosen.contains { inside($0, area) || inside(area, $0) } }
     }
 
-    /// Only Mochi notes move; nothing is lost. The new folder is used only once everything is there.
+    /// Every note and folder of the memory moves along; nothing is lost or written over. The new folder is used only
+    /// once everything is there.
     @discardableResult
     private func move(to url: URL) -> Bool {
         guard url.standardizedFileURL != memory.folder.standardizedFileURL else { return true }
@@ -511,7 +512,8 @@ struct MemoryView: View {
             notice = Self.protectedNotice
             return false
         }
-        let result = memory.move(to: url)
+        let old = memory.folder
+        let result = memory.move(to: url, keeper: MemoryKeeper.shared)
         guard result.switched else {
             notice = result.stayed == [MemoryDocuments.folderName]
                 ? t("The memory stays in its folder: in the new one, “\(MemoryDocuments.folderName)” is taken by a file or cannot be written, so your documents could not move along. Rename that item and choose the folder again.",
@@ -524,9 +526,25 @@ struct MemoryView: View {
         // Reading the other notes was allowed for one vault only: a new place asks again.
         if let allowed = settings.value.obsidianNotes,
            Obsidian.vault(containing: url)?.path != Obsidian.canonical(URL(fileURLWithPath: allowed)).path { settings.value.obsidianNotes = nil }
-        notice = result.stayed.isEmpty ? nil : t("These files could not move (changed while moving, or the name was in the way) and stayed in the old folder: \(result.stayed.joined(separator: ", ")).",
-                                                 "Diese Dateien konnten nicht mit umziehen (beim Umzug geändert oder der Name war belegt) und sind im alten Ordner geblieben: \(result.stayed.joined(separator: ", ")).")
+        notice = Self.moveNotice(result, old: old)
         return true
+    }
+
+    /// What the user should know after a move: files kept under a new name, and files left in the old folder (with
+    /// where that is). nil when everything simply moved.
+    static func moveNotice(_ result: MemoryStore.Move, old: URL) -> String? {
+        var parts = [String]()
+        if !result.renamed.isEmpty {
+            let list = result.renamed.joined(separator: ", ")
+            parts.append(t("Some names were already taken in the new folder. Nothing was overwritten: both are kept, the moved ones as: \(list).",
+                           "Einige Namen gab es im neuen Ordner schon. Nichts wurde überschrieben: Beide sind noch da, die umgezogenen heißen jetzt: \(list)."))
+        }
+        if !result.stayed.isEmpty {
+            let list = result.stayed.joined(separator: ", "), place = old.path.replacingOccurrences(of: Obsidian.userHome.path, with: "~")
+            parts.append(t("These files changed while moving or are links, so they stayed in the old folder \(place): \(list).",
+                           "Diese Dateien wurden beim Umzug geändert oder sind Verknüpfungen, deshalb sind sie im alten Ordner \(place) geblieben: \(list)."))
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " ")
     }
 
     static func day(_ iso: String) -> String? {

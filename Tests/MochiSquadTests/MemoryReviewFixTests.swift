@@ -179,7 +179,7 @@ import Testing
         let new = root.appendingPathComponent("Squads/New.md")
         try write("- Uses Shopify\n- api_key: sk-abcdefghijklmnopqrstu", new)
         await keeper.look()
-        #expect(try read(new) == "- Uses Shopify\n- " + MemoryKeeper.redaction)
+        #expect(try read(new) == "- Uses Shopify\n- api_key: " + MemoryKeeper.redaction)
         #expect(keeper.removed.first?.note == "New" && keeper.removed.first?.new == true)
         #expect(keeper.versions(of: new).isEmpty)   // nothing came before it
         // The old note is still left alone; a later line in it is checked as before.
@@ -203,7 +203,7 @@ import Testing
         // From then on, changes are compared with what this run saw.
         try write("- first\n- token: written-while-closed\n- password: hunter2", note)
         await second.look()
-        #expect(try read(note) == "- first\n- token: written-while-closed\n- " + MemoryKeeper.redaction)
+        #expect(try read(note) == "- first\n- token: written-while-closed\n- password: " + MemoryKeeper.redaction)
     }
 
     @Test func theKeeperNeverReplacesANewerChange() throws {

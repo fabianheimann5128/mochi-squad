@@ -6,8 +6,9 @@ import os
 /// Keeps watch over the memory vault now that agents write it directly (01.12.2026):
 /// - before a note changes (an agent, Obsidian, the user), the version before is kept, the newest 30 per note, so any
 ///   change can be taken back from the note itself;
-/// - a line that newly appears and looks like a password, key or token is replaced by a short notice: the memory is
-///   shared by every agent of every squad and never keeps such things (as MemoryStore.remember always refused them).
+/// - in a line that newly appears, whatever looks like a password, key or token is replaced by a short marker (the rest
+///   of the line stays): the memory is shared by every agent of every squad and never keeps such things (as
+///   MemoryStore.remember always refused them).
 /// The notes already there when the watch begins (the first look after the app starts or the memory moves) are only
 /// noted, never changed. A note that appears after that is new: every line of it is checked.
 ///
@@ -40,12 +41,12 @@ import os
         }
     }
 
-    /// Lines taken out lately, newest first (shown on the memory page).
+    /// Notes that secrets were taken out of lately, newest first (shown on the memory page).
     @Published private(set) var removed = [Notice]()
 
     nonisolated static let keep = 30
-    nonisolated static let redaction = "‹" + t("Mochi removed a line here that looked like a password or key.",
-                                               "Mochi hat hier eine Zeile entfernt, die wie ein Passwort oder Schlüssel aussah.") + "›"
+    /// What stands where a secret was taken out of a line.
+    nonisolated static let redaction = "‹" + t("removed: looked like a password", "entfernt: sah aus wie ein Passwort") + "›"
     /// At most one version a minute per note: typing (saved every few seconds) does not fill the list.
     nonisolated static let spacing: TimeInterval = 60
 
@@ -101,18 +102,16 @@ import os
         removed = Array(removed.prefix(20))
     }
 
-    /// Lines that are new against `before` and look secret, replaced by the notice; everything else as it was.
+    /// In lines that are new against `before`, what looks secret is replaced by the marker; everything else as it was.
     nonisolated static func withoutSecrets(_ text: String, before: String) -> String {
         var old = [Substring: Int]()
         for line in before.split(separator: "\n", omittingEmptySubsequences: false) { old[line, default: 0] += 1 }
         var changed = false
         let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map { line -> String in
             if let count = old[line], count > 0 { old[line] = count - 1; return String(line) }
-            guard MemoryStore.looksSecret(String(line)) else { return String(line) }
-            changed = true
-            let indent = line.prefix { $0 == " " || $0 == "\t" }
-            let bullet = line.dropFirst(indent.count).hasPrefix("- ") ? "- " : ""
-            return String(indent) + bullet + redaction
+            let checked = SecretFilter.redacted(String(line), marker: redaction)
+            if checked != line { changed = true }
+            return checked
         }
         return changed ? lines.joined(separator: "\n") : text
     }
@@ -145,6 +144,18 @@ import os
         migrating = Task { [worker] in
             await previous?.value
             await worker.moved(paths, root: folder)
+        }
+    }
+
+    /// The whole memory moved to another folder (MemoryStore.move): the versions of its notes go along. `paths` are
+    /// inside the old and the new folder.
+    func carried(_ paths: [(from: String, to: String)], from old: URL, to new: URL) {
+        guard !paths.isEmpty else { return }
+        let from = old.resolvingSymlinksInPath(), to = new.resolvingSymlinksInPath()
+        let previous = migrating
+        migrating = Task { [worker] in
+            await previous?.value
+            await worker.carried(paths, from: from, to: to)
         }
     }
 
@@ -270,7 +281,7 @@ private actor Worker {
         remember(path, String(decoding: data, as: UTF8.self), stamp, root)
     }
 
-    /// One changed or new note: the version before is kept, new lines that look secret are taken out.
+    /// One changed or new note: the version before is kept, what looks secret in new lines is taken out.
     private func check(_ path: String, _ stamp: Stamp, new: Bool, _ root: URL) -> Found? {
         let url = root.appendingPathComponent(path)
         // Too large to be a memory note: not the keeper's.
@@ -312,7 +323,16 @@ private actor Worker {
 
     /// A note's versions and last text to its new path (joined with any left there by an earlier note of that name).
     private func migrate(_ old: String, to new: String, _ root: URL) {
-        let from = place(old, root), to = place(new, root), fm = FileManager.default
+        migrate(place(old, root), to: place(new, root))
+    }
+
+    /// The memory moved to another folder: the versions of its notes go to their new paths there.
+    func carried(_ paths: [(from: String, to: String)], from old: URL, to new: URL) {
+        for pair in paths { migrate(place(pair.from, old), to: place(pair.to, new)) }
+    }
+
+    private func migrate(_ from: URL, to: URL) {
+        let fm = FileManager.default
         guard from != to, fm.fileExists(atPath: from.path) else { return }
         if !fm.fileExists(atPath: to.path) {
             try? fm.moveItem(at: from, to: to)
