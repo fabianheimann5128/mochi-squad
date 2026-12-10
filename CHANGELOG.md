@@ -52,6 +52,9 @@
 - **Store listings are pinned:** a skill from the internet is shown as checked only when it matches the one the app ships with, and a learned skill is never changed without your click.
 - **Mochi Memory:** the page no longer reads every note every two seconds. A version is kept whenever you and an agent take turns, even within a minute. New memories in English get English folder names; existing folders stay. Pages on the whiteboard open links only when you click them.
 - **iPhone:** if Mochi may not use the local network, the app says so and opens the right setting instead of asking for a new code. Questions from Mochi can also arrive as a visible notification. The scanner helps when the camera is denied and works sideways, dictation stops cleanly on a call, and the widget no longer shows wrong states in the demo or right after pairing.
+- **The app closes again after a background check.** When Mochi Squad was closed and opens by itself in the background to tell you a routine result, it closes again on its own afterwards. Results from the night reach you at 7 in the morning, even if the app is closed.
+- **Messages from your phone in Mochi's chat.** What you write Mochi from Telegram, WhatsApp or the iPhone app, and Mochi's answers, now also appear in Mochi's chat on your Mac, with a small sign showing where they came from and where the answer went.
+- **Codex installs more safely.** Without Homebrew, Codex now installs with npm when Node.js is there, and otherwise downloads straight from OpenAI. Mochi Squad checks that the download is signed by OpenAI before it first starts, and you can then start it in the Terminal by typing codex.
 
 ## 0.6.0
 
