@@ -77,7 +77,9 @@ struct AgentChat: View {
                     // Until the client has written the new message into its history, it is shown here, below the earlier chat.
                     // The start preview shows only what the user wrote here; squad chat, messenger and app cues stay out.
                     if let session, !sent(session), !RelayedMessage.isTeam(session.task), !session.task.hasPrefix(RelayedMessage.appPrefix),
-                       RelayedMessage.parse(session.task) == nil { pending(session.task) }
+                       RelayedMessage.parse(session.task) == nil {
+                        if let note = RelayedMessage.handoverNote(session.task) { NoticeLine(text: note) } else { pending(session.task) }
+                    }
                     // Messages typed while the session runs: on screen at once, with their state, until the history has them.
                     OutboxBubbles(agent: agent, outbox: manager.outbox) { entry in resend(entry) }
                     StandInNotice(agent: agents.agent(agent.id) ?? agent)
@@ -580,7 +582,9 @@ struct BubbleView: View, Equatable {
     @State private var hovered = false
 
     var body: some View {
-        if let post = bubble.post, let sender = bubble.relayedFrom { postLine(post, sender: sender) } else { message }
+        if bubble.kind == .note {
+            NoticeLine(text: bubble.plain)
+        } else if let post = bubble.post, let sender = bubble.relayedFrom { postLine(post, sender: sender) } else { message }
     }
 
     /// One quiet line: who, what kind of message, how it begins. A click opens the whole text below it.

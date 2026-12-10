@@ -84,7 +84,8 @@ struct ProcessesView: View {
                     // What it does at this very moment, read live from its history.
                     Text(now(state)).font(.system(size: 13.5)).foregroundStyle(state == .waiting ? Desk.warning : Desk.text)
                         .lineLimit(1)
-                    if !session.task.isEmpty, !RelayedMessage.isTeam(session.task), !session.task.hasPrefix(RelayedMessage.appPrefix) {
+                    if !session.task.isEmpty, !RelayedMessage.isTeam(session.task), !session.task.hasPrefix(RelayedMessage.appPrefix),
+                       RelayedMessage.handoverNote(session.task) == nil {
                         Text(t("Task: ", "Auftrag: ") + session.task.replacingOccurrences(of: "\n", with: " "))
                             .font(.system(size: 12)).foregroundStyle(Desk.faint).lineLimit(1)
                     }

@@ -734,6 +734,7 @@ private struct AgentRow: View {
                 return agent.isCoordinator ? t("Does it for you, and gets helpers when needed", "Erledigt es für dich und holt sich bei Bedarf Helfer") : t("No messages yet", "Noch kein Verlauf")
             }
             if let cue = RelayedMessage.cueLabel(text, agent: agent.name) { return cue }
+            if let note = RelayedMessage.handoverNote(text) { return note }
             if let relay = RelayedMessage.parse(text) { return relay.sender + ": " + relay.body }
             return text.replacingOccurrences(of: "\n", with: " ")
         }()

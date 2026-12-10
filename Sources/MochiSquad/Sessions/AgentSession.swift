@@ -104,6 +104,9 @@ enum LaunchError: LocalizedError {
     @Published private(set) var isRunning = false
     /// The client is writing to its history right now, so it is working.
     @Published private(set) var working = false
+    /// Since when the session has not been working: its start, or the end of its last turn. The limit of open
+    /// sessions ends the one quiet for longest first (SessionManager.makeRoom).
+    private(set) var quietSince = Date()
     /// Set while the client waits for a choice in the console.
     @Published private(set) var prompt: ClientPrompt?
     /// Counts every question that appears. The same question asked again is a new one, so an old answer
@@ -238,7 +241,11 @@ enum LaunchError: LocalizedError {
         // sign covers long steps (a command that runs for minutes) during which nothing is written.
         let now = isRunning && (touched.map { Date().timeIntervalSince($0) < 7 } == true || Self.showsBusy(screenText(lines: 8))
                                 || lastSent.map { Date().timeIntervalSince($0) < Self.startGrace } == true)
-        if now != working { working = now; onWorkingChanged?() }
+        if now != working {
+            working = now
+            if !now { quietSince = Date() }
+            onWorkingChanged?()
+        }
         if working, hitLimit { hitLimit = false }
         let lines = isRunning ? Self.limitLines(screenText(lines: 8)) : 0
         if Self.newLimit(working: working, counted: hitLimit, before: limitLines, now: lines) { hitLimit = true; onLimit?() }
@@ -427,12 +434,34 @@ enum LaunchError: LocalizedError {
                     // Signal 0 only asks whether anyone in the group is left.
                     if killpg(pid, 0) == 0 { killpg(pid, SIGKILL) }
                 }
+                // The terminal stopped watching its child with terminate(), so nobody collects its exit: without
+                // this, every session the app ends stays behind as a zombie process until the app quits.
+                Self.reapLater(pid, tries: Self.reapTries)
             }
         }
         stopObserving()
         if endedAt == nil { endedAt = Date() }
         try? FileManager.default.removeItem(at: folder)
         try? FileManager.default.removeItem(at: outbox)
+    }
+
+    /// How often an ended client is looked for, every 0.1 s: past the SIGKILL after 3 s, with room to spare.
+    nonisolated static let reapTries = 100
+
+    /// Collects the exit of an own child process that ended, off the main thread, without waiting: looked for every
+    /// 0.1 s, at most `tries` times.
+    nonisolated static func reapLater(_ pid: pid_t, tries: Int) {
+        guard tries > 0, !reap(pid) else { return }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.1) { reapLater(pid, tries: tries - 1) }
+    }
+
+    /// Collects the exit of the child `pid` if it has ended. True when there is nothing left to collect: collected
+    /// now, or already collected elsewhere (the terminal does so when the client ends on its own), or no child of ours.
+    nonisolated static func reap(_ pid: pid_t) -> Bool {
+        var status: Int32 = 0
+        let result = waitpid(pid, &status, WNOHANG)
+        if result == pid { return true }
+        return result == -1 && errno != EINTR
     }
 
     /// Answers the client's open question: `shown` and `serial` are the question the user saw when choosing.

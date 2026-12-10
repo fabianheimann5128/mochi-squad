@@ -86,6 +86,34 @@ struct AppSettings: Codable, Equatable {
 
     /// Display name of the user in briefings; a neutral fallback while setup is missing.
     var owner: String { ownerName.trimmingCharacters(in: .whitespaces).isEmpty ? t("the user", "dem Nutzer") : ownerName }
+
+    /// What can still be read from a settings file the normal way could not read: field by field, so one bad value
+    /// (a language a newer version knows, say) costs only that field, which keeps its default. In the list of plans
+    /// only the unreadable entries are left out. nil when the file is no JSON object at all.
+    static func lenient(_ data: Data) -> AppSettings? {
+        guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+        func decoded<T: Decodable>(_ raw: Any?, _ type: T.Type) -> T? {
+            guard let raw, !(raw is NSNull), let bytes = try? JSONSerialization.data(withJSONObject: [raw]) else { return nil }
+            return (try? JSONFile.decoder.decode([T].self, from: bytes))?.first
+        }
+        func field<T: Decodable>(_ key: String, _ type: T.Type) -> T? { decoded(object[key], type) }
+        var value = AppSettings()
+        if let name = field("ownerName", String.self) { value.ownerName = name }
+        if let name = field("coordinatorName", String.self) { value.coordinatorName = name }
+        if let projects = field("projects", [String].self) { value.projects = projects }
+        if let onboarded = field("onboarded", Bool.self) { value.onboarded = onboarded }
+        if let list = object["accounts"] as? [Any] { value.accounts = list.compactMap { decoded($0, Account.self) } }
+        value.language = field("language", Language.self)
+        value.dictation = field("dictation", String.self)
+        value.serverDictation = field("serverDictation", Bool.self)
+        value.showConsole = field("showConsole", Bool.self)
+        value.messengers = field("messengers", Messengers.self)
+        value.alwaysAwake = field("alwaysAwake", Bool.self)
+        value.memoryFolder = field("memoryFolder", String.self)
+        value.obsidianNotes = field("obsidianNotes", String.self)
+        value.fallback = field("fallback", String.self)
+        return value
+    }
 }
 
 @MainActor final class SettingsStore: ObservableObject {
@@ -99,12 +127,62 @@ struct AppSettings: Codable, Equatable {
     private let file: URL
     /// The Mac's own language, used until the user picks one (fixed in tests).
     private let system: Language
+    /// The settings file could not be read the normal way: `value` was read field by field, or is the default. The
+    /// old file was copied aside first. nil when the file was fine or did not exist.
+    private(set) var damaged: Damage?
+    struct Damage: Equatable {
+        /// The copy of the old file; nil if no copy could be made, and then the file is not written over.
+        let copy: URL?
+        /// Something could still be read from it.
+        let partly: Bool
+    }
 
-    init(file: URL = AppPaths.file("settings.json"), system: Language = .system()) {
+    init(file: URL = AppPaths.file("settings.json"), system: Language = .system(), now: Date = Date()) {
         self.file = file
         self.system = system
-        value = JSONFile.load(AppSettings.self, from: file) ?? AppSettings()
+        let data = try? Data(contentsOf: file)
+        if let data, let read = try? JSONFile.decoder.decode(AppSettings.self, from: data) {
+            value = read
+        } else if let data {
+            // Never written over before a copy exists: the old file may hold the user's squads and plans.
+            let copy = Self.keepCopy(of: file, now: now)
+            let partly = AppSettings.lenient(data)
+            value = partly ?? AppSettings()
+            damaged = Damage(copy: copy, partly: partly != nil)
+            // Written back at once, so the user is told only once; without a copy the file stays as it is.
+            if copy != nil { save() }
+        } else {
+            value = AppSettings()
+        }
         L10n.language = value.language ?? system
+    }
+
+    /// Copies the settings file aside as settings.broken-<date>.json, never over an earlier copy.
+    static func keepCopy(of file: URL, now: Date) -> URL? {
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.dateFormat = "yyyy-MM-dd-HHmmss"
+        let base = file.deletingPathExtension().lastPathComponent + ".broken-" + format.string(from: now)
+        for attempt in 1...20 {
+            let copy = file.deletingLastPathComponent().appendingPathComponent(base + (attempt == 1 ? "" : "-\(attempt)") + ".json")
+            guard !FileManager.default.fileExists(atPath: copy.path) else { continue }
+            return (try? FileManager.default.copyItem(at: file, to: copy)) == nil ? nil : copy
+        }
+        return nil
+    }
+
+    /// What the user is told once about a damaged settings file, in plain words; nil when it was fine.
+    var damageNotice: String? {
+        guard let damaged else { return nil }
+        let kept = damaged.copy.map { t(" A copy of the old file is in the app's data folder as “\($0.lastPathComponent)”.",
+                                         " Eine Kopie der alten Datei liegt im Datenordner der App als „\($0.lastPathComponent)“.") }
+            ?? t(" The old file stays as it is; changes to the settings are not saved until the app is started again.",
+                 " Die alte Datei bleibt, wie sie ist; Änderungen an den Einstellungen werden erst nach einem Neustart der App gespeichert.")
+        return (damaged.partly
+                ? t("Your settings could only be read in part. Mochi Squad kept what it could read; please check your settings.",
+                    "Deine Einstellungen ließen sich nur zum Teil lesen. Mochi Squad hat behalten, was lesbar war; schau bitte kurz in die Einstellungen.")
+                : t("Your settings could not be read, so Mochi Squad starts with fresh settings.",
+                    "Deine Einstellungen ließen sich nicht lesen, darum startet Mochi Squad mit frischen Einstellungen.")) + kept
     }
 
     var language: Language { value.language ?? system }
@@ -177,6 +255,8 @@ struct AppSettings: Codable, Equatable {
     }
 
     private func save() {
+        // A damaged file of which no copy could be made is the only copy: it is not written over.
+        if let damaged, damaged.copy == nil { return }
         SaveGuard.save(t("settings", "Einstellungen")) { [value, file] in try JSONFile.save(value, to: file) }
     }
 }

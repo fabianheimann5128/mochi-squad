@@ -85,6 +85,15 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(history.user_text("<pasted_content>Hello</pasted_content>"), "Hello")
         self.assertEqual(history.user_text(None), "")
 
+    def test_chat_title_leaves_out_the_hand_over_mark(self):
+        summary = common.COMPACT_MARK + "\nWe planned the trip to Rome.\n\nThis fresh session continues from that summary."
+        prompt = common.BRIEFING_MARK + "\nYou are Mochi …" + common.TASK_MARK + summary
+        # The chat itself still gets the whole task: the app shows it as one small line of its own.
+        self.assertTrue(history.user_text(prompt).startswith(common.COMPACT_MARK))
+        self.assertEqual(history.chat_title(history.user_text(prompt)),
+                         "We planned the trip to Rome. This fresh session continues from that summary.")
+        self.assertEqual(history.chat_title("  Plan the\ntrip "), "Plan the trip")
+
     def test_codex_item(self):
         self.assertEqual(history.codex_item({"type": "AgentMessage", "content": [{"text": "a"}, "broken", {"text": "b"}]}),
                          ("assistant", "a\n\nb"))
