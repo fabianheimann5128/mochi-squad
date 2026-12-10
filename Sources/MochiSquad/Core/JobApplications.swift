@@ -344,8 +344,8 @@ struct ApplicationStats: Equatable {
         let known = byKey ?? earlier
         let when = Self.date(fields["sent"]) ?? now
         // A sending more than an hour after the first one is a second application, kept as a warning in the timeline;
-        // within the hour it is the same sending told twice.
-        if let earlier, (field("stage").map { JobApplication.Stage(rawValue: $0) ?? JobApplication.Stage.guess($0) } ?? .sent) == .sent,
+        // within the hour it is the same sending told twice. Without a stage it is an update of the known entry.
+        if let earlier, let told = field("stage"), (JobApplication.Stage(rawValue: told) ?? JobApplication.Stage.guess(told)) == .sent,
            abs(when.timeIntervalSince(earlier.sent ?? when)) > 3600 {
             var item = earlier
             item.events.append(.init(date: when, text: t("Sent again to the same job: an application should go out only once",

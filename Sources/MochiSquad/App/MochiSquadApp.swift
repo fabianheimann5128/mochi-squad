@@ -48,6 +48,10 @@ import SwiftUI
         // The app "Job applications" keeps up by itself while Mochi runs: files in its inboxes, the list of open
         // applications the reply check reads and the list of every application the sending routine reads.
         Task { @MainActor [weak self] in
+            // Routines saved by an earlier version get today's rules once at launch (daily limit, the list of earlier
+            // applications, no web for the routines that only read mail).
+            if let self, MochiApps.shared.isInstalled(JobApplicationStore.appID) { self.followSendingPlan(JobApplicationStore.shared.plan) }
+            if let self, MochiApps.shared.isInstalled(FinanceStore.appID) { self.followFinance(FinanceStore.shared.settings) }
             while !Task.isCancelled {
                 if let self, MochiApps.shared.isInstalled(JobApplicationStore.appID) {
                     let store = JobApplicationStore.shared

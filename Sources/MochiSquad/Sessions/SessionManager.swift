@@ -1494,11 +1494,12 @@ import Foundation
             fields["company"] = args["company"]; fields["role"] = args["role"]; fields["stage"] = args["stage"]
             if let key = args["key"], key != "-" { fields["key"] = key }
             // Sent again to a company and job applied to before: said plainly, so it does not happen a third time.
-            let earlier = (fields["stage"] ?? "sent") == "sent" ? fields["company"].flatMap { c in fields["role"].flatMap { store.previous(company: c, role: $0) } } : nil
+            let earlier = fields["company"].flatMap { c in fields["role"].flatMap { store.previous(company: c, role: $0) } }
             switch store.record(fields) {
             case .success(let item):
                 var answer: [String: Any] = ["saved": item.company + " – " + item.role, "stage": item.stage.rawValue]
-                if let earlier, earlier.key == nil || earlier.key != fields["key"], earlier.sent.map({ Date().timeIntervalSince($0) > 3600 }) ?? true {
+                // The store kept it as a second sending: a new event without a stage on the earlier entry.
+                if let earlier, item.id == earlier.id, item.events.count > earlier.events.count, item.events.last?.stage == nil {
                     answer["warning"] = "The user applied to \(earlier.company) for this role before (stage: \(earlier.stage.rawValue)). "
                         + "Never apply to the same company and role twice."
                 }

@@ -168,6 +168,16 @@ import Testing
         #expect(store.items.count == 2)
     }
 
+    @Test func anUpdateWithoutStageIsNoSecondSending() throws {
+        let (_, store, _) = try world()
+        let first = Date(timeIntervalSince1970: 1_800_000_000)
+        store.record(["company": "Acme", "role": "Designer", "stage": "sent"], now: first)
+        // A day later the details of the same application, without key and stage: an update, not a warning.
+        store.record(["company": "Acme", "role": "Designer", "stage": "-", "next_step": "Call on Monday"], now: first.addingTimeInterval(86_400))
+        #expect(store.items.count == 1 && store.items[0].nextStep == "Call on Monday")
+        #expect(store.items[0].events.allSatisfy { $0.stage != nil })
+    }
+
     @Test func theAppliedListHoldsRejectionsTodayAndTheLimit() throws {
         let (_, store, shop) = try world()
         let now = Date()
