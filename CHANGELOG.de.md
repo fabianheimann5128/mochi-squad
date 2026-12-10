@@ -59,7 +59,7 @@
   - **Gutscheine, ehrlich:** Mochi probiert gefundene Codes aus, wo es geht, und du siehst, welche wirklich funktioniert haben.
   - **Merkliste:** jedes Produkt mit Preisverlauf, Tiefstpreis und wie sich der Preis seit dem Merken bewegt hat.
   - **Preisalarme:** Leg einen Wunschpreis fest oder lass dir sagen, wenn etwas wieder lieferbar ist. Mochi prüft alle paar Stunden auf der Händlerseite und meldet sich nur, wenn es zählt.
-  - **Keine Affiliate-Links, und Mochi kauft nie.** Mochi verdient nichts an deinem Einkauf; kaufen tust du selbst beim Händler.
+  - **Keine Affiliate-Links, und du kaufst selbst.** Mochi verdient nichts an deinem Einkauf und hat die Anweisung, nie selbst zu kaufen; kaufen tust du beim Händler.
 - **Neue App: Finanzen.** Einnahmen, Ausgaben und Abos auf einen Blick. Verbinde deine Bank nur lesend (Revolut und die meisten europäischen Banken, über Enable Banking mit deinem eigenen kostenlosen Schlüssel) oder importiere einen Kontoauszug als CSV. Zieh Rechnungen und Belege auf die Seite: Mochi liest, von wem, wann und wie viel, sortiert sie ein und erkennt Abos mit ihren Kündigungsfristen. Frag im Chat, wofür du was ausgegeben hast.
 
 ## 0.5.1
@@ -71,7 +71,7 @@
 
 ## 0.5.0
 
-- **Mochi Store, neu.** Apps für deinen Mochi: Jede gibt Mochi eine eigene Seite im Fenster. Ein Klick auf Laden, und die App sitzt in deiner Seitenleiste. Jede App ist von Mochi Squad geprüft und veröffentlicht, deine Daten bleiben auf deinem Mac.
+- **Mochi Store, neu.** Apps für deinen Mochi: Jede gibt Mochi eine eigene Seite im Fenster. Ein Klick auf Laden, und die App sitzt in deiner Seitenleiste. Jede App wird von Mochi Squad veröffentlicht; was eine App speichert, bleibt auf deinem Mac, und ihre Store-Seite sagt, was sie wohin schickt.
 - **Erste App: Bewerbungen.** Jede Bewerbung an einem Ort: Firma, Stellenanzeige, Ansprechpartner, Kanal, welcher Lebenslauf rausging und jede Antwort, mit Datum und Uhrzeit.
   - **Übersicht:** diese Woche gesendet, Antwortquote, Gespräche, was nachgefasst werden muss, der Wochenrhythmus und die neuesten Antworten.
   - **Pipeline und Liste:** eine Bewerbung von Gesendet über Im Gespräch bis Angebot ziehen; ein Klick zeigt Links, Fakten und den Verlauf.
@@ -85,7 +85,7 @@
 
 ## 0.4.1
 
-- **Website-Studio, neu.** Der Skill baut Webseiten jetzt wie ein Top-Studio: Fakten und Texte, dann zwei oder drei Richtungen, jede mit einem Hauptdarsteller in 3D und einer kurzen Szene. Du wählst, erst dann wird gebaut, die Szene zuerst. Am Ende legt Mochi die Seite neben ausgezeichnete Seiten und urteilt ehrlich. Ein Handbuch zu Farbe, Schrift, Raum, Bewegung und 3D sowie Analysen von rund 40 Award-Seiten kommen mit dem Skill.
+- **Website-Studio, neu.** Der Skill baut Webseiten jetzt in klaren Schritten: Fakten und Texte, dann zwei oder drei Richtungen, jede mit einem Hauptdarsteller in 3D und einer kurzen Szene. Du wählst, erst dann wird gebaut, die Szene zuerst. Am Ende vergleicht Mochi die Seite mit gut gemachten Vorbildern und urteilt ehrlich. Ein Handbuch zu Farbe, Schrift, Raum, Bewegung und 3D sowie Analysen von rund 40 Award-Seiten kommen mit dem Skill.
 - **Webseiten-Vorschau.** Mochi und seine Helfer sehen eine Webseite, die sie bauen, wie du sie sehen würdest: Bildschirmfotos bei Handy, Tablet und Desktop, Bildfolgen beim langsamen Scrollen und ein Prüfbericht. Die Adresse kannst du in deinem Browser öffnen.
 - **Vorerst ein Skill im Marketplace:** das Website-Studio. Weitere folgen, sobald sie sein Niveau erreichen.
 

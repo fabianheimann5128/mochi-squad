@@ -59,7 +59,7 @@
   - **Coupons, honestly:** Mochi tries the codes it finds where it can, and you see which ones really worked.
   - **Watchlist:** every product with its price history, the lowest price and how it moved since you added it.
   - **Price alerts:** set a target price or ask to hear when something is back in stock. Mochi checks every few hours, on the merchant's page, and speaks up only when it matters.
-  - **No affiliate links, and Mochi never buys.** Mochi earns nothing on what you buy; you buy at the merchant yourself.
+  - **No affiliate links, and you buy yourself.** Mochi earns nothing on what you buy and is told never to buy; you buy at the merchant yourself.
 - **New app: Finance.** Income, spending and subscriptions at a glance. Connect your bank read only (Revolut and most European banks, through Enable Banking with your own free key) or import a statement as CSV. Drop invoices and receipts onto the page: Mochi reads who, when and how much, files them and spots subscriptions with their cancellation deadlines. Ask in the chat what you spent on what.
 
 ## 0.5.1
@@ -71,7 +71,7 @@
 
 ## 0.5.0
 
-- **Mochi Store, new.** Apps for your Mochi: each one gives Mochi a page of its own in the window. One click on Get, and the app sits in your sidebar. Every app is checked and published by Mochi Squad; your data stays on your Mac.
+- **Mochi Store, new.** Apps for your Mochi: each one gives Mochi a page of its own in the window. One click on Get, and the app sits in your sidebar. Every app is published by Mochi Squad; what an app stores stays on your Mac, and its store page says what it sends where.
 - **First app: Job applications.** Every application in one place: company, job posting, contact, channel, the CV that went out and every reply, with date and time.
   - **Overview:** sent this week, reply rate, talks, what needs a follow-up, the weekly rhythm and the latest replies.
   - **Pipeline and list:** drag an application from sent to talking to offer; a click shows links, facts and the timeline.
@@ -85,7 +85,7 @@
 
 ## 0.4.1
 
-- **Website Studio, new.** The skill now builds websites the way a top studio does: facts and copy, then two or three directions, each with a lead figure in 3D and a short scene. You choose; only then is the page built, the scene first. At the end Mochi puts the site next to award-winning sites and judges it honestly. A handbook of colour, type, space, motion and 3D, and analyses of about 40 award sites, come with the skill.
+- **Website Studio, new.** The skill now builds websites in clear steps: facts and copy, then two or three directions, each with a lead figure in 3D and a short scene. You choose; only then is the page built, the scene first. At the end Mochi compares the site with well-made reference sites and judges it honestly. A handbook of colour, type, space, motion and 3D, and analyses of about 40 award sites, come with the skill.
 - **Website preview.** Mochi and its helpers see a website they build the way you would: screenshots at phone, tablet and desktop width, frames of a slow scroll and a check report. You can open the address in your browser.
 - **For now one skill in the marketplace:** the Website Studio. More follow once they reach its level.
 
