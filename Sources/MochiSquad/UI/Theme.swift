@@ -46,15 +46,30 @@ struct PillButtonStyle: ButtonStyle {
     /// For what cannot be undone: red.
     var danger = false
     func makeBody(configuration: Configuration) -> some View {
-        let strong = primary || danger
-        return configuration.label.font(.system(size: 13, weight: strong ? .semibold : .medium)).lineLimit(1).fixedSize()
-            .foregroundStyle(danger ? Desk.onDanger : (primary ? Desk.onPrimary : Desk.text))
-            .padding(.horizontal, 13).frame(minHeight: 30)
-            .background(danger ? Desk.danger : (primary ? Desk.primary : Desk.hover), in: Capsule())
-            .overlay { if !strong { Capsule().strokeBorder(Desk.edge) } }
-            .opacity(configuration.isPressed ? 0.85 : 1)
-            .contentShape(Capsule())
-            .pressFeel(configuration.isPressed)
+        Pill(label: configuration.label, pressed: configuration.isPressed, primary: primary, danger: danger)
+    }
+
+    /// The style reads whether its button is enabled through the environment, so a button that cannot be pressed
+    /// looks so: a primary or red one loses its fill (a faint tint and an outline instead), any pill is dimmed.
+    private struct Pill: View {
+        let label: Configuration.Label
+        let pressed: Bool
+        let primary: Bool
+        let danger: Bool
+        @Environment(\.isEnabled) private var enabled
+
+        var body: some View {
+            let strong = primary || danger
+            let filled = strong && enabled
+            label.font(.system(size: 13, weight: strong ? .semibold : .medium)).lineLimit(1).fixedSize()
+                .foregroundStyle(filled ? (danger ? Desk.onDanger : Desk.onPrimary) : Desk.text)
+                .padding(.horizontal, 13).frame(minHeight: 30)
+                .background(filled ? (danger ? Desk.danger : Desk.primary) : strong ? Desk.primary.opacity(0.06) : Desk.hover, in: Capsule())
+                .overlay { if !filled { Capsule().strokeBorder(Desk.edge) } }
+                .opacity(!enabled ? 0.4 : pressed ? 0.85 : 1)
+                .contentShape(Capsule())
+                .pressFeel(pressed)
+        }
     }
 }
 

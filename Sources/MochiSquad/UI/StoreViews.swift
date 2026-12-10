@@ -481,6 +481,8 @@ private struct AppStorePage: View {
     @State private var deleteData = false
     /// What the last removal did, shown in the page until the app is installed again.
     @State private var removed: String?
+    /// The data stayed in its folder after the removal: the line offers to show it.
+    @State private var dataKept = false
 
     var body: some View {
         ScrollView {
@@ -545,17 +547,22 @@ private struct AppStorePage: View {
         }
     }
 
-    /// Where the app's data lies, as the user knows the path (~ for the home folder).
-    private var place: String { (dataFolder.path as NSString).abbreviatingWithTildeInPath }
+    /// A small link that shows the app's data folder in the Finder, instead of naming its path.
+    private var showData: some View {
+        Button(t("Show in Finder", "Im Finder zeigen")) { NSWorkspace.shared.activateFileViewerSelecting([dataFolder]) }
+            .buttonStyle(.plain).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Desk.accent)
+            .accessibilityIdentifier("remove-app-show-data")
+    }
 
     /// Removing the app: a quiet link under the head, then an inline confirmation; afterwards one line on what happened.
     @ViewBuilder private var removal: some View {
         if installed, confirming {
             VStack(alignment: .leading, spacing: 12) {
                 Text(t("Remove \(app.name.text)?", "\(app.name.text) entfernen?")).font(.system(size: 15, weight: .semibold))
-                Text(t("The app leaves your sidebar, its scheduled checks stop and \(mochi) forgets how to use it. Your data stays in \(place), so it is all there if you add the app again.",
-                       "Die App verschwindet aus deiner Seitenleiste, ihre geplanten Prüfungen hören auf und \(mochi) vergisst, wie sie geht. Deine Daten bleiben in \(place); holst du die App wieder, ist alles noch da."))
-                    .font(.system(size: 13)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                Text(t("The app leaves your sidebar, its scheduled checks stop and \(mochi) forgets how to use it. Your data stays on your Mac; if you get the app again, everything is still there.",
+                       "Die App verschwindet aus deiner Seitenleiste, ihre geplanten Prüfungen hören auf und \(mochi) vergisst, wie sie geht. Deine Daten bleiben auf deinem Mac; holst du die App wieder, ist alles noch da."))
+                    .font(.system(size: 13)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+                showData
                 Toggle(isOn: $deleteData) {
                     Text(app.id == FinanceStore.appID
                          ? t("Also delete my data (it goes to the Trash; a connected bank is disconnected)", "Auch meine Daten löschen (sie kommen in den Papierkorb; eine verbundene Bank wird getrennt)")
@@ -571,10 +578,12 @@ private struct AppStorePage: View {
                         withAnimation(.easeOut(duration: 0.18)) {
                             confirming = false
                             deleteData = false
-                            removed = !moved ? t("Removed. Your data could not be moved to the Trash; it is still in \(place).",
-                                                 "Entfernt. Deine Daten ließen sich nicht in den Papierkorb legen; sie liegen noch in \(place).")
+                            removed = !moved ? t("Removed. Your data could not be moved to the Trash; it is still on your Mac.",
+                                                 "Entfernt. Deine Daten ließen sich nicht in den Papierkorb legen; sie liegen noch auf deinem Mac.")
                                 : wipe ? t("Removed, and your data is in the Trash.", "Entfernt, und deine Daten liegen im Papierkorb.")
-                                : t("Removed. Your data is still in \(place).", "Entfernt. Deine Daten liegen noch in \(place).")
+                                : t("Removed. Your data stays on your Mac; if you get the app again, everything is still there.",
+                                    "Entfernt. Deine Daten bleiben auf deinem Mac; holst du die App wieder, ist alles noch da.")
+                            dataKept = !wipe || !moved
                         }
                     }
                     .buttonStyle(.dangerPill)
@@ -589,9 +598,12 @@ private struct AppStorePage: View {
             .padding(.bottom, 26)
             .transition(.opacity)
         } else if !installed, let removed {
-            Label(removed, systemImage: "checkmark.circle").font(.system(size: 13)).foregroundStyle(Desk.dim)
-                .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-                .padding(.bottom, 26).transition(.opacity)
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Label(removed, systemImage: "checkmark.circle").font(.system(size: 13)).foregroundStyle(Desk.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+                if dataKept { showData }
+            }
+            .padding(.bottom, 26).transition(.opacity)
         }
     }
 
