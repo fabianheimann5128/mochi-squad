@@ -48,6 +48,8 @@ class WakeTests(unittest.TestCase):
         self.assertEqual(self.wake({"code": 0, "silent": True}, env), (False, []))
         self.assertEqual(self.wake({"code": 1, "repeated": True}, env), (False, []))
         self.assertEqual(self.wake({"code": 75}, env), (False, []))
+        # A run the user stopped under "Running tasks" is no news either.
+        self.assertEqual(self.wake({"code": 143, "stopped": True}, env), (False, []))
         self.assertEqual(self.wake({"code": 0, "manual": True}, env), (False, []))
         self.assertEqual(self.wake({"code": 0}, {}), (False, []))
         self.assertEqual(self.wake({"code": 0}, env, running=True), (False, []))

@@ -183,11 +183,13 @@ struct RoutineRun: Decodable, Identifiable {
     let failure: String?
     /// The first run that worked after failures.
     let recovered: Bool?
+    /// The user stopped it under "Running tasks".
+    let stopped: Bool?
     var id: String { run ?? routine + "|" + start + "|" + (end ?? "") }
-    /// Worth telling the user about: not a quiet "nothing new", not a run skipped by macOS's own schedule and not a
-    /// failure the user already knows about; the first run that works again after a failure always.
+    /// Worth telling the user about: not a quiet "nothing new", not a run the user stopped, not a run skipped by macOS's
+    /// own schedule and not a failure the user already knows about; the first run that works again after a failure always.
     var deliverable: Bool {
-        repeated != true && (code != 75 || manual == true) && (silent != true || recovered == true)
+        stopped != true && repeated != true && (code != 75 || manual == true) && (silent != true || recovered == true)
     }
 
     /// What the notification and the phone say about this run. A result that waited carries its time.
@@ -358,6 +360,32 @@ struct RoutineRun: Decodable, Identifiable {
         if flock(handle, LOCK_EX | LOCK_NB) != 0 { return true }
         flock(handle, LOCK_UN)
         return false
+    }
+
+    // MARK: Running runs ("Running tasks" lists them and can stop them)
+
+    /// The process id a run keeps in its lock while it works (scripts/routine.py, single_run); nil when no run holds
+    /// the lock, or the lock is from an older helper without an id.
+    nonisolated static func runningProcess(_ id: String, folder: URL = AppPaths.support.appendingPathComponent("locks")) -> pid_t? {
+        guard isRunning(id, folder: folder),
+              let text = try? String(contentsOf: folder.appendingPathComponent(id + ".lock"), encoding: .utf8),
+              let pid = pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)), pid > 1 else { return nil }
+        return pid
+    }
+
+    /// The routines with a run going right now, whether the app or macOS started it.
+    func runningNow(folder: URL = AppPaths.support.appendingPathComponent("locks")) -> [Routine] {
+        routines.filter { testing.contains($0.id) || Self.isRunning($0.id, folder: folder) }
+    }
+
+    /// Ends the routine's current run: SIGTERM to the run's process group (the helper, its client and what that
+    /// started), which the helper records as stopped by the user. Never the app's own group: then only the helper,
+    /// which ends its client itself. False if no run with a known process holds the lock.
+    @discardableResult
+    func stopRun(_ routine: Routine, folder: URL = AppPaths.support.appendingPathComponent("locks")) -> Bool {
+        guard let pid = Self.runningProcess(routine.id, folder: folder) else { return false }
+        let group = getpgid(pid)
+        return group > 1 && group != getpgrp() ? killpg(group, SIGTERM) == 0 : kill(pid, SIGTERM) == 0
     }
 
     /// The active keyword routine a messenger message starts, and the rest of the message as its input.

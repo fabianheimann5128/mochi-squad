@@ -46,8 +46,14 @@ struct DeskTapSection: View {
         case .listening: return center.config.calibrated || center.calibration != nil ? nil
             : t("Calibrate once so Mochi learns how your desk sounds.", "Kalibriere einmal, damit Mochi lernt, wie dein Tisch klingt.")
         case .pausedForDictation: return t("Paused while you dictate.", "Pausiert, solange du diktierst.")
+        case .pausedForOtherMicrophone(let name): return Self.otherMicrophoneLine(name)
         case .blocked(let why): return why
         }
+    }
+
+    static func otherMicrophoneLine(_ name: String) -> String {
+        t("Paused while “\(name)” is the microphone; resumes by itself.",
+          "Pausiert, solange „\(name)“ das Mikrofon ist; geht von selbst weiter.")
     }
 
     /// Below the desk: the calibration's progress while it runs, otherwise how well the desk is known.
@@ -192,6 +198,8 @@ private struct ZoneActionRow: View {
     var divider = true
     let change: (DeskTapAction) -> Void
     @State private var text = ""
+    /// Screen Recording for "Show the screen", checked again whenever the app comes back to the front.
+    @State private var screenAllowed = DeskTapCenter.screenAccess()
 
     var body: some View {
         SettingsRow(title: zone.title, detail: detail, divider: divider) {
@@ -206,13 +214,23 @@ private struct ZoneActionRow: View {
             }
         }
         .onAppear { text = action.value ?? "" }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            screenAllowed = DeskTapCenter.screenAccess()
+        }
     }
 
     private var detail: String? {
         switch action.kind {
         case .dictate: return t("Opens Mochi and starts dictation; tap again to stop.", "Holt Mochi nach vorn und startet das Diktat; nochmal tippen beendet es.")
-        case .look: return t("Puts a screenshot of what you see into Mochi's message field.", "Legt ein Bildschirmfoto von dem, was du siehst, in Mochis Nachrichtenfeld.")
+        case .look:
+            return screenAllowed ? t("Puts a screenshot of what you see into Mochi's message field.", "Legt ein Bildschirmfoto von dem, was du siehst, in Mochis Nachrichtenfeld.")
+                : t("Mochi may not see your screen yet. Allow it in System Settings.", "Mochi darf deinen Bildschirm noch nicht sehen. Erlaube es in den Systemeinstellungen.")
         case .whiteboard: return t("Beside Mochi's chat.", "Neben Mochis Chat.")
+        case .routine where action.value != nil:
+            guard let routine = routines.first(where: { $0.id == action.value }) else {
+                return t("This routine no longer exists. Choose another one.", "Diese Routine gibt es nicht mehr. Wähle eine andere.")
+            }
+            return routine.awake ? nil : t("This routine is paused and does not start.", "Diese Routine ist pausiert und startet nicht.")
         case .app where action.value != nil: return URL(fileURLWithPath: action.value!).deletingPathExtension().lastPathComponent
         default: return nil
         }
@@ -225,12 +243,16 @@ private struct ZoneActionRow: View {
                 Text(t("No routines yet", "Noch keine Routinen")).font(.system(size: 12)).foregroundStyle(Desk.faint)
             } else {
                 PillMenu(title: routineName(action.value) ?? t("Choose …", "Auswählen …"),
-                         options: routines.map { ($0.id, Self.name(of: $0)) }, current: action.value ?? "") {
+                         options: routines.map { ($0.id, $0.shortTitle) }, current: action.value ?? "") {
                     change(DeskTapAction(kind: .routine, value: $0))
                 }
             }
         case .app:
             Button(action.value == nil ? t("Choose app …", "App wählen …") : t("Change …", "Ändern …")) { chooseApp() }.buttonStyle(.pill)
+        case .look where !screenAllowed:
+            Button(t("Allow …", "Erlauben …")) { DeskTapCenter.askScreenAccess() }.buttonStyle(.pill)
+                .help(t("Opens System Settings › Privacy & Security › Screen & System Audio Recording",
+                        "Öffnet Systemeinstellungen › Datenschutz & Sicherheit › Bildschirm- & Systemaudioaufnahme"))
         case .website, .shortcut:
             TextField(action.kind == .website ? "example.com" : t("Shortcut name", "Name des Kurzbefehls"), text: $text)
                 .textFieldStyle(.plain).font(.system(size: 13)).padding(.horizontal, 10).frame(width: 170, height: 30).field(8)
@@ -256,11 +278,14 @@ private struct ZoneActionRow: View {
     }
 
     private func routineName(_ id: String?) -> String? {
-        routines.first { $0.id == id }.map(Self.name(of:))
+        routines.first { $0.id == id }.map(\.shortTitle)
     }
+}
 
-    static func name(of routine: Routine) -> String {
-        let line = routine.task.split(separator: "\n").first.map(String.init) ?? routine.id
+extension Routine {
+    /// The first line of its task, short: how menus, notices and "Running tasks" name a routine.
+    var shortTitle: String {
+        let line = task.split(separator: "\n").first.map(String.init) ?? id
         return line.count > 32 ? String(line.prefix(31)) + "…" : line
     }
 }

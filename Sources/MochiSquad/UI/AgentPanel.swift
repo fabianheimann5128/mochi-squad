@@ -460,8 +460,8 @@ private struct RoutinePanel: View {
                         Text(Timestamp.date(run.start).map { $0.formatted(.dateTime.day().month(.abbreviated).hour().minute()) } ?? run.start)
                             .font(.system(size: 13).monospacedDigit())
                         Spacer()
-                        Text(run.silent == true ? t("nothing new", "nichts Neues") : run.code == 0 ? t("done", "fertig") : run.code == 75 ? t("skipped", "übersprungen") : t("error \(run.code ?? -1)", "Fehler \(run.code ?? -1)")).font(.system(size: 12))
-                            .foregroundStyle(run.code == 0 ? Desk.dim : Desk.danger)
+                        Text(run.silent == true ? t("nothing new", "nichts Neues") : run.stopped == true ? t("stopped", "gestoppt") : run.code == 0 ? t("done", "fertig") : run.code == 75 ? t("skipped", "übersprungen") : t("error \(run.code ?? -1)", "Fehler \(run.code ?? -1)")).font(.system(size: 12))
+                            .foregroundStyle(run.code == 0 || run.stopped == true ? Desk.dim : Desk.danger)
                     }
                     if let output = run.output, !output.isEmpty {
                         Text(output.trimmingCharacters(in: .whitespacesAndNewlines)).font(.system(size: 12)).foregroundStyle(Desk.dim).lineLimit(3)
