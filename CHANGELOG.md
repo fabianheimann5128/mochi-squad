@@ -1,6 +1,6 @@
 # What's new
 
-## Next version
+## 0.7.0
 
 - **Job applications: sending only after your click.** Mochi can no longer switch the sending plan on, or send more, by itself: it shows you a card, and you confirm it with a click on your Mac, in the chat or on the page "Sending plan". From the phone or a messenger it cannot be switched on. Pausing works at once.
   - **A daily limit again:** at most 30 applications a day (5, 10, 20 or 30), and the plan shows "up to … a day". Sending stops there.

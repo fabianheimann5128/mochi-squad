@@ -1,6 +1,6 @@
 # Was ist neu
 
-## Nächste Version
+## 0.7.0
 
 - **Bewerbungen: Versand erst nach deinem Klick.** Mochi kann den Versandplan nicht mehr selbst einschalten oder mehr senden lassen: Er zeigt dir eine Karte, und du bestätigst sie mit einem Klick auf deinem Mac, im Chat oder auf der Seite „Versandplan“. Vom Handy oder aus einem Messenger lässt er sich nicht einschalten. Pausieren geht sofort.
   - **Wieder ein Tageslimit:** höchstens 30 Bewerbungen am Tag (5, 10, 20 oder 30), und der Plan zeigt „bis zu … am Tag“. Dort hört der Versand auf.
