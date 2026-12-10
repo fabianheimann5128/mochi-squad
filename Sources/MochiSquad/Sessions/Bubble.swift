@@ -211,7 +211,8 @@ enum FileLink {
 /// A speech bubble, prepared once: Markdown parsed, day lines set.
 /// Agent answers are split by paragraph, like messages typed one after the other.
 struct Bubble: Identifiable, Equatable {
-    enum Kind: Equatable { case user, agent, code }
+    /// `note`: a small line of the app in the chat (a summed-up chat goes on fresh), drawn centred, no bubble.
+    enum Kind: Equatable { case user, agent, code, note }
     let id: String
     let kind: Kind
     /// What is drawn: paragraphs and list items. Code bubbles and the user's own messages have one row.
@@ -263,6 +264,13 @@ struct Bubble: Identifiable, Equatable {
             let follows = previousRole == line.role && day == nil
             let first = result.isEmpty && after == nil
             previousRole = line.role
+            if line.role == "user", let note = RelayedMessage.handoverNote(line.text) {
+                // The task the app starts a fresh session with after a hand-over: not the user's words, so one line
+                // in the user's language instead of a bubble with the summary and the app's instructions.
+                result.append(Bubble(id: "\(line.id).0", kind: .note, rows: [], plain: note, relayedFrom: nil, relayedVia: nil,
+                                     message: note, day: day, gap: first ? 0 : 14))
+                continue
+            }
             if line.role == "user" {
                 let relay = RelayedMessage.parse(line.text)
                 // Attachments exist only on own messages; relayed text from agents is not read as a file list.
@@ -409,6 +417,24 @@ enum RelayedMessage {
         if text.contains("Do it once, I'll watch") { return t("\(agent) tries what you showed", "\(agent) probiert aus, was du gezeigt hast") }
         return t("A note from Mochi Squad for \(agent)", "Hinweis von Mochi Squad an \(agent)")
     }
+    /// What the chat shows instead of the task a fresh session starts with after a hand-over (SessionManager.compactTask,
+    /// standInTask, returnTask): one short line in the user's language. Only the app starts a message with the
+    /// summary mark (`neutral` sets typed text apart). nil for anything else.
+    static func handoverNote(_ text: String) -> String? {
+        guard text.hasPrefix(SessionManager.compactMark) else { return nil }
+        // The app's closing paragraph says why; the summary before it is the model's and is not looked at.
+        let closing = text.components(separatedBy: "\n\n").last ?? ""
+        if closing.contains(" reached its usage limit, so this conversation continues on ") {
+            return t("Your plan reached its limit, so the chat goes on with another plan, from a short summary.",
+                     "Dein Abo hat sein Limit erreicht, darum geht der Chat mit einem anderen Abo weiter, anhand einer kurzen Zusammenfassung.")
+        }
+        if closing.contains(" is free again, so this conversation is back on it ") {
+            return t("Your own plan is free again, so the chat goes on with it, from a short summary.",
+                     "Dein eigenes Abo ist wieder frei, darum geht der Chat damit weiter, anhand einer kurzen Zusammenfassung.")
+        }
+        return t("The chat was summed up and goes on fresh. The earlier chat is under “More chats”.",
+                 "Der Chat wurde zusammengefasst und geht frisch weiter. Der frühere Chat liegt unter „Weitere Chats“.")
+    }
     static let teamContext = "\n\n[Recent team chat]"
     static let teamHint = "\n[Note] "
     /// Ends a helper's report in the message its coordinator gets; what follows is the app's own word to the
@@ -445,7 +471,8 @@ enum RelayedMessage {
 
     static func neutral(_ text: String) -> String {
         let start = text.drop { $0.isWhitespace }
-        let headers = [teamPrefix, legacyTeamPrefix, messengerPrefix, appPrefix, postPrefix, legacyPostPrefix] + readerWrappers
+        let headers = [teamPrefix, legacyTeamPrefix, messengerPrefix, appPrefix, postPrefix, legacyPostPrefix, SessionManager.compactMark]
+            + readerWrappers
         // A session line counts only with a briefing after it, as in the reader.
         let session = (start.hasPrefix("Session ") || start.hasPrefix("Sitzung ")) && text.contains(briefingMark)
         return session || headers.contains(where: { start.hasPrefix($0) }) ? neutralMark + text : text

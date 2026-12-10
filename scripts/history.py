@@ -35,6 +35,15 @@ def user_text(text):
     return text.strip()
 
 
+def chat_title(text):
+    """The title of a chat in the list from its first user message: a chat that began with a hand-over summary is named
+    by the summary, without the app's mark in front."""
+    text = text.strip()
+    if text.startswith(common.COMPACT_MARK):
+        text = text[len(common.COMPACT_MARK):].strip()
+    return " ".join(text.split())
+
+
 DIRECTIVE = re.compile(r"^[ \t]*::[a-z][a-z0-9-]*\{[^\n]*\}[ \t]*$\n?", re.M)
 
 
@@ -148,7 +157,7 @@ def list_chats(project):
                     if row.get("type") == "custom-title":
                         title = row.get("customTitle") or title
                 items.append(dict(id=path.stem, path=str(path), provider="claude",
-                                  title=title or " ".join(first.split())[:100] or "Claude session",
+                                  title=title or chat_title(first)[:100] or "Claude session",
                                   modified=path.stat().st_mtime))
         except OSError:
             continue
@@ -189,7 +198,7 @@ def archived_chats(project, known, data=None):
             continue
         known.add(path)
         items.append(dict(id=Path(path).stem, path=path, provider=provider,
-                          title=" ".join(title.split())[:120] or ("Codex session" if provider == "codex" else "Claude session"),
+                          title=chat_title(title)[:120] or ("Codex session" if provider == "codex" else "Claude session"),
                           modified=os.path.getmtime(path)))
     return items
 
@@ -207,7 +216,7 @@ def codex_threads(db_root, project):
                     label = user_text(title) or user_text(first) or "Codex session"
                     if (first or "").startswith(SESSION_LINES):
                         label = user_text(first)
-                    items.append(dict(id=ident, path=path, provider="codex", title=" ".join(label.split())[:120], modified=updated))
+                    items.append(dict(id=ident, path=path, provider="codex", title=chat_title(label)[:120], modified=updated))
             return items
         except (OSError, sqlite3.Error):
             continue

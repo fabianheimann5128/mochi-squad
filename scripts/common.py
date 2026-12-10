@@ -22,6 +22,9 @@ BRIEFING_MARK = "[Mochi Squad · Briefing]"
 TASK_MARK = "\n[Task]\n"
 # Written by earlier versions; still recognised so that old chats read correctly.
 LEGACY_TASK_MARKS = ("\n[Auftrag]\n",)
+# Start of the task the app opens a fresh session with after a hand-over (SessionManager.compactMark): a summary of
+# the earlier chat, not words of the user.
+COMPACT_MARK = "[Summary of our earlier conversation]"
 # First line of a Codex prompt, by which the watcher finds the session's history file.
 SESSION_LINE = "Session "
 LEGACY_SESSION_LINES = ("Sitzung ",)

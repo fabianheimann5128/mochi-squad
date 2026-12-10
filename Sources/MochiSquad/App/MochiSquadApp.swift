@@ -329,11 +329,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                            " Agenten, deren Routinen für das Archiv pausiert waren, liegen wieder im Archiv.")
             }
         }
+        // A damaged settings file: told once, in plain words, with the way to the settings.
+        if let damage = state.settings.damageNotice {
+            state.manager.notice = state.manager.notice.map { $0 + "\n\n" + damage } ?? damage
+            state.manager.noticeFix = .settings
+        }
         // A routine form saves with the agent as stored now, never with the copy it opened with.
         state.routines.currentAgent = { [weak agents = state.agents] id in agents?.agent(id) }
         state.routines.sync(with: state.agents.agents)
-        // Before routines are written: no agent keeps a plan that is gone or belongs to the other program.
-        if state.agents.keepAccounts(state.settings.accounts) > 0 { state.routines.sync(with: state.agents.agents) }
+        // Before routines are written: no agent keeps a plan that is gone or belongs to the other program. Not after
+        // a damaged settings file: plans that could not be read are not gone, and the agents keep them.
+        if state.settings.damaged == nil, state.agents.keepAccounts(state.settings.accounts) > 0 { state.routines.sync(with: state.agents.agents) }
         state.routines.installAll()
         Pulse.shared.installIfNeeded()
         // Skills from Claude Code and Codex are linked from the first launch on, without a click.

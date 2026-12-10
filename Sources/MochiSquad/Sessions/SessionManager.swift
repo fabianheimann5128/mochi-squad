@@ -20,7 +20,9 @@ import Foundation
     /// Who is writing in a project's team chat right now (names).
     @Published private(set) var teamTyping = [String: [String]]()
     /// Message for the user: one sentence on what happened. A new message forgets the fix of the previous one.
-    @Published var notice: String? { didSet { if notice != oldValue { noticeFix = nil } } }
+    @Published var notice: String? { didSet { if notice != oldValue { noticeFix = nil; noticeDetails = nil } } }
+    /// The system's own words behind the notice (an error's description), shown only when the user opens "Details".
+    @Published var noticeDetails: String?
     /// The one button that fixes what the notice is about; nil when there is nothing to fix (then "OK").
     @Published var noticeFix: Fix?
     /// Full access the coordinators asked for and the user has not answered yet, oldest first. A notice can be replaced
@@ -97,7 +99,9 @@ import Foundation
 
     /// A start that failed: the sentence and the button that helps.
     func report(_ error: Error, retry: @escaping () -> Void) {
-        notice = error.localizedDescription
+        let said = Self.plain(error)
+        notice = said.text
+        noticeDetails = said.details
         switch error as? SessionError {
         case .tooMany: noticeFix = .processes
         // Trying again would not help: the agent is in the archive until the user brings it back.
@@ -105,6 +109,15 @@ import Foundation
         default: noticeFix = .retry(retry)
         }
     }
+    /// An error in words the user can follow: the app's own errors say what happened; anything else (a file the
+    /// system could not write, say) gets a plain sentence, and the system's text goes to "Details".
+    nonisolated static func plain(_ error: Error) -> (text: String, details: String?) {
+        if error is SessionError || error is LaunchError { return (error.localizedDescription, nil) }
+        return (t("Mochi could not start this chat. Try again in a moment; if it keeps happening, restart the app.",
+                  "Mochi konnte diesen Chat nicht starten. Versuch es gleich noch einmal; wenn es wieder passiert, starte die App neu."),
+                error.localizedDescription)
+    }
+
     /// A message of the user is in the coordinator's session: its history holds it. The phone shows it as read.
     var onTaken: ((UUID) -> Void)?
     /// Such a message will not get there: its session closed or ended first, the start failed, or it was dropped.
@@ -222,7 +235,7 @@ import Foundation
         agent.account = effectiveAccount(agent)
         let project = URL(fileURLWithPath: agent.project, isDirectory: true)
         guard FileManager.default.fileExists(atPath: project.path) else { throw SessionError.projectMissing }
-        guard runningCount < Self.maxRunning else { throw SessionError.tooMany }
+        guard runningCount < Self.maxRunning || makeRoom() else { throw SessionError.tooMany }
         let session = try AgentSession(agent: agent, project: project, task: task)
         var tools: (config: String, token: String)?
         if agent.isCoordinator {
@@ -335,6 +348,41 @@ import Foundation
         bridge.revoke(session: session.id)
         session.end()
         sessions.removeAll { $0.id == session.id }
+    }
+
+    /// One open session as the limit of `maxRunning` sees it (see `longestQuiet`).
+    struct OpenSession: Equatable {
+        let id: UUID
+        let quietSince: Date
+        /// Nobody needs it right now: no coordinator, not working, no open question, nothing waiting for it, not on
+        /// screen, no helper task under way.
+        let endable: Bool
+    }
+
+    /// The session to end so that a new one can start: the one quiet for longest among those nobody needs.
+    nonisolated static func longestQuiet(_ open: [OpenSession]) -> UUID? {
+        open.filter(\.endable).min { $0.quietSince < $1.quietSince }?.id
+    }
+
+    /// The open session that may make room for a new start, if any.
+    func roomCandidate() -> AgentSession? {
+        let open = sessions.filter(\.isRunning).map { session in
+            let needed = agents.agent(session.agentID)?.isCoordinator == true || Self.busy(session) || session.prompt != nil
+                || waiting.contains { $0.session == session.id } || pinned.contains(session.id)
+                || helperRuns.contains { $0.session == session.id } || limitOffers.values.contains { $0.session == session.id }
+            return OpenSession(id: session.id, quietSince: session.quietSince, endable: !needed)
+        }
+        return Self.longestQuiet(open).flatMap { id in sessions.first { $0.id == id } }
+    }
+
+    /// At the limit of open sessions, the one quiet for longest that nobody needs is ended (its chat stays), so a
+    /// new start does not fail over sessions that only sit there. False when every open session is needed.
+    func makeRoom() -> Bool {
+        while runningCount >= Self.maxRunning {
+            guard let quiet = roomCandidate() else { return false }
+            close(quiet)
+        }
+        return true
     }
 
     /// Closes every session that was started with the given subscription, whatever its agent is set to now. Ids are
@@ -563,7 +611,7 @@ import Foundation
             return .done
         } catch {
             restore(previous)
-            return .failed(error.localizedDescription + " " + t("The chat stays as it was.", "Der Chat bleibt, wie er war."))
+            return .failed(Self.plain(error).text + " " + t("The chat stays as it was.", "Der Chat bleibt, wie er war."))
         }
     }
 
@@ -571,7 +619,7 @@ import Foundation
     /// that the fresh one replaces frees its place.
     private func startProblem(for agent: Agent, replacing live: UUID?) -> String? {
         guard FileManager.default.fileExists(atPath: agent.project) else { return SessionError.projectMissing.localizedDescription }
-        guard live != nil || runningCount < Self.maxRunning else { return SessionError.tooMany.localizedDescription }
+        guard live != nil || runningCount < Self.maxRunning || roomCandidate() != nil else { return SessionError.tooMany.localizedDescription }
         if agent.isCoordinator, bridge.mcpConfig == nil { return SessionError.toolsNotReady.localizedDescription }
         // A stand-in plan must still be one of the user's plans: nothing falls back to the program's regular sign-in.
         if let standIn = agent.standIn, let id = standIn.account, !settings.accounts(for: standIn.provider).contains(where: { $0.id == id }) {
@@ -1885,8 +1933,8 @@ enum SessionError: LocalizedError {
                                       "Mochi macht sich gerade noch bereit. Versuch es gleich noch einmal.")
         case .projectMissing: return t("The squad's folder cannot be reached right now, for example because a drive is not connected.",
                                        "Der Ordner des Squads ist gerade nicht erreichbar, zum Beispiel weil eine Festplatte fehlt.")
-        case .tooMany: return t("\(SessionManager.maxRunning) Mochis are already working. End one of them first.",
-                                "Es arbeiten schon \(SessionManager.maxRunning) Mochis gleichzeitig. Beende zuerst einen davon.")
+        case .tooMany: return t("\(SessionManager.maxRunning) Mochis are already open, and each of them is busy or waiting for you. End one of them first.",
+                                "Es sind schon \(SessionManager.maxRunning) Mochis offen, und jeder ist beschäftigt oder wartet auf dich. Beende zuerst einen davon.")
         }
     }
 }

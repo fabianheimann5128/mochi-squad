@@ -108,7 +108,7 @@ struct WorkTurn: Equatable {
         let byTurn = Dictionary(turns.filter { !$0.team && !$0.id.isEmpty && !$0.steps.isEmpty }.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
         var last = [String: String](), current = ""
         for bubble in bubbles {
-            if bubble.kind == .user { current = String(bubble.id.split(separator: ".").first ?? ""); continue }
+            if bubble.kind == .user || bubble.kind == .note { current = String(bubble.id.split(separator: ".").first ?? ""); continue }
             last[current] = bubble.id
         }
         var result = [String: WorkTurn]()

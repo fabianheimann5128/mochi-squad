@@ -351,10 +351,10 @@ struct Workspace: View {
         }
         .sheet(isPresented: $showConnectors) { ConnectorsView(project: current).dialogStyle() }
         .sheet(isPresented: $showSkills) { SkillsView().dialogStyle() }
-        .alert(AppPaths.appName, isPresented: Binding(get: { manager.notice != nil }, set: { if !$0 { manager.notice = nil } })) {
-            // One button: the one that fixes it, or OK when there is nothing to fix.
-            if let fix = manager.noticeFix {
-                Button(fix.title) {
+        // Inline, not a pop-up: a card over the top of the window that leaves everything else usable.
+        .overlay(alignment: .top) {
+            if let text = manager.notice {
+                NoticeBanner(text: text, details: manager.noticeDetails, fix: manager.noticeFix, close: { manager.notice = nil }) { fix in
                     manager.notice = nil
                     switch fix {
                     case .retry(let again), .confirm(_, let again): again()
@@ -362,11 +362,12 @@ struct Workspace: View {
                     case .settings: nav.showSettings = true
                     }
                 }
-                if case .confirm = fix { Button(t("Cancel", "Abbrechen"), role: .cancel) { manager.notice = nil } }
-            } else {
-                Button("OK") { manager.notice = nil }
+                .id(text)
+                .padding(.top, 14).padding(.horizontal, 24)
+                .transition(.move(edge: .top).combined(with: .opacity))
             }
-        } message: { Text(manager.notice ?? "") }
+        }
+        .animation(.easeOut(duration: 0.18), value: manager.notice)
     }
 
     /// The drawer slides in beside the rail; a click beside it, a chosen chat or Escape closes it.
@@ -585,5 +586,57 @@ private struct PageKeeping: ViewModifier {
             .onChange(of: showMarketplace) { _, now in if now { nav.showSettings = false; nav.showGlossary = false; nav.app = nil } }
             .onChange(of: nav.app) { _, now in if now != nil { showMemory = false; showMarketplace = false; showProcesses = false; nav.showSettings = false; nav.showGlossary = false } }
             .onChange(of: showProcesses) { _, now in if now { nav.showGlossary = false; nav.showSettings = false } }
+    }
+}
+
+/// A notice of the app (SessionManager.notice) as a card in the window instead of a pop-up: the sentence, the one
+/// button that fixes it, and the system's own words only behind "Details".
+struct NoticeBanner: View {
+    let text: String
+    let details: String?
+    let fix: SessionManager.Fix?
+    let close: () -> Void
+    let act: (SessionManager.Fix) -> Void
+    @State private var opened = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "info.circle.fill").font(.system(size: 15, weight: .semibold)).foregroundStyle(Desk.accent)
+                    .padding(.top, 1)
+                Text(text).font(.system(size: 13.5)).foregroundStyle(Desk.text).fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button(action: close) {
+                    Image(systemName: "xmark").font(.system(size: 10.5, weight: .bold)).foregroundStyle(Desk.dim)
+                        .frame(width: 22, height: 22).contentShape(Rectangle())
+                }
+                .buttonStyle(.press).help(t("Close", "Schließen")).accessibilityLabel(t("Close", "Schließen"))
+            }
+            if fix != nil || details != nil {
+                HStack(spacing: 14) {
+                    if let fix {
+                        Button(fix.title) { act(fix) }.buttonStyle(.primaryPill)
+                        if case .confirm = fix { Button(t("Cancel", "Abbrechen"), action: close).buttonStyle(.press).font(.system(size: 12.5)) }
+                    }
+                    if details != nil {
+                        Button(opened ? t("Hide details", "Details ausblenden") : t("Details", "Details")) {
+                            withAnimation(.easeOut(duration: 0.15)) { opened.toggle() }
+                        }.buttonStyle(.press).font(.system(size: 12)).foregroundStyle(Desk.faint)
+                    }
+                }.padding(.leading, 27)
+            }
+            if opened, let details {
+                Text(details).font(.system(size: 12, design: .monospaced)).foregroundStyle(Desk.text.opacity(0.8)).textSelection(.enabled)
+                    .lineLimit(8).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.vertical, 10)
+                    .background(Desk.canvas.opacity(0.6), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+        }
+        .padding(16).frame(maxWidth: 560, alignment: .leading)
+        .background(Desk.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Desk.edge) }
+        .shadow(color: .black.opacity(0.35), radius: 18, y: 6)
+        .onExitCommand(perform: close)
+        .accessibilityElement(children: .contain)
     }
 }
