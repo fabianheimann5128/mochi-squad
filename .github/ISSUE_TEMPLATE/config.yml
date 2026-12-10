@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a vulnerability
+    url: https://github.com/fabianheimann5128/mochi-squad/security/advisories/new
+    about: Please do not open a public issue for security problems. Report them privately, as SECURITY.md describes.
+  - name: Documentation
+    url: https://mochi-squad.com/docs
+    about: How every part of Mochi Squad works, step by step.

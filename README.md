@@ -11,6 +11,10 @@
 </p>
 
 <p align="center">
+  <b><a href="https://github.com/fabianheimann5128/mochi-squad/releases/latest">Download for Mac (free)</a></b> · macOS 14 or newer
+</p>
+
+<p align="center">
   <a href="https://github.com/fabianheimann5128/mochi-squad/actions/workflows/ci.yml"><img src="https://github.com/fabianheimann5128/mochi-squad/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/macOS-14%2B-black" alt="macOS 14+">
   <img src="https://img.shields.io/badge/Swift-6.0%2B-orange" alt="Swift 6.0+">
@@ -21,34 +25,44 @@
 
 ## What it does
 
-- **One Mochi for everything.** You talk to one assistant. It does small things itself and starts helpers for the bigger ones, each with the model that fits, on Claude Code or Codex. Their reports come back to it; it checks them and tells you the result. You never have to pick, create or address an agent.
-- **A squad you watch, not manage.** While helpers work, each shows as a line under the chat: who, in which role, doing what. One click looks in on a helper; their reports are folded lines you can open. Agents you set up yourself stay as permanent agents (name, job, tasks, character, provider, model, reasoning depth), and Mochi gives them the work their role fits.
+- **One Mochi for everything.** You talk to one assistant. It does small things itself and starts helpers for the bigger ones, each with the model that fits, on Claude Code or Codex. While helpers work, each shows as a line under the chat; their reports come back to your Mochi, it checks them and tells you the result. You never have to pick, create or address an agent.
+- **Apps and skills from the Mochi Store.** Three free apps give your Mochi a page of its own in the window, with their data on your Mac: **Job applications**, **Finance** and **Shopping** (details [below](#apps-from-the-mochi-store)). One click teaches your Mochi a skill; for now there is one, the **Website Studio**, and more will follow.
+- **From your phone.** Connect Telegram or WhatsApp and write, talk or send a photo to your Mochi from anywhere; its answers come back to your phone. There is also a Mochi app for iPhone. It is not in the App Store yet: you build it yourself with Xcode, and it reaches your Mac only in the same Wi-Fi. On the go, use Telegram or WhatsApp.
+- **Routines and watchers.** Tasks at fixed times, or a watcher such as "Tell me when the price of … falls below 200 €". Results reach you even when the app is closed: it opens in the background, tells you on the Mac and your phone, and closes again. A failure is reported once, and a watcher reports a situation once.
+- **Mochi Memory.** Your Mochi keeps what matters in notes on your Mac: plain Markdown in folders, with links, tags and earlier versions of every note.
+- **Clear rights.** Three levels: look only, work in its folder, or full access. Your Mochi starts with "Work in its folder": it changes files in its folder, reads your Downloads, Documents and Desktop, and opens web pages without asking. Choose "Look only" if you want it to ask first. Mochi is told never to buy and to ask before anything that costs money; that is an instruction, not a lock. Details in [SECURITY.md](SECURITY.md).
+- **Your own subscription.** Mochi works with the Claude or ChatGPT plan you already have (Claude Pro or Max, or ChatGPT Plus or Pro). No API keys, no account with us, no server of ours: see [Where is my data?](#where-is-my-data)
+
+## More in the app
+
+### Apps from the Mochi Store
+
+- **Job applications:** every application with company, posting, contact and every reply. Mochi can send applications on a schedule you set: sending starts only after your click on the Mac, at most 30 a day, never twice to the same company and role, and a new plan sends Monday to Friday from 8:00 to 18:00. With a Gmail app password, replies are matched the moment they arrive.
+- **Finance:** income, spending and subscriptions. Connect your bank read only (through Enable Banking, with your own free key) or import a CSV statement; drop receipts and Mochi files them. An overview, not financial advice.
+- **Shopping:** Mochi compares offers, reads the final price on the merchant's page and watches prices for you. No affiliate links. Mochi is told never to buy; you buy at the merchant yourself.
+
+Store apps send data only to your Claude or ChatGPT plan, to your bank (read only) and to employers you apply to; see [Where is my data?](#where-is-my-data)
+
+### Everything else
+
 - **Chat instead of terminal.** Every session runs in the real client. You see it as a chat; if the client needs a sign-in, its window opens by itself. You answer the client's questions with a click, attach images and files, and dictate through the microphone.
-- **Skills from the Mochi Store.** One click teaches your Mochi a kind of work: no folder to choose, no agents to set up. Mochi then says what it can do and asks only what it cannot find out. For now there is one skill, the Website Studio (a website built around one idea, with your choice of direction before the build); more will follow.
-- **Apps from the Mochi Store.** Each app gives Mochi a page of its own in the window; all are free and store their data on your Mac.
-  - **Job applications:** every application with company, posting, contact and every reply. Mochi can send applications on a schedule you set, at most 30 a day and never twice to the same company and role; sending starts only after your click on the Mac. With a Gmail app password, replies are matched the moment they arrive.
-  - **Finance:** income, spending and subscriptions. Connect your bank read only (through Enable Banking, with your own free key) or import a CSV statement; drop receipts and Mochi files them. An overview, not financial advice.
-  - **Shopping:** Mochi compares offers, reads the final price on the merchant's page and watches prices for you. No affiliate links. Mochi is told never to buy; you buy at the merchant yourself.
-- **From your phone.** Connect Telegram or WhatsApp and write or talk to your Mochi from anywhere; its answers come back to your phone. There is also a Mochi app for iPhone (write or talk, answer questions, start routines, a widget). It is not in the App Store yet: for now you build it yourself with Xcode, and it reaches your Mac only in the same Wi-Fi, see [Build the iPhone app](#build-the-iphone-app). On the go, use Telegram.
-- **Your Mac works while you are away.** From Telegram or WhatsApp (or the iPhone app in the same Wi-Fi) you write, talk or send a photo: "Send me the newest PDF from Downloads", "What does this error on my heating mean?" Voice messages are turned into text on your Mac. The phone shows where the task stands (arrived, working, needs you), approvals come with Allow and No, and a file the answer names comes to your phone with one tap. Agents that operate the screen leave a screenshot as proof.
-- **Watchers.** Say "Tell me when the price of … falls below 200 €": your Mochi proposes a watcher in one sentence, you press Start. It checks at its interval (15 minutes at the shortest), reports only when it happens, once, then rests; at night it stays quiet. All watchers are under Tools › Watchers with their last check, to pause or remove.
+- **Skills from the Mochi Store.** One click teaches your Mochi a kind of work: no folder to choose, no agents to set up. Mochi then says what it can do and asks only what it cannot find out. The Website Studio builds a website around one idea, with your choice of direction before the build.
+- **Your Mac works while you are away.** From Telegram or WhatsApp (or the iPhone app in the same Wi-Fi) you write, talk or send a photo: "Send me the newest PDF from Downloads", "What does this error on my heating mean?" Voice messages are turned into text on your Mac. The phone shows where the task stands (arrived, working, needs you), approvals come with Allow and No, and a file the answer names comes to your phone with one tap. What you write from the phone also appears in Mochi's chat on your Mac. Agents that operate the screen leave a screenshot as proof. More in [Build the iPhone app](#build-the-iphone-app).
 - **Mochi sees what you see.** Send a photo or a file from Telegram or WhatsApp; in the iPhone app, the "+" also scans a document into a PDF. It lands in the squad's folder and your Mochi works with it.
-- **Whiteboard.** Say "let's do whiteboard mode" or press the display button: while you talk, the agent draws along beside the chat, as a mind map, rings, a flow, steps, columns or a dashboard with charts. With the board open, the microphone turns into a conversation: each sentence goes out after a pause. Pages, documents, pictures and tables an agent makes open beside the chat too.
-- **Activity and Library.** Beside each chat, "Activity" shows live what the agent is working on; "Library" lists every file it made, a click opens it.
+- **Watchers in detail.** Your Mochi proposes a watcher in one sentence, you press Start. It checks at its interval (15 minutes at the shortest) and speaks up only when something changes; at night it stays quiet. All watchers are under Tools › Watchers with their last check, to pause or remove.
+- **Routines in detail.** At fixed times, every few hours or when a folder changes (through the macOS scheduler), when you send a keyword such as `#report` from your phone, or from a start link you open in Shortcuts, Raycast or a script. Results arrive as a notification and on your phone; quiet routines speak up only when there is something new. Results from the night wait until 7 in the morning.
+- **Whiteboard.** Say "let's do whiteboard mode" or press the display button: while you talk, your Mochi draws along beside the chat, as a mind map, rings, a flow, steps, columns or a dashboard with charts. With the board open, the microphone turns into a conversation: each sentence goes out after a pause. Pages, documents, pictures and tables it makes open beside the chat too.
+- **Activity and Library.** Beside each chat, "Activity" shows live what your Mochi is working on; "Library" lists every file it made, a click opens it.
 - **Show me once.** Do a task once on your Mac while your Mochi watches; it writes the steps down as a skill and can do it alone afterwards. You see every picture before anything leaves the Mac; password fields, private windows and password apps are left out. A trial run in front of you asks before every step; only after a trial that worked does it become a routine.
 - **Desk taps.** On a MacBook, the desk beside it becomes four buttons (Settings › Desk taps): a tap talks to Mochi, shows Mochi your screen, opens the whiteboard, or starts a routine, an app, a website or a shortcut. It is off until you switch it on; it listens through the built-in microphone, recognises taps on the Mac and records nothing.
-- **Operate the computer.** If you allow it, an agent takes over screen, mouse and keyboard: Codex through its computer control, Claude through its desktop control and the Chrome extension.
-- **Mochi Memory.** Your agents' memory is a page of its own, like Obsidian: notes in folders (inbox, daily notes, one folder per squad, processes, archive), `[[links]]` with suggestions, properties, tags, a net of all notes, ⌘O to jump to any note. Agents read the squad's overview first and write what they did into the daily note; agents allowed to work write the notes directly. Every note keeps its earlier versions, the part of a line that looks like a password is taken out (paths and links stay), and a change made in Obsidian while you type is never overwritten. The notes are plain Markdown in `~/Mochi Memory`; "Connect to Obsidian" moves the whole memory, every note and folder, into your vault.
-- **Groups and archive.** Right-click an agent to put it into a group inside the squad (`@group` in the squad chat reaches all members), pass its knowledge to a colleague, start a new chat, or archive it: archived agents and their routines rest until you bring them back.
+- **Operate the computer.** If you allow it, your Mochi takes over screen, mouse and keyboard: Codex through its computer control, Claude through its desktop control and the Chrome extension.
+- **Mochi Memory in detail.** Notes in folders (inbox, daily notes, one folder per squad, processes, archive), `[[links]]` with suggestions, properties, tags, a net of all notes, ⌘O to jump to any note. Your Mochi reads the squad's overview first and writes what it did into the daily note. Every note keeps its earlier versions, the part of a line that looks like a password is taken out (paths and links stay), and a change made in Obsidian while you type is never overwritten. The notes live in `~/Mochi Memory`; "Connect to Obsidian" moves the whole memory, every note and folder, into your vault.
 - **Plan usage.** A gauge shows how much of your Claude and ChatGPT plans is used and warns at 80 % and 95 %.
-- **Go on when a plan is used up.** An agent whose plan reaches its limit can continue with another plan of yours and comes back once its own plan starts over. It switches on its own only to another plan of the same program, and only when that program's usage numbers confirm the limit; a switch to the other program, and so to another company, is always asked first. Routines stay on the agent's own plan. What goes where: [Switching plans and tidying up](#switching-plans-and-tidying-up).
-- **One chat that never fills up.** Your Mochi's chat sums itself up when it gets long and goes on fresh; what matters for longer is in Mochi Memory. The earlier chat stays readable. For other agents, one click does the same.
+- **One chat that never fills up.** Your Mochi's chat sums itself up when it gets long and goes on fresh; what matters for longer is in Mochi Memory. The earlier chat stays readable.
 - **Your own skills.** Teach your Mochi how you want a kind of work done. Every skill you have in Claude Code or Codex is linked automatically and stays up to date; drop a skill folder or .zip into the app for more, or leave one out. A skill works for Claude and Codex alike and is for Mochi and all helpers unless you narrow it down.
-- **Several Claude and ChatGPT plans.** Add more of your own plans in Settings and choose per agent which one it works with.
-- **Routines.** Tasks at fixed times, every few hours or when a folder changes (through the macOS scheduler, even when the app is closed), when you send a keyword such as `#report` from your phone, or from a start link you open in Shortcuts, Raycast or a script. Results arrive as a notification and on your phone; quiet routines speak up only when there is something new.
-- **Clear rights.** Three levels: look only, work in its folder, or full access. In the first two the work runs in a sandbox with locked credentials; full access is something you switch on deliberately, and it then works without asking. Your Mochi starts with "Work in its folder": it changes files in the squad's folder, reads files in your Downloads, Documents and Desktop, and uses the web, all without asking. Choose "Look only" if you want it to ask first. Helpers have the rights of your Mochi and never more: a look-only Mochi gets look-only helpers; give it full access only if its helpers should have it too. It is told to ask you before anything that costs money; that is an instruction to the model, not a lock. Details in [SECURITY.md](SECURITY.md).
+- **Helpers never get more rights than your Mochi.** A look-only Mochi gets look-only helpers; give it full access only if its helpers should have it too.
 - **Help inside the app.** Help › Documentation explains every part of the app step by step; "What's new" shows each change in one sentence, with more on a click.
-- **English and German.** The interface comes in both languages. Agents answer in whatever language you write to them.
+- **English and German.** The interface comes in both languages. Your Mochi answers in whatever language you write to it.
 
 ## Requirements
 
@@ -59,14 +73,16 @@
   - [Codex CLI](https://developers.openai.com/codex/cli) with ChatGPT Plus or Pro (also included in the ChatGPT app for Mac)
 - Optional, only for the WhatsApp link: [Node.js](https://nodejs.org) 20 or newer
 
+A Windows version is not available yet.
+
 ## Install
 
 ### Which version is which
 
 | What | Where you get it | What it contains |
 |---|---|---|
-| Mac app 0.6.0 | [Download](https://github.com/fabianheimann5128/mochi-squad/releases/latest) | The signed app that updates itself. It contains everything [CHANGELOG.md](CHANGELOG.md) lists up to 0.6.0, including 0.2.1, which never came as a download of its own. |
-| Mac app from source | Build from source on `main` | 0.6.0, the same as the download, but a copy you build yourself without a Developer ID signature does not update itself. |
+| Mac app 0.7.0 | [Download](https://github.com/fabianheimann5128/mochi-squad/releases/latest) | The version this README describes: the signed app that updates itself. It contains everything [CHANGELOG.md](CHANGELOG.md) lists up to 0.7.0, including 0.2.1, which never came as a download of its own. |
+| Mac app from source | Build from source on `main` | 0.7.0, the same as the download, but a copy you build yourself without a Developer ID signature does not update itself. |
 | iPhone app 0.3.3 | Build from source on `main` with Xcode | The iPhone app and its widget. It is not in the App Store yet and reaches the Mac only in the same Wi-Fi; see [Build the iPhone app](#build-the-iphone-app). |
 
 **[Download Mochi Squad](https://github.com/fabianheimann5128/mochi-squad/releases/latest)** (free, macOS 14 or newer, Apple silicon and Intel). Open the disk image, drag Mochi Squad to Applications and start it. The app updates itself: a small button with a "1" in the left rail says when a new version is there, and one "Yes" installs it. "Check for Updates…" is in the app menu too.
@@ -76,7 +92,7 @@ On first launch the app checks for Apple's command line tools (its helpers run o
 ### Build from source
 
 ```bash
-git clone https://github.com/fabianheimann5128/mochi-squad.git     # main: 0.6.0
+git clone https://github.com/fabianheimann5128/mochi-squad.git     # main: 0.7.0
 cd mochi-squad
 ./setup.sh
 ```
@@ -95,7 +111,7 @@ The iPhone app is not in the App Store yet. For now you build it with Xcode from
   ```
 
   The shared `Mobile/Signing.xcconfig` includes that file. Instead of the file you can also add `DEVELOPMENT_TEAM=<your team ID>` to an `xcodebuild` command line. Never commit your team ID.
-- **Connection:** the connection through iCloud works only with a Mac app signed with Mochi Squad's iCloud entitlement. A copy you build yourself has none, and the downloads so far (up to 0.6.0) were signed without it, so the phone reaches the Mac only in the same local network. To reach your Mochi on the go, connect Telegram or WhatsApp. The app says which applies: under Settings › Phone & messengers › Mochi app for iPhone it shows whether this copy can use iCloud.
+- **Connection:** the connection through iCloud works only with a Mac app signed with Mochi Squad's iCloud entitlement. A copy you build yourself has none, and no download so far (0.7.0 included) is signed with it, so the phone reaches the Mac only in the same local network. To reach your Mochi on the go, connect Telegram or WhatsApp. The app says which applies: under Settings › Phone & messengers › Mochi app for iPhone it shows whether this copy can use iCloud.
 
 ## First steps
 
@@ -128,7 +144,7 @@ Mochi Squad stores everything it keeps on your Mac and runs no server of its own
 - **Messengers**, if you connect them: what you write and what your squad answers there travels through Telegram or WhatsApp.
 - **Another plan**, if an agent switches plans: its latest conversation goes word for word to the company of the plan that takes over, which can be the other provider. See [Switching plans and tidying up](#switching-plans-and-tidying-up).
 - **"Show me"**, if you use it: the steps you showed (what you clicked and typed, file and page names, what you said) and the pictures of the windows you worked in go to the agent's AI, Anthropic or OpenAI, like attachments in a chat. You see every picture before anything leaves the Mac and can take any of them out; password fields, password apps, the keychain and Mochi Squad itself are never recorded.
-- **The iPhone app**, if you pair it: in the same Wi-Fi the iPhone talks to your Mac directly. Through your own private iCloud it would work only with a Mac app signed with the iCloud entitlement, which no download so far has (see [Build the iPhone app](#build-the-iphone-app)). Messages between the two are end-to-end encrypted, and Mochi Squad runs no server for it. The iPhone keeps the recent conversation, the squad overview and your answers' receipts on the device; dictation there is recognised on the iPhone itself.
+- **The iPhone app**, if you pair it: in the same Wi-Fi the iPhone talks to your Mac directly. Through your own private iCloud it would work only with a Mac app signed with the iCloud entitlement, which no download so far (0.7.0 included) has (see [Build the iPhone app](#build-the-iphone-app)). Messages between the two are end-to-end encrypted, and Mochi Squad runs no server for it. The iPhone keeps the recent conversation, the squad overview and your answers' receipts on the device; dictation there is recognised on the iPhone itself.
 - **Job applications**, if you use the app: applications Mochi sends go through your connected mail service to the employers, with what you gave Mochi for them (CV, letter). Finding postings uses the web. With instant replies, the Mac keeps a read-only connection to your Gmail inbox (`imap.gmail.com`) with the app password you made.
 - **Finance**, if you use the app: receipts are read by your Claude or ChatGPT plan, unless you choose "Read on this Mac only"; when you ask about your money, the bookings needed for the answer go to your plan as well. A bank connection goes through Enable Banking (`api.enablebanking.com`) to your bank, read only; after you sign in at the bank, your browser comes back through `mochi-squad.com/bank/`, which passes the code on to the app (you can also paste the address yourself). The code is of no use without your private key, which stays in your keychain.
 - **Shopping**, if you use the app: your plan searches price comparison sites and shops on the web for you; price alerts open the merchants' pages every few hours while they are on.
@@ -176,7 +192,16 @@ Then quit the app and delete:
 
 This removes settings, agents, routines, the squad chat and the data of the Store apps. It also removes the **chat histories of extra Claude and ChatGPT plans** and the sign-ins of extra ChatGPT plans and the WhatsApp session, because they live in that folder. The histories of your main Claude and ChatGPT sign-ins, Mochi Memory, and the files in your squads' folders (attachments in `.mochi-squad/`, Store-app hand-overs in `.mochi/`) stay where they are.
 
-## Switching plans and tidying up
+## For advanced use
+
+You do not need any of this to start. It is under Tools and in Settings.
+
+- **Permanent agents.** Set up agents of your own that stay (name, job, tasks, character, provider, model, reasoning depth); your Mochi gives them the work their role fits. A permanent agent starts with "Look only", and you choose its level when you create it. Once you have permanent agents, a squad chat appears where `@name` reaches one of them.
+- **Groups and archive.** Right-click an agent to put it into a group inside the squad (`@group` in the squad chat reaches all members), pass its knowledge to a colleague, start a new chat, or archive it: archived agents and their routines rest until you bring them back. For an agent's long chat, one click sums it up and starts fresh.
+- **Several Claude and ChatGPT plans.** Add more of your own plans in Settings and choose per agent which one it works with.
+- **Go on when a plan is used up.** An agent whose plan reaches its limit can continue with another plan of yours and comes back once its own plan starts over. It switches on its own only to another plan of the same program, and only when that program's usage numbers confirm the limit; a switch to the other program, and so to another company, is always asked first. Routines stay on the agent's own plan. What goes where is described just below.
+
+### Switching plans and tidying up
 
 Both send an agent's latest conversation to a model to be summarised, and the chat goes on in a fresh session that knows only the summary. The old chat stays readable on your Mac under *More chats*, but a detail the summary left out is no longer in the agent's context. The conversation reaches the summarising program on its standard input, never on the command line.
 
@@ -195,7 +220,7 @@ Both send an agent's latest conversation to a model to be summarised, and the ch
 Under your messages the iPhone shows what really happened:
 
 - **Delivered:** the Mac has saved the message on its disk. It confirms only after that; if it cannot save it, it does not confirm, and the phone sends again by itself for up to 30 minutes, then shows it as not sent so you can send it again.
-- **Read:** the history of your coordinator's program holds exactly this message (for a keyword such as `#report`: the routine has started). Without that proof the message stays *Delivered*.
+- **Read:** the history of your Mochi's program holds exactly this message (for a keyword such as `#report`: the routine has started). Without that proof the message stays *Delivered*.
 - **Not passed on · again:** the Mac has the message but could not hand it on, for example because it found no session to take it, the routine did not start, or it was too old after a restart of the Mac. *Again* sends it as a new message. A message once handed to a program is never handed on a second time by itself, also not after a restart.
 - **The right squad.** After pairing, the phone sends nothing until it knows the Mac's squad, and the Mac does not pass on a message written for another squad.
 - **The lock screen** answers only questions whose whole text reached the phone. A question about a folder shows the full path in the notification and is decided in the app. A question whose start is not visible is answered on the Mac only; the Mac refuses an answer from the phone.

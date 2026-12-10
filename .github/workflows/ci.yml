@@ -1,7 +1,7 @@
 name: CI
 on:
   push:
-    branches: [main, iphone-app, media-in-chat]
+    branches: [main]
   pull_request:
   # A run can also be started by hand from the Actions tab.
   workflow_dispatch:
