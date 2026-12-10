@@ -31,7 +31,7 @@
 - **Routines and watchers.** Tasks at fixed times, or a watcher such as "Tell me when the price of … falls below 200 €". Results reach you even when the app is closed: it opens in the background, tells you on the Mac and your phone, and closes again. A failure is reported once, and a watcher reports a situation once.
 - **Mochi Memory.** Your Mochi keeps what matters in notes on your Mac: plain Markdown in folders, with links, tags and earlier versions of every note.
 - **Clear rights.** Three levels: look only, work in its folder, or full access. Your Mochi starts with "Work in its folder": it changes files in its folder, reads your Downloads, Documents and Desktop, and opens web pages without asking. Choose "Look only" if you want it to ask first. Mochi is told never to buy and to ask before anything that costs money; that is an instruction, not a lock. Details in [SECURITY.md](SECURITY.md).
-- **Your own subscription.** Mochi works with the Claude or ChatGPT plan you already have (Claude Pro or Max, or ChatGPT Plus or Pro). No API keys, no account with us, no server of ours: see [Where is my data?](#where-is-my-data)
+- **Your own subscription.** Mochi works with the Claude or ChatGPT plan you already have (Claude Pro, Max or Ultra, or ChatGPT Plus or Pro; a Team, Enterprise or Business seat works too). No API keys, no account with us, no server of ours: see [Where is my data?](#where-is-my-data)
 
 ## More in the app
 
@@ -69,8 +69,8 @@ Store apps send data only to your Claude or ChatGPT plan, to your bank (read onl
 - macOS 14 (Sonoma) or newer
 - Apple's command line tools (installed by the app if missing; to build from source you need their Swift 6 or newer)
 - At least one of these programs with a subscription; one is enough, every agent can run on either:
-  - [Claude Code](https://docs.claude.com/claude-code) with Claude Pro or Max
-  - [Codex CLI](https://developers.openai.com/codex/cli) with ChatGPT Plus or Pro (also included in the ChatGPT app for Mac)
+  - [Claude Code](https://docs.claude.com/claude-code) with Claude Pro, Max or Ultra, or a Claude Team or Enterprise seat
+  - [Codex CLI](https://developers.openai.com/codex/cli) with ChatGPT Plus or Pro, or a ChatGPT Business, Enterprise or Edu seat (also included in the ChatGPT app for Mac)
 - Optional, only for the WhatsApp link: [Node.js](https://nodejs.org) 20 or newer
 
 A Windows version is not available yet.

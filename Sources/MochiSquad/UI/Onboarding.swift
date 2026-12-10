@@ -496,8 +496,8 @@ struct Onboarding: View {
 
     /// Which paid plan works and where to get one (Markdown links).
     static var planHint: String {
-        t("You need Claude Pro or Max, or ChatGPT Plus or Pro. No plan yet? [Claude plans](https://claude.com/pricing) · [ChatGPT plans](https://chatgpt.com/pricing)",
-          "Du brauchst Claude Pro oder Max – oder ChatGPT Plus oder Pro. Noch kein Abo? [Claude-Abos](https://claude.com/pricing) · [ChatGPT-Abos](https://chatgpt.com/pricing)")
+        t("You need Claude Pro, Max or Ultra – or ChatGPT Plus or Pro. A Team, Enterprise or Business seat works too. No plan yet? [Claude plans](https://claude.com/pricing) · [ChatGPT plans](https://chatgpt.com/pricing)",
+          "Du brauchst Claude Pro, Max oder Ultra – oder ChatGPT Plus oder Pro. Ein Team-, Enterprise- oder Business-Platz geht auch. Noch kein Abo? [Claude-Abos](https://claude.com/pricing) · [ChatGPT-Abos](https://chatgpt.com/pricing)")
     }
 
     private var folderAllowed: Bool { folder.map { SettingsStore.projectAllowed($0) } ?? false }

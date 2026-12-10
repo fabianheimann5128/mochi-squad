@@ -170,7 +170,7 @@ import Testing
 
     @Test func thePlanHintReadsAsTwoChoices() {
         L10n.$scoped.withValue(.de) {
-            #expect(Onboarding.planHint.hasPrefix("Du brauchst Claude Pro oder Max – oder ChatGPT Plus oder Pro."))
+            #expect(Onboarding.planHint.hasPrefix("Du brauchst Claude Pro, Max oder Ultra – oder ChatGPT Plus oder Pro."))
             #expect(Onboarding.planHint.contains("](https://claude.com/pricing)"))
         }
     }

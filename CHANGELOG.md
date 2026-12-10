@@ -34,7 +34,7 @@
 - **First setup.**
   - **Codex without Homebrew or Node.js:** "Install" now downloads OpenAI's own Codex release, checks its checksum and puts it into the app's folder. A Codex from the ChatGPT app is used as it is.
   - **"Let's go" waits** until Claude Code or Codex is installed and signed in, and says in one line what is missing. "Set up later" stays possible and says that Mochi cannot work until then.
-  - **Which plan you need:** Claude Pro or Max, or ChatGPT Plus or Pro, with links for anyone who has none yet.
+  - **Which plan you need:** Claude Pro, Max or Ultra, or ChatGPT Plus or Pro (a Team, Enterprise or Business seat works too), with links for anyone who has none yet.
   - **The Dock is yours:** setup no longer changes and restarts the Dock on its own. A box "Keep Mochi Squad in the Dock" (off by default) appears only when the app is in the Applications folder.
 - **Mac conventions:** ⌘, opens the settings. When dictation lacks the microphone or speech recognition, a button opens the right page of System Settings.
 - **VoiceOver:** every switch and icon button now has a name.
