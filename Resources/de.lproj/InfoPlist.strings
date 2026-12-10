@@ -1,5 +1,5 @@
 /* German texts for the permission dialogs of macOS. They follow the system language. */
-"NSMicrophoneUsageDescription" = "Mochi Squad hört zu, wenn du diktierst oder beim Zeigen sprichst. Schaltest du Tippen auf den Tisch ein, hört es auch auf Tipps auf deinen Tisch; die werden auf dem Mac erkannt, aufgenommen wird nichts.";
+"NSMicrophoneUsageDescription" = "Mochi Squad hört zu, wenn du diktierst oder beim Zeigen sprichst. Schaltest du Tippen auf den Tisch ein, hört es auch, wenn du auf deinen Tisch tippst; das wird auf dem Mac erkannt, aufgenommen wird nichts.";
 "NSSpeechRecognitionUsageDescription" = "Mochi Squad wandelt dein Diktat und die Sprachnachrichten von deinem Handy in Text um.";
 "NSDocumentsFolderUsageDescription" = "Mochi liest hier Dateien, wenn du darum bittest, zum Beispiel ein PDF aus deinen Dokumenten, oder wenn du diesen Ordner beobachten lässt.";
 "NSDesktopFolderUsageDescription" = "Mochi liest hier Dateien, wenn du darum bittest, zum Beispiel ein PDF auf deinem Schreibtisch, oder wenn du diesen Ordner beobachten lässt.";

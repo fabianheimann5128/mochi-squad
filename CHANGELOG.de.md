@@ -8,7 +8,7 @@
   - **Antworten prüfen ohne Web:** Die Suche nach Antworten und Rechnungen in deinem Postfach nutzt kein Internet mehr. Preisprüfung und Versand brauchen es weiter und sagen das.
   - **Import:** Eine Tabelle ohne ID-Spalte verdoppelt beim nächsten Import nicht mehr alles.
 - **Helfer bekommen nie mehr Rechte als dein Mochi.** Darf dein Mochi nur anschauen, schauen seine Helfer auch nur an, und Mochi sagt dir, wenn eine Aufgabe mehr Rechte braucht.
-- **Mehr Geheimnisse gesperrt.** Agenten lesen den Verlauf deiner Shell und anderer Konsolen nicht mehr, und ein paar weitere Orte, an denen Schlüssel liegen.
+- **Mehr Geheimnisse gesperrt.** Agenten können den Verlauf deiner Shell und anderer Konsolen nicht mehr lesen, auch nicht ein paar weitere Orte, an denen Schlüssel liegen.
 - **Finanzen: richtige Zahlen.**
   - Daten wie „15.01.24“ von DKB oder Sparkasse werden als 2024 gelesen; Buchungen mit falschem Jahr werden repariert.
   - Gleiche Buchungen in einem Auszug bleiben alle erhalten, und derselbe Import noch einmal fügt nichts hinzu.
@@ -18,7 +18,7 @@
   - Ein Abo am 31. bleibt am Monatsletzten; „alle 2 Wochen“ wird erkannt.
   - Eine kurze Zeile sagt es: ein Überblick, keine Finanzberatung.
 - **Mochi Memory: sanfterer Passwort-Filter.** Er versteckt nur den Teil, der wie ein Passwort aussieht, und lässt den Rest der Zeile stehen. Dateipfade und Links bleiben. Typische Sätze wie „Passwort für Netflix: …“ erkennt er jetzt.
-- **Mochi Memory zieht ganz um.** „Mit Obsidian verbinden“ oder ein neuer Ordner nimmt jede Notiz und jeden Ordner mit. Am Ziel wird nichts überschrieben. Umbenennen nur in Groß- und Kleinschreibung klappt jetzt.
+- **Mochi Memory zieht ganz um.** „Mit Obsidian verbinden“ oder ein neuer Ordner nimmt jede Notiz und jeden Ordner mit. Am Ziel wird nichts überschrieben. Eine Notiz umbenennen, bei der sich nur Groß- und Kleinschreibung ändert, klappt jetzt.
 - **Eine nummerierte Nachricht blockiert den Chat nicht mehr.** Eine Liste wie „1. … 2. …“, die du schreibst, gilt nicht mehr als Rückfrage.
 - **Ehrliche Store-Seiten.** Das Datenschutz-Label jeder App sagt, wo deine Daten liegen und wer etwas davon bekommt: dein Claude- oder ChatGPT-Abo, deine Bank, Firmen, bei denen du dich bewirbst.
   - **Shopping:** Mochi ist angewiesen, nie zu kaufen; du kaufst selbst beim Händler. Ein Preis zeigt den Tag, an dem Mochi ihn gesehen hat.

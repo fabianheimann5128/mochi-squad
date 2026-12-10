@@ -133,7 +133,7 @@ Mochi Squad stores everything it keeps on your Mac and runs no server of its own
 - **Finance**, if you use the app: receipts are read by your Claude or ChatGPT plan, unless you choose "Read on this Mac only"; when you ask about your money, the bookings needed for the answer go to your plan as well. A bank connection goes through Enable Banking (`api.enablebanking.com`) to your bank, read only; after you sign in at the bank, your browser comes back through `mochi-squad.com/bank/`, which passes the code on to the app (you can also paste the address yourself). The code is of no use without your private key, which stays in your keychain.
 - **Shopping**, if you use the app: your plan searches price comparison sites and shops on the web for you; price alerts open the merchants' pages every few hours while they are on.
 - **Updates and logos.** The app reads the update feed from this repository's GitHub releases. A logo that is not built in is loaded once from `cdn.jsdelivr.net`.
-- **Desk taps** send nothing: taps are recognised on the Mac. Only the tap "show my screen" puts a screenshot into the chat, which then goes to your plan like any attachment.
+- **Desk taps** send nothing: taps are recognised on the Mac. Only the tap "show my screen" attaches a screenshot to your message; once you send it, it goes to your plan like any attachment.
 
 | What | Where |
 |---|---|

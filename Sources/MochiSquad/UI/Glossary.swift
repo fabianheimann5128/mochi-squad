@@ -234,7 +234,7 @@ struct Glossary: View {
                     ]),
                     Section(title: t("Edit agent", "Agent bearbeiten"),
                             text: t("Click the name at the top of a chat. This works for your Mochi and for permanent agents; helpers are only there for one piece of work and have nothing to set up. There you change the following, then click **Save**:",
-                                    "Klick oben in einem Chat auf den Namen. Das geht bei deinem Mochi und bei festen Agenten; Helfer sind nur für eine Arbeit da und haben nichts zum Einstellen. Dort änderst du Folgendes und klickst dann auf **Speichern**:"),
+                                    "Klick oben in einem Chat auf den Namen. Das geht bei deinem Mochi und bei festen Agenten; Helfer sind nur für eine Arbeit da, bei ihnen gibt es nichts einzustellen. Dort änderst du Folgendes und klickst dann auf **Speichern**:"),
                             points: [
                         t("**Name** and **Job**: how you address it and what shows next to its name.", "**Name** und **Job**: wie du ihn ansprichst und was neben seinem Namen steht."),
                         t("**Tasks** and **Character**: what it should do, and its tone and way of working.", "**Aufgaben** und **Charakter**: was er tun soll, und sein Ton und seine Arbeitsweise."),
@@ -284,7 +284,7 @@ struct Glossary: View {
                            "Die ganze Arbeit läuft über dein eigenes Abo. Angemeldet wird direkt in Claude Code oder Codex. Mochi Squad sieht und speichert dein Passwort nie."),
                   steps: [t("You sign in under Settings › Plans & programs.", "Angemeldet wird unter Einstellungen › Abos & Programme."),
                           t("You can add more than one plan.", "Du kannst mehrere Abos eintragen."),
-                          t("For your Mochi or a permanent agent you can choose which plan it works with. Helpers work with your Mochi's plan.", "Für deinen Mochi oder einen festen Agenten kannst du wählen, mit welchem Abo er arbeitet. Helfer arbeiten mit dem Abo deines Mochi.")],
+                          t("For your Mochi or a permanent agent you can choose which plan it works with. Helpers usually work with your Mochi's plan.", "Für deinen Mochi oder einen festen Agenten kannst du wählen, mit welchem Abo er arbeitet. Helfer arbeiten meist mit dem Abo deines Mochi.")],
                   tips: [t("With several plans the work is spread, and one limit stops less.", "Mit mehreren Abos verteilt sich die Arbeit, und ein Limit bremst weniger.")],
                   related: ["planLimit", "agent"],
                   sections: [

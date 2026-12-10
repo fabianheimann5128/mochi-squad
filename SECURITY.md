@@ -8,7 +8,7 @@ Please do **not** open a public issue. Use "Report a vulnerability" under the *S
 
 ## Security model
 
-**Every agent runs in a sandbox** unless you explicitly give it full access or let it operate the computer (see below). What it may do inside is set per agent, in three levels: "Look only", "Work in its folder" and "Full access". **Your Mochi (the coordinator) starts with "Work in its folder"**; for a permanent agent you choose "Look only" or "Work in its folder" when you create it. The sandbox is provided by Claude Code and Codex; the limits of this approach are listed under "Known limits".
+**Every agent runs in a sandbox** unless you explicitly give it full access or let it operate the computer (see below). What it may do inside is set per agent, in three levels: "Look only", "Work in its folder" and "Full access". **Your Mochi (the coordinator) starts with "Work in its folder"**; a permanent agent starts with "Look only", and you choose its level when you create it. The sandbox is provided by Claude Code and Codex; the limits of this approach are listed under "Known limits".
 
 | Right | Default | How |
 |---|---|---|
@@ -226,7 +226,7 @@ macOS asks you before Mochi Squad may use any of these. Each is asked the first 
 
 ## Desk taps
 
-Desk taps are off until you switch them on under Settings › Desk taps. While they are on, the app listens to the **built-in microphone only** (not a headset or an external one) and keeps listening in the background. Each sound is reduced to a few numbers to tell a tap and its spot; nothing is recorded or saved, except the features of the taps you make while teaching it your desk. Nothing leaves the Mac. Listening pauses while you dictate. The actions are the ones you set: talk to Mochi, show Mochi your screen (a screenshot of the main display goes into the chat, and so to your plan's provider like any attachment), open the whiteboard, or start a routine, an app, a website or a shortcut.
+Desk taps are off until you switch them on under Settings › Desk taps. While they are on, the app listens to the **built-in microphone only** (not a headset or an external one) and keeps listening in the background. Each sound is reduced to a few numbers to tell a tap and its spot; nothing is recorded or saved, except the features of the taps you make while teaching it your desk. Nothing leaves the Mac. Listening pauses while you dictate. The actions are the ones you set: talk to Mochi, show Mochi your screen (a screenshot of the main display is attached to your message; once you send it, it goes to your plan's provider like any attachment), open the whiteboard, or start a routine, an app, a website or a shortcut.
 
 ## Mochi Store apps
 
