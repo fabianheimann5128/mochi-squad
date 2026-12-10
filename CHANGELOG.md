@@ -1,5 +1,33 @@
 # What's new
 
+## Next version
+
+- **Job applications: sending only after your click.** Mochi can no longer switch the sending plan on, or send more, by itself: it shows you a card, and you confirm it with a click on your Mac, in the chat or on the page "Sending plan". From the phone or a messenger it cannot be switched on. Pausing works at once.
+  - **A daily limit again:** at most 30 applications a day (5, 10, 20 or 30), and the plan shows "up to … a day". Sending stops there.
+  - **No double applications:** Mochi checks every company, role and posting you applied to, rejections included, before it sends.
+  - **Reply checks without the web:** checking your mailbox for replies and invoices no longer uses the internet. Price checks and sending still do, and say so.
+  - **Import:** a spreadsheet without an ID column no longer doubles everything when you import it again.
+- **Helpers never get more rights than your Mochi.** If your Mochi may only look, its helpers only look too, and Mochi tells you when a task needs more rights.
+- **More secrets locked.** Agents can no longer read the histories of your shell and other consoles, and a few more places where keys are kept.
+- **Finance: correct numbers.**
+  - Dates like "15.01.24" from DKB or Sparkasse are read as 2024; bookings saved with a wrong year are repaired.
+  - Equal bookings in one statement are all kept, and importing the same file again adds nothing.
+  - A booking from a statement and the same one from your bank connection count once.
+  - Totals count only your main currency; bookings in other currencies stay listed, with a note how many were left out.
+  - "1.234,56-" and "(12.50)" count as spending, "€" counts as euro, and dates like 15/01/2024 are read again.
+  - A subscription on the 31st stays on the month's last day; "every two weeks" is recognised.
+  - A short line says it: an overview, not financial advice.
+- **Mochi Memory: the password filter is gentler.** It hides only the part that looks like a password and keeps the rest of the line. File paths and links stay. It also catches typical phrasings such as "Passwort für Netflix: …".
+- **Mochi Memory moves completely.** "Connect to Obsidian" or a new folder takes every note and folder along. Nothing in the target is written over. Renaming a note in capitals only works now.
+- **A numbered message no longer blocks the chat.** A list like "1. … 2. …" you wrote is no longer taken for a question.
+- **Honest store pages.** Each app's privacy label says where your data is stored and who gets any of it: your Claude or ChatGPT plan, your bank, employers you apply to.
+  - **Shopping:** Mochi is told never to buy; you buy at the merchant yourself. A price shows the day Mochi saw it.
+  - **Website Studio:** the store says what the skill does, without promises about awards.
+- **iPhone app: said plainly.** The Mac now says the iPhone app is not in the App Store yet, is built with Xcode for now and reaches your Mac only in the same Wi-Fi. On the go, use Telegram.
+- **Help and tour fixed.** They name only the skill that exists, and say that helpers have nothing to set up.
+- **Clearer macOS questions.** The permission texts say what the microphone, speech recognition and your folders are used for, desk taps included. The app is listed under Productivity.
+- **Licenses.** Sparkle's license now comes with the app.
+
 ## 0.6.0
 
 - **New app: Shopping.** Tell Mochi what you need. It asks at most two questions, compares price comparison sites and the merchants themselves, and checks the real final price with shipping on the merchant's own page. You get three options, the best first, with delivery date and one sentence why.

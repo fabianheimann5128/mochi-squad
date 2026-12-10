@@ -923,9 +923,9 @@ private struct AppPage: View {
                     .rise(0.08)
                     VStack(alignment: .leading, spacing: 11) {
                         Text(t("Details", "Details")).font(.system(size: 12, weight: .semibold)).textCase(.uppercase).tracking(0.6).foregroundStyle(Desk.faint)
-                        detail(t("Your data", "Deine Daten"), t("only on this Mac", "nur auf diesem Mac"))
-                        detail(t("Runs on", "Läuft mit"), t("your own plan", "deinem eigenen Abo"))
-                        detail(t("Sends", "Sendet"), t("only with the plan switched on", "nur mit eingeschaltetem Plan"))
+                        detail(t("Your data", "Deine Daten"), t("stored on this Mac", "gespeichert auf diesem Mac"))
+                        detail(t("Runs on", "Läuft mit"), t("your Claude or ChatGPT plan", "deinem Claude- oder ChatGPT-Abo"))
+                        if let sends = app.sends { detail(t("Sends", "Sendet"), sends.text) }
                         detail(t("Price", "Preis"), t("Free", "Kostenlos"))
                         detail(t("Publisher", "Herausgeber"), "Mochi Squad")
                     }

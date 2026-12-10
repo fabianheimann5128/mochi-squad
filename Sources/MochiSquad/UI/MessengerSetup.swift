@@ -348,11 +348,14 @@ struct PhoneSetup: View {
             switch link.state {
             case .off:
                 Text(t("Chat with your Mochi from your iPhone, see who is working and start routines. The app connects to this Mac with a QR code: no account, no sign-in.",
-                       "Schreib vom iPhone aus mit deinem Koordinator, sieh, wer gerade arbeitet, und starte Routinen. Die App verbindet sich per QR-Code mit diesem Mac: kein Konto, keine Anmeldung."))
+                       "Schreib vom iPhone aus mit deinem Mochi, sieh, wer gerade arbeitet, und starte Routinen. Die App verbindet sich per QR-Code mit diesem Mac: kein Konto, keine Anmeldung."))
                     .font(.system(size: 13.5)).fixedSize(horizontal: false, vertical: true)
+                Label(t("The iPhone app is not in the App Store yet. For now it is built with Xcode from the source code, and it reaches this Mac only in the same Wi-Fi. To write to your Mochi on the go, connect Telegram.",
+                        "Die iPhone-App gibt es noch nicht im App Store. Vorerst wird sie mit Xcode aus dem Quellcode gebaut, und sie erreicht diesen Mac nur im selben WLAN. Um deinem Mochi unterwegs zu schreiben, verbinde Telegram."),
+                      systemImage: "info.circle").explanation(12)
                 Button(t("Show the code", "Code anzeigen")) { link.beginPairing() }.buttonStyle(.primaryPill)
             case .waiting(let url):
-                step(1, t("Install the Mochi app on your iPhone and open it.", "Installiere die Mochi-App auf deinem iPhone und öffne sie."))
+                step(1, t("Open the Mochi app on your iPhone (built with Xcode; it is not in the App Store yet).", "Öffne die Mochi-App auf deinem iPhone (mit Xcode gebaut; im App Store gibt es sie noch nicht)."))
                 step(2, t("Tap “Connect to Mac” and scan this code.", "Tippe auf „Mit Mac verbinden“ und scanne diesen Code."))
                 QRCode(text: url.absoluteString).padding(.leading, 30)
                 Button(t("Copy link", "Link kopieren")) {

@@ -321,8 +321,8 @@ struct AppStoreView: View {
                 .rise(0.1)
                 HStack(spacing: 10) {
                     Image(systemName: "lock.shield").foregroundStyle(Desk.faint)
-                    Text(t("Apps bring no code of their own. Your data stays on this Mac; \(mochi) works with your own Claude or ChatGPT plan.",
-                           "Apps bringen keinen eigenen Code mit. Deine Daten bleiben auf diesem Mac, \(mochi) arbeitet mit deinem eigenen Claude- oder ChatGPT-Abo."))
+                    Text(t("Apps bring no code of their own and store your data on this Mac. \(mochi) works with your own Claude or ChatGPT plan; each app's page says what goes where.",
+                           "Apps bringen keinen eigenen Code mit und speichern deine Daten auf diesem Mac. \(mochi) arbeitet mit deinem eigenen Claude- oder ChatGPT-Abo; die Seite jeder App sagt, was wohin geht."))
                         .font(.system(size: 12.5)).foregroundStyle(Desk.faint)
                 }
             }
@@ -353,7 +353,7 @@ struct AppStoreView: View {
                 }
                 HStack(spacing: 16) {
                     fact("gift", t("Free", "Kostenlos"))
-                    fact("internaldrive", t("Data on your Mac", "Daten auf deinem Mac"))
+                    fact("internaldrive", t("Stored on your Mac", "Gespeichert auf deinem Mac"))
                     fact("person.crop.circle.badge.checkmark", t("Your own plan", "Dein eigenes Abo"))
                 }
                 .padding(.top, 4)
@@ -525,7 +525,7 @@ private struct AppStorePage: View {
         let items: [(String, String, String)] = [
             (t("Category", "Kategorie"), app.category.text, t("App for Mochi", "App für Mochi")),
             (t("Price", "Preis"), t("Free", "Kostenlos"), t("no subscription", "ohne Abo")),
-            (t("Your data", "Deine Daten"), "Mac", t("stays on this Mac", "bleiben auf dem Mac")),
+            (t("Your data", "Deine Daten"), "Mac", t("stored on this Mac", "gespeichert auf dem Mac")),
             (t("Languages", "Sprachen"), "DE", t("+ English", "+ Englisch")),
         ]
         return HStack(spacing: 0) {
@@ -594,8 +594,7 @@ private struct AppStorePage: View {
             Text(t("Privacy", "Datenschutz")).font(.system(size: 20, weight: .semibold))
             VStack(alignment: .leading, spacing: 14) {
                 Image(systemName: "hand.raised.fill").font(.system(size: 22)).foregroundStyle(Desk.accent)
-                Text(app.id == FinanceStore.appID ? t("Your money data stays on your Mac", "Deine Finanzdaten bleiben auf deinem Mac")
-                                                  : t("No data leaves your Mac through this app", "Diese App gibt keine Daten von deinem Mac weiter"))
+                Text(app.privacyHeadline.text)
                     .font(.system(size: 14.5, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
                 VStack(alignment: .leading, spacing: 9) {
                     ForEach(app.privacy, id: \.en) { line in point(line.text) }

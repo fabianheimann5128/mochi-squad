@@ -51,6 +51,8 @@ cp scripts/whatsapp/bridge.mjs scripts/whatsapp/package.json scripts/whatsapp/pa
 cp LICENSE NOTICE CHANGELOG.md CHANGELOG.de.md "$resources/"
 install -m 644 .build/checkouts/SwiftTerm/LICENSE "$resources/SwiftTerm-LICENSE.txt"
 install -m 644 Packages/DeskTap/LICENSE "$resources/Holo-LICENSE.txt"
+# Sparkle's license from the artifact the framework comes from; it includes the notices of the code Sparkle bundles.
+install -m 644 .build/artifacts/sparkle/Sparkle/LICENSE "$resources/Sparkle-LICENSE.txt"
 if [[ -d "$bin/SwiftTerm_SwiftTerm.bundle" ]]; then
     ditto "$bin/SwiftTerm_SwiftTerm.bundle" "$resources/SwiftTerm_SwiftTerm.bundle"
 fi

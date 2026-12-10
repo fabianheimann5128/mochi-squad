@@ -29,7 +29,7 @@ For the Mac app you need macOS 14 and the Xcode command line tools with Swift 6 
 
 Without Xcode the iPhone suite is skipped with a warning, and the script says so at the end; with `MOCHI_REQUIRE_ALL=1` a skipped suite fails the run. `MOCHI_SIMULATOR` picks the simulator by name or id. Simulator builds need no Apple team.
 
-`main` is the source of truth, and releases are made from it. CI (`.github/workflows/ci.yml`) runs on every push to `main` and to `iphone-app` (a branch that may stay for iPhone work) and on every pull request: one job builds the Mac app and runs `mac`, `python` and `link` on macOS 15; a second job runs the `iphone` UI tests on an iOS Simulator on macOS 26, with the newest Xcode of the runner, and fails if they cannot run.
+`main` is the source of truth, and releases are made from it. CI (`.github/workflows/ci.yml`) runs on every push to `main`, `iphone-app` and `media-in-chat` (branches that may stay for longer work) and on every pull request. Both jobs run on macOS 26 with the newest Xcode of the runner: one builds the Mac app and runs `mac`, `python` and `link`; the other runs the `iphone` UI tests on an iOS Simulator and fails if they cannot run.
 
 ## Guidelines
 

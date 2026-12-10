@@ -1,5 +1,33 @@
 # Was ist neu
 
+## Nächste Version
+
+- **Bewerbungen: Versand erst nach deinem Klick.** Mochi kann den Versandplan nicht mehr selbst einschalten oder mehr senden lassen: Er zeigt dir eine Karte, und du bestätigst sie mit einem Klick auf deinem Mac, im Chat oder auf der Seite „Versandplan“. Vom Handy oder aus einem Messenger lässt er sich nicht einschalten. Pausieren geht sofort.
+  - **Wieder ein Tageslimit:** höchstens 30 Bewerbungen am Tag (5, 10, 20 oder 30), und der Plan zeigt „bis zu … am Tag“. Dort hört der Versand auf.
+  - **Keine doppelten Bewerbungen:** Mochi prüft vor dem Senden jede Firma, Stelle und Anzeige, bei der du dich beworben hast, Absagen eingeschlossen.
+  - **Antworten prüfen ohne Web:** Die Suche nach Antworten und Rechnungen in deinem Postfach nutzt kein Internet mehr. Preisprüfung und Versand brauchen es weiter und sagen das.
+  - **Import:** Eine Tabelle ohne ID-Spalte verdoppelt beim nächsten Import nicht mehr alles.
+- **Helfer bekommen nie mehr Rechte als dein Mochi.** Darf dein Mochi nur anschauen, schauen seine Helfer auch nur an, und Mochi sagt dir, wenn eine Aufgabe mehr Rechte braucht.
+- **Mehr Geheimnisse gesperrt.** Agenten lesen den Verlauf deiner Shell und anderer Konsolen nicht mehr, und ein paar weitere Orte, an denen Schlüssel liegen.
+- **Finanzen: richtige Zahlen.**
+  - Daten wie „15.01.24“ von DKB oder Sparkasse werden als 2024 gelesen; Buchungen mit falschem Jahr werden repariert.
+  - Gleiche Buchungen in einem Auszug bleiben alle erhalten, und derselbe Import noch einmal fügt nichts hinzu.
+  - Eine Buchung aus dem Auszug und dieselbe aus deiner Bankverbindung zählen einmal.
+  - Summen zählen nur deine Hauptwährung; Buchungen in anderen Währungen bleiben in der Liste, mit Hinweis, wie viele nicht mitgezählt sind.
+  - „1.234,56-“ und „(12.50)“ zählen als Ausgabe, „€“ zählt als Euro, und Daten wie 15/01/2024 werden wieder gelesen.
+  - Ein Abo am 31. bleibt am Monatsletzten; „alle 2 Wochen“ wird erkannt.
+  - Eine kurze Zeile sagt es: ein Überblick, keine Finanzberatung.
+- **Mochi Memory: sanfterer Passwort-Filter.** Er versteckt nur den Teil, der wie ein Passwort aussieht, und lässt den Rest der Zeile stehen. Dateipfade und Links bleiben. Typische Sätze wie „Passwort für Netflix: …“ erkennt er jetzt.
+- **Mochi Memory zieht ganz um.** „Mit Obsidian verbinden“ oder ein neuer Ordner nimmt jede Notiz und jeden Ordner mit. Am Ziel wird nichts überschrieben. Umbenennen nur in Groß- und Kleinschreibung klappt jetzt.
+- **Eine nummerierte Nachricht blockiert den Chat nicht mehr.** Eine Liste wie „1. … 2. …“, die du schreibst, gilt nicht mehr als Rückfrage.
+- **Ehrliche Store-Seiten.** Das Datenschutz-Label jeder App sagt, wo deine Daten liegen und wer etwas davon bekommt: dein Claude- oder ChatGPT-Abo, deine Bank, Firmen, bei denen du dich bewirbst.
+  - **Shopping:** Mochi ist angewiesen, nie zu kaufen; du kaufst selbst beim Händler. Ein Preis zeigt den Tag, an dem Mochi ihn gesehen hat.
+  - **Website-Studio:** Der Store sagt, was der Skill tut, ohne Versprechen über Awards.
+- **iPhone-App: klar gesagt.** Der Mac sagt jetzt, dass die iPhone-App noch nicht im App Store ist, vorerst mit Xcode gebaut wird und deinen Mac nur im selben WLAN erreicht. Unterwegs nimmst du Telegram.
+- **Hilfe und Tour korrigiert.** Sie nennen nur den Skill, den es gibt, und sagen, dass es bei Helfern nichts einzustellen gibt.
+- **Klarere macOS-Fragen.** Die Texte der Berechtigungen sagen, wofür Mikrofon, Spracherkennung und deine Ordner gebraucht werden, Tippen auf den Tisch eingeschlossen. Die App steht unter Produktivität.
+- **Lizenzen.** Die Lizenz von Sparkle liegt jetzt der App bei.
+
 ## 0.6.0
 
 - **Neue App: Shopping.** Sag Mochi, was du brauchst. Er fragt höchstens zweimal nach, vergleicht Preisvergleicher und die Händler selbst und prüft den echten Endpreis mit Versand direkt auf der Händlerseite. Du bekommst drei Optionen, die beste zuerst, mit Lieferdatum und einem Satz, warum.

@@ -21,6 +21,10 @@ struct MochiAppListing: Identifiable, Equatable {
     var soon = false
     /// How the app treats data, for the privacy label of its store page.
     var privacy: [SkillListing.Words] = []
+    /// The privacy label's headline: where the app keeps data and who gets any of it. Only true statements.
+    var privacyHeadline: SkillListing.Words = .init(en: "Stored on your Mac", de: "Gespeichert auf deinem Mac")
+    /// What the app sends on the user's behalf, for the store page's details; nil when it sends nothing itself.
+    var sends: SkillListing.Words?
 
     static func == (a: Self, b: Self) -> Bool { a.id == b.id }
 
@@ -32,8 +36,8 @@ struct MochiAppListing: Identifiable, Equatable {
         tagline: .init(en: "Every application in one place: who, when, which job, and who replied.",
                        de: "Jede Bewerbung an einem Ort: wer, wann, welche Stelle, und wer geantwortet hat."),
         description: .init(
-            en: "Mochi keeps track of your job applications: company, job posting, contact, the CV version that went out and every reply. A dashboard shows what is happening this week, a board shows where each application stands. Mochi can also send applications for you on a schedule you set: how often, from when to when, and how many a day. Nothing is sent before you switch the plan on.",
-            de: "Mochi behält deine Bewerbungen im Blick: Firma, Stellenanzeige, Ansprechpartner, welche Lebenslauf-Version rausging und jede Antwort. Ein Dashboard zeigt, was diese Woche passiert, eine Pinnwand zeigt, wo jede Bewerbung steht. Mochi kann auch für dich Bewerbungen verschicken, nach deinem Plan: wie oft, von wann bis wann und wie viele am Tag. Gesendet wird erst, wenn du den Plan einschaltest."),
+            en: "Mochi keeps track of your job applications: company, job posting, contact, the CV version that went out and every reply. A dashboard shows what is happening this week, a board shows where each application stands. Mochi can also send applications for you on a schedule you set: how often, from when to when, and how many a day (at most 30). Nothing is sent before you switch the sending plan on with a click on your Mac.",
+            de: "Mochi behält deine Bewerbungen im Blick: Firma, Stellenanzeige, Ansprechpartner, welche Lebenslauf-Version rausging und jede Antwort. Ein Dashboard zeigt, was diese Woche passiert, eine Pinnwand zeigt, wo jede Bewerbung steht. Mochi kann auch für dich Bewerbungen verschicken, nach deinem Plan: wie oft, von wann bis wann und wie viele am Tag (höchstens 30). Gesendet wird erst, wenn du den Versandplan mit einem Klick auf deinem Mac einschaltest."),
         features: [
             .init(symbol: "chart.bar.xaxis", title: .init(en: "Dashboard", de: "Dashboard"),
                   text: .init(en: "Sent this week, reply rate, talks, what needs a follow-up.", de: "Gesendet diese Woche, Antwortquote, Gespräche, was nachgefasst werden muss.")),
@@ -77,10 +81,14 @@ struct MochiAppListing: Identifiable, Equatable {
         company and role twice, never send more than the daily limit, never pay for anything, and stop and tell the user when
         something is unclear.
         """,
-        privacy: [.init(en: "Applications are stored on this Mac only", de: "Bewerbungen liegen nur auf diesem Mac"),
-                  .init(en: "No Mochi server, no tracking", de: "Kein Mochi-Server, kein Tracking"),
+        privacy: [.init(en: "Your list of applications is stored on this Mac", de: "Deine Liste der Bewerbungen liegt auf diesem Mac"),
+                  .init(en: "Mochi works on it with your own Claude or ChatGPT plan", de: "Mochi arbeitet damit über dein eigenes Claude- oder ChatGPT-Abo"),
                   .init(en: "Mail is read and sent only through services you connected", de: "Mails nur über Dienste, die du verbunden hast"),
-                  .init(en: "Nothing is sent before you switch the plan on", de: "Gesendet wird erst, wenn du den Plan einschaltest")]
+                  .init(en: "Nothing is sent before you switch the sending plan on with a click on your Mac", de: "Gesendet wird erst, wenn du den Versandplan mit einem Klick auf deinem Mac einschaltest"),
+                  .init(en: "No Mochi server, no tracking", de: "Kein Mochi-Server, kein Tracking")],
+        privacyHeadline: .init(en: "Stored on your Mac. Sent only to your Claude or ChatGPT plan, your mail service and the employers you apply to.",
+                               de: "Gespeichert auf deinem Mac. Geht nur an dein Claude- oder ChatGPT-Abo, deinen Mail-Dienst und die Firmen, bei denen du dich bewirbst."),
+        sends: .init(en: "only once you switch on the sending plan", de: "erst, wenn du den Versandplan einschaltest")
     )
 
     static let shopping = MochiAppListing(
@@ -91,8 +99,8 @@ struct MochiAppListing: Identifiable, Equatable {
         tagline: .init(en: "Mochi finds it, compares the real final price and tells you when it gets cheaper.",
                        de: "Mochi findet es, vergleicht den echten Endpreis und sagt dir, wenn es günstiger wird."),
         description: .init(
-            en: "Tell Mochi what you need. It asks at most two questions, searches price comparison sites and the merchants themselves, opens the merchant's page and checks the real price with shipping. Coupons it finds are tried where it can, and you see whether one really worked. You get three options, the best first, each with price, delivery and one sentence why. Keep products on your watchlist with their price history, set a target price, and Mochi checks for you and speaks up once it is reached. No affiliate links, no paid placements: Mochi earns nothing on what you buy. And Mochi never buys: you do.",
-            de: "Sag Mochi, was du brauchst. Er fragt höchstens zweimal nach, sucht bei Preisvergleichern und direkt bei den Händlern, öffnet die Händlerseite und prüft den echten Endpreis mit Versand. Gefundene Gutscheine probiert er aus, wo es geht, und du siehst, ob einer wirklich funktioniert hat. Du bekommst drei Optionen, die beste zuerst, jeweils mit Preis, Lieferzeit und einem Satz, warum. Produkte merkst du dir mit Preisverlauf, legst einen Wunschpreis fest, und Mochi prüft für dich und meldet sich, sobald er erreicht ist. Keine Affiliate-Links, keine bezahlten Plätze: Mochi verdient nichts an deinem Einkauf. Und Mochi kauft nie: das machst du."),
+            en: "Tell Mochi what you need. It asks at most two questions, searches price comparison sites and the merchants themselves, opens the merchant's page and checks the real price with shipping. Coupons it finds are tried where it can, and you see whether one really worked. You get three options, the best first, each with price, delivery and one sentence why. Keep products on your watchlist with their price history, set a target price, and Mochi checks for you and speaks up once it is reached. No affiliate links, no paid placements: Mochi earns nothing on what you buy. And Mochi is told never to buy: you buy at the merchant yourself.",
+            de: "Sag Mochi, was du brauchst. Er fragt höchstens zweimal nach, sucht bei Preisvergleichern und direkt bei den Händlern, öffnet die Händlerseite und prüft den echten Endpreis mit Versand. Gefundene Gutscheine probiert er aus, wo es geht, und du siehst, ob einer wirklich funktioniert hat. Du bekommst drei Optionen, die beste zuerst, jeweils mit Preis, Lieferzeit und einem Satz, warum. Produkte merkst du dir mit Preisverlauf, legst einen Wunschpreis fest, und Mochi prüft für dich und meldet sich, sobald er erreicht ist. Keine Affiliate-Links, keine bezahlten Plätze: Mochi verdient nichts an deinem Einkauf. Und Mochi ist angewiesen, nie zu kaufen: Du kaufst selbst beim Händler."),
         features: [
             .init(symbol: "magnifyingglass", title: .init(en: "Search", de: "Suche"),
                   text: .init(en: "Comparison sites and merchants, at most two questions to you.", de: "Preisvergleicher und Händler, höchstens zwei Rückfragen an dich.")),
@@ -105,7 +113,7 @@ struct MochiAppListing: Identifiable, Equatable {
             .init(symbol: "bell.badge", title: .init(en: "Price alerts", de: "Preisalarm"),
                   text: .init(en: "Mochi checks every few hours and tells you when your price is reached.", de: "Mochi prüft alle paar Stunden und meldet sich bei deinem Wunschpreis.")),
             .init(symbol: "hand.raised", title: .init(en: "You buy", de: "Du kaufst"),
-                  text: .init(en: "Mochi never orders and never enters payment details.", de: "Mochi bestellt nie und gibt keine Zahlungsdaten ein.")),
+                  text: .init(en: "Mochi is told never to order or enter payment details; you buy at the merchant yourself.", de: "Mochi ist angewiesen, nie zu bestellen oder Zahlungsdaten einzugeben; du kaufst selbst beim Händler.")),
         ],
         skill: """
         ---
@@ -158,10 +166,13 @@ struct MochiAppListing: Identifiable, Equatable {
         and record them. Tell the user only what matters: a target price reached, back in stock, or a big drop.
         """,
         category: .init(en: "Shopping", de: "Shopping"),
-        privacy: [.init(en: "Your watchlist and searches stay on this Mac", de: "Merkliste und Suchen bleiben auf diesem Mac"),
+        privacy: [.init(en: "Your watchlist and searches are stored on this Mac", de: "Merkliste und Suchen liegen auf diesem Mac"),
+                  .init(en: "Your Claude or ChatGPT plan searches the web and the shops for you", de: "Dein Claude- oder ChatGPT-Abo sucht für dich im Web und bei den Shops"),
                   .init(en: "No affiliate links, no tracking, no Mochi server", de: "Keine Affiliate-Links, kein Tracking, kein Mochi-Server"),
-                  .init(en: "Mochi never buys and never enters payment details", de: "Mochi kauft nie und gibt keine Zahlungsdaten ein"),
-                  .init(en: "Prices are checked only while the alerts are on", de: "Preise werden nur geprüft, solange die Alarme an sind")]
+                  .init(en: "Mochi is told never to buy or enter payment details", de: "Mochi ist angewiesen, nie zu kaufen oder Zahlungsdaten einzugeben"),
+                  .init(en: "Prices are checked only while the alerts are on", de: "Preise werden nur geprüft, solange die Alarme an sind")],
+        privacyHeadline: .init(en: "Stored on your Mac. Sent only to your Claude or ChatGPT plan, which looks up shops and prices for you.",
+                               de: "Gespeichert auf deinem Mac. Geht nur an dein Claude- oder ChatGPT-Abo, das für dich Shops und Preise nachschaut.")
     )
 
     static let finance = MochiAppListing(
@@ -186,11 +197,14 @@ struct MochiAppListing: Identifiable, Equatable {
         ],
         skill: FinanceSkill.text,
         category: .init(en: "Finance", de: "Finanzen"),
-        privacy: [.init(en: "Bookings and receipts are stored on this Mac only", de: "Buchungen und Belege liegen nur auf diesem Mac"),
+        privacy: [.init(en: "Bookings and receipts are stored on this Mac", de: "Buchungen und Belege liegen auf diesem Mac"),
                   .init(en: "Bank access is read only; it can never pay", de: "Bankzugriff nur lesend, zahlen kann er nie"),
                   .init(en: "Your bank key stays in the macOS keychain", de: "Dein Bankschlüssel bleibt im macOS-Schlüsselbund"),
                   .init(en: "Receipts are read by your own Claude or ChatGPT plan, or on the Mac only if you choose", de: "Belege liest dein eigenes Claude- oder ChatGPT-Abo, oder nur auf dem Mac, wenn du willst"),
-                  .init(en: "No Mochi server, no tracking", de: "Kein Mochi-Server, kein Tracking")]
+                  .init(en: "When you ask about your money, Mochi's plan sees the bookings it needs to answer", de: "Fragst du nach deinem Geld, sieht Mochis Abo die Buchungen, die es für die Antwort braucht"),
+                  .init(en: "No Mochi server, no tracking", de: "Kein Mochi-Server, kein Tracking")],
+        privacyHeadline: .init(en: "Stored on your Mac. Sent only to your Claude or ChatGPT plan (to read receipts and answer you), and to your bank through Enable Banking if you connect it (read only).",
+                               de: "Gespeichert auf deinem Mac. Geht nur an dein Claude- oder ChatGPT-Abo (um Belege zu lesen und dir zu antworten) und, wenn du sie verbindest, über Enable Banking an deine Bank (nur lesend).")
     )
 
     static let clients = MochiAppListing(

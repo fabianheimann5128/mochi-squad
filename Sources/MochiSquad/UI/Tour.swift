@@ -23,8 +23,8 @@ enum TourStep: Int, CaseIterable, Hashable {
             return t("Tell \(name) what you need. \(name) does it, and gets helpers for the bigger things by itself.",
                      "Sag \(name) einfach, was du brauchst. \(name) erledigt es und holt sich für Größeres selbst Helfer.")
         case .skills:
-            return t("Teach \(name) something new with one click: building websites, making videos, research.",
-                     "Bring \(name) mit einem Klick etwas Neues bei: Webseiten bauen, Videos machen, Recherche.")
+            return t("Teach \(name) something new with one click, starting with building websites, and get apps like Job applications, Finance and Shopping.",
+                     "Bring \(name) mit einem Klick etwas Neues bei, zum Start das Bauen von Webseiten, und hol dir Apps wie Bewerbungen, Finanzen und Shopping.")
         case .tools:
             return t("Memory, calendar, e-mail, and a look at \(name)'s helpers: for when you want more.",
                      "Gedächtnis, Kalender, E-Mail und ein Blick auf die Helfer von \(name): für später, wenn du mehr willst.")

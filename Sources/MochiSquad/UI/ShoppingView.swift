@@ -355,13 +355,13 @@ private struct SearchResult: View {
                     }
                 }
                 if let best = search.offers.first {
-                    OfferCard(offer: best, best: true, watched: store.isWatched(best), watch: { watched(store.watch(best).id) })
+                    OfferCard(offer: best, seen: search.date, best: true, watched: store.isWatched(best), watch: { watched(store.watch(best).id) })
                 }
                 if search.offers.count > 1 {
                     Text(t("Also good", "Auch gut")).font(.system(size: 13, weight: .semibold)).padding(.top, 6)
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 16, alignment: .top), GridItem(.flexible(), spacing: 16, alignment: .top)], spacing: 16) {
                         ForEach(search.offers.dropFirst()) { offer in
-                            OfferCard(offer: offer, best: false, watched: store.isWatched(offer), watch: { watched(store.watch(offer).id) })
+                            OfferCard(offer: offer, seen: search.date, best: false, watched: store.isWatched(offer), watch: { watched(store.watch(offer).id) })
                         }
                     }
                 }
@@ -381,6 +381,8 @@ private struct SearchResult: View {
 
 private struct OfferCard: View {
     let offer: ShoppingOffer
+    /// When the search was saved: the price is what Mochi reported seeing then, not a live price.
+    let seen: Date
     let best: Bool
     let watched: Bool
     let watch: () -> Void
@@ -435,7 +437,7 @@ private struct OfferCard: View {
             HStack(spacing: 6) {
                 Text(offer.merchant).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Desk.dim)
                 if offer.checked {
-                    Label(t("price checked at the merchant", "Preis beim Händler geprüft"), systemImage: "checkmark.seal")
+                    Label(t("price seen at the merchant on \(seen.short)", "Preis am \(seen.short) beim Händler gesehen"), systemImage: "eye")
                         .font(.system(size: 11.5)).foregroundStyle(Desk.faint).labelStyle(CompactLabel())
                 }
             }

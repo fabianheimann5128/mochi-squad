@@ -408,6 +408,9 @@ private struct FinanceOverview: View {
                     }
                     .frame(width: 340)
                 }
+                Text(t("An overview, not financial or tax advice. Check important numbers with your bank.",
+                       "Ein Überblick, keine Finanz- oder Steuerberatung. Wichtige Zahlen prüfst du bei deiner Bank."))
+                    .font(.system(size: 11.5)).foregroundStyle(Desk.faint).padding(.top, 30)
             }
             .padding(.horizontal, 36).padding(.vertical, 26)
             .frame(maxWidth: 1240).frame(maxWidth: .infinity)

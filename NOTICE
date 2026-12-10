@@ -20,6 +20,15 @@ It includes or adapts the following third-party work:
    Sources/MochiSquad/Sessions/DeskTapListener.swift follow its AudioCaptureService and SystemAudioRouteInspector.
    Its license is shipped inside the app bundle as Holo-LICENSE.txt.
 
+4. Sparkle (https://sparkle-project.org, https://github.com/sparkle-project/Sparkle), MIT License, the updater of the
+   downloaded app (Contents/Frameworks/Sparkle.framework, used unmodified).
+   Copyright (c) 2006-2013 Andy Matuschak, (c) 2009-2013 Elgato Systems GmbH, (c) 2011-2014 Kornel Lesiński,
+   (c) 2015-2017 Mayur Pawashe, (c) 2014 C.W. Betts, (c) 2014 Petroules Corporation, (c) 2014 Big Nerd Ranch.
+   Sparkle includes code under its own notices: bsdiff 4.3 (Copyright 2003-2005 Colin Percival, BSD-style),
+   sais-lite (Copyright (c) 2008-2010 Yuta Mori, MIT), ed25519 by Orson Peters (Copyright (c) 2015, zlib License)
+   and SUSignatureVerifier.m (Copyright (c) 2011 Mark Hamlin, BSD-style). Sparkle's license with all of these
+   notices is shipped inside the app bundle as Sparkle-LICENSE.txt.
+
 The optional WhatsApp link downloads Baileys (https://github.com/WhiskeySockets/Baileys, MIT License) and its
 dependencies from the npm registry onto the user's Mac when the user sets it up. Baileys is not part of this
 repository or of the app bundle. The way Telegram and WhatsApp are connected follows the approach of Nod

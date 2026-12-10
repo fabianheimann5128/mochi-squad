@@ -3,7 +3,8 @@ import SwiftUI
 
 /// Real logos for skills and connected services, from Simple Icons (bundled in Resources/BrandIcons, CC0 or MIT;
 /// see NOTICE). A skill or service gets one when its name, or failing that the start of its description, names the
-/// brand. Nothing is loaded from the internet.
+/// brand. These bundled logos need no internet; a brand without one may be fetched once from jsDelivr by
+/// BrandIconFetcher below (see SECURITY.md, "Logos").
 enum BrandIcons {
     struct Icon: Decodable, Equatable {
         let slug: String

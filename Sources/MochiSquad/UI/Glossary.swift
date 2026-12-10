@@ -146,7 +146,7 @@ struct Glossary: View {
                                     "Bitte ihn, eine Einstellung zu ändern, oder er schlägt eine vor, wenn sie klar hilft. Eine Karte **Vorschlag: Einstellung ändern** zeigt, was sich ändert und warum. Vor **Übernehmen** ändert sich nichts."),
                             points: [
                         t("For the app, for example the language, dictation or what happens when a plan is used up.", "Für die App, zum Beispiel die Sprache, das Diktieren oder was passiert, wenn ein Abo aufgebraucht ist."),
-                        t("For one agent or helper, for example its model, its rights, its job or its tasks.", "Für einen Agenten oder Helfer, zum Beispiel sein Modell, seine Rechte, seinen Job oder seine Aufgaben."),
+                        t("For your Mochi or a permanent agent, for example its model, its rights, its job or its tasks.", "Für deinen Mochi oder einen festen Agenten, zum Beispiel sein Modell, seine Rechte, seinen Job oder seine Aufgaben."),
                         t("Full access and operating the computer are never suggested. They stay your own decision.", "Vollzugriff und das Bedienen des Computers schlägt er nie vor. Das bleibt deine Entscheidung."),
                     ]),
                     Section(title: t("Looking after squads", "Von selbst nachsehen"),
@@ -199,8 +199,8 @@ struct Glossary: View {
                         t("A helper without work for a day is put away. Nothing is deleted: it rests under **Put away** in **Helpers and chats**, and the same role brings it back.", "Ein Helfer, der einen Tag keine Arbeit hatte, wird abgelegt. Gelöscht wird nichts: Er ruht unter **Abgelegte Agenten** in **Helfer und Chats**, und dieselbe Rolle holt ihn zurück."),
                     ]),
                     Section(title: t("Models", "Modelle"),
-                            text: t("Your Mochi chooses a model for each helper: a strong one for design, writing and hard thinking, a faster one for simple work. That is lighter on your plan. You can change a helper's model in **Edit agent**, with a click on its name at the top of its chat.",
-                                    "Dein Mochi wählt für jeden Helfer ein Modell: ein starkes für Design, Texte und schwieriges Denken, ein schnelleres für einfache Arbeit. Das schont dein Abo. Das Modell eines Helfers änderst du in **Agent bearbeiten**, mit einem Klick auf seinen Namen oben in seinem Chat.")),
+                            text: t("Your Mochi chooses a model for each helper: a strong one for design, writing and hard thinking, a faster one for simple work. That is lighter on your plan. A helper has nothing to set up: if you want another model, just tell your Mochi.",
+                                    "Dein Mochi wählt für jeden Helfer ein Modell: ein starkes für Design, Texte und schwieriges Denken, ein schnelleres für einfache Arbeit. Das schont dein Abo. Bei einem Helfer gibt es nichts einzustellen: Willst du ein anderes Modell, sag es einfach deinem Mochi.")),
                   ]),
             Entry(key: "agent", symbol: "person.fill", word: t("Permanent agent", "Fester Agent"),
                   text: t("A team member you set up yourself, with one job.", "Ein Teammitglied, das du selbst anlegst, mit einer Aufgabe."),
@@ -233,8 +233,8 @@ struct Glossary: View {
                         t("Operating the computer you switch on yourself, in **Edit agent**.", "Das Bedienen des Computers schaltest du selbst ein, in **Agent bearbeiten**."),
                     ]),
                     Section(title: t("Edit agent", "Agent bearbeiten"),
-                            text: t("Click the name at the top of a chat. This works for your Mochi, a helper and a permanent agent. There you change the following, then click **Save**:",
-                                    "Klick oben in einem Chat auf den Namen. Das geht bei deinem Mochi, einem Helfer und einem festen Agenten. Dort änderst du Folgendes und klickst dann auf **Speichern**:"),
+                            text: t("Click the name at the top of a chat. This works for your Mochi and for permanent agents; helpers are only there for one piece of work and have nothing to set up. There you change the following, then click **Save**:",
+                                    "Klick oben in einem Chat auf den Namen. Das geht bei deinem Mochi und bei festen Agenten; Helfer sind nur für eine Arbeit da und haben nichts zum Einstellen. Dort änderst du Folgendes und klickst dann auf **Speichern**:"),
                             points: [
                         t("**Name** and **Job**: how you address it and what shows next to its name.", "**Name** und **Job**: wie du ihn ansprichst und was neben seinem Namen steht."),
                         t("**Tasks** and **Character**: what it should do, and its tone and way of working.", "**Aufgaben** und **Charakter**: was er tun soll, und sein Ton und seine Arbeitsweise."),
@@ -284,7 +284,7 @@ struct Glossary: View {
                            "Die ganze Arbeit läuft über dein eigenes Abo. Angemeldet wird direkt in Claude Code oder Codex. Mochi Squad sieht und speichert dein Passwort nie."),
                   steps: [t("You sign in under Settings › Plans & programs.", "Angemeldet wird unter Einstellungen › Abos & Programme."),
                           t("You can add more than one plan.", "Du kannst mehrere Abos eintragen."),
-                          t("For your Mochi, a helper or an agent you can choose which plan it works with.", "Für deinen Mochi, einen Helfer oder einen Agenten kannst du wählen, mit welchem Abo er arbeitet.")],
+                          t("For your Mochi or a permanent agent you can choose which plan it works with. Helpers work with your Mochi's plan.", "Für deinen Mochi oder einen festen Agenten kannst du wählen, mit welchem Abo er arbeitet. Helfer arbeiten mit dem Abo deines Mochi.")],
                   tips: [t("With several plans the work is spread, and one limit stops less.", "Mit mehreren Abos verteilt sich die Arbeit, und ein Limit bremst weniger.")],
                   related: ["planLimit", "agent"],
                   sections: [
@@ -998,7 +998,7 @@ struct Glossary: View {
         ]),
         Group(title: t("On the go", "Unterwegs"), entries: [
             Entry(key: "iphone", symbol: "iphone", word: t("iPhone app", "iPhone-App"),
-                  text: t("Reach your Mac from anywhere.", "Erreich deinen Mac von überall."),
+                  text: t("Write to your Mochi from your iPhone, in the same Wi-Fi.", "Schreib deinem Mochi vom iPhone aus, im selben WLAN."),
                   about: t("With the Mochi app you write, talk or send photos to your Mochi. Your Mac does the work, and the answers come back to the phone.",
                            "Mit der Mochi-App schreibst du deinem Mochi, sprichst mit ihm oder schickst Fotos. Dein Mac erledigt die Arbeit, die Antworten kommen aufs Handy."),
                   steps: [t("Go to Settings › Phone & messengers.", "Geh zu Einstellungen › Handy & Messenger."),
@@ -1007,8 +1007,8 @@ struct Glossary: View {
                   related: ["messengers", "approval"],
                   sections: [
                     Section(title: t("Not in the App Store", "Nicht im App Store"),
-                            text: t("The iPhone app is not in the App Store. You build it yourself with Xcode from the folder `Mobile/` in the source code, and run it in the iOS Simulator or on your own iPhone.",
-                                    "Die iPhone-App gibt es nicht im App Store. Du baust sie selbst mit Xcode aus dem Ordner `Mobile/` im Quellcode und startest sie im iOS-Simulator oder auf deinem eigenen iPhone."),
+                            text: t("The iPhone app is not in the App Store yet. For now you build it yourself with Xcode from the folder `Mobile/` in the source code, and run it in the iOS Simulator or on your own iPhone. It reaches your Mac only in the same Wi-Fi. To reach your Mochi on the go, connect Telegram under Settings › **Phone & messengers**.",
+                                    "Die iPhone-App gibt es noch nicht im App Store. Vorerst baust du sie selbst mit Xcode aus dem Ordner `Mobile/` im Quellcode und startest sie im iOS-Simulator oder auf deinem eigenen iPhone. Sie erreicht deinen Mac nur im selben WLAN. Willst du deinen Mochi unterwegs erreichen, verbinde Telegram unter Einstellungen › **Handy & Messenger**."),
                             points: [
                         t("For your own iPhone, the app is signed with your own Apple developer team.", "Für dein eigenes iPhone wird die App mit deinem eigenen Apple-Entwicklerteam signiert."),
                         t("A copy you build yourself does not update itself. For a newer version, build it again.", "Eine selbst gebaute Kopie aktualisiert sich nicht von selbst. Für eine neuere Version baust du sie noch einmal."),
@@ -1020,7 +1020,7 @@ struct Glossary: View {
                     ], numbered: true, caution: t("The code and the link both contain your pairing key. Keep them to yourself.",
                                                    "Code und Link enthalten beide deinen Kopplungsschlüssel. Behalte sie für dich.")),
                     Section(title: t("The connection", "Die Verbindung"), points: [
-                        t("Same Wi-Fi: a copy you build yourself reaches the Mac only in the same local network.", "Im selben WLAN: Eine selbst gebaute Kopie erreicht den Mac nur im selben lokalen Netzwerk."),
+                        t("Same Wi-Fi: for now the phone reaches the Mac only in the same local network. On the go, use Telegram.", "Im selben WLAN: Vorerst erreicht das Handy den Mac nur im selben lokalen Netzwerk. Unterwegs nimmst du Telegram."),
                         t("Encrypted: messages between phone and Mac are encrypted end to end, and no Mochi Squad server is involved.", "Verschlüsselt: Nachrichten zwischen Handy und Mac sind Ende-zu-Ende-verschlüsselt, und kein Server von Mochi Squad ist beteiligt."),
                         t("Mac on: Mochi Squad must be open on the Mac and the Mac awake.", "Mac an: Mochi Squad muss auf dem Mac offen und der Mac wach sein."),
                     ]),
@@ -1143,7 +1143,7 @@ struct Glossary: View {
                             text: t("It is a text, a `SKILL.md` file, that says how one kind of work is done, step by step. Nothing in it runs by itself. When a task fits, your Mochi reads it and starts one helper per step.",
                                     "Er ist ein Text, eine Datei `SKILL.md`, der Schritt für Schritt sagt, wie eine Art von Arbeit geht. Nichts darin läuft von selbst. Passt eine Aufgabe, liest dein Mochi ihn und startet je Schritt einen Helfer."),
                             points: [
-                        t("Right now there are Website Studio, YouTube Automation, Reels Studio and Research Desk.", "Im Moment gibt es Website-Studio, YouTube Automation, Reels-Studio und Research Desk."),
+                        t("Right now there is one: Website Studio. More will follow.", "Im Moment gibt es einen: das Website-Studio. Weitere folgen."),
                         t("Every skill is free and runs on your own plan.", "Jeder Skill ist kostenlos und läuft mit deinem eigenen Abo."),
                         t("The page of a skill shows its steps. The small button on a step shows what the helper is told.", "Die Seite eines Skills zeigt seine Schritte. Der kleine Knopf an einem Schritt zeigt, was der Helfer gesagt bekommt."),
                     ]),

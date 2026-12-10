@@ -37,29 +37,29 @@
 	<key>CFBundleVersion</key>
 	<string>12</string>
 	<key>LSApplicationCategoryType</key>
-	<string>public.app-category.developer-tools</string>
+	<string>public.app-category.productivity</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Agents you allow to operate the computer control other apps for you.</string>
+	<string>When you let Mochi operate the computer, it controls other apps for you.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_mochisquad._tcp</string>
 	</array>
 	<key>NSDesktopFolderUsageDescription</key>
-	<string>Mochi Squad opens the project folders you choose for your agents.</string>
+	<string>Mochi reads files here when you ask it to, for example a PDF on your Desktop, or when you let it watch this folder.</string>
 	<key>NSDocumentsFolderUsageDescription</key>
-	<string>Mochi Squad opens the project folders you choose for your agents.</string>
+	<string>Mochi reads files here when you ask it to, for example a PDF in your Documents, or when you let it watch this folder.</string>
 	<key>NSDownloadsFolderUsageDescription</key>
-	<string>Mochi Squad opens the project folders you choose for your agents.</string>
+	<string>Mochi reads files here when you ask it to, for example a PDF from your Downloads, or when you let it watch this folder.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Mochi Squad connects directly to your paired iPhone on the same Wi-Fi.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Mochi Squad records your voice when you dictate a message.</string>
+	<string>Mochi Squad listens when you dictate or talk while you show Mochi something. If you switch on desk taps, it also listens for taps on your desk; they are recognised on the Mac and nothing is recorded.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Mochi Squad turns your spoken message into text.</string>
+	<string>Mochi Squad turns your dictation and the voice messages from your phone into text.</string>
 	<key>SUEnableAutomaticChecks</key>
 	<true/>
 	<key>SUFeedURL</key>
