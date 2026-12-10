@@ -1244,6 +1244,8 @@ private struct FinanceBankPage: View {
     @State private var adding = false
     @State private var country = "DE"
     @State private var search = ""
+    /// The redirect address was just copied: the button says so for a moment.
+    @State private var copied = false
 
     static let countries: [(String, String)] = [("DE", t("Germany", "Deutschland")), ("AT", t("Austria", "Österreich")), ("CH", t("Switzerland", "Schweiz")),
                                                 ("LT", t("Lithuania (Revolut)", "Litauen (Revolut)")), ("NL", t("Netherlands", "Niederlande")),
@@ -1272,7 +1274,8 @@ private struct FinanceBankPage: View {
                     Label(error, systemImage: "exclamationmark.triangle").font(.system(size: 12.5)).foregroundStyle(Desk.warning)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                FinancePanel(title: t("Without a connection", "Ohne Verbindung")) {
+                // While no bank is set up, the setup shows this way at its top already.
+                if bank.ready { FinancePanel(title: t("Without a connection", "Ohne Verbindung")) {
                     HStack(alignment: .top, spacing: 16) {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(t("Import a statement as CSV", "Kontoauszug als CSV importieren")).font(.system(size: 13, weight: .semibold))
@@ -1283,7 +1286,7 @@ private struct FinanceBankPage: View {
                         Spacer()
                         Button(t("Choose CSV…", "CSV wählen …"), action: importCSV).buttonStyle(.pill)
                     }
-                }
+                } }
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: "lock.shield").foregroundStyle(Desk.faint)
                     Text(t("Read only: the connection can see bookings and balances, never pay. It runs through Enable Banking, a licensed open-banking service, with your own application; its key stays in your Mac's keychain.",
@@ -1301,34 +1304,97 @@ private struct FinanceBankPage: View {
         .onAppear { appID = bank.link.appID }
     }
 
-    /// First time: the user's own Enable Banking application, its id and key.
+    /// First time: the user's own Enable Banking application, its id and key, as calm numbered steps. The Enable
+    /// Banking website is in English, so its button names are quoted as it shows them. The simpler way, a CSV
+    /// statement, stays in view at the top. The security model is unchanged: the user's own application, read only,
+    /// the key in the keychain.
     private var setup: some View {
         FinancePanel {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(t("Connect your banks", "Banken verbinden")).font(.system(size: 20, weight: .semibold))
-                    Text(t("Your bookings come in by themselves, read only. Once, about five minutes, free:", "Deine Buchungen kommen von selbst, nur lesend. Einmalig, etwa fünf Minuten, kostenlos:"))
-                        .font(.system(size: 13)).foregroundStyle(Desk.dim)
+                    Text(t("Connect your bank", "Bank verbinden")).font(.system(size: 20, weight: .semibold))
+                    Text(t("Then your bookings arrive here by themselves. Mochi can only read them, never pay. You set this up once on the website of Enable Banking, free of charge. The website is in English, so the button names below are in English too.",
+                           "Dann kommen deine Buchungen von selbst hierher. Mochi kann sie nur lesen, nie bezahlen. Du richtest das einmal auf der Website von Enable Banking ein, kostenlos. Die Website ist auf Englisch, darum stehen die Knopfnamen unten auch auf Englisch."))
+                        .font(.system(size: 13)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
                 }
-                step(1, t("Sign in at Enable Banking with your e-mail.", "Bei Enable Banking mit deiner E-Mail anmelden."), link: ("enablebanking.com", "https://enablebanking.com/sign-in/"))
-                step(2, t("Create an application: Production, redirect URL \(BankLink.redirect), key “Generate in the browser”. Keep the .pem file.",
-                          "Eine Anwendung anlegen: Production, Redirect-URL \(BankLink.redirect), Schlüssel „Generate in the browser“. Die .pem-Datei aufheben."),
-                     link: (t("Applications", "Anwendungen"), "https://enablebanking.com/cp/applications"))
-                step(3, t("Click “Activate by linking accounts” and link every bank account you want in Mochi.", "„Activate by linking accounts“ klicken und jedes Konto verknüpfen, das in Mochi erscheinen soll."), link: nil)
-                Rectangle().fill(Desk.rule).frame(height: 1)
-                HStack(spacing: 10) {
-                    Text(t("Application ID", "Anwendungs-ID")).font(.system(size: 12.5)).foregroundStyle(Desk.faint).frame(width: 110, alignment: .leading)
+                simpler
+                step(1, t("Open Enable Banking and sign in with your e-mail address.", "Öffne Enable Banking und melde dich mit deiner E-Mail-Adresse an."),
+                     link: (t("Open Enable Banking", "Enable Banking öffnen"), "https://enablebanking.com/sign-in/"))
+                step(2, t("Open “Applications” and start a new application.", "Öffne „Applications“ und leg eine neue Anwendung an."),
+                     link: (t("Open Applications", "Applications öffnen"), "https://enablebanking.com/cp/applications"))
+                step(3, t("Where it asks for the environment, choose “Production”.", "Wo nach der Umgebung gefragt wird, wähl „Production“."), link: nil)
+                step(4, t("Where it asks for a redirect URL, paste this address:", "Wo nach einer Redirect-URL gefragt wird, füg diese Adresse ein:")) {
+                    HStack(spacing: 8) {
+                        Text(BankLink.redirect).font(.system(size: 12.5, design: .monospaced)).textSelection(.enabled)
+                            .padding(.horizontal, 10).frame(height: 30).background(Desk.canvas, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .overlay { RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Desk.edge) }
+                        Button {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(BankLink.redirect, forType: .string)
+                            withAnimation(.easeOut(duration: 0.15)) { copied = true }
+                            Task { try? await Task.sleep(for: .seconds(2)); withAnimation(.easeOut(duration: 0.15)) { copied = false } }
+                        } label: {
+                            Label(copied ? t("Copied", "Kopiert") : t("Copy", "Kopieren"), systemImage: copied ? "checkmark" : "doc.on.doc")
+                                .font(.system(size: 12, weight: .semibold))
+                        }
+                        .buttonStyle(.pill)
+                        .accessibilityIdentifier("copy-redirect")
+                    }
+                }
+                step(5, t("For the key, choose “Generate in the browser”. Your browser then saves a file whose name ends in .pem, usually in Downloads. Keep it: you need it in step 8.",
+                          "Wähl beim Schlüssel „Generate in the browser“. Dein Browser speichert dann eine Datei, deren Name auf .pem endet, meist in Downloads. Heb sie auf: Du brauchst sie in Schritt 8."), link: nil)
+                step(6, t("Click “Activate by linking accounts” and log in to each bank whose bookings you want to see here.",
+                          "Klick auf „Activate by linking accounts“ und melde dich bei jeder Bank an, deren Buchungen du hier sehen willst."), link: nil)
+                step(7, t("Copy the application's ID (a long code of letters and numbers) and paste it here:",
+                          "Kopier die ID der Anwendung (ein langer Code aus Buchstaben und Zahlen) und füg sie hier ein:")) {
                     TextField("00000000-0000-0000-0000-000000000000", text: $appID).textFieldStyle(.plain).font(.system(size: 13, design: .monospaced))
                         .padding(.horizontal, 10).frame(height: 32).background(Desk.canvas, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                         .overlay { RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Desk.edge) }
                 }
-                HStack(spacing: 10) {
-                    Text(t("Private key", "Privater Schlüssel")).font(.system(size: 12.5)).foregroundStyle(Desk.faint).frame(width: 110, alignment: .leading)
-                    Button(t("Choose .pem file…", ".pem-Datei wählen …"), action: chooseKey).buttonStyle(.primaryPill)
-                        .disabled(appID.trimmingCharacters(in: .whitespaces).count < 8)
-                    if let keyProblem { Text(keyProblem).font(.system(size: 12)).foregroundStyle(Desk.warning) }
+                step(8, t("Choose the .pem file from step 5. Mochi keeps the key in your Mac's keychain.",
+                          "Wähl die .pem-Datei aus Schritt 5. Mochi legt den Schlüssel in den Schlüsselbund deines Macs.")) {
+                    HStack(spacing: 10) {
+                        Button(t("Choose the .pem file…", ".pem-Datei wählen …"), action: chooseKey).buttonStyle(.primaryPill)
+                            .disabled(appID.trimmingCharacters(in: .whitespaces).count < 8)
+                        if appID.trimmingCharacters(in: .whitespaces).count < 8 {
+                            Text(t("First paste the ID from step 7.", "Füg zuerst die ID aus Schritt 7 ein.")).font(.system(size: 12)).foregroundStyle(Desk.faint)
+                        }
+                        if let keyProblem { Text(keyProblem).font(.system(size: 12)).foregroundStyle(Desk.warning) }
+                    }
                 }
             }
+        }
+    }
+
+    /// The simpler way, in view while no bank is set up: a statement downloaded as CSV.
+    private var simpler: some View {
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: "doc.text").font(.system(size: 16)).foregroundStyle(Desk.accent).frame(width: 22)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(t("Prefer simple? Import a CSV statement instead.", "Lieber einfach? Importier stattdessen einen Kontoauszug als CSV."))
+                    .font(.system(size: 13, weight: .semibold))
+                Text(t("Download a statement as CSV in your banking app (in Revolut: Account ▸ Statement ▸ Excel/CSV) and choose it here. Bookings that are already here are not counted twice.",
+                       "Lade in deiner Banking-App einen Kontoauszug als CSV herunter (in Revolut: Konto ▸ Kontoauszug ▸ Excel/CSV) und wähl ihn hier aus. Was schon da ist, wird nicht doppelt gezählt."))
+                    .font(.system(size: 12.5)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            Button(t("Choose CSV…", "CSV wählen …"), action: importCSV).buttonStyle(.pill)
+        }
+        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+        .background(Desk.canvas, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Desk.edge) }
+    }
+
+    /// A step with something to do right under its text (an address to copy, a field, a button).
+    private func step<Extra: View>(_ number: Int, _ text: String, @ViewBuilder extra: () -> Extra) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Text("\(number)").font(.system(size: 11, weight: .bold).monospacedDigit()).foregroundStyle(Desk.onAccentFill)
+                .frame(width: 22, height: 22).background(Desk.accentFill, in: Circle())
+            VStack(alignment: .leading, spacing: 8) {
+                Text(text).font(.system(size: 13)).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                extra()
+            }
+            Spacer(minLength: 0)
         }
     }
 

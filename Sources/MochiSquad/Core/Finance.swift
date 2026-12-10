@@ -568,6 +568,15 @@ struct FinanceMonth: Equatable {
         }
     }
 
+    /// After the app was removed with its data (the folder went to the Trash): starts empty, so nothing old is written back.
+    func forgetData() {
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        entries = []
+        subscriptions = []
+        documents = []
+        settings = FinanceSettings()
+    }
+
     /// Earlier versions read a two-digit year ("15.01.24", from DKB or Sparkasse) as a four-digit one: the day became
     /// the year and the year the day (the year 15, 24 January). Puts such dates back (15 January 2024). Only dates
     /// before the year 100 are touched, so running it again changes nothing. True if something changed.

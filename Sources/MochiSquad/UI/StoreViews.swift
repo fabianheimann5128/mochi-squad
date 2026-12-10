@@ -282,7 +282,8 @@ struct AppStoreView: View {
             Rectangle().fill(Desk.rule).frame(height: 1)
             ZStack {
                 if let page {
-                    AppStorePage(app: page, installed: apps.isInstalled(page.id), install: { install(page) }, open: { openApp(page) })
+                    AppStorePage(app: page, mochi: mochi, installed: apps.isInstalled(page.id), dataFolder: apps.dataFolder(page.id),
+                                 install: { install(page) }, open: { openApp(page) }, remove: { remove(page, deleteData: $0) })
                         .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .opacity))
                 } else {
                     front.transition(.opacity)
@@ -422,6 +423,12 @@ struct AppStoreView: View {
         close()
         withAnimation(.easeOut(duration: 0.2)) { nav.app = app.id }
     }
+
+    /// Removes the app at once; the page stays and says what happened. False when the data could not be moved.
+    private func remove(_ app: MochiAppListing, deleteData: Bool) -> Bool {
+        if nav.app == app.id { nav.app = nil }
+        return AppState.shared.removeApp(app.id, deleteData: deleteData)
+    }
 }
 
 /// An app in the store's grid.
@@ -461,15 +468,25 @@ private struct AppStoreCard<Button: View>: View {
 /// does, how it treats your data and the details.
 private struct AppStorePage: View {
     let app: MochiAppListing
+    let mochi: String
     let installed: Bool
+    let dataFolder: URL
     let install: () -> Void
     let open: () -> Void
+    /// Removes the app; true: also its data. False when the data could not be moved to the Trash.
+    let remove: (Bool) -> Bool
     @State private var zoomed: Int?
+    /// "Remove app" was clicked: the confirmation shows under the head, in the page (no sheet).
+    @State private var confirming = false
+    @State private var deleteData = false
+    /// What the last removal did, shown in the page until the app is installed again.
+    @State private var removed: String?
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 head.padding(.bottom, 26)
+                removal
                 facts.padding(.bottom, 34)
                 gallery.padding(.bottom, 40)
                 HStack(alignment: .top, spacing: 56) {
@@ -511,12 +528,70 @@ private struct AppStorePage: View {
             }
             Spacer(minLength: 20)
             // Top right, on one line: what it costs, then the button.
-            HStack(spacing: 12) {
-                Text(installed ? t("In your sidebar", "In deiner Seitenleiste") : t("Free", "Kostenlos"))
-                    .font(.system(size: 12.5)).foregroundStyle(Desk.faint)
-                if installed { StoreButton(title: t("Open", "Öffnen"), prominent: false, large: true, action: open) }
-                else { StoreButton(title: t("Get", "Laden"), large: true, action: install) }
+            VStack(alignment: .trailing, spacing: 8) {
+                HStack(spacing: 12) {
+                    Text(installed ? t("In your sidebar", "In deiner Seitenleiste") : t("Free", "Kostenlos"))
+                        .font(.system(size: 12.5)).foregroundStyle(Desk.faint)
+                    if installed { StoreButton(title: t("Open", "Öffnen"), prominent: false, large: true, action: open) }
+                    else { StoreButton(title: t("Get", "Laden"), large: true) { removed = nil; install() } }
+                }
+                // Quiet, under the button: most people never need it.
+                if installed, !confirming {
+                    Button(t("Remove app", "App entfernen")) { withAnimation(.easeOut(duration: 0.18)) { confirming = true } }
+                        .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Desk.faint)
+                        .accessibilityIdentifier("remove-app")
+                }
             }
+        }
+    }
+
+    /// Where the app's data lies, as the user knows the path (~ for the home folder).
+    private var place: String { (dataFolder.path as NSString).abbreviatingWithTildeInPath }
+
+    /// Removing the app: a quiet link under the head, then an inline confirmation; afterwards one line on what happened.
+    @ViewBuilder private var removal: some View {
+        if installed, confirming {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(t("Remove \(app.name.text)?", "\(app.name.text) entfernen?")).font(.system(size: 15, weight: .semibold))
+                Text(t("The app leaves your sidebar, its scheduled checks stop and \(mochi) forgets how to use it. Your data stays in \(place), so it is all there if you add the app again.",
+                       "Die App verschwindet aus deiner Seitenleiste, ihre geplanten Prüfungen hören auf und \(mochi) vergisst, wie sie geht. Deine Daten bleiben in \(place); holst du die App wieder, ist alles noch da."))
+                    .font(.system(size: 13)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                Toggle(isOn: $deleteData) {
+                    Text(app.id == FinanceStore.appID
+                         ? t("Also delete my data (it goes to the Trash; a connected bank is disconnected)", "Auch meine Daten löschen (sie kommen in den Papierkorb; eine verbundene Bank wird getrennt)")
+                         : t("Also delete my data (it goes to the Trash)", "Auch meine Daten löschen (sie kommen in den Papierkorb)"))
+                        .font(.system(size: 13))
+                }
+                .toggleStyle(.checkbox)
+                .accessibilityIdentifier("remove-app-data")
+                HStack(spacing: 10) {
+                    Button(t("Remove", "Entfernen")) {
+                        let wipe = deleteData
+                        let moved = remove(wipe)
+                        withAnimation(.easeOut(duration: 0.18)) {
+                            confirming = false
+                            deleteData = false
+                            removed = !moved ? t("Removed. Your data could not be moved to the Trash; it is still in \(place).",
+                                                 "Entfernt. Deine Daten ließen sich nicht in den Papierkorb legen; sie liegen noch in \(place).")
+                                : wipe ? t("Removed, and your data is in the Trash.", "Entfernt, und deine Daten liegen im Papierkorb.")
+                                : t("Removed. Your data is still in \(place).", "Entfernt. Deine Daten liegen noch in \(place).")
+                        }
+                    }
+                    .buttonStyle(.dangerPill)
+                    .accessibilityIdentifier("remove-app-confirm")
+                    Button(t("Cancel", "Abbrechen")) { withAnimation(.easeOut(duration: 0.18)) { confirming = false; deleteData = false } }
+                        .buttonStyle(.pill)
+                }
+            }
+            .padding(18).frame(maxWidth: .infinity, alignment: .leading)
+            .background(Desk.selected, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Desk.edge) }
+            .padding(.bottom, 26)
+            .transition(.opacity)
+        } else if !installed, let removed {
+            Label(removed, systemImage: "checkmark.circle").font(.system(size: 13)).foregroundStyle(Desk.dim)
+                .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                .padding(.bottom, 26).transition(.opacity)
         }
     }
 
@@ -641,7 +716,9 @@ private struct AppStorePage: View {
 }
 
 
-/// The publisher is verified: Mochi Squad checks and publishes every app in the store itself.
+/// The publisher is verified: Mochi Squad checks and publishes every app in the store itself. Apps (MochiAppListing)
+/// are compiled into the signed app and never downloaded, so the badge is backed by the app's own signature. Skills
+/// from the downloadable catalog get their "Checked" seal only when they match the copy shipped in the app (Marketplace).
 struct VerifiedBadge: View {
     var size: CGFloat = 14
     var body: some View {

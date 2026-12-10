@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import os
 
 /// Mochi apps: things Mochi can do that come with a page of their own (a dashboard, a board, a list), not only a skill.
 /// An app is data plus views plus a skill: the app's data lies in the app data on this Mac, Mochi draws the views
@@ -15,6 +16,9 @@ struct MochiAppListing: Identifiable, Equatable {
     let features: [SkillListing.Outcome]
     /// The skill Mochi learns with the app (written into the skill library on install).
     let skill: String
+    /// The version of `skill`. Raise it whenever the skill text changes: at launch, installed apps whose skill is older
+    /// learn the new text, unless the user changed theirs. (Installs from before this field learned version 1.)
+    var skillVersion = 2
     /// What kind of app it is, for the store ("Office", "Sales").
     var category: SkillListing.Words = .init(en: "Office", de: "Büro")
     /// Announced, not yet ready: shown in the store without a button.
@@ -267,10 +271,14 @@ extension MochiAppListing {
     @Published private(set) var hidden: [String]
     private let file: URL
     private let hiddenFile: URL
+    /// The folder with each app's own data folder (the stores keep theirs in AppPaths.folder("apps")).
+    let dataRoot: URL
 
-    init(file: URL = AppPaths.file("apps.json"), hiddenFile: URL = AppPaths.file("apps-hidden.json")) {
+    init(file: URL = AppPaths.file("apps.json"), hiddenFile: URL = AppPaths.file("apps-hidden.json"),
+         dataRoot: URL = AppPaths.support.appendingPathComponent("apps", isDirectory: true)) {
         self.file = file
         self.hiddenFile = hiddenFile
+        self.dataRoot = dataRoot
         installed = (JSONFile.load([String].self, from: file) ?? []).filter { id in MochiAppListing.all.contains { $0.id == id } }
         hidden = JSONFile.load([String].self, from: hiddenFile) ?? []
     }
@@ -288,26 +296,69 @@ extension MochiAppListing {
     var apps: [MochiAppListing] { installed.compactMap { id in MochiAppListing.all.first { $0.id == id } } }
     func isInstalled(_ id: String) -> Bool { installed.contains(id) }
 
+    /// The market id of an app's skill in the skill library.
+    nonisolated static func skillID(_ id: String) -> String { "app-" + id }
+
+    /// Where an app keeps the user's data (its lists, bookings, receipts). Removing the app keeps it unless asked.
+    func dataFolder(_ id: String) -> URL { dataRoot.appendingPathComponent(id, isDirectory: true) }
+
     /// Installs the app: it appears in the rail and Mochi learns its skill.
     func install(_ listing: MochiAppListing, skills: SkillStore) -> Bool {
-        let fm = FileManager.default
-        let scratch = fm.temporaryDirectory.appendingPathComponent("mochi-app-" + UUID().uuidString, isDirectory: true)
-        defer { try? fm.removeItem(at: scratch) }
-        do {
-            try fm.createDirectory(at: scratch, withIntermediateDirectories: true)
-            try Data(listing.skill.utf8).write(to: scratch.appendingPathComponent("SKILL.md"), options: .atomic)
-            _ = try skills.learn(from: scratch, market: "app-" + listing.id, version: 1)
-        } catch {
-            return false
-        }
+        guard Self.learnSkill(listing, skills: skills) else { return false }
         if !installed.contains(listing.id) { installed.append(listing.id) }
         try? JSONFile.save(installed, to: file)
         setPinned(listing.id, true)
         return true
     }
 
-    func uninstall(_ id: String) {
+    private static func learnSkill(_ listing: MochiAppListing, skills: SkillStore) -> Bool {
+        let fm = FileManager.default
+        let scratch = fm.temporaryDirectory.appendingPathComponent("mochi-app-" + UUID().uuidString, isDirectory: true)
+        defer { try? fm.removeItem(at: scratch) }
+        do {
+            try fm.createDirectory(at: scratch, withIntermediateDirectories: true)
+            try Data(listing.skill.utf8).write(to: scratch.appendingPathComponent("SKILL.md"), options: .atomic)
+            _ = try skills.learn(from: scratch, market: skillID(listing.id), version: listing.skillVersion)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    private static let log = Logger(subsystem: "dev.mochisquad.app", category: "apps")
+
+    /// At launch: every installed app gets the skill this version of Mochi ships with. A missing skill is learned again
+    /// (without it Mochi has no instructions for the app); an older one is replaced, unless the user changed the
+    /// installed text: then theirs stays and the skipped update is logged.
+    func updateSkills(_ skills: SkillStore) {
+        for listing in apps {
+            guard let skill = skills.skills.first(where: { $0.market == Self.skillID(listing.id) }) else {
+                _ = Self.learnSkill(listing, skills: skills)
+                continue
+            }
+            guard (skill.marketVersion ?? 0) < listing.skillVersion else { continue }
+            if skills.changedSinceLearned(skill) {
+                Self.log.notice("Kept the user's changed skill of the app \(listing.id, privacy: .public); version \(listing.skillVersion) not applied")
+                continue
+            }
+            _ = Self.learnSkill(listing, skills: skills)
+        }
+    }
+
+    /// Removes the app: it leaves the sidebar, its tools stop answering (they check `isInstalled`) and Mochi forgets its
+    /// skill. Its routines go when the app's plans are followed again (AppState.removeApp does both). The user's data
+    /// stays in `dataFolder` unless `deleteData`: then that folder goes to the Trash (`trash`), so it can still be
+    /// brought back. False only when the data could not be moved.
+    @discardableResult
+    func uninstall(_ id: String, skills: SkillStore, deleteData: Bool = false,
+                   trash: (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }) -> Bool {
         installed.removeAll { $0 == id }
         try? JSONFile.save(installed, to: file)
+        hidden.removeAll { $0 == id }
+        try? JSONFile.save(hidden, to: hiddenFile)
+        for skill in skills.skills where skill.market == Self.skillID(id) { skills.remove(skill) }
+        let folder = dataFolder(id)
+        guard deleteData, FileManager.default.fileExists(atPath: folder.path) else { return true }
+        do { try trash(folder); return true } catch { return false }
     }
 }

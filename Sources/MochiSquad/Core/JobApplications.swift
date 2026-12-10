@@ -255,6 +255,14 @@ struct ApplicationStats: Equatable {
         self.plan = plan
     }
 
+    /// After the app was removed with its data (the folder went to the Trash): starts empty, so nothing old is written back.
+    func forgetData() {
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        items = []
+        plan = SendingPlan()
+        lastImport = nil
+    }
+
     var stats: ApplicationStats { ApplicationStats(items) }
 
     /// Newest first.

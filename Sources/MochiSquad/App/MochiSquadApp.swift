@@ -23,6 +23,8 @@ import SwiftUI
         manager.memory = memory
         messengers = MessengerHub(manager: manager, settings: settings, team: team)
         messengers.routines = routines
+        // Installed apps get the skill this version ships with (unless the user changed theirs).
+        MochiApps.shared.updateSkills(skills)
         JobApplicationStore.shared.onPlanChange = { [weak self] plan in self?.followSendingPlan(plan) }
         let finance = FinanceStore.shared
         finance.projects = { [weak self] in self?.settings.projects ?? [] }
@@ -67,6 +69,32 @@ import SwiftUI
                 try? await Task.sleep(for: .seconds(120))
             }
         }
+    }
+
+    /// Removes a Mochi app: its skill, its routines (and their launchd jobs) and the reply watch go; its tools stop
+    /// answering. `deleteData`: the bank connection is ended and its key forgotten, and the app's data folder goes to
+    /// the Trash. False when the data could not be moved; the app is removed all the same.
+    @discardableResult
+    func removeApp(_ id: String, deleteData: Bool) -> Bool {
+        if deleteData, id == FinanceStore.appID { BankConnection.shared.forgetAll() }
+        let moved = MochiApps.shared.uninstall(id, skills: skills, deleteData: deleteData)
+        if deleteData, moved {
+            switch id {
+            case JobApplicationStore.appID: JobApplicationStore.shared.forgetData()
+            case ShoppingStore.appID: ShoppingStore.shared.forgetData()
+            case FinanceStore.appID: FinanceStore.shared.forgetData()
+            default: break
+            }
+        }
+        // Each of these removes its routines once the app is no longer installed.
+        followSendingPlan(JobApplicationStore.shared.plan)
+        followFinance(FinanceStore.shared.settings)
+        followPriceChecks()
+        if id == JobApplicationStore.appID {
+            // The mailbox watch stops; with the data its saved mailbox password goes too.
+            if deleteData { ReplyWatch.shared.disconnect() } else { ReplyWatch.shared.restart() }
+        }
+        return moved
     }
 
     /// The app "Finances": Mochi reads receipts when asked (a paused routine started on demand), and once a day looks

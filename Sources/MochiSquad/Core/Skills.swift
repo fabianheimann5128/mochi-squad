@@ -19,6 +19,8 @@ struct Skill: Codable, Identifiable, Equatable {
     /// Learned from the marketplace: the listing's id and the version that was learned.
     var market: String?
     var marketVersion: Int?
+    /// SHA-256 of the SKILL.md as it was learned from the marketplace or an app, to tell whether the user changed it since.
+    var marketHash: String?
 
     /// "Claude Code", "Codex", or nil for a skill added by hand.
     var origin: String? {
@@ -141,6 +143,7 @@ struct Skill: Codable, Identifiable, Equatable {
         var skill = try keep(folder, head: head, replacing: previous, source: nil, stamp: nil)
         skill.market = market
         skill.marketVersion = version
+        skill.marketHash = text(of: skill).map(Self.hash)
         skill.agents = nil
         if let position = skills.firstIndex(where: { $0.id == skill.id }) { skills[position] = skill }
         save()
@@ -149,6 +152,17 @@ struct Skill: Codable, Identifiable, Equatable {
 
     /// The version of a marketplace listing that was learned, or nil.
     func learned(_ market: String) -> Int? { skills.first { $0.market == market }?.marketVersion }
+
+    /// True when the SKILL.md of a learned skill is no longer the one that was learned: the user changed it. Skills
+    /// learned before the hash was kept are compared by their folder's fingerprint (sizes and dates) instead.
+    func changedSinceLearned(_ skill: Skill) -> Bool {
+        if let learned = skill.marketHash { return text(of: skill).map(Self.hash) != learned }
+        return skill.stamp != Self.fingerprint(library.appendingPathComponent(skill.id))
+    }
+
+    nonisolated static func hash(_ text: String) -> String {
+        SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
 
     /// Where agents read a skill's file (the shared copy), for a cue that names it to a running session.
     func file(of skill: Skill) -> URL { mirror.appendingPathComponent(skill.id).appendingPathComponent("SKILL.md") }
