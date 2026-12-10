@@ -330,6 +330,8 @@ struct Onboarding: View {
     @State private var keepInDock = false
     /// Checked in the background when the window appears: never while SwiftUI lays out the form (see pythonAvailable).
     @State private var toolsMissing = false
+    /// True once the first look at the programs has ended, found or not: a look that fails never locks the setup.
+    @State private var looked = false
     @State private var folderProblem: String?
     @State private var toolsInstalling = false
     /// Suggestion for the first project so nobody has to look for a folder first. It is created only at the end.
@@ -375,6 +377,7 @@ struct Onboarding: View {
         .task {
             toolsMissing = !(await Task.detached(priority: .userInitiated) { AppPaths.pythonAvailable }.value)
             status = await ClientStatus.load()
+            looked = true
         }
         .sheet(item: $login) { provider in
             LoginSheet(provider: provider) { Task { status = await ClientStatus.load() } }
@@ -445,7 +448,7 @@ struct Onboarding: View {
                 Button(t("Let's go", "Los geht's"), action: complete).buttonStyle(.primaryPill).keyboardShortcut(.defaultAction)
                     .disabled(missing != nil)
             }
-            if missing != nil, status != nil {
+            if missing != nil, looked {
                 // A way out for whoever wants to look around first; it says plainly that Mochi cannot work yet.
                 Button(t("Set up later; Mochi cannot work until then", "Später einrichten; bis dahin kann Mochi nicht arbeiten"), action: complete)
                     .buttonStyle(.press).font(.system(size: 12)).foregroundStyle(Desk.faint)

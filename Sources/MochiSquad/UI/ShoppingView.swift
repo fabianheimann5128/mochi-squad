@@ -816,7 +816,7 @@ private struct WatchDetail: View {
                 if item.target != nil {
                     Button { target = ""; store.setTarget(item.id, nil) } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Desk.faint) }
                         .buttonStyle(.plain).help(t("No price alert", "Kein Preisalarm"))
-                        .accessibilityLabel(t("No price alert", "Kein Preisalarm"))
+                        .accessibilityLabel(t("Remove price alert", "Preisalarm entfernen"))
                 }
             }
             if item.target == nil, let suggestion {

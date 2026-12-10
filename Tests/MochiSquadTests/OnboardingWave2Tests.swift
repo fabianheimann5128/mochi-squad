@@ -31,6 +31,9 @@ import Testing
         let text = try Self.source("Sources/MochiSquad/UI/Onboarding.swift")
         #expect(text.contains(".disabled(missing != nil)"))
         #expect(text.contains("Set up later; Mochi cannot work until then"))
+        // A first look that fails (no status) must not lock the setup: the way out follows the look, not its result.
+        #expect(text.contains("if missing != nil, looked {"))
+        #expect(!text.contains("if missing != nil, status != nil {"))
     }
 
     @Test func thePlanNeededIsNamedWithLinks() throws {
