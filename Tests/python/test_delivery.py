@@ -194,6 +194,23 @@ class FolderTests(unittest.TestCase):
             run.assert_not_called()
             told.assert_called_once()
 
+    def test_a_folder_that_is_gone_is_told_once_not_every_quarter_hour(self):
+        with tempfile.TemporaryDirectory() as data:
+            rid = str(uuid.uuid4())[:8]
+            gone = str(Path(data) / "gone")
+            Path(data, "routines.json").write_text(json.dumps([{"id": rid, "active": True, "trigger": "folder", "folder": gone,
+                                                                "provider": "claude", "project": data, "task": "t", "agent": {}}]))
+            with mock.patch.object(common, "DATA", Path(data)), mock.patch.object(routine, "wake_app"):
+                for _ in range(3):
+                    routine.main([rid])
+            lines = [json.loads(line) for line in Path(data, "routine-runs.jsonl").read_text().splitlines()]
+            self.assertEqual(len(lines), 1)
+            self.assertEqual(lines[0]["code"], routine.FOLDER_GONE)
+            self.assertEqual(lines[0]["failure"], "first")
+            # After a day it is said once more.
+            later = datetime.datetime.now() + datetime.timedelta(days=1, minutes=1)
+            self.assertFalse(routine.failing_quietly(rid, routine.FOLDER_GONE, data, later))
+
 
 if __name__ == "__main__":
     unittest.main()

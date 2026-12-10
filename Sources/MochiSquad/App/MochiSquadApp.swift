@@ -370,8 +370,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         state.routines.onDigest = { [weak messengers = state.messengers, weak settings = state.settings] runs in
             let text = RoutineStore.digest(runs)
             Notifier.post(title: "Mochi Squad", body: text)
-            if let project = settings?.messengerProject?.path, runs.contains(where: { $0.project == project }) {
-                messengers?.announce(RoutineStore.digest(runs.filter { $0.project == project }), project: project)
+            // The phone hears only about the messenger's project: a few of those come one by one, as usual.
+            if let project = settings?.messengerProject?.path {
+                let own = runs.filter { $0.project == project }
+                if own.count > RoutineStore.digestAbove {
+                    messengers?.announce(RoutineStore.digest(own), project: project)
+                } else {
+                    own.forEach { messengers?.announce(($0.name ?? t("Routine", "Routine")) + ": " + $0.message(), project: project) }
+                }
             }
         }
         state.routines.deliverMissed()
@@ -379,6 +385,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         deliveryTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { _ in
             Task { @MainActor in AppState.shared.routines.deliverMissed() }
         }
+        deliveryTimer?.tolerance = 60
         state.messengers.start()
         // Which versions of Claude Code and Codex are installed: an agent's chat and the settings offer an update
         // when one is too old for its model.

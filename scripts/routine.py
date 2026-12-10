@@ -276,6 +276,21 @@ def note_outcome(routine_id, code, data=None, when=None):
     return verdict
 
 
+# Exit code of a run that could not start (launcher.SpecError), such as a watched folder that no longer exists.
+FOLDER_GONE = 2
+
+
+def failing_quietly(routine_id, code, data=None, when=None):
+    """True while the user already knows that this routine fails with `code` and no daily reminder is due."""
+    try:
+        state = json.loads(last_file(routine_id, data, ".failing").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    told = state.get("told") if isinstance(state, dict) else None
+    moment = (when or datetime.datetime.now()).timestamp()
+    return state.get("code") == code and isinstance(told, (int, float)) and moment - told < FAILURE_REMINDER
+
+
 def deliverable(record):
     """The same rule as the app's RoutineRun.deliverable: worth telling the user about."""
     if record.get("repeated") or (record.get("code") == 75 and not record.get("manual")):
@@ -589,6 +604,10 @@ def main(argv):
                 return
             if not changed:
                 return
+        if routine.get("trigger") == "folder" and not manual and not watched and lock is not None \
+                and failing_quietly(routine_id, FOLDER_GONE):
+            # A watched folder that is gone was told: the look every 15 minutes adds nothing to the log until a day passed.
+            return
         run(routine_id, routine, lock, manual, given, source)
         # What changed in the folder while this run worked gets one more run, if the routine is still there and awake.
         if watched and not manual and lock is not None:
@@ -693,7 +712,7 @@ def run(routine_id, routine, lock, manual, given, source):
                 elif code == 0 and output and common.ACCOUNT_ID.fullmatch(routine_id):
                     remember_output(routine_id, output)
     except launcher.SpecError as error:
-        record.update(code=2, output=str(error))
+        record.update(code=FOLDER_GONE, output=str(error))
     except subprocess.TimeoutExpired:
         record.update(code=124, output=t("The routine was stopped after three hours.",
                                          "Die Routine wurde nach drei Stunden abgebrochen."))
