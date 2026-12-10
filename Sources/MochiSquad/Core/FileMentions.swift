@@ -131,7 +131,10 @@ enum FileMentions {
     /// Read lock of the launcher (scripts/launcher.py, SECRET_PATHS): credentials, other apps' data. Nothing below
     /// these folders in the home is ever previewed. A test keeps both lists the same.
     static let protectedPaths = [".ssh", ".aws", ".gnupg", ".config/gh", ".config/gcloud", ".config/op", ".docker", ".kube", ".netrc", ".npmrc",
-                                 ".pypirc", ".git-credentials", ".codex", ".claude", ".claude.json", "Library/Keychains", "Library/Application Support",
+                                 ".pypirc", ".git-credentials", ".azure", ".vault-token", ".cargo/credentials", ".cargo/credentials.toml",
+                                 ".zsh_history", ".zsh_sessions", ".bash_history", ".bash_sessions", ".python_history", ".node_repl_history",
+                                 ".psql_history", ".mysql_history", ".sqlite_history",
+                                 ".codex", ".claude", ".claude.json", "Library/Keychains", "Library/Application Support",
                                  "Library/Cookies", "Library/Mail", "Library/Messages", "Library/Safari", "Library/Containers", "Library/Group Containers"]
     /// Folder names that are refused anywhere in a path, inside a project too: client settings, credentials, git internals.
     static let protectedNames: Set = [".ssh", ".aws", ".gnupg", ".codex", ".claude", ".docker", ".kube", ".git", "Keychains"]

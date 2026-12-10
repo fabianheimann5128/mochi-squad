@@ -27,8 +27,13 @@ import memory
 import toml_lite
 from common import t
 
-# Read lock for commands in the sandbox: credentials, histories of other projects, data of other apps.
+# Read lock for commands in the sandbox: credentials, histories of other projects, data of other apps. Shell and
+# console histories are locked too: they often hold keys and passwords typed on the command line. Browser profiles
+# (Chrome, Firefox, Edge, Brave, Arc) lie in Library/Application Support, Safari's in Library/Safari and Containers.
 SECRET_PATHS = (".ssh", ".aws", ".gnupg", ".config/gh", ".config/gcloud", ".config/op", ".docker", ".kube", ".netrc", ".npmrc", ".pypirc", ".git-credentials",
+                ".azure", ".vault-token", ".cargo/credentials", ".cargo/credentials.toml",
+                ".zsh_history", ".zsh_sessions", ".bash_history", ".bash_sessions", ".python_history", ".node_repl_history",
+                ".psql_history", ".mysql_history", ".sqlite_history",
                 ".codex", ".claude", ".claude.json", "Library/Keychains", "Library/Application Support", "Library/Cookies",
                 "Library/Mail", "Library/Messages", "Library/Safari", "Library/Containers", "Library/Group Containers")
 # Where the user's own files usually are: an agent that may work (canEdit) reads them without asking (decided
@@ -331,7 +336,9 @@ def coordinator_brief(owner, can_edit=False):
             "With overview, list_jobs, list_chats and read_chat you see every project, running session and history; answer "
             f"questions about the state of things from these tools. Several projects are separate folders ({owner} may call "
             "them \"Team Website\" or similar): match such names to list_projects."
-            + ("" if can_edit else f" You yourself only read files: whatever has to be written, a helper writes."))
+            + ("" if can_edit else f" You yourself only read files, and so do your helpers: they get no more rights than you. "
+               f"When something has to be written or changed, tell {owner} in plain words that this needs more rights: "
+               f"\"{t('Work in its folder', 'Im Squad-Ordner arbeiten')}\" instead of \"{t('Look only', 'Nur anschauen')}\" in your settings."))
 
 
 HELPER_BRIEF = ("You are a helper: {lead} started you for one piece of work and will check it. {lead} is the only one who talks "
@@ -355,7 +362,12 @@ def build_prompt(spec):
     if agent["isCoordinator"]:
         parts.append(coordinator_brief(owner, agent["canEdit"]))
     if agent.get("isHelper"):
-        parts.append(HELPER_BRIEF.format(lead=_line(spec.get("lead"), 40) or "the coordinator", owner=owner))
+        lead = _line(spec.get("lead"), 40) or "the coordinator"
+        parts.append(HELPER_BRIEF.format(lead=lead, owner=owner))
+        if not agent["canEdit"] and not agent["fullAccess"]:
+            # A helper gets no more rights than its coordinator: one that may only look says so instead of trying.
+            parts.append("You may only read and look things up; you cannot create or change files. If the task needs a file "
+                         f"written or changed, do not try: say so in your report, so {lead} can ask {owner} for more rights.")
     if agent["instructions"]:
         parts.append("Your tasks: " + agent["instructions"])
     if agent["persona"]:
