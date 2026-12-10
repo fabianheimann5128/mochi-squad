@@ -561,7 +561,11 @@ struct FinanceMonth: Equatable {
         self.subscriptions = subscriptions
         documents = JSONFile.load([FinanceDocument].self, from: folder.appendingPathComponent("documents.json")) ?? []
         settings = JSONFile.load(FinanceSettings.self, from: folder.appendingPathComponent("settings.json")) ?? FinanceSettings()
-        if repaired { persist() }
+        if repaired {
+            // Only the repaired files: a documents.json that failed to load must not be overwritten with nothing.
+            try? JSONFile.save(entries, to: folder.appendingPathComponent("entries.json"))
+            try? JSONFile.save(subscriptions, to: folder.appendingPathComponent("subscriptions.json"))
+        }
     }
 
     /// Earlier versions read a two-digit year ("15.01.24", from DKB or Sparkasse) as a four-digit one: the day became
@@ -604,16 +608,22 @@ struct FinanceMonth: Equatable {
 
     /// The currency every total is in. Bookings in other currencies stay in the lists with their own currency, but are
     /// never added to these totals: 100 USD are not 100 €.
-    var mainCurrency: String { settings.currency.isEmpty ? "EUR" : settings.currency.uppercased() }
+    var mainCurrency: String { Self.currencyCode(settings.currency) }
+
+    /// A currency as its code: "eur", "€" and an empty field (the default) are "EUR".
+    nonisolated static func currencyCode(_ text: String) -> String {
+        let code = text.trimmingCharacters(in: .whitespaces).uppercased()
+        return code.isEmpty || code == "€" ? "EUR" : code
+    }
 
     /// Whether a booking is added up in the totals: in the main currency and not a move between one's own accounts.
-    func counted(_ entry: FinanceEntry) -> Bool { entry.category != .transfer && entry.currency.uppercased() == mainCurrency }
+    func counted(_ entry: FinanceEntry) -> Bool { entry.category != .transfer && Self.currencyCode(entry.currency) == mainCurrency }
 
     /// Bookings between `start` and `end` the totals leave out because of their currency, by currency ("USD": 3).
     func notCounted(from start: Date, to end: Date) -> [String: Int] {
         var counts = [String: Int]()
-        for entry in entries where entry.category != .transfer && entry.date >= start && entry.date < end && entry.currency.uppercased() != mainCurrency {
-            counts[entry.currency.uppercased(), default: 0] += 1
+        for entry in entries where entry.category != .transfer && entry.date >= start && entry.date < end && Self.currencyCode(entry.currency) != mainCurrency {
+            counts[Self.currencyCode(entry.currency), default: 0] += 1
         }
         return counts
     }
@@ -627,7 +637,7 @@ struct FinanceMonth: Equatable {
     /// Active subscriptions in another currency, left out of `subscriptionsPerMonth`.
     var subscriptionsNotCounted: [String: Int] {
         var counts = [String: Int]()
-        for s in subscriptions where s.active && s.kind == .expense && s.currency.uppercased() != mainCurrency { counts[s.currency.uppercased(), default: 0] += 1 }
+        for s in subscriptions where s.active && s.kind == .expense && Self.currencyCode(s.currency) != mainCurrency { counts[Self.currencyCode(s.currency), default: 0] += 1 }
         return counts
     }
 
@@ -663,7 +673,7 @@ struct FinanceMonth: Equatable {
     }
 
     var subscriptionsPerMonth: Cents {
-        subscriptions.filter { $0.active && $0.kind == .expense && $0.currency.uppercased() == mainCurrency }.map(\.monthly).reduce(0, +)
+        subscriptions.filter { $0.active && $0.kind == .expense && Self.currencyCode($0.currency) == mainCurrency }.map(\.monthly).reduce(0, +)
     }
 
     /// Subscriptions due in the next `days` days, soonest first.
@@ -913,7 +923,7 @@ struct FinanceMonth: Equatable {
             else if subscription.category == .other { subscription.category = FinanceCategory.fromText(name) }
             if field("income") == "yes" || subscription.category.isIncome { subscription.kind = .income }
             if let active = field("active") { subscription.active = !["no", "nein", "false", "off", "cancelled", "gekündigt"].contains(active.lowercased()) }
-            subscription.currency = field("currency", 3)?.uppercased() ?? subscription.currency
+            subscription.currency = field("currency", 3).map(Self.currencyCode) ?? subscription.currency
             if let website = field("website") { subscription.website = website }
             if let note = field("note", 1000) { subscription.note = note }
             save(subscription)
@@ -953,7 +963,7 @@ struct FinanceMonth: Equatable {
         else if entry == nil { booking.category = booking.kind == .income ? .otherIncome : FinanceCategory.fromText(title) }
         if booking.kind == .income, !booking.category.isIncome { booking.category = .otherIncome }
         if booking.kind == .expense, booking.category.isIncome { booking.category = .other }
-        booking.currency = field("currency", 3)?.uppercased() ?? booking.currency
+        booking.currency = field("currency", 3).map(Self.currencyCode) ?? booking.currency
         booking.key = booking.key ?? field("key", 120)
         if let number = field("invoice_number", 60) { booking.invoiceNumber = number }
         if let due = JobApplicationStore.date(field("due")) { booking.due = due }

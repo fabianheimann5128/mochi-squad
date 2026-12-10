@@ -405,7 +405,10 @@ enum StatementCSV {
             if let state, !cell(state).isEmpty, !["completed", "gebucht", "booked"].contains(cell(state).lowercased()) { return nil }
             guard let when = JobApplicationStore.date(String(cell(date).prefix(19))) ?? JobApplicationStore.date(String(cell(date).prefix(10))),
                   var value = Money.cents(cell(amount)) else { return nil }
-            if let fee, let charge = Money.cents(cell(fee)) { value -= abs(charge) }
+            // Earlier versions lost a minus behind the number ("84,00-") and their references carry that amount.
+            let signFirst = cell(amount).first { $0.isNumber || $0 == "-" || $0 == "−" }
+            var oldValue = value < 0 && signFirst != "-" && signFirst != "−" ? -value : value
+            if let fee, let charge = Money.cents(cell(fee)) { value -= abs(charge); oldValue -= abs(charge) }
             let counterpart = cell(name), text = cell(purpose) == counterpart ? "" : cell(purpose)
             // The reference uses the date as read ("2024-01-15"), not the cell ("15.01.24"), plus which equal row this is.
             let base = [when.local(), String(value), counterpart, text].joined(separator: "|")
@@ -415,7 +418,9 @@ enum StatementCSV {
                                        date: when, amount: value, currency: cell(currency).isEmpty ? "EUR" : cell(currency).uppercased(),
                                        counterpart: counterpart, text: text, type: cell(type))
             // Earlier versions kept only the first of equal rows, under a reference made from the raw date cell.
-            if occurrence == 1 { item.legacyReference = BankTransaction.hash([cell(date), String(value), counterpart, text].joined(separator: "|")) }
+            if occurrence == 1, !cell(amount).contains("(") {
+                item.legacyReference = BankTransaction.hash([cell(date), String(oldValue), counterpart, text].joined(separator: "|"))
+            }
             return item
         }
     }
@@ -452,13 +457,20 @@ extension FinanceStore {
         for item in items where item.amount != 0 {
             let key = "bank-\(account)-\(item.reference)"
             if let index = all.firstIndex(where: { $0.key == key }) { taken.insert(all[index].id); continue }
+            let kind: FinanceEntry.Kind = item.amount > 0 ? .income : .expense
             if let legacy = item.legacyReference.map({ "bank-\(account)-\($0)" }), let index = all.firstIndex(where: { $0.key == legacy }) {
                 // Imported by an earlier version: the same row, from now on under its new key.
                 all[index].key = key
+                if all[index].kind != kind {
+                    // Read as money in back then ("84,00-"): now the right way round.
+                    all[index].kind = kind
+                    if all[index].category.isIncome != (kind == .income) {
+                        all[index].category = kind == .income ? .otherIncome : FinanceCategory.fromText(item.counterpart + " " + item.text)
+                    }
+                }
                 taken.insert(all[index].id)
                 continue
             }
-            let kind: FinanceEntry.Kind = item.amount > 0 ? .income : .expense
             if let index = Self.otherSourceMatch(in: all, item: item, fromStatement: fromStatement, taken: taken) {
                 taken.insert(all[index].id)
                 // A statement row the bank connection already brought: nothing to add. A bank transaction a statement
@@ -517,7 +529,7 @@ extension FinanceStore {
         return entries.indices.filter { index in
             let e = entries[index]
             guard let key = e.key, key.hasPrefix("bank-"), isStatementKey(key) != fromStatement, !taken.contains(e.id),
-                  e.currency.uppercased() == item.currency.uppercased(), e.kind == kind, e.amount == abs(item.amount) else { return false }
+                  currencyCode(e.currency) == currencyCode(item.currency), e.kind == kind, e.amount == abs(item.amount) else { return false }
             let apart = calendar.dateComponents([.day], from: calendar.startOfDay(for: e.date), to: day).day ?? .max
             return abs(apart) <= 1 && samePayee(e.title, item.title)
         }.min { abs(entries[$0].date.timeIntervalSince(item.date)) < abs(entries[$1].date.timeIntervalSince(item.date)) }

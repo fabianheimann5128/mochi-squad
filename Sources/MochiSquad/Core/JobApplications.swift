@@ -506,9 +506,16 @@ struct ApplicationStats: Equatable {
             (#"^\d{1,2}\.\d{1,2}\.\d{4}$"#, "d.M.yyyy"),
             (#"^\d{1,2}\.\d{1,2}\.\d{2}$"#, "d.M.yy"),
         ]
-        for (shape, format) in formats where text.range(of: shape, options: .regularExpression) != nil {
+        // Slashes and other separators ("2024/01/15", "15/01/2024", "15-01-24") are read like the writings above.
+        var shaped = text
+        if text.range(of: #"^\d{4}[/.]\d{1,2}[/.]\d{1,2}$"#, options: .regularExpression) != nil {
+            shaped = text.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ".", with: "-")
+        } else if text.range(of: #"^\d{1,2}([/-])\d{1,2}\1\d{2,4}( |$)"#, options: .regularExpression) != nil {
+            shaped = text.replacingOccurrences(of: "/", with: ".").replacingOccurrences(of: "-", with: ".")
+        }
+        for (shape, format) in formats where shaped.range(of: shape, options: .regularExpression) != nil {
             local.dateFormat = format
-            return local.date(from: text)
+            return local.date(from: shaped)
         }
         return ISO8601DateFormatter().date(from: text)
     }

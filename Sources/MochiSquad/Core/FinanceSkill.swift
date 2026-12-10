@@ -104,7 +104,7 @@ extension FinanceStore {
         let spent = found.filter { $0.kind == .expense && counted($0) }.map(\.amount).reduce(0, +)
         let earned = found.filter { $0.kind == .income && counted($0) }.map(\.amount).reduce(0, +)
         var left = [String: Int]()
-        for entry in found where entry.category != .transfer && entry.currency.uppercased() != main { left[entry.currency.uppercased(), default: 0] += 1 }
+        for entry in found where entry.category != .transfer && Self.currencyCode(entry.currency) != main { left[Self.currencyCode(entry.currency), default: 0] += 1 }
         return [
             "count": found.count, "spent": Money.text(spent, main), "received": Money.text(earned, main), "totals_currency": main,
             "not_counted": left.sorted { $0.key < $1.key }.map { ["currency": $0.key, "bookings": $0.value] },

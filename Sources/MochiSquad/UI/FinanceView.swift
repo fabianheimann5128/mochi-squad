@@ -934,7 +934,7 @@ private struct FinanceSubscriptions: View {
 
     private func section(_ title: String, _ items: [FinanceSubscription]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            heading(title, Money.text(items.filter { $0.active && $0.currency.uppercased() == store.mainCurrency }.map(\.monthly).reduce(0, +)) + t(" a month", " im Monat"))
+            heading(title, Money.text(items.filter { $0.active && FinanceStore.currencyCode($0.currency) == store.mainCurrency }.map(\.monthly).reduce(0, +)) + t(" a month", " im Monat"))
             VStack(spacing: 0) {
                 ForEach(items) { item in
                     Button { selected = item.id } label: { row(item) }.buttonStyle(FinanceRowHover())

@@ -32,6 +32,11 @@ import Testing
         #expect(parts(try #require(JobApplicationStore.date("2026-11-03T10:15:00"))) == [2026, 11, 3])
         #expect(JobApplicationStore.date("2026-11-03T10:15:00Z") != nil)
         #expect(JobApplicationStore.date("31.02.24") == nil, "a day that does not exist is not rolled over")
+        // Slashes and dashes, as earlier versions read them too.
+        #expect(parts(try #require(JobApplicationStore.date("15/01/2024"))) == [2024, 1, 15])
+        #expect(parts(try #require(JobApplicationStore.date("15-01-2024"))) == [2024, 1, 15])
+        #expect(parts(try #require(JobApplicationStore.date("15/01/24"))) == [2024, 1, 15])
+        #expect(parts(try #require(JobApplicationStore.date("2024/01/15"))) == [2024, 1, 15])
         #expect(JobApplicationStore.date("not a date") == nil)
     }
 
@@ -84,6 +89,25 @@ import Testing
         let result = again.importTransactions(StatementCSV.parse(csv), account: "csv", source: "CSV")
         #expect(result.new == 0)
         #expect(again.entries.count == 1)
+    }
+
+    @Test func aRowReadAsMoneyInByAnEarlierVersionIsTurnedAround() throws {
+        let csv = """
+        Buchungstag;Empfänger;Verwendungszweck;Betrag
+        05.11.2026;Stadtwerke;Abschlag;84,00-
+        """
+        let item = try #require(StatementCSV.parse(csv).first)
+        // Earlier versions lost the minus behind the number: money in, under a key with the positive amount.
+        var old = FinanceEntry(kind: .income, title: "Stadtwerke", amount: 8400, date: day("2026-11-05"), category: .otherIncome)
+        old.key = "bank-csv-" + BankTransaction.hash(["05.11.2026", "8400", "Stadtwerke", "Abschlag"].joined(separator: "|"))
+        #expect(item.legacyReference.map { "bank-csv-" + $0 } == old.key)
+        let folder = try scratch()
+        try JSONFile.save([old], to: folder.appendingPathComponent("entries.json"))
+        let store = FinanceStore(folder: folder)
+        #expect(store.importTransactions(StatementCSV.parse(csv), account: "csv", source: "CSV").new == 0)
+        #expect(store.entries.count == 1)
+        #expect(store.entries[0].kind == .expense)
+        #expect(!store.entries[0].category.isIncome)
     }
 
     // MARK: Equal rows, statement and bank
@@ -195,6 +219,12 @@ import Testing
         let hint = try #require(FinanceStore.notCountedHint(store.notCounted(inMonth: november)))
         #expect(hint.contains("2") && hint.contains("USD") && hint.contains("GBP"))
         #expect(FinanceStore.notCountedHint([:]) == nil)
+        var euroSign = FinanceEntry(title: "Bäcker", amount: 500, date: day("2026-11-10"))
+        euroSign.currency = "€"
+        store.save(euroSign)
+        #expect(store.month(november).expense == 2840, "a booking written in € is in euros")
+        #expect(store.notCounted(inMonth: november) == ["USD": 2, "GBP": 1])
+        store.removeEntry(euroSign.id)
 
         var netflix = FinanceSubscription(name: "Netflix", amount: 1399, next: november)
         netflix.currency = "EUR"
