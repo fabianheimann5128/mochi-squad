@@ -10,7 +10,8 @@ enum TourStep: Int, CaseIterable, Hashable {
     func title(_ name: String = "Mochi") -> String {
         switch self {
         case .coordinator: return t("This is \(name)", "Das ist \(name)")
-        case .skills: return t("Skills", "Skills")
+        // The step lights the store button, so it says the store's name (the case keeps its old name for saved tours).
+        case .skills: return Store.name
         case .tools: return t("Tools", "Werkzeuge")
         case .settings: return t("Settings", "Einstellungen")
         case .start: return t("Let's get to know each other", "Lernen wir uns kennen")
@@ -23,8 +24,8 @@ enum TourStep: Int, CaseIterable, Hashable {
             return t("Tell \(name) what you need. \(name) does it, and gets helpers for the bigger things by itself.",
                      "Sag \(name) einfach, was du brauchst. \(name) erledigt es und holt sich für Größeres selbst Helfer.")
         case .skills:
-            return t("Teach \(name) something new with one click, starting with building websites, and get apps like Job applications, Finance and Shopping.",
-                     "Bring \(name) mit einem Klick etwas Neues bei, zum Start das Bauen von Webseiten, und hol dir Apps wie Bewerbungen, Finanzen und Shopping.")
+            return t("Apps like Job applications, Finance and Shopping, one click each. Every app teaches \(name) a new kind of work.",
+                     "Apps wie Bewerbungen, Finanzen und Shopping, mit einem Klick. Jede App bringt \(name) eine neue Art von Arbeit bei.")
         case .tools:
             return t("Memory, calendar, e-mail, and a look at \(name)'s helpers: for when you want more.",
                      "Gedächtnis, Kalender, E-Mail und ein Blick auf die Helfer von \(name): für später, wenn du mehr willst.")

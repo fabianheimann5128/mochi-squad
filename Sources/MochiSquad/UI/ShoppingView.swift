@@ -941,7 +941,7 @@ private struct AlertsTab: View {
                     .buttonStyle(.press).disabled(!store.plan.active)
                 }
                 Spacer()
-                Text(t("fewer checks save your plan", "seltener spart dein Abo")).font(.system(size: 11.5)).foregroundStyle(Desk.faint)
+                Text(t("fewer checks save your plan", "seltener prüfen schont dein Abo")).font(.system(size: 11.5)).foregroundStyle(Desk.faint)
             }
             .opacity(store.plan.active ? 1 : 0.5)
         }

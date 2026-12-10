@@ -63,7 +63,7 @@ import Testing
         let english = L10n.$scoped.withValue(.en) { SessionError.tooMany.localizedDescription }
         let german = L10n.$scoped.withValue(.de) { SessionError.tooMany.localizedDescription }
         #expect(english.contains("already open") && !english.contains("working"))
-        #expect(german.contains("schon \(SessionManager.maxRunning) Mochis offen") && !german.contains("arbeiten"))
+        #expect(german.contains("schon \(SessionManager.maxRunning) Chats offen") && !german.contains("arbeiten"))
         // Below the limit there is room without ending anything.
         let home = try scratch()
         defer { try? FileManager.default.removeItem(at: home) }

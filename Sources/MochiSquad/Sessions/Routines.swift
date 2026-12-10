@@ -517,8 +517,8 @@ struct RoutineRun: Decodable, Identifiable {
             uninstall(routine.id); return
         }
         let id = routine.id, target = plist(id)
-        let failed = t("macOS did not accept the schedule. The routine will not start on its own; save it again or check ~/Library/LaunchAgents.",
-                       "macOS hat den Zeitplan nicht angenommen. Die Routine startet nicht von selbst; speichere sie erneut oder prüfe ~/Library/LaunchAgents.")
+        let failed = t("The routine could not be scheduled, so it will not start on its own. Save it again; if that does not help, restart your Mac.",
+                       "Die Routine ließ sich nicht einplanen und startet darum nicht von selbst. Speichere sie noch einmal; hilft das nicht, starte den Mac neu.")
         guard let data = try? PropertyListSerialization.data(fromPropertyList: content, format: .xml, options: 0) else { return }
         let unchanged = (try? Data(contentsOf: target)) == data
         if !unchanged {

@@ -258,7 +258,7 @@ struct MemoryView: View {
             }
             Spacer(minLength: 6)
             if editing == entry.id {
-                Button(t("Save", "Sichern")) { save(entry) }.buttonStyle(.pill)
+                Button(t("Save", "Speichern")) { save(entry) }.buttonStyle(.pill)
             } else {
                 Menu {
                     Button { editing = entry.id; editText = entry.text } label: { Label(t("Correct", "Korrigieren"), systemImage: "pencil") }
@@ -581,7 +581,7 @@ private struct DocumentChip: View {
                 Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).foregroundStyle(Desk.dim).frame(width: 16, height: 16)
             }
             .buttonStyle(.press).opacity(hovered ? 1 : 0)
-            .help(t("Remove (goes to the bin)", "Entfernen (kommt in den Papierkorb)"))
+            .help(t("Remove (goes to the Trash)", "Entfernen (kommt in den Papierkorb)"))
         }
         .padding(.leading, 10).padding(.trailing, 6).frame(height: 30)
         .background(Desk.card, in: Capsule())

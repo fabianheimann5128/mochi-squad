@@ -12,7 +12,7 @@ struct MessengerSection: View {
 
     var body: some View {
         SettingsGroup(footer: t("Write to your Mochi from your phone; the answers come back there.",
-                                "Schreib deinem Koordinator vom Handy aus; die Antworten kommen dort an.")) {
+                                "Schreib deinem Mochi vom Handy aus; die Antworten kommen dort an.")) {
             PhoneRow(link: hub.phone) { setup = .iphone }
             Rectangle().fill(Desk.rule).frame(height: 1)
             Row(title: "Telegram", mark: .telegram, link: hub.telegram) { setup = .telegram }
@@ -188,7 +188,7 @@ struct TelegramSetup: View {
                         if !candidate.username.isEmpty { Text("@" + candidate.username).font(.system(size: 12.5)).foregroundStyle(Desk.dim) }
                     }
                 }.padding(12).frame(maxWidth: .infinity, alignment: .leading).field(12)
-                Text(t("Only this account will be able to write to your squad.", "Nur dieses Konto kann deinem Squad danach schreiben."))
+                Text(t("Only this account will be able to write to your Mochi.", "Nur dieses Konto kann deinem Mochi danach schreiben."))
                     .font(.system(size: 12.5)).foregroundStyle(Desk.dim)
                 HStack {
                     Button(t("Yes, link it", "Ja, verknüpfen")) { link.confirmCandidate() }.buttonStyle(.primaryPill)
@@ -275,16 +275,16 @@ struct WhatsAppSetup: View {
         switch link.state {
         case .off:
             VStack(alignment: .leading, spacing: 12) {
-                Text(t("You chat with your squad in WhatsApp's “Message yourself” chat. All your other chats stay outside Mochi Squad: they are neither read nor stored.",
-                       "Du schreibst mit deinem Squad im WhatsApp-Chat „Nachricht an mich selbst“. Alle anderen Chats bleiben außerhalb von Mochi Squad: Sie werden weder gelesen noch gespeichert."))
+                Text(t("You chat with your Mochi in WhatsApp's “Message yourself” chat. All your other chats stay outside Mochi Squad: they are neither read nor stored.",
+                       "Du schreibst mit deinem Mochi im WhatsApp-Chat „Nachricht an mich selbst“. Alle anderen Chats bleiben außerhalb von Mochi Squad: Sie werden weder gelesen noch gespeichert."))
                     .font(.system(size: 13.5)).fixedSize(horizontal: false, vertical: true)
                 Button(link.linked ? t("Reconnect", "Neu verbinden") : t("Connect WhatsApp", "WhatsApp verbinden")) { link.connect() }.buttonStyle(.primaryPill)
                 if link.linked { remove }
             }
         case .needsNode:
             VStack(alignment: .leading, spacing: 12) {
-                Text(t("WhatsApp needs Node.js, which is not installed on this Mac. Install it, then come back here.",
-                       "WhatsApp braucht Node.js, das auf diesem Mac nicht installiert ist. Installiere es und komm dann hierher zurück."))
+                Text(t("For WhatsApp, this Mac needs a free extra program called Node.js. Download the installer for macOS on nodejs.org, install it like any other app, then click “Check again”.",
+                       "Für WhatsApp braucht dieser Mac ein kostenloses Zusatzprogramm namens Node.js. Lade auf nodejs.org das Installationsprogramm für macOS, installiere es wie jede andere App und klick dann auf „Erneut prüfen“."))
                     .font(.system(size: 13.5)).fixedSize(horizontal: false, vertical: true)
                 HStack {
                     Button { NSWorkspace.shared.open(URL(string: "https://nodejs.org/en/download")!) } label: { Label("nodejs.org", systemImage: "arrow.up.right") }.buttonStyle(.pill)

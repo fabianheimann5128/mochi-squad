@@ -45,7 +45,7 @@ struct MochiAppListing: Identifiable, Equatable {
         features: [
             .init(symbol: "chart.bar.xaxis", title: .init(en: "Dashboard", de: "Dashboard"),
                   text: .init(en: "Sent this week, reply rate, talks, what needs a follow-up.", de: "Gesendet diese Woche, Antwortquote, Gespräche, was nachgefasst werden muss.")),
-            .init(symbol: "rectangle.split.3x1", title: .init(en: "Pipeline", de: "Pipeline"),
+            .init(symbol: "rectangle.split.3x1", title: .init(en: "Stages", de: "Stand"),
                   text: .init(en: "Sent, confirmed, talking, offer: drag a card on.", de: "Gesendet, bestätigt, im Gespräch, Angebot: Karte einfach weiterziehen.")),
             .init(symbol: "clock.badge.checkmark", title: .init(en: "Sending plan", de: "Versandplan"),
                   text: .init(en: "Every 20 minutes from 5 to 21, Mon–Fri, at most 30 a day. Or just tell Mochi.", de: "Alle 20 Minuten von 5 bis 21 Uhr, Mo–Fr, höchstens 30 am Tag. Oder sag es Mochi einfach.")),

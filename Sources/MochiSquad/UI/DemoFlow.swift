@@ -1049,7 +1049,7 @@ struct DemoCards: View {
                 }
                 Spacer(minLength: 12)
                 if estimate.stuck || waiting.unreadable {
-                    Button(t("Send again", "Nochmal senden")) { center.resend(agent, manager: manager) }.buttonStyle(.primaryPill)
+                    Button(t("Send again", "Erneut senden")) { center.resend(agent, manager: manager) }.buttonStyle(.primaryPill)
                 }
                 Button(t("Stop waiting", "Nicht mehr warten")) { center.abandon(agent.id) }.buttonStyle(.pill)
             }
@@ -1133,13 +1133,13 @@ struct DemoCards: View {
                     .help(t("Tell \(agent.name) in the chat what to change.", "Sag \(agent.name) im Chat, was anders sein soll."))
                 Spacer(minLength: 8)
                 if proposal.trial == .passed {
-                    Button(t("Try again", "Nochmal probieren")) { center.tryOnce(agent, manager: manager) }.buttonStyle(.pill)
+                    Button(t("Try again", "Erneut versuchen")) { center.tryOnce(agent, manager: manager) }.buttonStyle(.pill)
                     Button { center.makeRoutine(agent, nav: nav) } label: {
                         Label(t("From now on, regularly", "Ab jetzt regelmäßig"), systemImage: "repeat").font(.system(size: 13, weight: .semibold))
                     }.buttonStyle(.primaryPill)
                 } else {
                     Button { center.tryOnce(agent, manager: manager) } label: {
-                        Label(proposal.trialAsked ? t("Try again", "Nochmal probieren") : t("Do it once, I'll watch", "Mach's einmal, ich schaue zu"),
+                        Label(proposal.trialAsked ? t("Try again", "Erneut versuchen") : t("Do it once, I'll watch", "Mach's einmal, ich schaue zu"),
                               systemImage: "play.fill").font(.system(size: 13, weight: .semibold))
                     }.buttonStyle(.primaryPill)
                 }
@@ -1192,7 +1192,7 @@ struct DemoCards: View {
                         .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                         .onSubmit { save(index) }
                         .accessibilityLabel(t("Step \(index + 1)", "Schritt \(index + 1)"))
-                    Button(t("Save", "Sichern")) { save(index) }.buttonStyle(.primaryPill)
+                    Button(t("Save", "Speichern")) { save(index) }.buttonStyle(.primaryPill)
                     Button(t("Cancel", "Abbrechen")) { editing = nil }.buttonStyle(.pill)
                 } else {
                     Text(step.text).font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
@@ -1342,7 +1342,7 @@ struct DemoProgress: Equatable {
     var remaining: Int { max(0, Int((expected - elapsed).rounded())) }
 
     func title(_ name: String) -> String {
-        if unreadable { return t("\(name) answered without a skill the app can read", "\(name) hat ohne lesbaren Skill geantwortet") }
+        if unreadable { return t("\(name) answered, but not in a form Mochi Squad can save as a skill", "\(name) hat geantwortet, aber nicht so, dass Mochi Squad daraus einen Skill speichern kann") }
         if stuck { return t("\(name) is not getting going", "\(name) kommt nicht los") }
         if !started { return t("\(name) is starting …", "\(name) startet …") }
         return t("\(name) is going through what you showed", "\(name) geht durch, was du gezeigt hast")

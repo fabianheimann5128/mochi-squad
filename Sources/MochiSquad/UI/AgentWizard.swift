@@ -52,7 +52,7 @@ struct AgentWizard: View {
                 Button(t("Cancel", "Abbrechen")) { dismiss() }.buttonStyle(.pill).keyboardShortcut(.cancelAction)
                 Spacer()
                 if step != .name { Button(t("Back", "Zurück")) { go(-1) }.buttonStyle(.pill) }
-                Button(step == .rights ? t("Create Mochi", "Mochi anlegen") : t("Continue", "Weiter")) { step == .rights ? finish() : go(1) }
+                Button(step == .rights ? t("Create agent", "Agent anlegen") : t("Continue", "Weiter")) { step == .rights ? finish() : go(1) }
                     .buttonStyle(.primaryPill).keyboardShortcut(.defaultAction).disabled(!canContinue).opacity(canContinue ? 1 : 0.5)
             }.padding(.horizontal, 22).padding(.vertical, 16)
         }
@@ -78,8 +78,9 @@ struct AgentWizard: View {
 
     private var name: some View {
         VStack(spacing: 14) {
-            question(t("What should your Mochi be called?", "Wie soll dein Mochi heißen?"),
-                     t("You address it by this name in the squad chat.", "Mit diesem Namen sprichst du ihn im Squad-Chat an."))
+            question(t("What should the new agent be called?", "Wie soll der neue Agent heißen?"),
+                     t("A permanent agent keeps its name and its own chat. Your Mochi stays as it is.",
+                       "Ein fester Agent behält seinen Namen und seinen eigenen Chat. Dein Mochi bleibt, wie er ist."))
             TextField("Name", text: $agent.name).textFieldStyle(.plain).font(.system(size: 15)).multilineTextAlignment(.center)
                 .focused($focus, equals: .name).padding(.horizontal, 14).frame(width: 240, height: 40).field(12)
             if nameTaken {

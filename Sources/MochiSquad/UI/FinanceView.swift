@@ -249,7 +249,7 @@ struct FinanceView: View {
 
     private func newEntry() {
         var entry = FinanceEntry(title: t("New booking", "Neue Buchung"), amount: 0, date: Date())
-        entry.via = t("Hand", "Hand")
+        entry.via = FinanceEntry.byHand
         store.save(entry)
         if tab == .subscriptions || tab == .bank { tab = .entries }
         selected = entry.id
@@ -695,7 +695,7 @@ private struct FinanceEntries: View {
                         Image(systemName: entry.document != nil ? "paperclip" : "minus").font(.system(size: 11)).foregroundStyle(entry.document != nil ? Desk.dim : Desk.rule)
                     }
                     .width(50)
-                    TableColumn(t("From", "Quelle")) { entry in Text(entry.via ?? "–").font(.system(size: 12)).foregroundStyle(Desk.faint) }
+                    TableColumn(t("From", "Quelle")) { entry in Text(entry.viaText).font(.system(size: 12)).foregroundStyle(Desk.faint) }
                         .width(min: 60, ideal: 80)
                     TableColumn(t("Amount", "Betrag")) { entry in
                         HStack { Spacer(); AmountText(entry: entry) }
@@ -786,7 +786,7 @@ private struct EntryDetail: View {
                         }
                         .menuStyle(.borderlessButton).fixedSize()
                     }
-                    row(t("From", "Quelle")) { Text(draft.via ?? "–").font(.system(size: 12.5)).foregroundStyle(Desk.dim) }
+                    row(t("From", "Quelle")) { Text(draft.viaText).font(.system(size: 12.5)).foregroundStyle(Desk.dim) }
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     Text(t("Note", "Notiz")).font(.system(size: 11, weight: .medium)).foregroundStyle(Desk.faint)

@@ -55,8 +55,8 @@ struct BoardScreen: View {
                     }
                 }
                 if !boards.isEmpty { Divider() }
-                Button { WhiteboardMode.open(in: project, nav: nav, fresh: true) } label: { Label(t("New board", "Neue Tafel"), systemImage: "plus") }
-                Button(role: .destructive) { deleting = true } label: { Label(t("Delete this board …", "Diese Tafel löschen …"), systemImage: "trash") }
+                Button { WhiteboardMode.open(in: project, nav: nav, fresh: true) } label: { Label(t("New whiteboard", "Neues Whiteboard"), systemImage: "plus") }
+                Button(role: .destructive) { deleting = true } label: { Label(t("Delete this whiteboard …", "Dieses Whiteboard löschen …"), systemImage: "trash") }
             } label: {
                 HStack(spacing: 5) {
                     Text(model.doc.title?.isEmpty == false ? model.doc.title! : "Whiteboard")
@@ -70,12 +70,12 @@ struct BoardScreen: View {
                 Button(t("Move to Trash", "In den Papierkorb"), role: .destructive) { deleteBoard() }
                 Button(t("Cancel", "Abbrechen"), role: .cancel) {}
             } message: {
-                Text(t("The board goes to the Trash; you can put it back from there.", "Die Tafel kommt in den Papierkorb; von dort kannst du sie zurückholen."))
+                Text(t("The whiteboard goes to the Trash; you can put it back from there.", "Das Whiteboard kommt in den Papierkorb; von dort kannst du es zurückholen."))
             }
-            .alert(t("The board could not be deleted.", "Die Tafel ließ sich nicht löschen."), isPresented: $deleteFailed) { Button("OK") {} }
-            .help(t("Switch board or start a new one", "Tafel wechseln oder neu anfangen"))
+            .alert(t("The whiteboard could not be deleted.", "Das Whiteboard ließ sich nicht löschen."), isPresented: $deleteFailed) { Button("OK") {} }
+            .help(t("Switch whiteboard or start a new one", "Whiteboard wechseln oder neu anfangen"))
             Spacer(minLength: 4)
-            tool("plus.rectangle.on.rectangle", t("New board", "Neue Tafel")) { WhiteboardMode.open(in: project, nav: nav, fresh: true) }
+            tool("plus.rectangle.on.rectangle", t("New whiteboard", "Neues Whiteboard")) { WhiteboardMode.open(in: project, nav: nav, fresh: true) }
             tool("folder", t("Show in Finder", "Im Finder zeigen")) { NSWorkspace.shared.activateFileViewerSelecting([item.file]) }
             tool("xmark", t("Close the whiteboard", "Whiteboard schließen"), action: close)
         }

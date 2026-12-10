@@ -97,7 +97,7 @@ struct ClientUpdateCard: View {
                 if report.changed == true || report.unchanged == true {
                     Button(t("Check again", "Erneut prüfen")) { Task { await updater.checkAgain(outdated.provider) } }.buttonStyle(.pill)
                 } else {
-                    Button(t("Try again", "Nochmal versuchen"), action: run).buttonStyle(.pill)
+                    Button(t("Try again", "Erneut versuchen"), action: run).buttonStyle(.pill)
                 }
                 if !report.output.isEmpty {
                     Button(details ? t("Hide details", "Details ausblenden") : t("Details", "Details")) {
@@ -145,7 +145,7 @@ struct ClientUpdateCard: View {
         if !line.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 Text(t("Or install \(program) afresh: paste this line into the Terminal app, press Return, then click “Try again”.",
-                       "Oder installiere \(program) neu: Füge diese Zeile in die App Terminal ein, drück Return und klick dann auf „Nochmal versuchen“."))
+                       "Oder installiere \(program) neu: Füge diese Zeile in die App Terminal ein, drück Return und klick dann auf „Erneut versuchen“."))
                     .font(.system(size: 12.5)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
                 CopyLine(text: line)
             }

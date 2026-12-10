@@ -1166,7 +1166,7 @@ struct BoardCanvas: View {
     private var broken: some View {
         VStack(spacing: 10) {
             Image(systemName: "exclamationmark.triangle").font(.system(size: 30, weight: .light)).foregroundStyle(Desk.warning)
-            Text(t("This board cannot be opened", "Diese Tafel lässt sich nicht öffnen")).font(.system(size: 17, weight: .semibold))
+            Text(t("This board cannot be opened", "Dieses Whiteboard lässt sich nicht öffnen")).font(.system(size: 17, weight: .semibold))
             Text((model.failure ?? .unreadable).localizedDescription + " "
                  + t("Nothing is changed or written over; the file stays as it is.", "Nichts wird geändert oder überschrieben; die Datei bleibt, wie sie ist."))
                 .font(.system(size: 13)).foregroundStyle(Desk.dim).multilineTextAlignment(.center).frame(maxWidth: 320)
@@ -1204,7 +1204,7 @@ struct BoardCanvas: View {
                 tool("plus", t("Zoom in", "Vergrößern")) { zoom(1.25) }
                 tool("arrow.down.right.and.arrow.up.left", t("Show everything", "Alles zeigen")) { showEverything() }
                 divider
-                tool("square.and.arrow.down", t("Save as picture in the squad folder", "Als Bild im Squad-Ordner sichern")) { exportPicture() }
+                tool("square.and.arrow.down", t("Save as picture in the squad folder", "Als Bild im Squad-Ordner speichern")) { exportPicture() }
             }
             bar {
                 tool("note.text.badge.plus", t("Add a sticky note", "Zettel hinzufügen")) { addSticky() }.disabled(!model.editable)
@@ -1216,7 +1216,7 @@ struct BoardCanvas: View {
                     Button { zoom(1.25) } label: { Label(t("Zoom in", "Vergrößern"), systemImage: "plus") }
                     Button { zoom(1 / 1.25) } label: { Label(t("Zoom out", "Verkleinern"), systemImage: "minus") }
                     Divider()
-                    Button { exportPicture() } label: { Label(t("Save as picture in the squad folder", "Als Bild im Squad-Ordner sichern"), systemImage: "square.and.arrow.down") }
+                    Button { exportPicture() } label: { Label(t("Save as picture in the squad folder", "Als Bild im Squad-Ordner speichern"), systemImage: "square.and.arrow.down") }
                 } label: {
                     Image(systemName: "ellipsis").font(.system(size: 13, weight: .medium)).foregroundStyle(Desk.text)
                         .frame(width: 32, height: 30).contentShape(Rectangle())
@@ -1252,7 +1252,7 @@ struct BoardCanvas: View {
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
         .disabled(!model.editable)
-        .help(t("How the board is arranged", "Wie die Tafel angeordnet ist"))
+        .help(t("How the board is arranged", "Wie das Whiteboard angeordnet ist"))
         .accessibilityLabel(t("Arrangement: \(Self.name(model.doc.arrangement))", "Anordnung: \(Self.name(model.doc.arrangement))"))
     }
 

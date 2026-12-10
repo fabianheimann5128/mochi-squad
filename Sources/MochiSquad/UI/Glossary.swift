@@ -47,7 +47,7 @@ struct Glossary: View {
                   about: t("A squad is one project, for example your online shop or your thesis. It has its own folder on your Mac. Everything your Mochi and its helpers make for that project is saved there.",
                            "Ein Squad ist ein Projekt, zum Beispiel dein Onlineshop oder deine Abschlussarbeit. Er hat einen eigenen Ordner auf deinem Mac. Alles, was dein Mochi und seine Helfer für dieses Projekt machen, liegt dort."),
                   steps: [t("Open Tools › Helpers and chats in the left bar. The squad's name is at the top.", "Öffne Werkzeuge › Helfer und Chats in der linken Leiste. Oben steht der Name des Squads."),
-                          t("A click on the name shows your squads and lets you add one.", "Ein Klick auf den Namen zeigt deine Squads und legt einen neuen an."),
+                          t("A click on the name shows your squads and lets you add one.", "Ein Klick auf den Namen zeigt deine Squads, und dort kannst du einen hinzufügen."),
                           t("In every squad you talk to the same Mochi.", "In jedem Squad sprichst du mit demselben Mochi.")],
                   tips: [t("One squad per project keeps things tidy: the work on one project sees only that project's files.", "Ein Squad pro Projekt hält Ordnung: Die Arbeit an einem Projekt sieht nur die Dateien dieses Projekts.")],
                   related: ["coordinator", "helper"],
@@ -65,7 +65,7 @@ struct Glossary: View {
                             points: [
                         t("Your squads, with a tick next to the open one.", "Deine Squads, mit einem Haken beim offenen."),
                         t("**Add squad …** to choose another folder.", "**Squad hinzufügen …**, um einen anderen Ordner zu wählen."),
-                        t("**Show in Finder** to open the current folder.", "**Im Finder öffnen**, um den aktuellen Ordner zu öffnen."),
+                        t("**Show in Finder** to open the current folder.", "**Im Finder zeigen**, um den aktuellen Ordner zu öffnen."),
                         t("**Remove squad from Mochi Squad …**, when you have more than one squad.", "**Squad aus Mochi Squad entfernen …**, wenn du mehr als einen Squad hast."),
                     ]),
                     Section(title: t("Helpers and chats", "Helfer und Chats"),
@@ -73,8 +73,8 @@ struct Glossary: View {
                                     "In dieser Schublade siehst du, was hinter deinem Mochi passiert. Zum Arbeiten braucht sie niemand. Sie zeigt:"),
                             points: [
                         t("Your Mochi, its helpers and your permanent agents. A click opens a chat.", "Deinen Mochi, seine Helfer und deine festen Agenten. Ein Klick öffnet einen Chat."),
-                        t("**Squad**, the squad chat, once there is someone besides your Mochi.", "**Squad**, den Squad-Chat, sobald es neben deinem Mochi noch jemanden gibt."),
-                        t("**Put away**, with helpers and agents that rest.", "**Abgelegte Agenten**, mit Helfern und Agenten, die ruhen."),
+                        t("**Squad chat**, once you have a permanent agent.", "**Squad-Chat**, sobald du einen festen Agenten hast."),
+                        t("**Archive**, with helpers and agents that rest.", "**Archiv**, mit Helfern und Agenten, die ruhen."),
                         t("**More chats**, with earlier conversations.", "**Weitere Chats**, mit früheren Gesprächen."),
                         t("**+** at the top creates a permanent agent. **×**, a click beside the drawer or `esc` closes it.", "**+** oben legt einen festen Agenten an. **×**, ein Klick neben die Schublade oder `esc` schließt sie."),
                     ]),
@@ -196,7 +196,7 @@ struct Glossary: View {
                         t("At most 4 helpers work at the same time in one squad.", "Höchstens 4 Helfer arbeiten in einem Squad gleichzeitig."),
                         t("The same role again continues with the same helper, so it knows what it did before.", "Dieselbe Rolle noch einmal macht mit demselben Helfer weiter, er weiß also, was er vorher getan hat."),
                         t("About ten minutes after its report, a helper's session closes. Its chat stays.", "Etwa zehn Minuten nach seinem Bericht schließt die Sitzung eines Helfers. Sein Chat bleibt."),
-                        t("A helper without work for a day is put away. Nothing is deleted: it rests under **Put away** in **Helpers and chats**, and the same role brings it back.", "Ein Helfer, der einen Tag keine Arbeit hatte, wird abgelegt. Gelöscht wird nichts: Er ruht unter **Abgelegte Agenten** in **Helfer und Chats**, und dieselbe Rolle holt ihn zurück."),
+                        t("A helper without work for a day is archived. Nothing is deleted: it rests under **Archive** in **Helpers and chats**, and the same role brings it back.", "Ein Helfer, der einen Tag keine Arbeit hatte, wird archiviert. Gelöscht wird nichts: Er ruht unter **Archiv** in **Helfer und Chats**, und dieselbe Rolle holt ihn zurück."),
                     ]),
                     Section(title: t("Models", "Modelle"),
                             text: t("Your Mochi chooses a model for each helper: a strong one for design, writing and hard thinking, a faster one for simple work. That is lighter on your plan. A helper has nothing to set up: if you want another model, just tell your Mochi.",
@@ -221,7 +221,7 @@ struct Glossary: View {
                         t("Its job title. A suggestion such as **Developer** or **Reviewer** fills in fitting tasks and rights.", "Seinen Job. Ein Vorschlag wie **Entwickler** oder **Reviewer** füllt passende Aufgaben und Rechte aus."),
                         t("Its task, and a few words on how it should behave.", "Seine Aufgabe und ein paar Worte dazu, wie er sich verhalten soll."),
                         t("Provider and model: **Claude** or **ChatGPT**.", "Anbieter und Modell: **Claude** oder **ChatGPT**."),
-                        t("Its rights, and whether it may operate the computer. Then click **Create Mochi**.", "Seine Rechte und ob er den Computer bedienen darf. Dann klickst du auf **Mochi anlegen**."),
+                        t("Its rights, and whether it may operate the computer. Then click **Create agent**.", "Seine Rechte und ob er den Computer bedienen darf. Dann klickst du auf **Agent anlegen**."),
                     ], numbered: true),
                     Section(title: t("Asking your Mochi", "Deinen Mochi bitten"),
                             text: t("Say it in so many words, for example “Create a permanent copywriter called Lena who works with Sonnet.” Your Mochi asks back for anything unclear, creates the agent, and the newcomer introduces itself in the squad chat.",
@@ -270,8 +270,8 @@ struct Glossary: View {
                         t("Right-click a group's heading for **Rename group …** or **Dissolve group**.", "Ein Rechtsklick auf die Überschrift einer Gruppe bietet **Gruppe umbenennen …** und **Gruppe auflösen**."),
                     ]),
                     Section(title: t("Archive and remove", "Archivieren und entfernen"),
-                            text: t("An archived agent rests: its session ends, its routines pause, and nothing is deleted. Once something is archived, the line **Put away** shows at the end of **Helpers and chats**; a click opens the archive.",
-                                    "Ein archivierter Agent ruht: Seine Sitzung endet, seine Routinen pausieren, und nichts wird gelöscht. Sobald etwas archiviert ist, steht am Ende von **Helfer und Chats** die Zeile **Abgelegte Agenten**; ein Klick öffnet das Archiv."),
+                            text: t("An archived agent rests: its session ends, its routines pause, and nothing is deleted. Once something is archived, the line **Archive** shows at the end of **Helpers and chats**; a click opens it.",
+                                    "Ein archivierter Agent ruht: Seine Sitzung endet, seine Routinen pausieren, und nichts wird gelöscht. Sobald etwas archiviert ist, steht am Ende von **Helfer und Chats** die Zeile **Archiv**; ein Klick öffnet es."),
                             points: [
                         t("**Bring back** returns the agent with its chats and settings.", "**Zurückholen** holt den Agenten mit seinen Chats und Einstellungen zurück."),
                         t("**Delete agent …** removes it and its routines for good. Its chats stay readable under **More chats**.", "**Agent löschen …** entfernt ihn und seine Routinen endgültig. Seine Chats bleiben unter **Weitere Chats** lesbar."),
@@ -467,8 +467,8 @@ struct Glossary: View {
                         t("Routines never run with full access.", "Routinen laufen nie mit Vollzugriff."),
                         t("Your Mochi can ask for full access for a new permanent agent. It works in its folder until you click **Give full access**. Open requests wait under **Requests** in the left bar.",
                           "Dein Mochi kann für einen neuen festen Agenten Vollzugriff anfragen. Der Agent arbeitet im Squad-Ordner, bis du auf **Vollzugriff geben** klickst. Offene Anfragen stehen unter **Anfragen** links."),
-                        t("Full access for your Mochi also holds for the helpers it starts, and for the marketplace skills they follow. They then work without asking.",
-                          "Vollzugriff für deinen Mochi gilt auch für die Helfer, die er startet, und für die Skills aus dem Marketplace, denen sie folgen. Sie arbeiten dann ohne Rückfragen."),
+                        t("Full access for your Mochi also holds for the helpers it starts, and for the skills they follow. They then work without asking.",
+                          "Vollzugriff für deinen Mochi gilt auch für die Helfer, die er startet, und für die Skills, denen sie folgen. Sie arbeiten dann ohne Rückfragen."),
                     ], caution: t("Use full access only for agents you trust completely, and not for agents that read foreign web pages or files.",
                                   "Gib Vollzugriff nur Agenten, denen du voll vertraust, und keinen Agenten, die fremde Webseiten oder Dateien lesen.")),
                     Section(title: t("Between agents", "Zwischen Agenten"),
@@ -548,8 +548,8 @@ struct Glossary: View {
                   ]),
             Entry(key: "skills", symbol: "graduationcap.fill", word: "Skills",
                   text: t("What your Mochi and its helpers know how to do.", "Was dein Mochi und seine Helfer können."),
-                  about: t("A skill is a small package of know-how, for example how to build a website or read a PDF. Your Mochi and its helpers use it when a task needs it. You get skills from the marketplace, from Claude Code or Codex, or you add your own.",
-                           "Ein Skill ist ein kleines Paket Wissen, zum Beispiel wie man eine Webseite baut oder ein PDF liest. Dein Mochi und seine Helfer nutzen ihn, wenn eine Aufgabe ihn braucht. Skills bekommst du aus dem Marketplace, aus Claude Code oder Codex, oder du fügst eigene hinzu."),
+                  about: t("A skill is a small package of know-how, for example how to build a website or read a PDF. Your Mochi and its helpers use it when a task needs it. You get skills with the apps from the \(Store.name), from Claude Code or Codex, or you add your own.",
+                           "Ein Skill ist ein kleines Paket Wissen, zum Beispiel wie man eine Webseite baut oder ein PDF liest. Dein Mochi und seine Helfer nutzen ihn, wenn eine Aufgabe ihn braucht. Skills bekommst du mit den Apps aus dem \(Store.name), aus Claude Code oder Codex, oder du fügst eigene hinzu."),
                   steps: [t("Open Tools › Learned skills in the left bar.", "Öffne Werkzeuge › Gelernte Skills in der linken Leiste."),
                           t("There you add skills or remove them.", "Dort fügst du Skills hinzu oder entfernst sie."),
                           t("Your Mochi uses a skill by itself when it fits, and tells its helpers which one to read.", "Dein Mochi nutzt einen Skill von selbst, wenn er passt, und sagt seinen Helfern, welchen sie lesen sollen.")],
@@ -575,8 +575,8 @@ struct Glossary: View {
                     ], caution: t("Whatever a skill says, an agent that has it will try to do, within its rights. Use only skills from sources you trust.",
                                   "Was ein Skill sagt, versucht ein Agent, der ihn hat, im Rahmen seiner Rechte zu tun. Nutze nur Skills aus Quellen, denen du traust.")),
                     Section(title: t("Who gets it", "Wer ihn bekommt"),
-                            text: t("Each skill has a menu that says **All agents**, an agent's name, or how many agents have it. New skills, and skills from the marketplace, go to everyone: your Mochi, its helpers and your permanent agents. Tick who should have it; untick everyone for **No agent**.",
-                                    "Jeder Skill hat ein Menü, das **Alle Agenten**, den Namen eines Agenten oder die Zahl der Agenten zeigt. Neue Skills und Skills aus dem Marketplace gehen an alle: deinen Mochi, seine Helfer und deine festen Agenten. Kreuz an, wer ihn haben soll; ohne Haken steht dort **Kein Agent**.")),
+                            text: t("Each skill has a menu that says **All agents**, an agent's name, or how many agents have it. New skills, and skills from the \(Store.name), go to everyone: your Mochi, its helpers and your permanent agents. Tick who should have it; untick everyone for **No agent**.",
+                                    "Jeder Skill hat ein Menü, das **Alle Agenten**, den Namen eines Agenten oder die Zahl der Agenten zeigt. Neue Skills und Skills aus dem \(Store.name) gehen an alle: deinen Mochi, seine Helfer und deine festen Agenten. Kreuz an, wer ihn haben soll; ohne Haken steht dort **Kein Agent**.")),
                     Section(title: t("Hide or remove", "Ausblenden oder entfernen"),
                             text: t("Click **…** next to a skill:", "Klick neben einem Skill auf **…**:"),
                             points: [
@@ -586,7 +586,7 @@ struct Glossary: View {
                         t("**Search skills** finds a skill. Filter by **All**, **Claude Code**, **Codex** or **Added by you**.", "**Skills suchen** findet einen Skill. Filtern kannst du nach **Alle**, **Claude Code**, **Codex** oder **Von dir**."),
                     ]),
                     Section(title: t("Good to know", "Gut zu wissen"), points: [
-                        t("An agent's briefing lists up to 150 skills.", "Die Einweisung eines Agenten nennt bis zu 150 Skills."),
+                        t("An agent's briefing describes up to 150 skills and names up to 1,000.", "Die Einweisung eines Agenten beschreibt bis zu 150 Skills und nennt bis zu 1.000."),
                         t("Agents cannot change the skills you added: they read a copy.", "Agenten können die Skills, die du hinzugefügt hast, nicht ändern: Sie lesen eine Kopie."),
                         t("Links inside a skill that point outside its folder are left out.", "Links in einem Skill, die aus seinem Ordner hinauszeigen, bleiben außen vor."),
                     ]),
@@ -653,22 +653,22 @@ struct Glossary: View {
                     ], numbered: true),
                   ]),
             Entry(key: "whiteboard", symbol: "rectangle.split.2x1.fill", word: "Whiteboard",
-                  text: t("A board beside the chat that the agent draws on.", "Eine Tafel neben dem Chat, auf der der Agent zeichnet."),
+                  text: t("A board beside the chat that the agent draws on.", "Ein Whiteboard neben dem Chat, auf dem der Agent zeichnet."),
                   about: t("Sometimes a picture says more than a long answer. On the whiteboard the agent draws mind maps, plans, steps or charts while you talk.",
                            "Manchmal sagt ein Bild mehr als eine lange Antwort. Auf dem Whiteboard zeichnet der Agent Mindmaps, Pläne, Schritte oder Diagramme, während ihr redet."),
                   steps: [t("Press the whiteboard button at the top right of a chat.", "Drück oben rechts im Chat auf den Whiteboard-Knopf."),
                           t("Or write: “Make me a whiteboard about …”", "Oder schreib: „Mach mir ein Whiteboard zu …“"),
                           t("Drag the dot on a card's edge to connect two cards.", "Zieh den Punkt am Rand einer Karte, um zwei Karten zu verbinden.")],
-                  tips: [t("Every board is saved as a file in the squad's folder.", "Jede Tafel wird als Datei im Ordner des Squads gespeichert.")],
+                  tips: [t("Every board is saved as a file in the squad's folder.", "Jedes Whiteboard wird als Datei im Ordner des Squads gespeichert.")],
                   related: ["library", "agent"],
                   sections: [
                     Section(title: t("Opening", "Öffnen"),
                             text: t("Click the button with the little screen at the top right of a chat, or ask in the chat, for example “open a whiteboard”. The board takes half of the window.",
-                                    "Klick oben rechts im Chat auf den Knopf mit dem kleinen Bildschirm, oder bitte im Chat darum, zum Beispiel „öffne ein Whiteboard“. Die Tafel nimmt die Hälfte des Fensters ein."),
+                                    "Klick oben rechts im Chat auf den Knopf mit dem kleinen Bildschirm, oder bitte im Chat darum, zum Beispiel „öffne ein Whiteboard“. Das Whiteboard nimmt die Hälfte des Fensters ein."),
                             points: [
-                        t("Drag the border between chat and board to share the room differently.", "Zieh die Grenze zwischen Chat und Tafel, um den Platz anders aufzuteilen."),
-                        t("The same button, or **×** (**Close the whiteboard**), closes it.", "Derselbe Knopf oder **×** (**Whiteboard schließen**) schließt sie."),
-                        t("In a window too narrow for both, the chat sits above the board.", "In einem Fenster, das für beides zu schmal ist, steht der Chat über der Tafel."),
+                        t("Drag the border between chat and board to share the room differently.", "Zieh die Grenze zwischen Chat und Whiteboard, um den Platz anders aufzuteilen."),
+                        t("The same button, or **×** (**Close the whiteboard**), closes it.", "Derselbe Knopf oder **×** (**Whiteboard schließen**) schließt es."),
+                        t("In a window too narrow for both, the chat sits above the board.", "In einem Fenster, das für beides zu schmal ist, steht der Chat über dem Whiteboard."),
                     ]),
                     Section(title: t("What it draws", "Was er zeichnet"),
                             text: t("The agent picks the arrangement that fits what you say. The arrangement menu in the toolbar switches to another one.",
@@ -679,26 +679,26 @@ struct Glossary: View {
                         t("**Columns**: cards in columns. **Dashboard**: figures and charts.", "**Spalten**: Karten in Spalten. **Dashboard**: Zahlen und Diagramme."),
                         t("**Free**: cards where they were put.", "**Frei**: Karten dort, wo sie hingelegt wurden."),
                     ]),
-                    Section(title: t("Working on it", "Auf der Tafel arbeiten"), points: [
+                    Section(title: t("Working on it", "Auf dem Whiteboard arbeiten"), points: [
                         t("Double-click empty space for a sticky note, or use **Add a sticky note** and **Add a box** in the toolbar.", "Doppelklick auf eine freie Stelle gibt einen Zettel, oder nimm **Zettel hinzufügen** und **Kasten hinzufügen** in der Werkzeugleiste."),
                         t("Double-click a card to edit its text. Drag it to move it, and its corner to resize it.", "Doppelklick auf eine Karte bearbeitet ihren Text. Zieh sie, um sie zu verschieben, und an ihrer Ecke, um die Größe zu ändern."),
                         t("Right-click a card for **Edit text**, **Colour**, **Shape** and **Delete**.", "Ein Rechtsklick auf eine Karte bietet **Text bearbeiten**, **Farbe**, **Form** und **Löschen**."),
-                        t("Two fingers move the board, a pinch zooms. **Show everything** fits the whole board.", "Zwei Finger verschieben die Tafel, Auseinanderziehen zoomt. **Alles zeigen** zeigt die ganze Tafel."),
+                        t("Two fingers move the board, a pinch zooms. **Show everything** fits the whole board.", "Zwei Finger verschieben das Whiteboard, Auseinanderziehen zoomt. **Alles zeigen** zeigt das ganze Whiteboard."),
                     ]),
                     Section(title: t("Keys", "Tasten"), points: [
                         t("`⌘Z` / `⇧⌘Z` take back your last step or bring it again. What the agent drew is not on this list.", "`⌘Z` / `⇧⌘Z` nehmen deinen letzten Schritt zurück oder holen ihn wieder. Was der Agent gezeichnet hat, gehört nicht dazu."),
                         t("`⌘D` duplicates the chosen cards, `⌘A` chooses every card.", "`⌘D` verdoppelt die gewählten Karten, `⌘A` wählt alle Karten."),
                         t("`⌫` deletes, `esc` stops editing or lets go of the chosen cards.", "`⌫` löscht, `esc` beendet das Bearbeiten oder hebt die Auswahl auf."),
                     ]),
-                    Section(title: t("Boards as files", "Tafeln als Dateien"),
-                            text: t("Each board is a file in the squad's folder, under `Whiteboards`. The menu at the board's name lists the squad's other boards, with **New board** and **Delete this board …**. A deleted board goes to the Trash.",
-                                    "Jede Tafel ist eine Datei im Squad-Ordner, unter `Whiteboards`. Das Menü am Namen der Tafel zeigt die anderen Tafeln des Squads, dazu **Neue Tafel** und **Diese Tafel löschen …**. Eine gelöschte Tafel kommt in den Papierkorb."),
+                    Section(title: t("Whiteboards as files", "Whiteboards als Dateien"),
+                            text: t("Each board is a file in the squad's folder, under `Whiteboards`. The menu at the board's name lists the squad's other boards, with **New whiteboard** and **Delete this whiteboard …**. A deleted board goes to the Trash.",
+                                    "Jedes Whiteboard ist eine Datei im Squad-Ordner, unter `Whiteboards`. Das Menü am Namen des Whiteboards zeigt die anderen Whiteboards des Squads, dazu **Neues Whiteboard** und **Dieses Whiteboard löschen …**. Ein gelöschtes Whiteboard kommt in den Papierkorb."),
                             points: [
-                        t("**Save as picture in the squad folder** saves the board as a PNG.", "**Als Bild im Squad-Ordner sichern** speichert die Tafel als PNG."),
-                        t("If you and the agent changed the same card at the same moment, yours is kept.", "Habt du und der Agent dieselbe Karte im selben Moment geändert, bleibt deine Änderung."),
+                        t("**Save as picture in the squad folder** saves the board as a PNG.", "**Als Bild im Squad-Ordner speichern** speichert das Whiteboard als PNG."),
+                        t("If you and the agent changed the same card at the same moment, yours is kept.", "Ändern du und der Agent dieselbe Karte im selben Moment, bleibt deine Änderung."),
                     ]),
                     Section(title: t("Conversation mode", "Gesprächsmodus"),
-                            text: t("With a board open, you can just talk:", "Ist eine Tafel offen, kannst du einfach reden:"),
+                            text: t("With a board open, you can just talk:", "Ist ein Whiteboard offen, kannst du einfach reden:"),
                             points: [
                         t("Press the microphone in the message field once. It says **Conversation: sends after each pause**.", "Drück einmal auf das Mikrofon im Nachrichtenfeld. Dort steht **Gespräch: sendet nach jeder Pause**."),
                         t("Speak. After about a second and a half of quiet, the sentence goes to the agent by itself.", "Sprich. Nach etwa anderthalb Sekunden Stille geht der Satz von selbst an den Agenten."),
@@ -752,7 +752,7 @@ struct Glossary: View {
                                     "**Werkzeuge › Beobachter** zeigt jeden Beobachter aller Squads, mit Bedingung, Abstand, Agent, Squad und wie die letzte Prüfung lief."),
                             points: [
                         t("The switch pauses a watcher or lets it go on.", "Der Schalter pausiert einen Beobachter oder lässt ihn weiterlaufen."),
-                        t("The bin removes it, after a question.", "Der Papierkorb entfernt ihn, nach einer Rückfrage."),
+                        t("The trash button removes it, after a question.", "Der Papierkorb-Knopf entfernt ihn, nach einer Rückfrage."),
                         t("Without any watcher, the list shows three ideas. A click puts one into your Mochi's message field.", "Ohne Beobachter zeigt die Liste drei Ideen. Ein Klick legt eine davon ins Nachrichtenfeld deines Mochi."),
                     ]),
                     Section(title: t("Your plan", "Dein Abo"),
@@ -760,9 +760,9 @@ struct Glossary: View {
                                     "Jede Prüfung verbraucht etwas von deinem Abo. Ein Beobachter, der mehr als 24 Mal am Tag prüfen würde, trägt eine Warnung. Stündlich oder seltener zu prüfen schont dein Abo.")),
                   ]),
             Entry(key: "runningTasks", symbol: "waveform.path.ecg", word: t("Running tasks", "Laufende Aufgaben"),
-                  text: t("Which Mochi is working on what right now.", "Welcher Mochi gerade woran arbeitet."),
-                  about: t("When several Mochis work at once, this page shows all of them in one place.",
-                           "Arbeiten mehrere Mochis gleichzeitig, zeigt diese Seite alle an einem Ort."),
+                  text: t("What your Mochi and its helpers are working on right now.", "Woran dein Mochi und seine Helfer gerade arbeiten."),
+                  about: t("When your Mochi and its helpers work on several things at once, this page shows all of them in one place.",
+                           "Arbeiten dein Mochi und seine Helfer an mehreren Dingen gleichzeitig, zeigt diese Seite alles an einem Ort."),
                   steps: [t("The button with the pulse line in the left bar opens it.", "Der Knopf mit der Pulslinie in der linken Leiste öffnet sie."),
                           t("“Open chat” next to a task opens its chat.", "„Chat öffnen“ neben einer Aufgabe öffnet ihren Chat.")],
                   related: ["routine"],
@@ -1055,8 +1055,8 @@ struct Glossary: View {
                   related: ["iphone", "approval"],
                   sections: [
                     Section(title: t("How it works", "So funktioniert es"),
-                            text: t("A messenger connects your phone with the squad chat of one squad. You talk only to your Mochi; it starts helpers and reaches your agents for you. Mochi Squad must be open on your Mac, and the Mac awake.",
-                                    "Ein Messenger verbindet dein Handy mit dem Squad-Chat eines Squads. Du sprichst nur mit deinem Mochi; er startet Helfer und erreicht deine Agenten für dich. Mochi Squad muss auf deinem Mac offen und der Mac wach sein."),
+                            text: t("A messenger connects your phone with your Mochi in one squad. You talk only to your Mochi; it starts helpers and reaches your permanent agents for you. Mochi Squad must be open on your Mac, and the Mac awake.",
+                                    "Ein Messenger verbindet dein Handy mit deinem Mochi in einem Squad. Du sprichst nur mit deinem Mochi; er startet Helfer und erreicht deine festen Agenten für dich. Mochi Squad muss auf deinem Mac offen und der Mac wach sein."),
                             points: [
                         t("Only your Mochi's answers and the app's notices come back to your phone.", "Nur die Antworten deines Mochi und die Hinweise der App kommen aufs Handy."),
                         t("Answers follow you for 30 minutes after your last message from the phone.", "Antworten folgen dir 30 Minuten nach deiner letzten Nachricht vom Handy."),
@@ -1065,8 +1065,8 @@ struct Glossary: View {
                     ], caution: t("Whoever has your unlocked phone, or controls your Telegram or WhatsApp account, can give your Mochi tasks, with everything it may do.",
                                   "Wer dein entsperrtes Handy hat oder dein Telegram- oder WhatsApp-Konto kontrolliert, kann deinem Mochi Aufgaben geben, mit allem, was er darf.")),
                     Section(title: t("Telegram", "Telegram"),
-                            text: t("Telegram uses a bot you create yourself, through Telegram's official bot interface. Afterwards only your account can write to your squad, and the token is kept in your Mac's keychain.",
-                                    "Telegram nutzt einen Bot, den du selbst anlegst, über die offizielle Bot-Schnittstelle von Telegram. Danach kann nur dein Konto deinem Squad schreiben, und der Schlüssel liegt im Schlüsselbund deines Mac."),
+                            text: t("Telegram uses a bot you create yourself, through Telegram's official bot interface. Afterwards only your account can write to your Mochi, and the token is kept in your Mac's keychain.",
+                                    "Telegram nutzt einen Bot, den du selbst anlegst, über die offizielle Bot-Schnittstelle von Telegram. Danach kann nur dein Konto deinem Mochi schreiben, und der Schlüssel liegt im Schlüsselbund deines Mac."),
                             points: [
                         t("Click **Set up** next to Telegram, then **Open BotFather**, and send `/newbot` there.", "Klick neben Telegram auf **Einrichten**, dann auf **BotFather öffnen**, und schick dort `/newbot`."),
                         t("Paste the token BotFather sends into **Bot token** and click **Connect**.", "Füg den Schlüssel, den BotFather schickt, in **Zugangsschlüssel des Bots** ein und klick auf **Verbinden**."),
@@ -1104,7 +1104,7 @@ struct Glossary: View {
                   about: t("Connected services let helpers and agents use your calendar, e-mail and other tools. A service is there only once it is set up.",
                            "Verbundene Dienste lassen Helfer und Agenten deinen Kalender, deine E-Mails und andere Werkzeuge nutzen. Ein Dienst ist nur dabei, wenn er eingerichtet ist."),
                   steps: [t("Open Tools › Connected services in the left bar.", "Öffne Werkzeuge › Verbundene Dienste in der linken Leiste."),
-                          t("Connect only what you want your agents to use.", "Verbinde nur, was deine Agenten nutzen sollen.")],
+                          t("Connect only what you want your Mochi to use.", "Verbinde nur, was dein Mochi nutzen soll.")],
                   related: ["skills"],
                   sections: [
                     Section(title: t("Where they live", "Wo sie liegen"),
@@ -1130,35 +1130,30 @@ struct Glossary: View {
                         t("Routines load no connected services.", "Routinen laden keine verbundenen Dienste."),
                     ]),
                   ]),
-            Entry(key: "marketplace", symbol: "storefront.fill", word: "Marketplace",
-                  text: t("Skills your Mochi learns with one click.", "Skills, die dein Mochi mit einem Klick lernt."),
-                  about: t("The marketplace has skills, each for one kind of work and checked by the Mochi Squad team. One click on **Teach Mochi**, and your Mochi knows how that work is done. There is no folder to choose and no agent to set up.",
-                           "Im Marketplace gibt es Skills, jeder für eine Art von Arbeit und vom Mochi-Squad-Team geprüft. Ein Klick auf **Mochi beibringen**, und dein Mochi weiß, wie diese Arbeit geht. Du wählst keinen Ordner und legst keinen Agenten an."),
-                  steps: [t("The shop button in the left bar opens it.", "Der Laden-Knopf in der linken Leiste öffnet ihn."),
-                          t("A click on a skill shows what you get and how your Mochi does it.", "Ein Klick auf einen Skill zeigt, was du bekommst und wie dein Mochi das macht."),
-                          t("**Teach Mochi** teaches it. Your Mochi then writes in the chat what it can do now.", "**Mochi beibringen** bringt ihn bei. Dein Mochi schreibt dann im Chat, was er jetzt kann.")],
+            // The key stays "marketplace": links into the documentation use it.
+            Entry(key: "marketplace", symbol: "storefront.fill", word: Store.name,
+                  text: t("Apps that give your Mochi a page for one part of your work.", "Apps, die deinem Mochi eine Seite für einen Teil deiner Arbeit geben."),
+                  about: t("The \(Store.name) has apps, for example Job applications, Finance and Shopping. Each one is free and checked by the Mochi Squad team. One click on **Get**, and the app sits in your sidebar and your Mochi knows the work that goes with it.",
+                           "Im \(Store.name) gibt es Apps, zum Beispiel Bewerbungen, Finanzen und Shopping. Jede ist kostenlos und vom Mochi-Squad-Team geprüft. Ein Klick auf **Laden**, und die App sitzt in deiner Seitenleiste, und dein Mochi kennt die Arbeit, die dazugehört."),
+                  steps: [t("The store button in the left bar opens it.", "Der Store-Knopf in der linken Leiste öffnet ihn."),
+                          t("A click on an app shows what it does and what happens with your data.", "Ein Klick auf eine App zeigt, was sie macht und was mit deinen Daten passiert."),
+                          t("**Get** puts it into your sidebar. **Open** opens it.", "**Laden** legt sie in deine Seitenleiste. **Öffnen** öffnet sie.")],
                   related: ["skills", "coordinator", "helper"],
                   sections: [
-                    Section(title: t("What a learned skill is", "Was ein gelernter Skill ist"),
-                            text: t("It is a text, a `SKILL.md` file, that says how one kind of work is done, step by step. Nothing in it runs by itself. When a task fits, your Mochi reads it and starts one helper per step.",
-                                    "Er ist ein Text, eine Datei `SKILL.md`, der Schritt für Schritt sagt, wie eine Art von Arbeit geht. Nichts darin läuft von selbst. Passt eine Aufgabe, liest dein Mochi ihn und startet je Schritt einen Helfer."),
+                    Section(title: t("What an app brings", "Was eine App mitbringt"),
+                            text: t("Every app brings a skill: a text, a `SKILL.md` file, that says how its kind of work is done, step by step. Nothing in it runs by itself. When a task fits, your Mochi reads it and starts helpers if needed.",
+                                    "Jede App bringt einen Skill mit: einen Text, eine Datei `SKILL.md`, der Schritt für Schritt sagt, wie ihre Art von Arbeit geht. Nichts darin läuft von selbst. Passt eine Aufgabe, liest dein Mochi ihn und startet bei Bedarf Helfer."),
                             points: [
-                        t("Right now there is one: Website Studio. More will follow.", "Im Moment gibt es einen: das Website-Studio. Weitere folgen."),
-                        t("Every skill is free and runs on your own plan.", "Jeder Skill ist kostenlos und läuft mit deinem eigenen Abo."),
-                        t("The page of a skill shows its steps. The small button on a step shows what the helper is told.", "Die Seite eines Skills zeigt seine Schritte. Der kleine Knopf an einem Schritt zeigt, was der Helfer gesagt bekommt."),
-                    ]),
-                    Section(title: t("After learning", "Nach dem Lernen"), points: [
-                        t("Your Mochi tells you in the chat what it can do for you now.", "Dein Mochi sagt dir im Chat, was er jetzt für dich tun kann."),
-                        t("It first looks at what it already knows, then asks only what is missing, at most three questions.", "Er schaut erst nach, was er schon weiß, und fragt dann nur, was fehlt, höchstens drei Fragen."),
-                        t("The button then says **Learned**. When a newer version is there, it says **Update**.", "Auf dem Knopf steht dann **Gelernt**. Gibt es eine neuere Version, steht dort **Aktualisieren**."),
-                        t("You find the skill under **Tools** › **Learned skills**. There you can read it and remove it.", "Den Skill findest du unter **Werkzeuge** › **Gelernte Skills**. Dort kannst du ihn lesen und entfernen."),
+                        t("Every app is free and runs on your own plan.", "Jede App ist kostenlos und läuft mit deinem eigenen Abo."),
+                        t("The page of an app says what is stored on this Mac and what your Mochi's plan sees.", "Die Seite einer App sagt, was auf diesem Mac gespeichert wird und was das Abo deines Mochi sieht."),
+                        t("You find the skill under **Tools** › **Learned skills**. There you can read it.", "Den Skill findest du unter **Werkzeuge** › **Gelernte Skills**. Dort kannst du ihn lesen."),
                     ]),
                     Section(title: t("What the helpers may do", "Was die Helfer dürfen"), points: [
-                        t("The helpers that follow a skill work with the same rights as your Mochi.", "Die Helfer, die einem Skill folgen, arbeiten mit denselben Rechten wie dein Mochi."),
+                        t("The helpers your Mochi starts for an app's work have the same rights as your Mochi.", "Die Helfer, die dein Mochi für die Arbeit einer App startet, haben dieselben Rechte wie dein Mochi."),
                         t("Usually that means: only inside your squad's folder.", "Meist heißt das: nur im Ordner deines Squads."),
                         t("The skills say to ask before anything goes online or costs money.", "Die Skills sagen, dass vor allem gefragt wird, was online geht oder Geld kostet."),
-                    ], caution: t("If your Mochi has full access, the helpers that follow a marketplace skill have it too.",
-                                  "Hat dein Mochi Vollzugriff, haben ihn auch die Helfer, die einem Skill aus dem Marketplace folgen.")),
+                    ], caution: t("If your Mochi has full access, the helpers it starts for an app's work have it too.",
+                                  "Hat dein Mochi Vollzugriff, haben ihn auch die Helfer, die er für die Arbeit einer App startet.")),
                   ]),
         ]),
     ] }
@@ -1311,6 +1306,15 @@ struct Glossary: View {
 
     // MARK: Search
 
+    /// The line above the search results: one result is "1 result", not "1 results".
+    static func resultLine(_ count: Int) -> String {
+        switch count {
+        case 0: return t("Nothing found. Try another word.", "Nichts gefunden. Versuch ein anderes Wort.")
+        case 1: return t("1 result", "1 Treffer")
+        default: return t("\(count) results", "\(count) Treffer")
+        }
+    }
+
     private var results: some View {
         let words = query.lowercased().split(separator: " ").map(String.init)
         let hits = Self.entries.filter { entry in
@@ -1322,8 +1326,7 @@ struct Glossary: View {
             + hits.filter { entry in !words.allSatisfy { entry.word.lowercased().contains($0) } }
         return ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text(sorted.isEmpty ? t("Nothing found. Try another word.", "Nichts gefunden. Versuch ein anderes Wort.")
-                                    : t("\(sorted.count) results", "\(sorted.count) Treffer"))
+                Text(Self.resultLine(sorted.count))
                     .font(.system(size: 13)).foregroundStyle(Desk.dim)
                 cards(sorted)
             }

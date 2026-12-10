@@ -90,7 +90,7 @@ import Foundation
         var title: String {
             switch self {
             case .confirm(let title, _): return title
-            case .retry: return t("Try again", "Nochmal versuchen")
+            case .retry: return t("Try again", "Erneut versuchen")
             case .processes: return t("Show running tasks", "Laufende Aufgaben anzeigen")
             case .settings: return t("Open settings", "Einstellungen öffnen")
             }
@@ -1376,8 +1376,8 @@ import Foundation
             // paired account of the user gets this far.
             targets = everyone.filter(\.isCoordinator)
             guard !targets.isEmpty else {
-                team.notice(t("This squad has no coordinator yet. Open Mochi Squad on your Mac once.",
-                              "Dieser Squad hat noch keinen Koordinator. Öffne Mochi Squad einmal auf deinem Mac."), project: project.path)
+                team.notice(t("Your Mochi is not in this folder yet. Open Mochi Squad on your Mac once.",
+                              "Dein Mochi ist noch nicht in diesem Ordner. Öffne Mochi Squad einmal auf deinem Mac."), project: project.path)
                 return []
             }
         } else if origin == nil {
@@ -1387,8 +1387,8 @@ import Foundation
             guard !targets.isEmpty else {
                 // A squad without agents (its coordinator is still being set up) has nobody to address.
                 team.notice(everyone.isEmpty
-                            ? t("Nobody got this message: the squad has no agent yet. Your Mochi joins in a moment; send it again then.",
-                                "Diese Nachricht hat niemand bekommen: Der Squad hat noch keinen Agenten. Dein Koordinator kommt gleich dazu; schick sie dann noch einmal.")
+                            ? t("Nobody got this message: your Mochi is not here yet. It joins in a moment; send it again then.",
+                                "Diese Nachricht hat niemand bekommen: Dein Mochi ist noch nicht da. Er kommt gleich dazu; schick sie dann noch einmal.")
                             : t("Address an agent with @name.", "Sprich einen Agenten mit @Name an."), project: project.path)
                 return []
             }
@@ -1934,8 +1934,8 @@ enum SessionError: LocalizedError {
                                       "Mochi macht sich gerade noch bereit. Versuch es gleich noch einmal.")
         case .projectMissing: return t("The squad's folder cannot be reached right now, for example because a drive is not connected.",
                                        "Der Ordner des Squads ist gerade nicht erreichbar, zum Beispiel weil eine Festplatte fehlt.")
-        case .tooMany: return t("\(SessionManager.maxRunning) Mochis are already open, and each of them is busy or waiting for you. End one of them first.",
-                                "Es sind schon \(SessionManager.maxRunning) Mochis offen, und jeder ist beschäftigt oder wartet auf dich. Beende zuerst einen davon.")
+        case .tooMany: return t("\(SessionManager.maxRunning) chats are already open, and each of them is busy or waiting for you. Stop one of them under Running tasks first.",
+                                "Es sind schon \(SessionManager.maxRunning) Chats offen, und jeder ist beschäftigt oder wartet auf dich. Halte zuerst einen davon unter „Laufende Aufgaben“ an.")
         }
     }
 }

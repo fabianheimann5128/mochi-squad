@@ -15,7 +15,7 @@ struct ApplicationsView: View {
         var title: String {
             switch self {
             case .overview: return t("Overview", "Übersicht")
-            case .pipeline: return t("Pipeline", "Pipeline")
+            case .pipeline: return t("Stages", "Stand")
             case .list: return t("List", "Liste")
             case .plan: return t("Sending plan", "Versandplan")
             }

@@ -230,8 +230,16 @@ struct FinanceEntry: Codable, Identifiable, Equatable {
     var due: Date?
     var document: UUID?
     var subscription: UUID?
-    /// Who entered it: "Mochi", "Mac" (read on the Mac), "Hand".
+    /// Who entered it: "Mochi", "Mac" (read on the Mac), `FinanceEntry.byHand`, or a bank's name.
     var via: String?
+    /// The stored mark of a booking the user typed in themselves; shown as `viaText`.
+    static let byHand = "Hand"
+
+    /// `via` in words for the "From" column; bookings saved before keep working, they hold the same mark.
+    var viaText: String {
+        guard let via else { return "–" }
+        return via == Self.byHand ? t("Entered by you", "Von dir") : via
+    }
 
     init(kind: Kind = .expense, title: String, amount: Cents, date: Date, category: FinanceCategory = .other) {
         self.kind = kind; self.title = title; self.amount = abs(amount); self.date = date; self.category = category

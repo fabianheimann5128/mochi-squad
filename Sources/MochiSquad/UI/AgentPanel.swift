@@ -56,8 +56,8 @@ private struct ActivityView: View {
             if let session, session.isRunning { NowWorking(agent: agent, session: session) }
             if agent.helper == true {
                 // A helper has nothing to set up: it works with Mochi's rights for one piece of work and is put away after.
-                Text(t("\(agent.name) is a helper your Mochi started for this piece of work. It works with your Mochi's rights and is put away by itself afterwards.",
-                       "\(agent.name) ist ein Helfer, den dein Mochi für diese Aufgabe gestartet hat. Er arbeitet mit den Rechten deines Mochi und wird danach von selbst abgelegt."))
+                Text(t("\(agent.name) is a helper your Mochi started for this piece of work. It works with your Mochi's rights and is archived by itself afterwards.",
+                       "\(agent.name) ist ein Helfer, den dein Mochi für diese Aufgabe gestartet hat. Er arbeitet mit den Rechten deines Mochi und wird danach von selbst archiviert."))
                     .explanation(13)
             } else {
                 section(t("Settings", "Einstellungen")) { AgentSettings(agent: agent) }
@@ -82,7 +82,7 @@ private struct NowWorking: View {
 
     private var state: (String, Color) {
         if session.prompt != nil { return (t("waiting for you", "wartet auf dich"), Desk.warning) }
-        return session.working ? (t("working", "arbeitet"), Desk.success) : (t("ready", "bereit"), Desk.dim)
+        return session.working ? (t("working", "arbeitet"), Desk.success) : (t("ready", "ist bereit"), Desk.dim)
     }
 
     var body: some View {
@@ -411,7 +411,7 @@ private struct RoutinePanel: View {
                     Text(issue).font(.system(size: 11.5)).foregroundStyle(Desk.warning).fixedSize(horizontal: false, vertical: true)
                 }
                 Text(t("Write “\(Routine.normalized(keyword: routine.keyword) ?? "#report") …” to your Mochi from the paired iPhone app, Telegram or WhatsApp. The routine starts, and the rest of your message goes along as part of the task. Works while Mochi Squad is running on your Mac.",
-                       "Schreib „\(Routine.normalized(keyword: routine.keyword) ?? "#bericht") …“ in der gekoppelten iPhone-App, per Telegram oder WhatsApp an deinen Koordinator. Die Routine startet, und der Rest deiner Nachricht geht als Teil des Auftrags mit. Mochi Squad muss dafür auf dem Mac laufen."))
+                       "Schreib „\(Routine.normalized(keyword: routine.keyword) ?? "#bericht") …“ in der gekoppelten iPhone-App, per Telegram oder WhatsApp an deinen Mochi. Die Routine startet, und der Rest deiner Nachricht geht als Teil des Auftrags mit. Mochi Squad muss dafür auf dem Mac laufen."))
                     .font(.system(size: 11.5)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
             case .link:
                 if let link = routine.startLink {

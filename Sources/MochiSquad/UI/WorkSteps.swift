@@ -192,7 +192,7 @@ struct OutboxBubbles: View {
                 Button(t("Remove", "Entfernen")) { outbox.remove(entry.id) }.buttonStyle(.press)
             case .unconfirmed:
                 Image(systemName: "questionmark.circle").foregroundStyle(Desk.warning)
-                Text(t("Not confirmed: the session ended before \(agent.name) showed it", "Nicht bestätigt: Die Sitzung endete, bevor \(agent.name) sie angezeigt hat"))
+                Text(t("Not confirmed: the work had ended before \(agent.name) showed it", "Nicht bestätigt: Die Arbeit war beendet, bevor \(agent.name) sie angezeigt hat"))
                 Button(t("Send again", "Erneut senden")) { resend(entry) }.buttonStyle(.press).foregroundStyle(Desk.accent)
                 Button(t("Remove", "Entfernen")) { outbox.remove(entry.id) }.buttonStyle(.press)
             }
@@ -204,11 +204,11 @@ struct OutboxBubbles: View {
     static func failure(_ reason: ChatOutbox.Reason?, name: String) -> String {
         switch reason {
         case .otherSession?:
-            return t("Not delivered: \(name) now runs another session, so it was not handed over there", "Nicht zugestellt: \(name) läuft inzwischen in einer anderen Sitzung, darum wurde sie dort nicht übergeben")
+            return t("Not delivered: \(name) has started new work in the meantime, so it was not handed over", "Nicht zugestellt: \(name) hat inzwischen neu angefangen, darum wurde sie nicht übergeben")
         case .quit?:
             return t("Not delivered: Mochi Squad was quit first", "Nicht zugestellt: Mochi Squad wurde vorher beendet")
         default:
-            return t("Not delivered: the session ended", "Nicht zugestellt: Die Sitzung wurde beendet")
+            return t("Not delivered: the work had already ended", "Nicht zugestellt: Die Arbeit war schon beendet")
         }
     }
 }
