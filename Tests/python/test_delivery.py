@@ -81,6 +81,17 @@ class WakeTests(unittest.TestCase):
         self.assertEqual(self.morning(datetime.datetime(2026, 12, 2, 7, 0), running=True), (False, []))
         self.assertFalse((self.data / routine.MORNING_MARKER).exists())
 
+    def test_the_morning_note_stays_when_the_app_could_not_be_started(self):
+        (self.data / routine.MORNING_MARKER).touch()
+
+        def failing(args, **kw):
+            raise OSError("open failed")
+        started = routine.morning_wake({"MOCHI_APP_BUNDLE": "com.example.squad"}, running=lambda bundle: False,
+                                       opener=failing, when=datetime.datetime(2026, 12, 2, 7, 0), data=self.data)
+        self.assertFalse(started)
+        # Not lost: the next launch of the app or the next morning still tells what waited.
+        self.assertTrue((self.data / routine.MORNING_MARKER).exists())
+
     def test_nothing_worth_telling_leaves_no_morning_note(self):
         env = {"MOCHI_APP_BUNDLE": "com.example.squad"}
         self.assertEqual(self.wake({"code": 0, "silent": True}, env, when=NIGHT), (False, []))

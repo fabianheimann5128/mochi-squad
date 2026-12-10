@@ -519,11 +519,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// quits unless something keeps the app open (BackgroundWake.shouldQuit). Results held for the morning are not
     /// told now: the note left on quitting lets the morning job start the app again for them.
     @MainActor private func quitAfterWake() async {
-        let state = AppState.shared, started = Date()
-        while !BackgroundWake.delivered(inFlight: Notifier.inFlight + state.messengers.phone.sending,
-                                        waited: Date().timeIntervalSince(started)) {
+        let state = AppState.shared
+        var inFlight: Int { Notifier.inFlight + state.messengers.phone.sending }
+        // A result that came in while the app was up did not start it (routine.py saw it running): it is read and told
+        // before quitting, and waited for in turn. A few rounds at most.
+        for round in 0..<5 {
+            if round > 0 {
+                state.routines.readRuns()
+                state.routines.deliverMissed()
+                if inFlight == 0 { break }
+            }
+            let started = Date()
+            while !BackgroundWake.delivered(inFlight: inFlight, waited: Date().timeIntervalSince(started)) {
+                if broughtToFront || NSApp.isActive { break }
+                try? await Task.sleep(for: .milliseconds(500))
+            }
             if broughtToFront || NSApp.isActive { break }
-            try? await Task.sleep(for: .milliseconds(500))
         }
         let updates = Updates.shared
         let situation = BackgroundWake.Situation(

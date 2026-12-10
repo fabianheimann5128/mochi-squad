@@ -363,7 +363,14 @@ def morning_wake(env=None, running=app_running, opener=subprocess.run, when=None
     bundle = str((os.environ if env is None else env).get("MOCHI_APP_BUNDLE") or "").strip()
     if not bundle or running(bundle):
         return False
-    return open_in_background(bundle, opener)
+    if open_in_background(bundle, opener):
+        return True
+    # Not started: the note stays, so the app's next launch (or tomorrow's job) still tells what waited.
+    try:
+        marker.touch()
+    except OSError:
+        pass
+    return False
 
 
 def silent(output):
@@ -747,7 +754,7 @@ def no_access(routine_id, routine, data=None, when=None):
               "start": stamp, "end": stamp, "journal": None, "manual": False, "code": NO_ACCESS,
               "output": no_access_hint(routine.get("folder")), "failure": "first"}
     append_record(record, Path(data) / "routine-runs.jsonl" if data else None)
-    wake_app(record)
+    wake_app(record, when=when, data=data)
     return True
 
 
