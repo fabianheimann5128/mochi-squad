@@ -12,7 +12,7 @@ enum VaultFile {
     static let maxFiles = 5000
 
     /// A link as written: target note, optional heading, optional shown text; `embed` for ![[…]].
-    struct Link: Equatable, Hashable {
+    struct Link: Equatable, Hashable, Sendable {
         var target: String
         var heading: String?
         var alias: String?
@@ -218,9 +218,18 @@ struct VaultScan: Sendable, Equatable {
     var truncated = false
 
     static func make(root: URL) -> VaultScan {
+        var cache = VaultLinkCache()
+        return make(root: root, cache: &cache)
+    }
+
+    /// A scan that reads only the notes whose file changed since `cache` saw them (size, date to the nanosecond, file
+    /// number): an unchanged vault is looked at, not read. `cache` is left holding the links of this scan.
+    static func make(root: URL, cache: inout VaultLinkCache,
+                     read: (URL) -> Data? = { AppPaths.readSmallFile($0, limit: VaultFile.maxNote) }) -> VaultScan {
         let root = root.standardizedFileURL.resolvingSymlinksInPath()
         var scan = VaultScan(root: root)
         var count = 0
+        var stamps = [String: NoteStamp]()
         func walk(_ folder: URL, _ prefix: String) -> [VaultItem] {
             let fm = FileManager.default
             guard let names = try? fm.contentsOfDirectory(atPath: folder.path) else { return [] }
@@ -241,19 +250,29 @@ struct VaultScan: Sendable, Equatable {
                     count += 1
                     let item = VaultItem(url: url, path: path, isFolder: false, children: nil, modified: modified)
                     items.append(item)
-                    if item.isMarkdown { scan.notes[path] = url }
+                    if item.isMarkdown { scan.notes[path] = url; stamps[path] = NoteStamp(info) }
                 }
             }
             // Folders first, like a file tree.
             return items.filter(\.isFolder) + items.filter { !$0.isFolder }
         }
         scan.tree = walk(root, "")
-        // Links: read every note (up to the size limit) once.
+        // Links: a note is read (up to the size limit) only when it is new or its file changed.
         var edges = Set<VaultGraph.Edge>(), missing = [String: Set<String>]()
         let resolver = VaultResolver(paths: Array(scan.notes.keys))
+        let known = cache.root == root ? cache.notes : [:]
+        var seen = [String: VaultLinkCache.Entry]()
         for (path, url) in scan.notes {
-            guard let data = AppPaths.readSmallFile(url, limit: VaultFile.maxNote) else { continue }
-            for link in VaultFile.links(in: String(decoding: data, as: UTF8.self)) where !link.target.isEmpty {
+            guard let stamp = stamps[path] else { continue }
+            let links: [VaultFile.Link]
+            if let entry = known[path], entry.stamp == stamp {
+                links = entry.links
+            } else {
+                // Too large or unreadable: no links, and not tried again until the file changes.
+                links = read(url).map { VaultFile.links(in: String(decoding: $0, as: UTF8.self)) } ?? []
+            }
+            seen[path] = VaultLinkCache.Entry(stamp: stamp, links: links)
+            for link in links where !link.target.isEmpty {
                 if let target = resolver.resolve(link.target, from: path) {
                     if target != path { edges.insert(.init(from: path, to: target)) }
                 } else {
@@ -264,6 +283,7 @@ struct VaultScan: Sendable, Equatable {
         scan.graph = VaultGraph(notes: scan.notes.keys.sorted(), edges: edges.sorted { ($0.from, $0.to) < ($1.from, $1.to) },
                                 missing: missing.mapValues { $0.sorted() })
         for edge in scan.graph.edges { scan.backlinks[edge.to, default: []].append(edge.from) }
+        cache = VaultLinkCache(root: root, notes: seen)
         return scan
     }
 
@@ -289,6 +309,18 @@ struct VaultScan: Sendable, Equatable {
         walk(root.standardizedFileURL.resolvingSymlinksInPath(), "")
         return found
     }
+}
+
+/// The links of each note as last read, with the state of its file then (size, date to the nanosecond, file number:
+/// an atomic save gives the file a new number), so a scan reads only notes that changed. Small: links, no texts.
+struct VaultLinkCache: Sendable {
+    struct Entry: Sendable {
+        var stamp: NoteStamp
+        var links: [VaultFile.Link]
+    }
+
+    var root: URL?
+    var notes = [String: Entry]()
 }
 
 /// Finds the note a link means, the way Obsidian does: a path ("Folder/Note") when given, otherwise the note with that
@@ -337,6 +369,10 @@ struct VaultResolver: Sendable {
     /// The open editor's draft, saved before the tree changes (a note moved, renamed or put in the Trash): otherwise the
     /// editor, closing afterwards, would write it to a place that is no longer its note's.
     private var draft: (id: UUID, flush: () -> Bool)?
+    /// The links of every note from the last scan: the next scan reads only notes whose file changed.
+    private var links = VaultLinkCache()
+    /// How a scan reads a note (tests count the reads).
+    private let read: @Sendable (URL) -> Data?
 
     enum Failure: LocalizedError {
         case outside, exists, tooLarge, notFound, unwritable, changed, unsaved
@@ -354,26 +390,44 @@ struct VaultResolver: Sendable {
         }
     }
 
-    init(root: URL, keeper: MemoryKeeper? = nil) {
+    init(root: URL, keeper: MemoryKeeper? = nil,
+         read: @escaping @Sendable (URL) -> Data? = { AppPaths.readSmallFile($0, limit: VaultFile.maxNote) }) {
         scan = VaultScan(root: root.standardizedFileURL.resolvingSymlinksInPath())
         self.keeper = keeper
+        self.read = read
     }
 
     var root: URL { scan.root }
 
-    /// Scans now, off the main thread.
+    /// Scans now, off the main thread, reading only the notes that changed since the last scan. The comparison with
+    /// what is on screen runs off the main thread too.
     func refresh() async {
-        let root = scan.root
-        let fresh = await Task.detached(priority: .userInitiated) { VaultScan.make(root: root) }.value
-        if fresh.root == scan.root, fresh != scan { scan = fresh; generation += 1 }
+        let old = scan, cache = links, read = read, before = generation
+        let (fresh, kept, same) = await Task.detached(priority: .userInitiated) {
+            var cache = cache
+            let fresh = VaultScan.make(root: old.root, cache: &cache, read: read)
+            return (fresh, cache, fresh == old)
+        }.value
+        guard fresh.root == scan.root else { return }
+        links = kept
+        // Another scan came in between: compared with that one instead.
+        if before == generation ? !same : fresh != scan { scan = fresh; generation += 1 }
     }
 
-    /// Scans every two seconds (agents and Obsidian write too) for as long as the calling task runs: the watch belongs
-    /// to the page's task and ends with it, never outliving the page.
+    /// Scans whenever the file system says something in the vault changed (agents and Obsidian write too), and every
+    /// 30 seconds regardless in case it missed something; every two seconds where there are no such events. For as
+    /// long as the calling task runs: the watch belongs to the page's task and ends with it, never outliving the page.
     func keepFresh() async {
+        var watched = scan.root, events = FolderEvents(watched)
+        defer { events?.stop() }
+        var since = Date()
         while !Task.isCancelled {
-            try? await Task.sleep(for: .seconds(2))
+            try? await Task.sleep(for: .seconds(events == nil ? 2 : 1))
             guard !Task.isCancelled else { return }
+            // The memory moved to another folder: that one is watched from now on.
+            if watched != scan.root { events?.stop(); watched = scan.root; events = FolderEvents(watched) }
+            if let events, !events.take(), Date().timeIntervalSince(since) < 30 { continue }
+            since = Date()
             await refresh()
         }
     }
@@ -436,6 +490,7 @@ struct VaultResolver: Sendable {
             guard let data = AppPaths.readSmallFile(url, limit: VaultFile.maxNote), String(decoding: data, as: UTF8.self) == expecting else { throw Failure.changed }
         }
         do { try Data(text.utf8).write(to: url, options: .atomic) } catch { throw Failure.unwritable }
+        keeper?.saved(url)
     }
 
     /// Writes a new note; never replaces one that is there.

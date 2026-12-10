@@ -330,12 +330,38 @@ def read_note(path):
         return None
 
 
-# The vault's layout (the app's VaultLayout writes the same names): what each folder is for.
-DAILY = "01 Tagesnotizen"
+# The vault's layout (the app's VaultLayout writes the same names): what each folder is for, in English and German. A
+# new memory gets the names of the interface language; one that has its folders keeps them, in either language.
+INBOX = ("00 Inbox", "00 Eingang")
+DAILY = ("01 Daily notes", "01 Tagesnotizen")
 SQUADS = "02 Squads"
-PROCESSES = "03 Abläufe"
-ARCHIVE = ("09 Archiv", "09 Archive")
+PROCESSES = ("03 Processes", "03 Abläufe")
+ARCHIVE = ("09 Archive", "09 Archiv")
 MAX_NOTES = 5000
+
+
+def _is_folder(path):
+    try:
+        return stat.S_ISDIR(os.lstat(path).st_mode)
+    except OSError:
+        return False
+
+
+def layout_name(root, names):
+    """The name of a layout folder (english, german) in this vault: the one that is there, else the one the vault's
+    other folders use, else the one of the interface language."""
+    root = Path(root)
+    english, german = names
+    if _is_folder(root / german):
+        return german
+    if _is_folder(root / english):
+        return english
+    pairs = (INBOX, DAILY, PROCESSES, ARCHIVE)
+    if any(_is_folder(root / pair[1]) for pair in pairs):
+        return german
+    if any(_is_folder(root / pair[0]) for pair in pairs):
+        return english
+    return german if common.language() == "de" else english
 
 
 def vault_notes(root):
@@ -484,8 +510,8 @@ def vault_paths(project, settings=None, home=None, today=None):
         "root": str(root),
         "profile": profile,
         "overview": overview or f"{SQUADS}/{name}/{name}.md",
-        "daily": f"{DAILY}/{day:%Y-%m}/{day:%Y-%m-%d}.md",
-        "processes": PROCESSES,
+        "daily": f"{layout_name(root, DAILY)}/{day:%Y-%m}/{day:%Y-%m-%d}.md",
+        "processes": layout_name(root, PROCESSES),
     }
 
 

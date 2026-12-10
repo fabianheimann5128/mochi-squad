@@ -479,7 +479,7 @@ struct MemoryNote: Identifiable, Equatable {
     func arrange(projects: [URL]) {
         let fm = FileManager.default
         guard (try? fm.createDirectory(at: folder, withIntermediateDirectories: true)) != nil else { return }
-        for name in VaultLayout.folders { try? fm.createDirectory(at: folder.appendingPathComponent(name, isDirectory: true), withIntermediateDirectories: true) }
+        for name in VaultLayout.folders(in: folder) { try? fm.createDirectory(at: folder.appendingPathComponent(name, isDirectory: true), withIntermediateDirectories: true) }
         reload()
         for note in notes where note.kind == .project && note.url.deletingLastPathComponent().standardizedFileURL == folder.resolvingSymlinksInPath().standardizedFileURL {
             guard let project = note.project else { continue }
