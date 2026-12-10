@@ -114,10 +114,10 @@ public final class LinkChannel: @unchecked Sendable {
         // A long conversation goes with as many of its latest lines as fit into one frame (and one iCloud record).
         if case .history(let lines) = message { message = .history(ChatLine.fitting(lines, budget: Self.historyBudget)) }
         let data = try sealer.seal(message)
-        let alert = announces(message)
+        let news = announce(message)
         if await local.deliver(data, beforeProof: message.introduces) { return true }
-        guard viaCloud, let cloud else { return false }
-        do { try await cloud.send(data, alert: alert); return true } catch { return false }
+        guard viaCloud, let cloud else { unannounce(news); return false }
+        do { try await cloud.send(data, alert: !news.isEmpty); return true } catch { unannounce(news); return false }
     }
 
     /// The questions the Mac has told the phone about in this run, so each one makes a visible notification only once.
@@ -127,14 +127,23 @@ public final class LinkChannel: @unchecked Sendable {
     /// True for the Mac's list of questions when it holds one the phone has not heard of: through iCloud that frame
     /// is marked for a visible notification. The list is sent again on every hello and after every answer; those
     /// make no second notification.
-    func announces(_ message: LinkMessage) -> Bool {
-        guard side == .mac, case .approvals(let list, _) = message else { return false }
+    func announces(_ message: LinkMessage) -> Bool { !announce(message).isEmpty }
+
+    /// The questions in the message the phone has not heard of (empty: no visible notification).
+    private func announce(_ message: LinkMessage) -> Set<String> {
+        guard side == .mac, case .approvals(let list, _) = message else { return [] }
         let ids = Set(list.map(\.id))
         return announcing.withLock {
-            let new = !ids.subtracting(announced).isEmpty
+            let new = ids.subtracting(announced)
             announced = ids
             return new
         }
+    }
+
+    /// The frame went nowhere: its new questions are still news for the next list that is sent.
+    private func unannounce(_ ids: Set<String>) {
+        guard !ids.isEmpty else { return }
+        announcing.withLock { announced.subtract(ids) }
     }
 
     /// The most a history may take in a frame: well inside a frame and an iCloud record, quick to send.

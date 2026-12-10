@@ -807,7 +807,8 @@ import UIKit
             let new = list.filter { !announced.contains($0.id) }
             for approval in new { notify(approval) }
             // iCloud may have shown its short notification for the same question already: the app's own replaces it.
-            if !new.isEmpty { Self.removeQuestionAlerts() }
+            // With no question left (answered on the Mac), it has nothing to point to any more.
+            if !new.isEmpty || list.isEmpty { Self.removeQuestionAlerts() }
         }
         announced = ids
         UserDefaults.standard.set(Array(ids), forKey: "announcedApprovals")

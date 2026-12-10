@@ -59,4 +59,14 @@ import Testing
         #expect(frames.count == 3)
         #expect(frames.filter(\.alert).count == 1)
     }
+
+    /// A list that reached no one (iCloud refused it) has not told the phone: the next list still makes the notification.
+    @Test func aQuestionThatWentNowhereIsStillNews() async throws {
+        let cloud = MemoryCloud()
+        cloud.failSave = [.other("refused")]
+        let mac = LinkChannel(pairing: Pairing(name: "Mac"), side: .mac, useCloud: true, cloudBackend: cloud)
+        #expect(try await mac.send(.approvals([question("a")])) == false)
+        #expect(try await mac.send(.approvals([question("a")])))
+        #expect(cloud.frames.filter(\.alert).count == 1)
+    }
 }
