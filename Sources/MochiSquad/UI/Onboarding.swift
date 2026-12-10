@@ -326,7 +326,8 @@ struct Onboarding: View {
     @State private var status: ClientStatus?
     @State private var login: Provider?
     @State private var installing: Provider?
-    @State private var keepInDock = true
+    /// The Dock is changed (and reloaded) only when the user ticks the box.
+    @State private var keepInDock = false
     /// Checked in the background when the window appears: never while SwiftUI lays out the form (see pythonAvailable).
     @State private var toolsMissing = false
     @State private var folderProblem: String?
@@ -417,6 +418,10 @@ struct Onboarding: View {
         VStack(spacing: 14) {
             title(t("Sign in with your subscription", "Mit deinem Abo anmelden"),
                   t("Your Claude or ChatGPT subscription; one is enough.", "Dein Claude- oder ChatGPT-Abo; eines genügt."))
+            // Who has no plan yet learns here which one works and where to get it, not only at the sign-in.
+            Text(LocalizedStringKey(Self.planHint)).font(.system(size: 12.5)).foregroundStyle(Desk.dim).tint(Desk.accent)
+                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                .padding(.top, -10)
             ForEach(Provider.allCases) { provider in
                 // The first agent gets the default model: offer the update before it starts.
                 ClientRow(provider: provider, entry: status?.entry(provider), models: provider == .claude ? [ClaudeModels.standard] : [],
@@ -427,12 +432,23 @@ struct Onboarding: View {
                 let program = Workspace.coordinatorProvider(status).title
                 note(t("\(coordinatorName) will run with \(program).", "\(coordinatorName) läuft mit \(program)."), Desk.dim)
             }
-            if status.map({ !$0.claude.installed && !$0.codex.installed }) == true {
-                note(t("Click “Install” next to one of the two. If you're unsure, take Claude Code.", "Klick bei einem der beiden auf „Installieren“. Wenn du unsicher bist, nimm Claude Code."), Desk.dim)
+            // Only a copy in the Applications folder may go into the Dock, and only when the user ticks it.
+            if Dock.canKeep, !Dock.containsApp {
+                Toggle(t("Keep Mochi Squad in the Dock", "Mochi Squad im Dock behalten"), isOn: $keepInDock)
+                    .toggleStyle(.checkbox).font(.system(size: 12.5)).foregroundStyle(Desk.dim)
+                    .help(t("The Dock reloads once to show the icon.", "Das Dock lädt einmal neu, um das Symbol zu zeigen."))
             }
+            let missing = Self.notReady(status)
+            if let missing { note(missing, Desk.dim) }
             HStack(spacing: 10) {
                 Button(t("Back", "Zurück")) { step = 0 }.buttonStyle(.pill)
                 Button(t("Let's go", "Los geht's"), action: complete).buttonStyle(.primaryPill).keyboardShortcut(.defaultAction)
+                    .disabled(missing != nil)
+            }
+            if missing != nil, status != nil {
+                // A way out for whoever wants to look around first; it says plainly that Mochi cannot work yet.
+                Button(t("Set up later; Mochi cannot work until then", "Später einrichten; bis dahin kann Mochi nicht arbeiten"), action: complete)
+                    .buttonStyle(.press).font(.system(size: 12)).foregroundStyle(Desk.faint)
             }
         }
         .task {
@@ -462,6 +478,23 @@ struct Onboarding: View {
             try? await Task.sleep(for: .milliseconds(450))
             login = provider
         }
+    }
+
+    /// Why “Let's go” cannot be pressed yet, in one line, or nil once Claude Code or Codex is installed and signed in.
+    static func notReady(_ status: ClientStatus?) -> String? {
+        guard let status else { return t("Looking for Claude Code and Codex on this Mac …", "Suche Claude Code und Codex auf diesem Mac …") }
+        if status.claude.loggedIn || status.codex.loggedIn { return nil }
+        if !status.claude.installed && !status.codex.installed {
+            return t("Click “Install” next to one of the two. If you're unsure, take Claude Code.",
+                     "Klick bei einem der beiden auf „Installieren“. Wenn du unsicher bist, nimm Claude Code.")
+        }
+        return t("Sign in to one of the two; then Mochi can start.", "Melde dich bei einem der beiden an; dann kann Mochi loslegen.")
+    }
+
+    /// Which paid plan works and where to get one (Markdown links).
+    static var planHint: String {
+        t("You need Claude Pro or Max, or ChatGPT Plus or Pro. No plan yet? [Claude plans](https://claude.com/pricing) · [ChatGPT plans](https://chatgpt.com/pricing)",
+          "Du brauchst Claude Pro oder Max oder ChatGPT Plus oder Pro. Noch kein Abo? [Claude-Abos](https://claude.com/pricing) · [ChatGPT-Abos](https://chatgpt.com/pricing)")
     }
 
     private var folderAllowed: Bool { folder.map { SettingsStore.projectAllowed($0) } ?? false }
@@ -718,8 +751,10 @@ struct SettingsView: View {
         case .desk: DeskTapSection()
         case .data:
             SettingsGroup {
-                SettingsRow(title: t("Keep in the Dock", "Im Dock behalten"), detail: Dock.containsApp ? t("Mochi Squad is in the Dock.", "Mochi Squad ist im Dock.") : nil) {
-                    Button(t("Keep", "Behalten")) { Dock.keepApp() }.buttonStyle(.pill).disabled(Dock.containsApp)
+                SettingsRow(title: t("Keep in the Dock", "Im Dock behalten"),
+                            detail: Dock.containsApp ? t("Mochi Squad is in the Dock.", "Mochi Squad ist im Dock.")
+                                : Dock.canKeep ? nil : t("Move Mochi Squad into the Applications folder first.", "Leg Mochi Squad zuerst in den Ordner „Programme“.")) {
+                    Button(t("Keep", "Behalten")) { Dock.keepApp() }.buttonStyle(.pill).disabled(Dock.containsApp || !Dock.canKeep)
                 }
                 SettingsRow(title: t("Your data", "Deine Daten"), detail: AppPaths.support.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"), divider: false) {
                     Button(t("Show in Finder", "Im Finder zeigen")) { NSWorkspace.shared.open(AppPaths.support) }.buttonStyle(.pill)
@@ -753,6 +788,7 @@ struct SettingsView: View {
                                  "Dann gehen die Aufnahme und die Namen deines Mochi, seiner Helfer und deiner Squads an Apples Spracherkennung. Aus bleibt das Diktat auf dem Mac oder sagt dir, warum es nicht startet."), divider: false) {
                     Toggle("", isOn: Binding(get: { settings.value.serverDictation == true }, set: { settings.value.serverDictation = $0 ? true : nil }))
                         .toggleStyle(.switch).controlSize(.small).labelsHidden()
+                        .accessibilityLabel(t("Allow Apple's servers", "Apples Server erlauben"))
                 }
             }
             SettingsGroup(title: t("Help", "Hilfe")) {
@@ -787,6 +823,7 @@ struct SettingsView: View {
                     settings.value.alwaysAwake = on ? true : nil
                     AppState.shared.manager.keepAwake()
                 })).toggleStyle(.switch).controlSize(.small).labelsHidden()
+                .accessibilityLabel(t("Keep this Mac awake while Mochi Squad is open", "Diesen Mac wach halten, solange Mochi Squad offen ist"))
             }
             SettingsRow(title: t("Wake this Mac for routines", "Diesen Mac für Routinen aufwecken"),
                         detail: t("Wakes a minute before each routine, then sleeps again.", "Wacht kurz vor jeder Routine auf und schläft danach weiter."),
@@ -799,6 +836,7 @@ struct SettingsView: View {
                         if await MacWake.set(on, routines: routines) { wakeOn = on } else { wakeIssue = true }
                     }
                 })).toggleStyle(.switch).controlSize(.small).labelsHidden()
+                .accessibilityLabel(t("Wake this Mac for routines", "Diesen Mac für Routinen aufwecken"))
             }
             if wakeOn, MacWake.outdated {
                 HStack(spacing: 10) {
@@ -814,9 +852,10 @@ struct SettingsView: View {
             SettingsRow(title: t("Mochi looks after the squad on its own", "Mochi schaut von selbst nach dem Squad"),
                         detail: t("Checks every 15 minutes and only suggests; nothing happens without you.", "Prüft alle 15 Minuten und schlägt nur vor; ohne dich passiert nichts."),
                         more: t("Every 15 minutes Mochi checks without AI whether something happened: a routine failed, an agent seems stuck, a question has been waiting for an hour, the squad's folder changed.\n\nOnly then does Mochi take a look, and it only suggests: nothing happens until you tap “Do it” here or on your iPhone.\n\nQuiet from 10 pm to 7 am, at most 3 suggestions a day, paused from 80 % usage of your plan.",
-                                "Alle 15 Minuten prüft Mochi ohne KI, ob etwas passiert ist: eine Routine ist fehlgeschlagen, ein Agent hängt, eine Frage wartet seit einer Stunde, im Squad-Ordner hat sich etwas geändert.\n\nNur dann schaut der Koordinator hin, und er schlägt nur vor: Es passiert nichts, bis du hier oder auf dem iPhone auf „Mach“ tippst.\n\nRuhe von 22 bis 7 Uhr, höchstens 3 Vorschläge am Tag, Pause ab 80 % Abo-Verbrauch."),
+                                "Alle 15 Minuten prüft Mochi ohne KI, ob etwas passiert ist: eine Routine ist fehlgeschlagen, ein Agent hängt, eine Frage wartet seit einer Stunde, im Squad-Ordner hat sich etwas geändert.\n\nNur dann schaut Mochi hin, und Mochi schlägt nur vor: Es passiert nichts, bis du hier oder auf dem iPhone auf „Mach“ tippst.\n\nRuhe von 22 bis 7 Uhr, höchstens 3 Vorschläge am Tag, Pause ab 80 % Abo-Verbrauch."),
                         divider: false) {
                 Toggle("", isOn: Binding(get: { pulse.enabled }, set: { pulse.setEnabled($0) })).toggleStyle(.switch).controlSize(.small).labelsHidden()
+                    .accessibilityLabel(t("Mochi looks after the squad on its own", "Mochi schaut von selbst nach dem Squad"))
             }
             if pulse.enabled, pulse.running == false {
                 HStack(spacing: 10) {
@@ -874,6 +913,7 @@ struct SettingsView: View {
                     Spacer()
                     if !ready { Button(t("Sign in", "Anmelden")) { accountLogin = account }.buttonStyle(.primaryPill) }
                     Button { removing = account } label: { Image(systemName: "trash") }.buttonStyle(.pill).help(t("Remove plan", "Abo entfernen"))
+                        .accessibilityLabel(t("Remove plan", "Abo entfernen"))
                 }.frame(minHeight: 44)
             }
             HStack(spacing: 8) {

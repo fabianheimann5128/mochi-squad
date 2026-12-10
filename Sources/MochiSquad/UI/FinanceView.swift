@@ -451,6 +451,7 @@ private struct FinanceOverview: View {
             Image(systemName: symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(Desk.dim).frame(width: 28, height: 28)
                 .background(Desk.hover, in: Circle())
         }.buttonStyle(.press)
+        .accessibilityLabel(symbol == "chevron.left" ? t("Previous month", "Vorheriger Monat") : t("Next month", "Nächster Monat"))
     }
 
     private func status(_ color: Color, _ text: String, action: @escaping () -> Void) -> some View {
@@ -1045,7 +1046,7 @@ private struct SubscriptionDetail: View {
                         Picker("", selection: $draft.kind) { ForEach(FinanceEntry.Kind.allCases) { Text($0.title).tag($0) } }
                             .pickerStyle(.segmented).labelsHidden().fixedSize()
                     }
-                    row(t("Active", "Aktiv")) { Toggle("", isOn: $draft.active).toggleStyle(.switch).labelsHidden().controlSize(.small) }
+                    row(t("Active", "Aktiv")) { Toggle("", isOn: $draft.active).toggleStyle(.switch).labelsHidden().controlSize(.small).accessibilityLabel(t("Active", "Aktiv")) }
                 }
                 if !history.isEmpty {
                     VStack(alignment: .leading, spacing: 0) {
@@ -1173,7 +1174,7 @@ private struct FinanceReceipts: View {
                 Text(text).font(.system(size: 12)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
-            Toggle("", isOn: isOn).toggleStyle(.switch).labelsHidden().controlSize(.small)
+            Toggle("", isOn: isOn).toggleStyle(.switch).labelsHidden().controlSize(.small).accessibilityLabel(title)
         }
     }
 

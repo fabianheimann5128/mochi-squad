@@ -816,6 +816,7 @@ private struct WatchDetail: View {
                 if item.target != nil {
                     Button { target = ""; store.setTarget(item.id, nil) } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Desk.faint) }
                         .buttonStyle(.plain).help(t("No price alert", "Kein Preisalarm"))
+                        .accessibilityLabel(t("No price alert", "Kein Preisalarm"))
                 }
             }
             if item.target == nil, let suggestion {
@@ -924,6 +925,7 @@ private struct AlertsTab: View {
                 Spacer()
                 Toggle("", isOn: Binding(get: { store.plan.active }, set: { var p = store.plan; p.active = $0; store.setPlan(p) }))
                     .toggleStyle(.switch).labelsHidden().controlSize(.large)
+                    .accessibilityLabel(t("\(mochi) checks your prices", "\(mochi) prüft deine Preise"))
             }
             HStack(spacing: 6) {
                 Text(t("How often", "Wie oft")).font(.system(size: 12.5)).foregroundStyle(Desk.faint).padding(.trailing, 6)

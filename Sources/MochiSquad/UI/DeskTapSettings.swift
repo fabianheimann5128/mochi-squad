@@ -18,6 +18,7 @@ struct DeskTapSection: View {
                             divider: false) {
                     Toggle("", isOn: Binding(get: { center.config.enabled }, set: { center.setEnabled($0) }))
                         .toggleStyle(.switch).controlSize(.small).labelsHidden()
+                        .accessibilityLabel(t("Tap the desk to control Mochi", "Mit Tippen auf den Tisch Mochi steuern"))
                 }
             }
             if center.config.enabled {

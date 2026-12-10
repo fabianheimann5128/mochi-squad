@@ -100,6 +100,7 @@ struct WhiteboardView: View {
                 .help(allowWeb ? t("Content from the internet is loaded. Click to block it.", "Inhalte aus dem Internet werden geladen. Klick sperrt sie.")
                                : t("Content from the internet is blocked (fonts, images, scripts from other sites). Click to load it.",
                                    "Inhalte aus dem Internet sind gesperrt (Schriften, Bilder, Skripte anderer Seiten). Klick lädt sie."))
+                .accessibilityLabel(allowWeb ? t("Internet content loaded", "Internetinhalte geladen") : t("Internet content blocked", "Internetinhalte gesperrt"))
             }
             tool("arrow.clockwise", t("Reload", "Neu laden")) { version += 1 }
             tool("folder", t("Show in Finder", "Im Finder zeigen")) { NSWorkspace.shared.activateFileViewerSelecting([item.file]) }

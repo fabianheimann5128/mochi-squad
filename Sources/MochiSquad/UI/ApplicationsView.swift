@@ -712,6 +712,7 @@ struct SendingPlanView: View {
                                 }
                             }))
                             .toggleStyle(.switch).labelsHidden().controlSize(.large)
+                            .accessibilityLabel(t("\(mochi) sends applications for you", "\(mochi) verschickt Bewerbungen für dich"))
                         }
                         if confirming, !draft.active {
                             // Said once, plainly, before anything goes out in the user's name.
@@ -888,6 +889,7 @@ private struct RepliesPanel: View {
                     }
                     Spacer()
                     Toggle("", isOn: $on).toggleStyle(.switch).labelsHidden()
+                        .accessibilityLabel(t("Replies from my mailbox", "Antworten aus meinem Postfach"))
                 }
                 if on {
                     HStack(spacing: 8) {

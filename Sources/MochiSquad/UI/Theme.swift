@@ -492,6 +492,7 @@ struct PageSearchField: View {
             field
             if !text.isEmpty {
                 Button { text = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Desk.faint) }.buttonStyle(.press)
+                    .accessibilityLabel(t("Clear search", "Suche leeren"))
             }
         }
         .padding(.horizontal, 12).frame(width: width, height: 32)

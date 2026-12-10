@@ -5,11 +5,13 @@
   launcher.py login <provider>   opens the client's sign-in (confirm the subscription in the browser)
   launcher.py update <provider>  JSON: updates the client with its own updater (only on the user's click in the app)
   launcher.py install <provider> installs a missing client with its official installer (only on the user's click)
+  launcher.py fetch-codex        downloads OpenAI's Codex release into the app's folder (install and update route)
 
 The app writes the session description (readable by the user only). Every rule that decides an agent's rights or
 task lives in pure functions and is covered in Tests/.
 """
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -19,6 +21,8 @@ import shutil
 import stat
 import subprocess
 import sys
+import tarfile
+import urllib.request
 import uuid
 from pathlib import Path
 
@@ -1055,6 +1059,10 @@ def update_plan(provider, binary, realpath=os.path.realpath, writable=lambda pat
                                      "Dieses Claude Code ist keine Standardinstallation (" + real + "). Aktualisiere es so, wie es installiert wurde, oder installiere Claude Code neu.")}
         # Claude Code's own updater knows the native install and an npm install alike.
         return {"how": "self", "command": [binary, "update"], "instruction": "claude update"}
+    if _inside(real, os.path.realpath(str(common.CODEX_FOLDER))):
+        # The Codex the app downloaded from OpenAI's releases: the app fetches the newest one the same way.
+        return {"how": "release", "command": FETCH_CODEX,
+                "instruction": t("Mochi Squad downloads the newest Codex from OpenAI.", "Mochi Squad lädt das neueste Codex von OpenAI.")}
     if ".app/Contents/" in real:
         # The Codex inside the ChatGPT app is updated with that app.
         return {"how": "app", "command": None,
@@ -1128,9 +1136,116 @@ CLAUDE_INSTALLER = "https://claude.ai/install.sh"
 CODEX_GUIDE = "https://developers.openai.com/codex/cli"
 
 
+# OpenAI's own Codex releases: one archive per Mac processor with a single program inside, and its SHA-256 published
+# by GitHub. Nothing from there runs before the checksum matches; no install script is ever piped into a shell.
+CODEX_RELEASE_API = "https://api.github.com/repos/openai/codex/releases/latest"
+CODEX_RELEASE_DOWNLOADS = "https://github.com/openai/codex/releases/download/"
+FETCH_CODEX = [sys.executable, "-B", os.path.abspath(__file__), "fetch-codex"]
+SHA256 = re.compile(r"sha256:[0-9a-f]{64}")
+
+
+def _inside(path, folder):
+    return path == folder or path.startswith(folder.rstrip("/") + "/")
+
+
+def mac_arch(run=subprocess.run):
+    """ "aarch64" on Apple silicon (also when this Python runs under Rosetta), "x86_64" on an Intel Mac."""
+    try:
+        if run(["/usr/sbin/sysctl", "-n", "hw.optional.arm64"], capture_output=True, text=True, timeout=5).stdout.strip() == "1":
+            return "aarch64"
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    return "aarch64" if os.uname().machine == "arm64" else "x86_64"
+
+
+def codex_release_asset(release, arch):
+    """(download address, sha256 hex) of the Codex archive for this Mac in a GitHub release, or None when the release
+    does not have it with a checksum, or points anywhere but OpenAI's own release downloads."""
+    name = f"codex-{arch}-apple-darwin.tar.gz"
+    for asset in (release or {}).get("assets") or []:
+        if not isinstance(asset, dict) or asset.get("name") != name:
+            continue
+        url, digest = str(asset.get("browser_download_url") or ""), str(asset.get("digest") or "")
+        if not url.startswith(CODEX_RELEASE_DOWNLOADS) or ".." in url or not SHA256.fullmatch(digest):
+            return None
+        return url, digest.split(":", 1)[1]
+    return None
+
+
+def fetch_codex(opener=urllib.request.urlopen, arch=None, target=None, version=None):
+    """Downloads the newest Codex release from OpenAI's GitHub into the app's folder, checks its SHA-256 and that it
+    starts, and only then puts it in place (replacing an older one). Exit code 0 on success, 1 otherwise."""
+    arch = arch or mac_arch()
+    target = Path(target or common.CODEX_FOLDER)
+    version = version or client_version
+    failed = t("Codex could not be downloaded. Check the internet connection and try again.",
+               "Codex ließ sich nicht herunterladen. Prüf die Internetverbindung und versuch es erneut.")
+    try:
+        request = urllib.request.Request(CODEX_RELEASE_API, headers={"User-Agent": "Mochi-Squad", "Accept": "application/vnd.github+json"})
+        with opener(request, timeout=30) as answer:
+            release = json.loads(answer.read().decode("utf-8"))
+    except (OSError, ValueError) as error:
+        print(f"{failed} ({error})")
+        return 1
+    found = codex_release_asset(release if isinstance(release, dict) else {}, arch)
+    if not found:
+        print(t("OpenAI's newest release has no Codex for this Mac with a checksum.",
+                "Die neueste Version von OpenAI enthält kein Codex mit Prüfsumme für diesen Mac."))
+        return 1
+    url, expected = found
+    tag = str(release.get("tag_name") or "")
+    print(t(f"Downloading Codex {tag} from OpenAI …", f"Lade Codex {tag} von OpenAI herunter …"), flush=True)
+    archive, program = target / ".download.tar.gz", target / ".codex-new"
+    try:
+        target.mkdir(parents=True, exist_ok=True)
+        digest, done, shown = hashlib.sha256(), 0, 0
+        with opener(urllib.request.Request(url, headers={"User-Agent": "Mochi-Squad"}), timeout=60) as answer, open(archive, "wb") as out:
+            size = int(getattr(answer, "headers", {}).get("Content-Length") or 0)
+            while True:
+                chunk = answer.read(1 << 20)
+                if not chunk:
+                    break
+                digest.update(chunk)
+                out.write(chunk)
+                done += len(chunk)
+                if size and done * 10 // size > shown:
+                    shown = done * 10 // size
+                    print(f"  {min(shown, 10) * 10} %", flush=True)
+        if digest.hexdigest() != expected:
+            print(t("The download does not match OpenAI's checksum, so it was thrown away.",
+                    "Der Download passt nicht zur Prüfsumme von OpenAI und wurde verworfen."))
+            return 1
+        with tarfile.open(archive, "r:gz") as bundle:
+            # Only the one program of the archive, as a plain file: no links, nothing else is unpacked.
+            member = next((entry for entry in bundle.getmembers()
+                           if entry.name in (f"codex-{arch}-apple-darwin", "codex") and entry.isfile()), None)
+            if member is None:
+                print(t("The download does not contain the Codex program.", "Der Download enthält das Programm Codex nicht."))
+                return 1
+            with bundle.extractfile(member) as source, open(program, "wb") as out:
+                shutil.copyfileobj(source, out)
+        program.chmod(0o755)
+        if not version(str(program)):
+            print(t("The downloaded Codex does not start on this Mac.", "Das heruntergeladene Codex startet auf diesem Mac nicht."))
+            return 1
+        os.replace(program, target / "codex")
+    except (OSError, ValueError, tarfile.TarError) as error:
+        print(f"{failed} ({error})")
+        return 1
+    finally:
+        for leftover in (archive, program):
+            try:
+                leftover.unlink()
+            except OSError:
+                pass
+    print(t("Codex is ready.", "Codex ist bereit."), flush=True)
+    return 0
+
+
 def install_plan(provider, brew=_brew, which=shutil.which):
-    """How a missing client is installed as the user: {"how", "command", "instruction"}. `command` is None when the
-    app cannot do it on its own (no Homebrew and no Node.js for Codex); `instruction` then says what to do. Never sudo."""
+    """How a missing client is installed as the user: {"how", "command", "instruction"}. Codex comes from Homebrew when
+    it is there, otherwise straight from OpenAI's releases: no Node.js needed (a global npm folder often needs admin
+    rights). `command` is None when the app cannot do it on its own; `instruction` then says what to do. Never sudo."""
     if provider == "claude":
         # Downloaded over HTTPS to a private temp file first, so a broken download never runs half a script.
         script = ('set -e; f="$(mktemp)"; trap \'rm -f "$f"\' EXIT; '
@@ -1139,12 +1254,8 @@ def install_plan(provider, brew=_brew, which=shutil.which):
     tool = brew()
     if tool:
         return {"how": "brew", "command": [tool, "install", "--cask", "codex"], "instruction": "brew install --cask codex"}
-    npm = which("npm")
-    if npm:
-        return {"how": "npm", "command": [npm, "install", "-g", "@openai/codex"], "instruction": "npm install -g @openai/codex"}
-    return {"how": "manual", "command": None,
-            "instruction": t("Codex needs Homebrew or Node.js to install. Install one of them first, or follow the guide: " + CODEX_GUIDE,
-                             "Codex braucht zum Installieren Homebrew oder Node.js. Installiere zuerst eines davon oder folge der Anleitung: " + CODEX_GUIDE)}
+    return {"how": "release", "command": FETCH_CODEX,
+            "instruction": CODEX_GUIDE}
 
 
 def install(provider, run=subprocess.run, euid=os.geteuid, plan=None, find=None):
@@ -1340,6 +1451,8 @@ def main(argv):
         login(*argv[1:])
     elif len(argv) == 2 and argv[0] == "install" and argv[1] in common.PROVIDERS:
         raise SystemExit(install(argv[1]))
+    elif argv == ["fetch-codex"]:
+        raise SystemExit(fetch_codex())
     elif len(argv) in (2, 3) and argv[0] == "update" and argv[1] in common.PROVIDERS:
         print(json.dumps(update(argv[1], path=argv[2] if len(argv) == 3 else None)))
     elif len(argv) == 2 and argv[0] == "run":

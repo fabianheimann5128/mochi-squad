@@ -178,14 +178,16 @@ class InstallTests(unittest.TestCase):
         self.assertIn('--proto "=https"', script)
         self.assertNotIn("sudo", script)
 
-    def test_codex_prefers_homebrew_then_npm_then_asks(self):
+    def test_codex_prefers_homebrew_then_openais_release_without_node(self):
         self.assertEqual(launcher.install_plan("codex", brew=lambda: "/opt/homebrew/bin/brew")["command"],
                          ["/opt/homebrew/bin/brew", "install", "--cask", "codex"])
-        npm = launcher.install_plan("codex", brew=lambda: None, which=lambda name: "/usr/local/bin/npm")
-        self.assertEqual(npm["command"], ["/usr/local/bin/npm", "install", "-g", "@openai/codex"])
-        manual = launcher.install_plan("codex", brew=lambda: None, which=lambda name: None)
-        self.assertIsNone(manual["command"])
-        self.assertIn(launcher.CODEX_GUIDE, manual["instruction"])
+        # A normal Mac has neither Homebrew nor Node.js: Codex still installs with one click, from OpenAI's release.
+        for which in (lambda name: "/usr/local/bin/npm", lambda name: None):
+            release = launcher.install_plan("codex", brew=lambda: None, which=which)
+            self.assertEqual(release["how"], "release")
+            self.assertEqual(release["command"][-1], "fetch-codex")
+            self.assertNotIn("sudo", " ".join(release["command"]))
+            self.assertIn(launcher.CODEX_GUIDE, release["instruction"])
 
     def test_install_runs_the_plan_and_checks_the_result(self):
         found = []
