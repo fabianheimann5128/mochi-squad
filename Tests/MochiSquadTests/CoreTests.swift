@@ -1184,14 +1184,14 @@ import Testing
         try ("---\nmochi: project\nproject: \"/tmp/Big\"\n---\n" + String(repeating: "- x\n", count: 131_058)).write(to: old.appendingPathComponent("Big.md"), atomically: true, encoding: .utf8)
         store.reload()
         #expect(throws: MemoryStore.Failure.self) { try store.remember("one more", project: "/tmp/Big", author: "Otto", source: bot) }
-        // 8.1 / 8.15: only Mochi notes move, a note in both places is merged.
+        // 8.1 / 8.15: every note moves (the user's own too, audit 34), a note in both places is merged.
         try "# my own note".write(to: old.appendingPathComponent("Personal.md"), atomically: true, encoding: .utf8)
         try fm.createDirectory(at: new, withIntermediateDirectories: true)
         try "---\nmochi: profile\n---\n- already there\n".write(to: new.appendingPathComponent("About me.md"), atomically: true, encoding: .utf8)
         let moved = store.move(to: new)
         #expect(moved == .init(switched: true, stayed: []))
-        #expect(fm.fileExists(atPath: old.appendingPathComponent("Personal.md").path))
-        #expect(!fm.fileExists(atPath: new.appendingPathComponent("Personal.md").path))
+        #expect(!fm.fileExists(atPath: old.appendingPathComponent("Personal.md").path))
+        #expect(try String(contentsOf: new.appendingPathComponent("Personal.md"), encoding: .utf8) == "# my own note")
         #expect(Set(store.entries(for: nil).map(\.text)) == ["already there", "outside", "inside"])
         // 8.14: common ways of writing secrets are caught.
         #expect(MemoryStore.looksSecret("My password is fictional") && MemoryStore.looksSecret("-----BEGIN OPENSSH PRIVATE KEY-----"))
@@ -1266,7 +1266,7 @@ import Testing
         #expect(try String(contentsOf: b.appendingPathComponent("Shop.md"), encoding: .utf8) == full)
         let after = Set(store.entries(for: nil).map(\.text) + store.entries(for: "/tmp/Shop").map(\.text))
         #expect(before.isSubset(of: after) && after.contains("already there") && after.contains("my fact"))
-        #expect(fm.fileExists(atPath: a.appendingPathComponent("Foreign.md").path))
+        #expect(fm.fileExists(atPath: b.appendingPathComponent("Foreign.md").path) && !fm.fileExists(atPath: a.appendingPathComponent("Foreign.md").path))
         // M10: several notes about the user all count, in the app as for agents.
         #expect(store.notes.filter { $0.kind == .profile }.count >= 2)
         // M2: the same folder under a second path moves nothing and deletes nothing.

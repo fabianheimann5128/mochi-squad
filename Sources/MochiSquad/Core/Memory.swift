@@ -237,15 +237,22 @@ struct MemoryNote: Identifiable, Equatable {
     struct Move: Equatable {
         /// The memory now lives in the new folder.
         var switched: Bool
-        /// Notes that could not be moved or that changed while moving; they stay in the old folder.
+        /// Files that could not be moved or that changed while moving, as paths inside the old folder; they stay there.
         var stayed: [String]
+        /// Files and folders whose name was already taken in the new folder, as paths inside it: both are kept, the
+        /// moved one under this name ("Name (Mochi).md").
+        var renamed: [String] = []
     }
 
-    /// Moves the memory to another folder. Only Mochi notes move; other Markdown files stay where they are. A note
-    /// that exists in both places is merged when it holds nothing but what the app writes; otherwise both are kept
-    /// whole, the moved one under a free name. Everything is written to the new folder first: if any of that fails,
-    /// all of it is undone and the memory stays where it was. Only then are the old notes removed.
-    func move(to target: URL) -> Move {
+    /// Moves the whole memory to another folder: every note and folder in it (the notes about the user and the squads,
+    /// daily notes, inbox, processes, archive, the user's own notes, documents and attachments), in the same folder
+    /// structure. Hidden files and links stay where they are. A note about the user or a squad that exists in both
+    /// places is merged when it holds nothing but what the app writes. Nothing in the new folder is ever written over:
+    /// on a name clash both are kept, the moved one as "Name (Mochi).md", and `renamed` says so. Everything is written
+    /// to the new folder first: if any of that fails, all of it is undone and the memory stays where it was. Only then
+    /// are the old files removed; one that changed meanwhile stays, so the change is not lost. The kept versions of the
+    /// notes move along (`keeper`).
+    func move(to target: URL, keeper: MemoryKeeper? = nil) -> Move {
         let fm = FileManager.default
         try? fm.createDirectory(at: target, withIntermediateDirectories: true)
         // The same folder under another path (a link): nothing to move.
@@ -259,65 +266,135 @@ struct MemoryNote: Identifiable, Equatable {
             return Move(switched: false, stayed: [MemoryDocuments.folderName])
         }
         struct Planned { var url: URL; var data: Data; var original: Data?; var note: MemoryNote }
+        struct Copy { var from: URL; var to: URL; var relative: String; var stamp: [FileAttributeKey: Any]? }
         var targets = Self.markdown(in: target).compactMap { url -> Planned? in
             guard let data = AppPaths.readSmallFile(url, limit: Self.maxNote), let note = Self.note(from: data, at: url) else { return nil }
             return Planned(url: url, data: data, original: data, note: note)
         }
-        var taken = Set(((try? fm.contentsOfDirectory(atPath: target.resolvingSymlinksInPath().path)) ?? []).map { $0.lowercased() })
-        var sources = [(url: URL, data: Data)]()
-        for file in Self.markdown(in: folder) {
-            guard let data = AppPaths.readSmallFile(file, limit: Self.maxNote), let note = Self.note(from: data, at: file),
-                  !targets.contains(where: { Self.sameItem($0.url, file) }) else { continue }
-            sources.append((file, data))
-            let twin = targets.firstIndex { $0.note.kind == note.kind && (note.kind == .profile || $0.note.project == note.project) }
-            if let twin, Self.onlyEntries(data) {
-                var lines = Self.lines(of: targets[twin].data)
-                while lines.last?.trimmingCharacters(in: .whitespaces).isEmpty == true { lines.removeLast() }
-                let known = Set(targets[twin].note.entries.map { $0.text.lowercased() })
-                let source = Self.lines(of: data)
-                lines += note.entries.filter { !known.contains($0.text.lowercased()) }.map { source[$0.line] }
-                let merged = Data((lines.joined(separator: "\n") + "\n").utf8)
-                if merged.count <= Self.maxNote, let mergedNote = Self.note(from: merged, at: targets[twin].url) {
-                    targets[twin].data = merged
-                    targets[twin].note = mergedNote
-                    continue
+        func exists(_ url: URL) -> Bool { var info = stat(); return lstat(url.path, &info) == 0 }
+        func isFolder(_ url: URL) -> Bool { var info = stat(); return lstat(url.path, &info) == 0 && (info.st_mode & S_IFMT) == S_IFDIR }
+        let inside = target.resolvingSymlinksInPath().path.lowercased()
+        func inTarget(_ url: URL) -> String { String(url.path.dropFirst(target.path.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/")) }
+        // Paths given out in this move (lowercased, as most Macs ignore case in names): two moved files never meet.
+        var given = Set<String>()
+        var renamed = [String]()
+        /// The wanted place, or when its name is taken "Name (Mochi).md", "Name (Mochi 2).md", …
+        func free(_ wanted: URL) -> URL {
+            func taken(_ url: URL) -> Bool { exists(url) || given.contains(url.path.lowercased()) }
+            var url = wanted
+            if taken(wanted) {
+                let ext = wanted.pathExtension, stem = ext.isEmpty ? wanted.lastPathComponent : wanted.deletingPathExtension().lastPathComponent
+                var number = 1
+                repeat {
+                    let name = stem + (number == 1 ? " (Mochi)" : " (Mochi \(number))") + (ext.isEmpty ? "" : "." + ext)
+                    url = wanted.deletingLastPathComponent().appendingPathComponent(name, isDirectory: wanted.hasDirectoryPath)
+                    number += 1
+                } while taken(url)
+                renamed.append(inTarget(url))
+            }
+            given.insert(url.path.lowercased())
+            return url
+        }
+        var sources = [(url: URL, data: Data, relative: String)]()
+        var copies = [Copy](), folders = [(from: URL, to: URL)](), stayed = [String](), versions = [(from: String, to: String)]()
+        // Where everything in the old folder goes, folder by folder.
+        func walk(_ dir: URL, into place: URL, relative: String, archived: Bool) {
+            for name in ((try? fm.contentsOfDirectory(atPath: dir.path)) ?? []).sorted() where !name.hasPrefix(".") {
+                let item = dir.appendingPathComponent(name), path = relative.isEmpty ? name : relative + "/" + name
+                var info = stat()
+                guard lstat(item.path, &info) == 0 else { stayed.append(path); continue }
+                switch info.st_mode & S_IFMT {
+                case S_IFDIR:
+                    // The new folder inside the old one: it is not moved into itself, and a folder around it (say the
+                    // vault, when the memory was its parent folder) stays where it is and is reported.
+                    if Self.sameItem(item, target) { continue }
+                    if inside.hasPrefix(item.resolvingSymlinksInPath().path.lowercased() + "/") { stayed.append(path); continue }
+                    var into = place.appendingPathComponent(name, isDirectory: true)
+                    // A folder of that name is joined; a file or link of that name is kept, the folder gets a new name.
+                    if isFolder(into), !given.contains(into.path.lowercased()) { given.insert(into.path.lowercased()) } else { into = free(into) }
+                    folders.append((item, into))
+                    walk(item, into: into, relative: path, archived: archived || (relative.isEmpty && VaultLayout.archive.contains(name)))
+                case S_IFREG:
+                    let wanted = place.appendingPathComponent(name)
+                    if item.pathExtension == "md", !archived, let data = AppPaths.readSmallFile(item, limit: Self.maxNote),
+                       let note = Self.note(from: data, at: item), !targets.contains(where: { Self.sameItem($0.url, item) }) {
+                        sources.append((item, data, path))
+                        let twin = targets.firstIndex { $0.note.kind == note.kind && (note.kind == .profile || $0.note.project == note.project) }
+                        if let twin, Self.onlyEntries(data) {
+                            var lines = Self.lines(of: targets[twin].data)
+                            while lines.last?.trimmingCharacters(in: .whitespaces).isEmpty == true { lines.removeLast() }
+                            let known = Set(targets[twin].note.entries.map { $0.text.lowercased() })
+                            let source = Self.lines(of: data)
+                            lines += note.entries.filter { !known.contains($0.text.lowercased()) }.map { source[$0.line] }
+                            let merged = Data((lines.joined(separator: "\n") + "\n").utf8)
+                            if merged.count <= Self.maxNote, let mergedNote = Self.note(from: merged, at: targets[twin].url) {
+                                targets[twin].data = merged
+                                targets[twin].note = mergedNote
+                                continue
+                            }
+                        }
+                        // Kept whole, in its folder, under a free name.
+                        let url = free(wanted)
+                        versions.append((path, inTarget(url)))
+                        targets.append(Planned(url: url, data: data, original: nil, note: Self.note(from: data, at: url) ?? note))
+                    } else {
+                        let url = free(wanted)
+                        if item.pathExtension == "md" { versions.append((path, inTarget(url))) }
+                        copies.append(Copy(from: item, to: url, relative: path, stamp: try? fm.attributesOfItem(atPath: item.path)))
+                    }
+                default:
+                    // Links and other special files are not followed; they stay and are reported.
+                    stayed.append(path)
                 }
             }
-            // Kept whole under a free name.
-            let stem = file.deletingPathExtension().lastPathComponent
-            var name = file.lastPathComponent, number = 2
-            while taken.contains(name.lowercased()) { name = stem + " \(number).md"; number += 1 }
-            taken.insert(name.lowercased())
-            let url = target.appendingPathComponent(name)
-            targets.append(Planned(url: url, data: data, original: nil, note: Self.note(from: data, at: url) ?? note))
         }
+        walk(folder.resolvingSymlinksInPath(), into: target, relative: "", archived: false)
         // Write everything; on the first failure undo what was written.
-        var written = [Planned]()
-        for planned in targets where planned.data != planned.original {
-            do {
+        var made = [URL](), written = [Planned](), copied = [URL]()
+        func undo() {
+            for url in copied.reversed() { try? fm.removeItem(at: url) }
+            for done in written.reversed() {
+                if let original = done.original { try? original.write(to: done.url, options: .atomic) } else { try? fm.removeItem(at: done.url) }
+            }
+            for url in made.reversed() { rmdir(url.path) }
+        }
+        do {
+            for pair in folders where !isFolder(pair.to) {
+                try fm.createDirectory(at: pair.to, withIntermediateDirectories: false)
+                made.append(pair.to)
+            }
+            for planned in targets where planned.data != planned.original {
                 if let original = planned.original {
                     try Self.write(planned.data, to: planned.url, replacing: original)
                 } else {
                     try planned.data.write(to: planned.url, options: .withoutOverwriting)
                 }
                 written.append(planned)
-            } catch {
-                for done in written.reversed() {
-                    if let original = done.original { try? original.write(to: done.url, options: .atomic) } else { try? fm.removeItem(at: done.url) }
-                }
-                return Move(switched: false, stayed: sources.map(\.url.lastPathComponent))
             }
+            for copy in copies {
+                try fm.copyItem(at: copy.from, to: copy.to)
+                copied.append(copy.to)
+            }
+        } catch {
+            undo()
+            return Move(switched: false, stayed: sources.map(\.relative) + copies.map(\.relative))
         }
-        // Everything is in the new folder. A note changed meanwhile stays where it is, so the change is not lost.
-        var stayed = [String]()
+        // Everything is in the new folder. A file changed meanwhile stays where it is, so the change is not lost.
         for source in sources {
             let now = AppPaths.readSmallFile(source.url, limit: Self.maxNote)
-            if now != source.data || (try? fm.removeItem(at: source.url)) == nil { stayed.append(source.url.lastPathComponent) }
+            if now != source.data || (try? fm.removeItem(at: source.url)) == nil { stayed.append(source.relative) }
         }
-        // Documents dropped into memory move along with the notes.
-        stayed += MemoryDocuments.moveAll(from: folder, to: target)
+        for copy in copies {
+            let now = try? fm.attributesOfItem(atPath: copy.from.path)
+            let same = copy.stamp != nil && now?[.size] as? NSNumber == copy.stamp?[.size] as? NSNumber
+                && now?[.modificationDate] as? Date == copy.stamp?[.modificationDate] as? Date
+            if !same || (try? fm.removeItem(at: copy.from)) == nil { stayed.append(copy.relative) }
+        }
+        // Folders left empty go; the old memory folder itself stays.
+        for pair in folders.reversed() { rmdir(pair.from.path) }
+        keeper?.carried(versions, from: folder, to: target)
         use(target)
-        return Move(switched: true, stayed: stayed)
+        return Move(switched: true, stayed: stayed, renamed: renamed)
     }
 
     /// True when a note holds only what the app writes itself: its two properties, title, intro, entries and blank
@@ -527,15 +604,7 @@ struct MemoryNote: Identifiable, Equatable {
 
     /// Passwords, keys and tokens are kept out of memory. This is pattern matching: it catches the usual forms,
     /// not every possible one.
-    nonisolated static func looksSecret(_ text: String) -> Bool {
-        let patterns = [#"(?i)\b(password|passwort|kennwort|passwd|pwd|pin|api[_ -]?key|secret|geheimnis|token|zugangsdaten)\b\s*[:=]"#,
-                        #"(?i)\b(my|mein|meine|the|das|der|die)\s+(password|passwort|kennwort|pin|api[_ -]?key|token|secret)\s+(is|ist|lautet|=)\b"#,
-                        #"-----BEGIN [A-Z ]*(PRIVATE KEY|CERTIFICATE)-----"#,
-                        #"\b(sk|pk|rk)-[A-Za-z0-9_-]{16,}"#, #"\bgh[pousr]_[A-Za-z0-9]{20,}"#, #"\bAKIA[0-9A-Z]{16}\b"#,
-                        #"\bxox[abposr]-[A-Za-z0-9-]{10,}"#, #"\bAIza[0-9A-Za-z_-]{30,}"#,
-                        #"\b\d{8,10}:AA[A-Za-z0-9_-]{30,}"#, #"[A-Za-z0-9+/=_-]{40,}"#]
-        return patterns.contains { text.range(of: $0, options: .regularExpression) != nil }
-    }
+    nonisolated static func looksSecret(_ text: String) -> Bool { !SecretFilter.ranges(in: text).isEmpty }
 
     /// The top-level properties of a note and the line its body starts at. Indented lines and list items belong to
     /// a property above them and are never read as properties of their own (the same rule as scripts/memory.py).
@@ -592,5 +661,103 @@ struct MemoryNote: Identifiable, Equatable {
                                date: day, source: source, broken: broken || author.isEmpty)
         }
         return MemoryEntry(note: note, line: index, text: body, author: nil, date: nil, source: source, broken: broken)
+    }
+}
+
+/// What looks like a password, key or token in a line. Only the secret part counts, so the rest of the line can stay:
+/// "Passwort für Netflix: hunter22" loses "hunter22", nothing else. File paths, web addresses and long names made of
+/// words are no secrets. scripts/memory.py (secret_spans) follows the same rules; both must stay alike.
+enum SecretFilter {
+    /// A word that names a secret, then (maybe "für Netflix") ":" or "=", then the secret.
+    nonisolated static let named = #"(?i)\b(?:password|passwort|kennwort|passwd|pwd|pw|pin(?:-?code)?|api[_ -]?key|secret|geheimnis|token|zugangsdaten|zugangscode)\b[*_]*"#
+        + between + #"[*_]*\s*[:=][\s*_]*"# + value
+    /// "My Netflix password is hunter2", "Das Kennwort von X ist Y".
+    nonisolated static let said = #"(?i)\b(?:password|passwort|kennwort|passwd|pin(?:-?code)?|api[_ -]?key|token|zugangscode)\b[*_]*"#
+        + between + #"\s+(?:is|ist|lautet|heißt|heisst|was|war)(?:\s*[:=]|\s)[\s*_]*"# + value
+    /// "für Netflix", "of the shop account": a short phrase that names what the secret is for.
+    nonisolated static let between = #"(?:\s+(?:für|fuer|fürs|von|vom|bei|beim|zu|zum|zur|des|der|die|das|dem|den|im|in|for|of|at|on|to|from|auf)(?:\s+[^\s:=]+){0,3}?)?"#
+    /// The secret itself: one word, but not one that only says something about it ("Passwort ist abgelaufen"), not the
+    /// marker that already replaced it and not the byline of an entry. Markdown emphasis around the label or the value
+    /// ("**Passwort:** hunter22") is passed over.
+    nonisolated static let value = #"(?![‹·*_])(?!(?:"# + ordinary + #")(?!\w))(\S+)"#
+    nonisolated static let ordinary = "zu|nicht|not|too|falsch|wrong|abgelaufen|expired|korrekt|correct|richtig|geändert|changed|gespeichert|stored|saved"
+        + "|sicher|safe|secure|unsicher|insecure|weak|schwach|stark|strong|neu|new|leer|empty|jetzt|now|noch|still|a|an|the|ein|eine|einen"
+        + "|der|die|das|dein|deine|mein|meine|my|your|da|there|hier|here|bekannt|unbekannt|vergessen|forgotten|ungültig|invalid|gültig|valid"
+        + "|required|erforderlich|nötig|needed|im|in|on|auf|siehe|see|bitte|please|steht|liegt|und|and|oder|or|per|via|wie|like"
+        + "|zurückgesetzt|reset|gesperrt|locked|geheim|secret|privat|private|is|ist|was|war|nur|only|immer|always|also|auch|wird|will"
+        + "|muss|must|should|soll|sollte|kann|can|ändern|change|vergeben|set|gesetzt|missing|fehlt|unknown|unklar|unclear|optional|gleich|same"
+    /// Forms of keys and tokens that are secret wherever they stand, web addresses included.
+    nonisolated static let formats = [#"-----BEGIN [A-Z ]*(?:PRIVATE KEY|CERTIFICATE)-----"#,
+                                      #"\bgh[pousr]_[A-Za-z0-9]{20,}"#, #"\bgithub_pat_[A-Za-z0-9_]{20,}"#, #"\bAKIA[0-9A-Z]{16}\b"#,
+                                      #"\bxox[abposr]-[A-Za-z0-9-]{10,}"#, #"\bAIza[0-9A-Za-z_-]{30,}"#, #"\b\d{8,10}:AA[A-Za-z0-9_-]{30,}"#,
+                                      #"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"#,
+                                      #"\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{16,}"#]
+    /// Keys like "sk-ant-…": secret outside paths and web addresses, unless made of words ("sk-learn-tutorial-for-…").
+    nonisolated static let keys = #"\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}"#
+    /// Long runs: secret only outside paths and web addresses, and only when they look random.
+    nonisolated static let runs = #"[A-Za-z0-9+/=_-]{40,}"#
+    /// The pieces a run falls into: words (also inside "CamelCase"), runs of capitals, numbers.
+    nonisolated static let piece = #"[A-Z]+(?=[A-Z][a-z])|[A-Z]?[a-z]+|[A-Z]+|[0-9]+"#
+
+    /// The secret parts of a text, in order, overlapping ones joined.
+    nonisolated static func ranges(in text: String) -> [Range<String.Index>] {
+        let whole = NSRange(text.startIndex..., in: text)
+        func matches(_ pattern: String) -> [NSTextCheckingResult] {
+            (try? NSRegularExpression(pattern: pattern))?.matches(in: text, range: whole) ?? []
+        }
+        var found = [NSRange]()
+        for pattern in [named, said] { found += matches(pattern).map { $0.range(at: 1) } }
+        for pattern in formats { found += matches(pattern).map(\.range) }
+        let checked: [(pattern: String, test: (String) -> Bool)] = [(keys, { !madeOfWords($0) }), (runs, looksRandom)]
+        for (pattern, test) in checked {
+            for match in matches(pattern) {
+                guard let range = Range(match.range, in: text), !inAddress(range, of: text), test(String(text[range])) else { continue }
+                found.append(match.range)
+            }
+        }
+        var merged = [NSRange]()
+        for range in found.filter({ $0.location != NSNotFound && $0.length > 0 }).sorted(by: { $0.location < $1.location }) {
+            if let last = merged.last, range.location <= NSMaxRange(last) { merged[merged.count - 1] = NSUnionRange(last, range) } else { merged.append(range) }
+        }
+        return merged.compactMap { Range($0, in: text) }
+    }
+
+    /// The text with every secret part replaced by `marker`; everything else stays as it was.
+    nonisolated static func redacted(_ text: String, marker: String) -> String {
+        var result = text
+        for range in ranges(in: text).reversed() { result.replaceSubrange(range, with: marker) }
+        return result
+    }
+
+    /// Part of a web address ("https://…", "www.…") or a file path ("/Users/…", "~/…", "./…"): the whole word around
+    /// the run tells.
+    nonisolated static func inAddress(_ range: Range<String.Index>, of text: String) -> Bool {
+        let before = text[..<range.lowerBound].reversed().prefix { !$0.isWhitespace }
+        let after = text[range.upperBound...].prefix { !$0.isWhitespace }
+        let word = String(before.reversed()) + text[range] + after
+        if word.contains("://") { return true }
+        let bare = word.drop { "([{<\"'`*„“‚‘«»".contains($0) }
+        return ["/", "~/", "./", "../"].contains { bare.hasPrefix($0) } || bare.lowercased().hasPrefix("www.")
+    }
+
+    /// Random-looking: long hex, or letters and digits (or both cases) mixed in short pieces, not words. A run made of
+    /// several parts that are mostly words ("Anschreiben_Firma_2026", "Documents/Bewerbungen") is a name or a path.
+    nonisolated static func looksRandom(_ run: String) -> Bool {
+        if madeOfWords(run) { return false }
+        let parts = run.split { !($0.isASCII && ($0.isLetter || $0.isNumber)) }.map(String.init)
+        let letters = run.filter { $0.isASCII && $0.isLetter }, digits = run.filter { $0.isASCII && $0.isNumber }
+        if run.count >= 32, run.allSatisfy({ $0.isASCII && $0.isHexDigit }), !letters.isEmpty, !digits.isEmpty { return true }
+        let upper = letters.contains { $0.isUppercase }, lower = letters.contains { $0.isLowercase }
+        guard (upper && lower) || (!letters.isEmpty && !digits.isEmpty) else { return false }
+        guard let pattern = try? NSRegularExpression(pattern: piece) else { return false }
+        let pieces = parts.reduce(0) { $0 + pattern.numberOfMatches(in: $1, range: NSRange($1.startIndex..., in: $1)) }
+        return pieces > 0 && Double(letters.count + digits.count) / Double(pieces) < 3.5
+    }
+
+    /// Four or more parts (between "/", "_", "-", …), at least half of them words or numbers: a name or a path.
+    nonisolated static func madeOfWords(_ run: String) -> Bool {
+        let parts = run.split { !($0.isASCII && ($0.isLetter || $0.isNumber)) }.map(String.init)
+        let words = parts.filter { $0.count >= 2 && $0.range(of: #"^(?:[A-Z]?[a-z]+|[A-Z]+|[0-9]+)$"#, options: .regularExpression) != nil }
+        return parts.count >= 4 && words.count * 2 >= parts.count
     }
 }

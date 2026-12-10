@@ -46,7 +46,7 @@ import Testing
         let checked = MemoryKeeper.withoutSecrets(after, before: before)
         let lines = checked.split(separator: "\n").map(String.init)
         #expect(lines[1] == "- api_key: old-and-known")   // was there before: not the keeper's to change
-        #expect(lines[2] == "- " + MemoryKeeper.redaction && lines[3] == "  - " + MemoryKeeper.redaction)
+        #expect(lines[2] == "- password: " + MemoryKeeper.redaction && lines[3] == "  - token = " + MemoryKeeper.redaction)
         #expect(lines[4] == "- Ships on Mondays")
         #expect(MemoryKeeper.withoutSecrets("- Ships on Mondays", before: "") == "- Ships on Mondays")
     }
@@ -64,7 +64,7 @@ import Testing
         try "- first\n- second\n- password: hunter2".write(to: note, atomically: true, encoding: .utf8)
         await keeper.look()
         #expect(keeper.versions(of: note).count == 1 && keeper.removed.first?.note == "Plan")
-        #expect(try String(contentsOf: note, encoding: .utf8) == "- first\n- second\n- " + MemoryKeeper.redaction)
+        #expect(try String(contentsOf: note, encoding: .utf8) == "- first\n- second\n- password: " + MemoryKeeper.redaction)
         try await keeper.restore(try #require(keeper.versions(of: note).first), to: note)
         #expect(try String(contentsOf: note, encoding: .utf8) == "- first")
     }

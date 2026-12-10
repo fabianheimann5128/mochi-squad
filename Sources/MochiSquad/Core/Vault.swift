@@ -510,7 +510,9 @@ struct VaultResolver: Sendable {
     func move(_ path: String, to newPath: String) throws -> String {
         guard path != newPath else { return path }
         let from = try url(for: path), to = try url(for: newPath)
-        guard !FileManager.default.fileExists(atPath: to.path) else { throw Failure.exists }
+        // Only the capitals change ("notiz" → "Notiz"): on a Mac the new name already finds the note itself.
+        let caseOnly = path.lowercased() == newPath.lowercased() && MemoryStore.sameItem(from, to)
+        guard caseOnly || !FileManager.default.fileExists(atPath: to.path) else { throw Failure.exists }
         guard !newPath.hasPrefix(path + "/") else { throw Failure.outside }
         try flushDraft()
         let before = VaultScan.notePaths(root: root)
@@ -518,7 +520,17 @@ struct VaultResolver: Sendable {
         for old in before where old == path || old.hasPrefix(path + "/") { moved[old] = newPath + old.dropFirst(path.count) }
         do {
             try FileManager.default.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try FileManager.default.moveItem(at: from, to: to)
+            if caseOnly {
+                // Through a name in between, so the file system takes the new spelling.
+                let between = from.deletingLastPathComponent().appendingPathComponent(".mochi-rename-" + UUID().uuidString)
+                try FileManager.default.moveItem(at: from, to: between)
+                do { try FileManager.default.moveItem(at: between, to: to) } catch {
+                    try? FileManager.default.moveItem(at: between, to: from)
+                    throw error
+                }
+            } else {
+                try FileManager.default.moveItem(at: from, to: to)
+            }
         } catch { throw Failure.unwritable }
         keeper?.moved(moved.map { (from: root.appendingPathComponent($0.key), to: root.appendingPathComponent($0.value)) })
         relink(before, moved)
