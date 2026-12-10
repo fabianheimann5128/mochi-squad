@@ -1347,18 +1347,26 @@ def _writable_place(path, writable):
     return writable(str(path))
 
 
-def npm_needs_admin(npm, run=subprocess.run, env=None, writable=lambda path: os.access(path, os.W_OK)):
-    """True when a global npm install would need admin rights: the user's global npm folder (where `npm install -g`
-    puts packages and programs) cannot be written as the user. False when it can, or when npm does not say."""
+def npm_global_problem(npm, run=subprocess.run, env=None, writable=lambda path: os.access(path, os.W_OK),
+                       known=None):
+    """Why a global npm install of Codex would not work as the user: "admin" when the user's global npm folder (where
+    `npm install -g` puts packages and programs) cannot be written without admin rights, "elsewhere" when its
+    programs would land in a folder the app does not look in (so the installed Codex would not be found), "" when
+    nothing speaks against it or npm does not say."""
     try:
         result = run([npm, "prefix", "-g"], capture_output=True, text=True, timeout=60, env=env, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.TimeoutExpired):
-        return False
+        return ""
     lines = (result.stdout or "").strip().splitlines() if result.returncode == 0 else []
     if not lines or not os.path.isabs(lines[-1].strip()):
-        return False
+        return ""
     root = Path(lines[-1].strip())
-    return not all(_writable_place(place, writable) for place in (root / "lib" / "node_modules", root / "bin"))
+    if not all(_writable_place(place, writable) for place in (root / "lib" / "node_modules", root / "bin")):
+        return "admin"
+    folders = known if known is not None else common.client_locations("codex")
+    if os.path.realpath(root / "bin") not in {os.path.realpath(folder) for folder in folders}:
+        return "elsewhere"
+    return ""
 
 
 def install_plan(provider, brew=_brew, npm=find_npm):
@@ -1382,11 +1390,12 @@ def install_plan(provider, brew=_brew, npm=find_npm):
     return release
 
 
-def install(provider, run=subprocess.run, euid=os.geteuid, plan=None, find=None, needs_admin=None):
+def install(provider, run=subprocess.run, euid=os.geteuid, plan=None, find=None, check_npm=None):
     """Installs a missing client in the open terminal window the app shows (output stays visible). Exit code 0 when
     the program is found afterwards, 2 when it has to be installed by hand, 1 when the installer failed. A global npm
-    folder that needs admin rights (checked before, or refused by npm with EACCES) switches to the plan's fallback."""
-    needs_admin = needs_admin or npm_needs_admin
+    folder that needs admin rights (checked before, or refused by npm with EACCES) or lies where the app does not look
+    switches to the plan's fallback."""
+    check_npm = check_npm or npm_global_problem
     find = find or common.find_client
     label = "Claude Code" if provider == "claude" else "Codex"
     if euid() == 0:
@@ -1410,8 +1419,12 @@ def install(provider, run=subprocess.run, euid=os.geteuid, plan=None, find=None,
     if fallback:
         # npm runs with its own Node.js, which lies next to it.
         env["PATH"] = os.path.dirname(plan["command"][0]) + ":" + env["PATH"]
-        if needs_admin(plan["command"][0], run=run, env=env):
-            print(no_rights, flush=True)
+        problem = check_npm(plan["command"][0], run=run, env=env)
+        if problem:
+            print(no_rights if problem == "admin" else
+                  t("Your npm folder is not one where Mochi Squad finds programs, so it downloads Codex straight from OpenAI instead.",
+                    "Dein npm-Ordner liegt nicht dort, wo Mochi Squad Programme findet, deshalb lädt Mochi Squad Codex direkt von OpenAI."),
+                  flush=True)
             plan = fallback
     try:
         if plan["how"] == "npm" and fallback:

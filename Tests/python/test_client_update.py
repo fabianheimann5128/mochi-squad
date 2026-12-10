@@ -207,19 +207,31 @@ class InstallTests(unittest.TestCase):
                 self.assertEqual(launcher.find_npm(which=lambda name: "/on/path/npm"), "/on/path/npm")
                 self.assertIsNone(launcher.find_npm(which=lambda name: None))
 
-    def test_a_global_npm_folder_that_needs_admin_rights_is_told_apart(self):
+    def test_a_global_npm_folder_that_needs_admin_rights_or_lies_elsewhere_is_told_apart(self):
         with tempfile.TemporaryDirectory() as folder:
             prefix = Path(folder)
             (prefix / "lib" / "node_modules").mkdir(parents=True)
+            known = [prefix / "bin"]
             answer = lambda command, **kwargs: subprocess.CompletedProcess(command, 0, stdout=f"{prefix}\n", stderr="")
-            self.assertFalse(launcher.npm_needs_admin("/x/npm", run=answer, writable=lambda path: True))
+            check = lambda writable, known=known: launcher.npm_global_problem("/x/npm", run=answer, writable=writable,
+                                                                             known=known)
+            self.assertEqual(check(lambda path: True), "")
             locked = str(prefix / "lib" / "node_modules")
-            self.assertTrue(launcher.npm_needs_admin("/x/npm", run=answer, writable=lambda path: path != locked))
+            self.assertEqual(check(lambda path: path != locked), "admin")
             # No bin folder yet: the folder above it decides.
-            self.assertTrue(launcher.npm_needs_admin("/x/npm", run=answer, writable=lambda path: path != str(prefix)))
+            self.assertEqual(check(lambda path: path != str(prefix)), "admin")
+            # Writable, but its programs land where the app never looks (a prefix such as ~/.node-global).
+            self.assertEqual(check(lambda path: True, known=[Path(folder) / "other"]), "elsewhere")
         # npm that does not answer: just try, npm itself will say.
         failed = lambda command, **kwargs: subprocess.CompletedProcess(command, 1, stdout="", stderr="boom")
-        self.assertFalse(launcher.npm_needs_admin("/x/npm", run=failed, writable=lambda path: False))
+        self.assertEqual(launcher.npm_global_problem("/x/npm", run=failed, writable=lambda path: False, known=[]), "")
+
+    def test_the_npm_folders_the_app_looks_in_count_as_known(self):
+        with tempfile.TemporaryDirectory() as home:
+            prefix = Path(home) / ".npm-global"
+            answer = lambda command, **kwargs: subprocess.CompletedProcess(command, 0, stdout=f"{prefix}\n", stderr="")
+            with mock.patch.object(common, "HOME", Path(home)):
+                self.assertEqual(launcher.npm_global_problem("/x/npm", run=answer, writable=lambda path: True), "")
 
     def npm_plan(self):
         return {"how": "npm", "command": ["/n/bin/npm", "install", "-g", "@openai/codex"], "instruction": "npm",
@@ -233,14 +245,14 @@ class InstallTests(unittest.TestCase):
             return subprocess.CompletedProcess(command, 0, stdout="added 1 package", stderr="")
         with mock.patch("sys.stdout", io.StringIO()) as out:
             code = launcher.install("codex", run=run, euid=lambda: 501, plan=self.npm_plan(),
-                                    find=lambda p: "/x/codex" if ran else None, needs_admin=lambda npm, **k: False)
+                                    find=lambda p: "/x/codex" if ran else None, check_npm=lambda npm, **k: "")
         self.assertEqual(code, 0)
         self.assertEqual([command for command, _ in ran], [["/n/bin/npm", "install", "-g", "@openai/codex"]])
         self.assertTrue(ran[0][1]["env"]["PATH"].startswith("/n/bin:"))
         self.assertIn("added 1 package", out.getvalue())
 
     def test_npm_that_needs_admin_rights_falls_back_to_the_download_without_sudo(self):
-        for needs, npm_answer in ((True, None), (False, "npm ERR! code EACCES")):
+        for needs, npm_answer in (("admin", None), ("elsewhere", None), ("", "npm ERR! code EACCES")):
             ran = []
 
             def run(command, **kwargs):
@@ -251,7 +263,7 @@ class InstallTests(unittest.TestCase):
             with mock.patch("sys.stdout", io.StringIO()) as out:
                 code = launcher.install("codex", run=run, euid=lambda: 501, plan=self.npm_plan(),
                                         find=lambda p: "/x/codex" if ran and ran[-1][-1] == "fetch-codex" else None,
-                                        needs_admin=lambda npm, **k: needs)
+                                        check_npm=lambda npm, **k: needs)
             self.assertEqual(code, 0)
             self.assertEqual(ran[-1][-1], "fetch-codex")
             self.assertEqual(len(ran), 1 if needs else 2)
@@ -266,7 +278,7 @@ class InstallTests(unittest.TestCase):
             return subprocess.CompletedProcess(command, 1, stdout="", stderr="npm ERR! network")
         with mock.patch("sys.stdout", io.StringIO()):
             code = launcher.install("codex", run=run, euid=lambda: 501, plan=self.npm_plan(), find=lambda p: None,
-                                    needs_admin=lambda npm, **k: False)
+                                    check_npm=lambda npm, **k: "")
         self.assertEqual(code, 1)
         self.assertEqual(len(ran), 1)
 
