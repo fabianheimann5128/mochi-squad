@@ -186,6 +186,8 @@ def client_locations(command):
                   HOME / ".volta/bin", HOME / ".bun/bin"]
     try:
         candidates += sorted((HOME / ".nvm/versions/node").glob("*/bin"), reverse=True)
+        # A Node.js unpacked by hand (node_paths): `npm install -g` puts programs next to it.
+        candidates += sorted((HOME / ".local/opt").glob("node-*/bin"), reverse=True)
     except OSError:
         pass
     if command == "codex":

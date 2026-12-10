@@ -1175,12 +1175,80 @@ def codex_release_asset(release, arch):
     return None
 
 
-def fetch_codex(opener=urllib.request.urlopen, arch=None, target=None, version=None):
-    """Downloads the newest Codex release from OpenAI's GitHub into the app's folder, checks its SHA-256 and that it
-    starts, and only then puts it in place (replacing an older one). Exit code 0 on success, 1 otherwise."""
+# OpenAI's Apple team id, as in the signature of its Codex and ChatGPT programs ("OpenAI OpCo, LLC (2DC432GLL2)").
+OPENAI_TEAM = "2DC432GLL2"
+# A Developer ID program (the certificate Apple gives for apps outside the App Store) of exactly that team.
+OPENAI_REQUIREMENT = ('=anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists'
+                      ' and certificate leaf[field.1.2.840.113635.100.6.1.13] exists'
+                      ' and certificate leaf[subject.OU] = "' + OPENAI_TEAM + '"')
+
+
+def codex_signed_by_openai(path, run=subprocess.run):
+    """True when the program at `path` carries a valid, strict Developer ID signature of OpenAI's team. Checked before
+    a downloaded Codex starts for the first time; anything else (unsigned, broken, another team) is False."""
+    codesign = "/usr/bin/codesign"
+    try:
+        checked = run([codesign, "--verify", "--strict", "-R", OPENAI_REQUIREMENT, str(path)],
+                      capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+        if checked.returncode != 0:
+            return False
+        shown = run([codesign, "-dv", "--verbose=2", str(path)], capture_output=True, text=True, timeout=60,
+                    stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    # codesign prints the details on stderr.
+    details = (shown.stdout or "") + (shown.stderr or "")
+    return shown.returncode == 0 and ("TeamIdentifier=" + OPENAI_TEAM) in details.splitlines()
+
+
+def login_path(run=subprocess.run, shell=None):
+    """The folders of PATH in a new Terminal window, as the user's own shell sets it up, or None when that cannot be
+    told. Asked with a plain environment, so the extra folders the app adds for itself do not count."""
+    shell = shell or os.environ.get("SHELL") or "/bin/zsh"
+    mark = "__MOCHI_PATH__"
+    env = {"HOME": str(common.HOME), "USER": os.environ.get("USER", ""), "SHELL": shell, "TERM": "dumb",
+           "PATH": "/usr/bin:/bin:/usr/sbin:/sbin"}
+    try:
+        result = run([shell, "-ilc", 'printf "\\n%s%s\\n" "' + mark + '" "$PATH"'], capture_output=True, text=True,
+                     timeout=10, env=env, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    for line in (result.stdout or "").splitlines():
+        if line.startswith(mark):
+            return [os.path.expanduser(part).rstrip("/") for part in line[len(mark):].split(":") if part]
+    return None
+
+
+def link_codex(program, folder=None, path=login_path):
+    """Makes the downloaded Codex available in the Terminal as `codex`: a link in ~/.local/bin to the app's copy.
+    Only when nothing named codex lies there yet (a file, a link, even a broken one): an existing one is never
+    replaced. The link names the app's copy by its path, so a newer download keeps it working. True when made."""
+    folder = Path(folder or common.HOME / ".local" / "bin")
+    link = folder / "codex"
+    try:
+        if os.path.lexists(link):
+            return False
+        folder.mkdir(parents=True, exist_ok=True)
+        os.symlink(str(program), link)
+    except OSError:
+        return False
+    found = path()
+    if found is not None and str(folder).rstrip("/") not in found:
+        print(t(f"To start Codex in the Terminal by typing codex, add {folder} to your PATH; it is not there yet.",
+                f"Damit du Codex im Terminal mit „codex“ starten kannst, nimm {folder} in deinen PATH auf; dort fehlt es noch."),
+              flush=True)
+    return True
+
+
+def fetch_codex(opener=urllib.request.urlopen, arch=None, target=None, version=None, signed=None, bin_folder=None,
+                path=None):
+    """Downloads the newest Codex release from OpenAI's GitHub into the app's folder, checks its SHA-256, OpenAI's
+    signature and that it starts, and only then puts it in place (replacing an older one) and links it into
+    ~/.local/bin when nothing is there yet. Exit code 0 on success, 1 otherwise."""
     arch = arch or mac_arch()
     target = Path(target or common.CODEX_FOLDER)
     version = version or client_version
+    signed = signed or codex_signed_by_openai
     failed = t("Codex could not be downloaded. Check the internet connection and try again.",
                "Codex ließ sich nicht herunterladen. Prüf die Internetverbindung und versuch es erneut.")
     try:
@@ -1228,6 +1296,12 @@ def fetch_codex(opener=urllib.request.urlopen, arch=None, target=None, version=N
             with bundle.extractfile(member) as source, open(program, "wb") as out:
                 shutil.copyfileobj(source, out)
         program.chmod(0o755)
+        # Checked before it ever runs: the version check below is its first start.
+        if not signed(program):
+            print(t("The downloaded Codex is not signed by OpenAI, so it was deleted. You can install Codex by hand with the guide: ",
+                    "Das heruntergeladene Codex ist nicht von OpenAI signiert und wurde gelöscht. Du kannst Codex mit der Anleitung von Hand installieren: ")
+                  + CODEX_GUIDE)
+            return 1
         if not version(str(program)):
             print(t("The downloaded Codex does not start on this Mac.", "Das heruntergeladene Codex startet auf diesem Mac nicht."))
             return 1
@@ -1241,14 +1315,65 @@ def fetch_codex(opener=urllib.request.urlopen, arch=None, target=None, version=N
                 leftover.unlink()
             except OSError:
                 pass
+    link_codex(target / "codex", bin_folder, path or login_path)
     print(t("Codex is ready.", "Codex ist bereit."), flush=True)
     return 0
 
 
-def install_plan(provider, brew=_brew, which=shutil.which):
+CODEX_NPM_INSTALL = "npm install -g @openai/codex"
+
+
+def find_npm(which=shutil.which):
+    """npm of an installed Node.js, or None. Its usual folders come first: the app's own PATH is short."""
+    for folder in common.node_paths():
+        path = folder / "npm"
+        try:
+            if path.is_file() and os.access(path, os.X_OK):
+                return str(path)
+        except OSError:
+            continue
+    try:
+        return which("npm")
+    except OSError:
+        return None
+
+
+def _writable_place(path, writable):
+    """Whether something can be created at `path`: asked of the path itself or, while it does not exist yet, of the
+    nearest folder above it that does."""
+    path = Path(path)
+    while not path.exists() and path.parent != path:
+        path = path.parent
+    return writable(str(path))
+
+
+def npm_global_problem(npm, run=subprocess.run, env=None, writable=lambda path: os.access(path, os.W_OK),
+                       known=None):
+    """Why a global npm install of Codex would not work as the user: "admin" when the user's global npm folder (where
+    `npm install -g` puts packages and programs) cannot be written without admin rights, "elsewhere" when its
+    programs would land in a folder the app does not look in (so the installed Codex would not be found), "" when
+    nothing speaks against it or npm does not say."""
+    try:
+        result = run([npm, "prefix", "-g"], capture_output=True, text=True, timeout=60, env=env, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    lines = (result.stdout or "").strip().splitlines() if result.returncode == 0 else []
+    if not lines or not os.path.isabs(lines[-1].strip()):
+        return ""
+    root = Path(lines[-1].strip())
+    if not all(_writable_place(place, writable) for place in (root / "lib" / "node_modules", root / "bin")):
+        return "admin"
+    folders = known if known is not None else common.client_locations("codex")
+    if os.path.realpath(root / "bin") not in {os.path.realpath(folder) for folder in folders}:
+        return "elsewhere"
+    return ""
+
+
+def install_plan(provider, brew=_brew, npm=find_npm):
     """How a missing client is installed as the user: {"how", "command", "instruction"}. Codex comes from Homebrew when
-    it is there, otherwise straight from OpenAI's releases: no Node.js needed (a global npm folder often needs admin
-    rights). `command` is None when the app cannot do it on its own; `instruction` then says what to do. Never sudo."""
+    it is there, then with npm as OpenAI's guide does when Node.js is there, otherwise straight from OpenAI's releases.
+    The npm route carries the release as "fallback" for a global npm folder that needs admin rights. `command` is
+    None when the app cannot do it on its own; `instruction` then says what to do. Never sudo."""
     if provider == "claude":
         # Downloaded over HTTPS to a private temp file first, so a broken download never runs half a script.
         script = ('set -e; f="$(mktemp)"; trap \'rm -f "$f"\' EXIT; '
@@ -1257,13 +1382,20 @@ def install_plan(provider, brew=_brew, which=shutil.which):
     tool = brew()
     if tool:
         return {"how": "brew", "command": [tool, "install", "--cask", "codex"], "instruction": "brew install --cask codex"}
-    return {"how": "release", "command": FETCH_CODEX,
-            "instruction": CODEX_GUIDE}
+    release = {"how": "release", "command": FETCH_CODEX, "instruction": CODEX_GUIDE}
+    tool = npm()
+    if tool:
+        return {"how": "npm", "command": [tool, "install", "-g", "@openai/codex"], "instruction": CODEX_NPM_INSTALL,
+                "fallback": release}
+    return release
 
 
-def install(provider, run=subprocess.run, euid=os.geteuid, plan=None, find=None):
+def install(provider, run=subprocess.run, euid=os.geteuid, plan=None, find=None, check_npm=None):
     """Installs a missing client in the open terminal window the app shows (output stays visible). Exit code 0 when
-    the program is found afterwards, 2 when it has to be installed by hand, 1 when the installer failed."""
+    the program is found afterwards, 2 when it has to be installed by hand, 1 when the installer failed. A global npm
+    folder that needs admin rights (checked before, or refused by npm with EACCES) or lies where the app does not look
+    switches to the plan's fallback."""
+    check_npm = check_npm or npm_global_problem
     find = find or common.find_client
     label = "Claude Code" if provider == "claude" else "Codex"
     if euid() == 0:
@@ -1281,8 +1413,33 @@ def install(provider, run=subprocess.run, euid=os.geteuid, plan=None, find=None)
     for name in ("SUDO_ASKPASS", "SSH_ASKPASS"):
         env.pop(name, None)
     env.update(NONINTERACTIVE="1", HOMEBREW_NO_ENV_HINTS="1")
+    no_rights = t("Your npm folder needs an admin password, so Mochi Squad downloads Codex straight from OpenAI instead.",
+                  "Dein npm-Ordner braucht ein Admin-Passwort, deshalb lädt Mochi Squad Codex direkt von OpenAI.")
+    fallback = plan.get("fallback") if plan["how"] == "npm" else None
+    if fallback:
+        # npm runs with its own Node.js, which lies next to it.
+        env["PATH"] = os.path.dirname(plan["command"][0]) + ":" + env["PATH"]
+        problem = check_npm(plan["command"][0], run=run, env=env)
+        if problem:
+            print(no_rights if problem == "admin" else
+                  t("Your npm folder is not one where Mochi Squad finds programs, so it downloads Codex straight from OpenAI instead.",
+                    "Dein npm-Ordner liegt nicht dort, wo Mochi Squad Programme findet, deshalb lädt Mochi Squad Codex direkt von OpenAI."),
+                  flush=True)
+            plan = fallback
     try:
-        code = run(plan["command"], env=env, stdin=subprocess.DEVNULL, timeout=900).returncode
+        if plan["how"] == "npm" and fallback:
+            # Captured to see whether npm was refused for missing rights; shown right after.
+            result = run(plan["command"], env=env, stdin=subprocess.DEVNULL, timeout=900, capture_output=True, text=True)
+            output = (result.stdout or "") + (result.stderr or "")
+            if output.strip():
+                print(output.strip(), flush=True)
+            code = result.returncode
+            if code != 0 and any(word in output for word in ("EACCES", "EPERM")):
+                print(no_rights, flush=True)
+                plan = fallback
+                code = run(plan["command"], env=env, stdin=subprocess.DEVNULL, timeout=900).returncode
+        else:
+            code = run(plan["command"], env=env, stdin=subprocess.DEVNULL, timeout=900).returncode
     except subprocess.TimeoutExpired:
         print(t("The installation took too long and was stopped.", "Die Installation hat zu lange gedauert und wurde abgebrochen."))
         return 1

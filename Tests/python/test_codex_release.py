@@ -1,11 +1,13 @@
 """Codex without Homebrew or Node.js (launch audit 41): the app downloads OpenAI's own release, checks the SHA-256
-GitHub publishes for it and that the program starts, and only then puts it in place. Nothing here goes online: the
-release and the download are stand-ins.
+GitHub publishes for it, OpenAI's code signature (before the first start) and that the program starts, and only then
+puts it in place and links it into ~/.local/bin when nothing is there. Nothing here goes online or touches the real
+~/.local: the release, the download, codesign and the shell are stand-ins, the folders temporary.
 """
 import hashlib
 import io
 import json
 import os
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -74,10 +76,79 @@ class ReleaseAssetTests(unittest.TestCase):
 
 
 class FetchTests(unittest.TestCase):
-    def fetch(self, pages, folder, version=lambda path: "0.175.0"):
+    def setUp(self):
+        # The link into the Terminal's folders goes to a temporary folder, never to the real ~/.local/bin.
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.bin = Path(scratch.name) / "local" / "bin"
+
+    def fetch(self, pages, folder, version=lambda path: "0.175.0", signed=lambda path: True, path=lambda: None):
         with mock.patch("sys.stdout", io.StringIO()) as out:
-            code = launcher.fetch_codex(opener=opener(pages), arch=ARCH, target=folder, version=version)
+            code = launcher.fetch_codex(opener=opener(pages), arch=ARCH, target=folder, version=version, signed=signed,
+                                        bin_folder=self.bin, path=path)
         return code, out.getvalue()
+
+    def test_an_unsigned_download_is_deleted_before_it_ever_starts(self):
+        blob = archive()
+        started = []
+        with tempfile.TemporaryDirectory() as folder:
+            old = Path(folder) / "codex"
+            old.write_text("old")
+            code, said = self.fetch({launcher.CODEX_RELEASE_API: release(blob), URL: blob}, folder,
+                                    version=lambda path: started.append(path) or "0.175.0", signed=lambda path: False)
+            self.assertEqual(code, 1)
+            self.assertEqual(started, [])
+            self.assertEqual(os.listdir(folder), ["codex"])
+            self.assertEqual(old.read_text(), "old")
+            self.assertIn(launcher.CODEX_GUIDE, said)
+            self.assertFalse(os.path.lexists(self.bin / "codex"))
+
+    def test_the_download_is_linked_into_the_terminal_once_and_never_over_something_else(self):
+        blob = archive()
+        pages = {launcher.CODEX_RELEASE_API: release(blob), URL: blob}
+        with tempfile.TemporaryDirectory() as folder:
+            code, said = self.fetch(pages, folder, path=lambda: [str(self.bin), "/usr/bin"])
+            self.assertEqual(code, 0)
+            link = self.bin / "codex"
+            self.assertEqual(os.readlink(link), str(Path(folder) / "codex"))
+            self.assertNotIn("PATH", said)
+            # A newer download replaces the app's copy: the link stays and finds the new one.
+            newer = archive(body=b"#!/bin/sh\necho codex-cli 0.176.0\n")
+            code, _ = self.fetch({launcher.CODEX_RELEASE_API: release(newer), URL: newer}, folder)
+            self.assertEqual(code, 0)
+            self.assertEqual(os.readlink(link), str(Path(folder) / "codex"))
+            self.assertEqual(launcher.client_version(str(link)), "0.176.0")
+
+    def test_an_existing_codex_in_the_terminal_folder_is_left_alone(self):
+        blob = archive()
+        pages = {launcher.CODEX_RELEASE_API: release(blob), URL: blob}
+        for kind in ("file", "link", "broken link"):
+            with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as other:
+                self.bin.mkdir(parents=True, exist_ok=True)
+                link = self.bin / "codex"
+                if kind == "file":
+                    link.write_text("mine")
+                else:
+                    target = Path(other) / ("codex" if kind == "link" else "gone")
+                    if kind == "link":
+                        target.write_text("other")
+                    os.symlink(target, link)
+                before = os.readlink(link) if link.is_symlink() else link.read_text()
+                code, _ = self.fetch(pages, folder)
+                self.assertEqual(code, 0, kind)
+                self.assertEqual(os.readlink(link) if link.is_symlink() else link.read_text(), before, kind)
+                link.unlink()
+
+    def test_a_terminal_folder_missing_from_path_is_said_in_one_line(self):
+        blob = archive()
+        with tempfile.TemporaryDirectory() as folder:
+            code, said = self.fetch({launcher.CODEX_RELEASE_API: release(blob), URL: blob}, folder,
+                                    path=lambda: ["/usr/bin", "/bin"])
+            self.assertEqual(code, 0)
+            self.assertTrue(self.bin.is_dir())
+            hint = [line for line in said.splitlines() if "PATH" in line]
+            self.assertEqual(len(hint), 1)
+            self.assertIn(str(self.bin), hint[0])
 
     def test_a_checked_download_is_put_in_place_as_a_runnable_program(self):
         blob = archive()
@@ -119,10 +190,69 @@ class FetchTests(unittest.TestCase):
         def offline(request, timeout=None):
             raise OSError("no network")
         with tempfile.TemporaryDirectory() as folder, mock.patch("sys.stdout", io.StringIO()) as out:
-            code = launcher.fetch_codex(opener=offline, arch=ARCH, target=folder, version=lambda path: "1.0.0")
+            code = launcher.fetch_codex(opener=offline, arch=ARCH, target=folder, version=lambda path: "1.0.0",
+                                        signed=lambda path: True, bin_folder=self.bin, path=lambda: None)
             self.assertEqual(code, 1)
             self.assertIn("no network", out.getvalue())
             self.assertEqual(os.listdir(folder), [])
+
+
+def codesign(verify=0, team=launcher.OPENAI_TEAM, calls=None):
+    """Stand-in for /usr/bin/codesign: the strict check's answer, then the details with the given team id."""
+    def run(command, **kwargs):
+        if calls is not None:
+            calls.append(command)
+        if "--verify" in command:
+            return subprocess.CompletedProcess(command, verify, "", "" if verify == 0 else "code object is not signed at all")
+        details = ("Executable=/x/codex\nIdentifier=codex\nAuthority=Developer ID Application: Someone (" + team + ")\n"
+                   "TeamIdentifier=" + team + "\n")
+        return subprocess.CompletedProcess(command, 0, "", details)
+    return run
+
+
+class SignatureTests(unittest.TestCase):
+    def test_only_a_strict_developer_id_signature_of_openais_team_passes(self):
+        calls = []
+        self.assertTrue(launcher.codex_signed_by_openai("/x/codex", run=codesign(calls=calls)))
+        verify = calls[0]
+        self.assertEqual(verify[:3], ["/usr/bin/codesign", "--verify", "--strict"])
+        requirement = verify[verify.index("-R") + 1]
+        self.assertIn('certificate leaf[subject.OU] = "' + launcher.OPENAI_TEAM + '"', requirement)
+        self.assertIn("anchor apple generic", requirement)
+        # Unsigned or broken, or signed by another team: refused.
+        self.assertFalse(launcher.codex_signed_by_openai("/x/codex", run=codesign(verify=1)))
+        self.assertFalse(launcher.codex_signed_by_openai("/x/codex", run=codesign(team="ABCDE12345")))
+
+        def missing(command, **kwargs):
+            raise OSError("no codesign")
+        self.assertFalse(launcher.codex_signed_by_openai("/x/codex", run=missing))
+
+    def test_a_plain_script_is_not_taken_for_openais_program(self):
+        with tempfile.TemporaryDirectory() as folder:
+            program = Path(folder) / "codex"
+            program.write_text("#!/bin/sh\necho codex-cli 0.175.0\n")
+            program.chmod(0o755)
+            self.assertFalse(launcher.codex_signed_by_openai(program))
+
+
+class LoginPathTests(unittest.TestCase):
+    def test_the_path_of_a_new_terminal_is_read_past_greetings(self):
+        asked = []
+
+        def shell(command, **kwargs):
+            asked.append((command, kwargs))
+            return subprocess.CompletedProcess(command, 0, "Welcome!\n__MOCHI_PATH__/usr/bin:~/.local/bin/:/bin\n", "")
+        found = launcher.login_path(run=shell, shell="/bin/zsh")
+        self.assertEqual(found, ["/usr/bin", str(Path.home() / ".local/bin"), "/bin"])
+        # Asked with a plain PATH, so the folders the app adds for itself do not count.
+        self.assertEqual(asked[0][1]["env"]["PATH"], "/usr/bin:/bin:/usr/sbin:/sbin")
+        self.assertEqual(asked[0][0][:2], ["/bin/zsh", "-ilc"])
+
+    def test_no_answer_means_unknown(self):
+        def silent(command, **kwargs):
+            raise subprocess.TimeoutExpired(command, 10)
+        self.assertIsNone(launcher.login_path(run=silent, shell="/bin/zsh"))
+        self.assertIsNone(launcher.login_path(run=lambda c, **k: subprocess.CompletedProcess(c, 1, "", ""), shell="/bin/zsh"))
 
 
 class PlacesTests(unittest.TestCase):
@@ -133,6 +263,13 @@ class PlacesTests(unittest.TestCase):
         plan = launcher.update_plan("codex", binary, realpath=lambda path: path)
         self.assertEqual(plan["how"], "release")
         self.assertEqual(plan["command"][-1], "fetch-codex")
+
+    def test_codex_from_npm_next_to_a_hand_unpacked_node_is_found(self):
+        with tempfile.TemporaryDirectory() as home:
+            folder = Path(home) / ".local/opt/node-v24.11.1-darwin-arm64/bin"
+            folder.mkdir(parents=True)
+            with mock.patch.object(common, "HOME", Path(home)):
+                self.assertIn(folder, common.client_locations("codex"))
 
     def test_the_codex_of_the_chatgpt_app_counts_in_both_application_folders(self):
         places = [str(place) for place in common.client_locations("codex")]
