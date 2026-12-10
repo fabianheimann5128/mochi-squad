@@ -59,7 +59,7 @@ struct MochiAppListing: Identifiable, Equatable {
 
         - `applications_overview`: numbers, the sending plan and the latest applications. Read it before you answer questions about applications.
         - `applications_record`: add or update one application after it was sent, or when a reply came in. Give `key` (the Gmail message id or another stable id) so it is never doubled.
-        - `applications_plan`: change the sending plan when the user asks ("every 30 minutes from 6 to 20", "pause", "at most 20 a day"). Say in one sentence what changed.
+        - `applications_plan`: change the sending plan when the user asks ("every 30 minutes from 6 to 20", "pause", "at most 20 a day"; never more than 30 a day). Pausing applies at once. Switching sending on, or sending more, only shows the user a card: they confirm it with a click in the app on their Mac. Say in one sentence what changed, or that they have to confirm it there.
 
         Helpers and routines without these tools write one JSON file per application into `.mochi/apps/applications/inbox/`
         in the project folder, with the same fields as `applications_record`; Mochi picks it up.
@@ -70,10 +70,12 @@ struct MochiAppListing: Identifiable, Equatable {
 
         ## Sending
 
-        When the plan sends an application: find one fitting job posting from the brief, check it is real and still open,
-        write a specific application in the user's voice with the CV version named in Mochi Memory, send it through the user's
-        connected mail, then record it. Never invent experience, never send twice to the same company in 30 days, never pay
-        for anything, and stop and tell the user when something is unclear.
+        When the plan sends an application: first read `.mochi/apps/applications/applied.json` (every company and job
+        applied to so far, rejections included, and how many went out today), find one fitting job posting from the brief,
+        check it is real and still open, write a specific application in the user's voice with the CV version named in Mochi
+        Memory, send it through the user's connected mail, then record it. Never invent experience, never apply to the same
+        company and role twice, never send more than the daily limit, never pay for anything, and stop and tell the user when
+        something is unclear.
         """,
         privacy: [.init(en: "Applications are stored on this Mac only", de: "Bewerbungen liegen nur auf diesem Mac"),
                   .init(en: "No Mochi server, no tracking", de: "Kein Mochi-Server, kein Tracking"),

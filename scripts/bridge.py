@@ -94,10 +94,13 @@ TOOLS = dict([
          ("details", "JSON object with any of: posting, website, email, contact, channel, source, location, category, resume, "
           "cover_letter, proof (link to the sent mail), next_step, note, sent (ISO date). '{}' when there is nothing more.")),
     tool("applications_plan", "Change the sending plan of the Mochi app 'Job applications' when the user asks. '-' keeps a value. "
-         "Nothing is sent while active is 'no'. The number a day follows from minutes and hours. Tell the user in one sentence what changed.",
+         "Nothing is sent while active is 'no'. Pausing and changes while paused apply at once. Switching sending on, or sending "
+         "more while it is on, only shows the user a card: they confirm it with a click in the app on their Mac, never from a "
+         "messenger or the phone. Tell the user in one sentence what changed or that they have to confirm it in the app.",
          ("active", "'yes', 'no' or '-'."), ("minutes", "Minutes between two applications (5–1440) or '-'."),
          ("from_hour", "First hour of the day that sends, 0–23, or '-'."), ("until_hour", "Last hour that still sends, 0–23, or '-'."),
-         ("days", "Days as numbers 1=Mon … 7=Sun, comma separated ('1,2,3,4,5'), 'all', or '-'.")),
+         ("days", "Days as numbers 1=Mon … 7=Sun, comma separated ('1,2,3,4,5'), 'all', or '-'."),
+         ("daily_limit", "At most this many applications a day, 1–30, or '-'.")),
     tool("finance_overview", "The Mochi app 'Finance', if the user installed it: a month's income, spending and what is left, "
          "spending by category and payee, the last 12 months, subscriptions with next payments and cancellation deadlines, "
          "receipts to check. Read it before answering questions about money.",

@@ -47,20 +47,10 @@ struct ApplicationsView: View {
                 tabs.padding(.leading, 14)
             } trailing: {
                 if tab == .list { PageSearchField(prompt: t("Search company or job", "Firma oder Stelle suchen"), text: $query, width: 220) }
-                Menu {
-                    let found = JobApplicationStore.foundSpreadsheets()
-                    if !found.isEmpty {
-                        Section(t("Found on this Mac", "Auf diesem Mac gefunden")) {
-                            ForEach(found, id: \.self) { file in
-                                Button(Self.label(for: file)) { runImport(file) }
-                            }
-                        }
-                    }
-                    Button(t("Choose a spreadsheet…", "Tabelle auswählen …")) { chooseFile() }
-                } label: {
+                Button { chooseFile() } label: {
                     Label(importing ? t("Importing…", "Importiere …") : t("Import", "Importieren"), systemImage: "square.and.arrow.down")
                 }
-                .menuStyle(.borderlessButton).fixedSize().disabled(importing)
+                .buttonStyle(.borderless).fixedSize().disabled(importing)
                 .help(t("Bring in an existing spreadsheet of applications", "Eine bestehende Bewerbungstabelle übernehmen"))
             }
             Rectangle().fill(Desk.rule).frame(height: 1)
@@ -98,7 +88,6 @@ struct ApplicationsView: View {
         }
         .task {
             // Opening the app brings in what another agent added meanwhile, without waiting for the next round.
-            await store.follow()
             store.readInbox(projects: settings.projects)
             let parts = (TestHook.open ?? "").split(separator: "/").map(String.init)
             if parts.count > 1, let wanted = Tab(rawValue: parts[1]) { tab = wanted }
@@ -136,18 +125,11 @@ struct ApplicationsView: View {
                    "Übernimm deine bisherige Tabelle, oder lass \(settings.value.coordinatorName) die ersten verschicken."))
                 .font(.system(size: 14)).foregroundStyle(Desk.dim).multilineTextAlignment(.center).frame(maxWidth: 420)
             HStack(spacing: 10) {
-                if let newest = JobApplicationStore.foundSpreadsheets(limit: 1).first {
-                    Button(t("Import “\(newest.lastPathComponent)”", "„\(newest.lastPathComponent)“ übernehmen")) { runImport(newest) }.buttonStyle(.primaryPill)
-                }
+                Button(t("Choose a spreadsheet…", "Tabelle auswählen …")) { chooseFile() }.buttonStyle(.primaryPill).disabled(importing)
                 Button(t("Set up the sending plan", "Versandplan einrichten")) { tab = .plan }.buttonStyle(.pill)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private static func label(for file: URL) -> String {
-        let date = (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? Date()
-        return file.lastPathComponent + " · " + date.formatted(date: .abbreviated, time: .shortened)
     }
 
     private func chooseFile() {
@@ -292,7 +274,7 @@ private struct ApplicationsOverview: View {
             Text(store.plan.active ? t("Sending", "Versand läuft") : t("Sending paused", "Versand pausiert")).font(.system(size: 12.5, weight: .semibold))
             Text(store.plan.summary).font(.system(size: 12.5)).foregroundStyle(Desk.dim)
             if store.plan.active, let next { Text("· " + t("next ", "nächste ") + next.shortTime).font(.system(size: 12.5)).foregroundStyle(Desk.dim) }
-            if store.plan.repliesOn { Text("· " + t("mailbox checked hourly", "Postfach wird stündlich geprüft")).font(.system(size: 12.5)).foregroundStyle(Desk.dim) }
+            if store.plan.repliesOn { Text("· " + t("mailbox checked every 30 minutes", "Postfach wird alle 30 Minuten geprüft")).font(.system(size: 12.5)).foregroundStyle(Desk.dim) }
             Spacer()
             Button(t("Change", "Ändern"), action: plan).buttonStyle(.plain).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Desk.accent)
         }
@@ -700,33 +682,66 @@ private struct ApplicationDetail: View {
 
 // MARK: - Sending plan
 
-private struct SendingPlanView: View {
+struct SendingPlanView: View {
     @ObservedObject var store: JobApplicationStore
     let mochi: String
     let ask: (String) -> Void
     @State private var draft = SendingPlan()
+    /// The switch was turned on: sending starts only after the inline "Start sending".
+    @State private var confirming = false
+    @EnvironmentObject private var manager: SessionManager
+    @ObservedObject private var watch = ReplyWatch.shared
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
+                if let proposal = manager.planProposal { SendingPlanCard(proposal: proposal) }
                 Panel {
-                    HStack(spacing: 14) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(t("\(mochi) sends applications for you", "\(mochi) verschickt Bewerbungen für dich")).font(.system(size: 16, weight: .semibold))
-                            Text(draft.active ? (draft.next().map { t("Next one ", "Nächste ") + $0.shortTime } ?? "")
-                                              : t("Paused. Nothing is sent.", "Pausiert. Es wird nichts gesendet."))
-                                .font(.system(size: 13)).foregroundStyle(draft.active ? Desk.accent : Desk.dim)
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(spacing: 14) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(t("\(mochi) sends applications for you", "\(mochi) verschickt Bewerbungen für dich")).font(.system(size: 16, weight: .semibold))
+                                Text(draft.active ? (draft.next().map { t("Next one ", "Nächste ") + $0.shortTime } ?? "")
+                                                  : t("Paused. Nothing is sent.", "Pausiert. Es wird nichts gesendet."))
+                                    .font(.system(size: 13)).foregroundStyle(draft.active ? Desk.accent : Desk.dim)
+                            }
+                            Spacer()
+                            Toggle("", isOn: Binding(get: { draft.active || confirming }, set: { on in
+                                withAnimation(.easeOut(duration: 0.18)) {
+                                    if on { confirming = true } else { confirming = false; draft.active = false }
+                                }
+                            }))
+                            .toggleStyle(.switch).labelsHidden().controlSize(.large)
                         }
-                        Spacer()
-                        Toggle("", isOn: $draft.active).toggleStyle(.switch).labelsHidden().controlSize(.large)
+                        if confirming, !draft.active {
+                            // Said once, plainly, before anything goes out in the user's name.
+                            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                                Text(Self.confirmation(mochi: mochi, perDay: draft.perDay, from: watch.address))
+                                    .font(.system(size: 13)).foregroundStyle(Desk.text).fixedSize(horizontal: false, vertical: true)
+                                Spacer(minLength: 8)
+                                Button(t("Start sending", "Versand starten")) {
+                                    withAnimation(.easeOut(duration: 0.18)) { confirming = false; draft.active = true }
+                                }
+                                .buttonStyle(.primaryPill)
+                            }
+                            .transition(.opacity)
+                        }
                     }
                 }
                 RepliesPanel(mochi: mochi, on: Binding(get: { draft.repliesOn }, set: { draft.checkReplies = $0 }))
                 Panel(title: t("How often", "Wie oft")) {
-                    HStack(spacing: 6) {
-                        ForEach(SendingPlan.minuteChoices, id: \.self) { minutes in
-                            choice(Self.label(minutes),
-                                   on: draft.minutes == minutes) { draft.minutes = minutes }
+                    VStack(alignment: .leading, spacing: 14) {
+                        HStack(spacing: 6) {
+                            ForEach(SendingPlan.minuteChoices, id: \.self) { minutes in
+                                choice(Self.label(minutes),
+                                       on: draft.minutes == minutes) { draft.minutes = minutes }
+                            }
+                        }
+                        HStack(spacing: 6) {
+                            Text(t("At most a day", "Höchstens am Tag")).font(.system(size: 12.5)).foregroundStyle(Desk.faint).padding(.trailing, 6)
+                            ForEach(SendingPlan.limitChoices, id: \.self) { limit in
+                                choice("\(limit)", on: draft.limit == limit) { draft.dailyLimit = limit }
+                            }
                         }
                     }
                 }
@@ -748,10 +763,10 @@ private struct SendingPlanView: View {
                             }
                         }
                     }
-                        // What the plan means per day: it follows from the interval and the hours.
+                        // What the plan means per day: what interval and hours allow, never more than the daily limit.
                         HStack(spacing: 6) {
                             Image(systemName: "equal.circle").foregroundStyle(Desk.accent)
-                            Text(t("about \(draft.perDay) applications a day", "etwa \(draft.perDay) Bewerbungen am Tag")).font(.system(size: 13, weight: .semibold))
+                            Text(t("up to \(draft.perDay) applications a day", "bis zu \(draft.perDay) Bewerbungen am Tag")).font(.system(size: 13, weight: .semibold))
                             Text(t("· every \(draft.minutes) min from \(String(format: "%02d:00", draft.from)) to \(String(format: "%02d:59", draft.until))",
                                    "· alle \(draft.minutes) Min. von \(String(format: "%02d:00", draft.from)) bis \(String(format: "%02d:59", draft.until))"))
                                 .font(.system(size: 12.5)).foregroundStyle(Desk.faint)
@@ -785,6 +800,13 @@ private struct SendingPlanView: View {
         .onAppear { draft = store.plan }
         .onChange(of: store.plan) { _, now in if now != draft { draft = now } }
         .onChange(of: draft) { _, now in store.setPlan(now) }
+    }
+
+    /// The one sentence shown before sending starts.
+    static func confirmation(mochi: String, perDay: Int, from address: String?) -> String {
+        let sender = address ?? t("your connected mailbox", "deinem verbundenen Postfach")
+        return t("\(mochi) sends up to \(perDay) applications a day in your name from \(sender) and searches the internet for job postings; you can pause any time.",
+                 "\(mochi) verschickt bis zu \(perDay) Bewerbungen am Tag in deinem Namen von \(sender) und sucht dafür im Internet nach Stellen; du kannst jederzeit pausieren.")
     }
 
     static func label(_ minutes: Int) -> String {
@@ -952,5 +974,43 @@ private struct MailSetup: View {
             }
         }
         .padding(24).frame(width: 480)
+    }
+}
+
+// MARK: - Sending plan proposal
+
+/// A sending plan Mochi asked for that switches sending on or sends more: what would change, worded by the app, and
+/// the user's click. Shown only on the Mac (chat and the page "Sending plan"), never on the phone or in a messenger.
+struct SendingPlanCard: View {
+    let proposal: SendingPlanProposal
+    @EnvironmentObject private var manager: SessionManager
+    @EnvironmentObject private var settings: SettingsStore
+    @ObservedObject private var watch = ReplyWatch.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "paperplane").font(.system(size: 14, weight: .semibold)).foregroundStyle(Desk.accent)
+                    .frame(width: 36, height: 36).background(Desk.accent.opacity(0.14), in: Circle())
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(t("Suggested: sending plan", "Vorschlag: Versandplan")).font(.system(size: 12, weight: .semibold)).foregroundStyle(Desk.faint)
+                    Text(proposal.change).font(.system(size: 15, weight: .semibold)).foregroundStyle(Desk.text).fixedSize(horizontal: false, vertical: true)
+                    Text(SendingPlanView.confirmation(mochi: settings.value.coordinatorName, perDay: proposal.after.perDay, from: watch.address))
+                        .font(.system(size: 13)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            HStack(spacing: 8) {
+                Spacer(minLength: 8)
+                Button(t("No", "Nein")) { withAnimation(.easeOut(duration: 0.2)) { manager.declineSendingPlan(proposal.id) } }.buttonStyle(.pill)
+                Button(proposal.before.active ? t("Apply", "Übernehmen") : t("Start sending", "Versand starten")) {
+                    withAnimation(.easeOut(duration: 0.2)) { _ = manager.confirmSendingPlan(proposal.id, store: .shared) }
+                }
+                .buttonStyle(.primaryPill)
+            }
+        }
+        .padding(18).frame(maxWidth: 560, alignment: .leading)
+        .background(Desk.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Desk.accent.opacity(0.3)) }
+        .rise(0, distance: 10)
     }
 }

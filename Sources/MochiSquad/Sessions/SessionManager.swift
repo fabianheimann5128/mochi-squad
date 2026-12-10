@@ -48,6 +48,9 @@ import Foundation
         if settingProposals.count > 10 { settingProposals.removeFirst(settingProposals.count - 10) }
     }
     func dropSettingProposal(_ id: String) { settingProposals.removeAll { $0.id == id } }
+    /// A sending plan of the app "Job applications" Mochi asked for that waits for the user's click on the Mac
+    /// (SendingPlanCard); never offered to the phone or a messenger. At most one: a newer request replaces it.
+    @Published var planProposal: SendingPlanProposal?
     /// Agents whose plan reached its limit while the user is asked whether they go on with another one (StandIn.swift).
     @Published var limitOffers = [UUID: LimitOffer]()
     /// How full a plan is (highest window, 0–100, nil when nothing is known), when it starts over and when that was
@@ -1473,7 +1476,7 @@ import Foundation
     }
 
     /// The Mochi app "Job applications": its tools answer only when the user installed it.
-    private func applicationsTool(_ name: String, _ args: [String: String]) -> [String: Any] {
+    private func applicationsTool(_ name: String, _ args: [String: String], project: String) -> [String: Any] {
         guard MochiApps.shared.isInstalled(JobApplicationStore.appID) else {
             return ["error": "The app 'Job applications' is not installed. The user can add it under Skills ▸ Apps."]
         }
@@ -1490,22 +1493,20 @@ import Foundation
             }
             fields["company"] = args["company"]; fields["role"] = args["role"]; fields["stage"] = args["stage"]
             if let key = args["key"], key != "-" { fields["key"] = key }
+            // Sent again to a company and job applied to before: said plainly, so it does not happen a third time.
+            let earlier = (fields["stage"] ?? "sent") == "sent" ? fields["company"].flatMap { c in fields["role"].flatMap { store.previous(company: c, role: $0) } } : nil
             switch store.record(fields) {
-            case .success(let item): return ["saved": item.company + " – " + item.role, "stage": item.stage.rawValue]
+            case .success(let item):
+                var answer: [String: Any] = ["saved": item.company + " – " + item.role, "stage": item.stage.rawValue]
+                if let earlier, earlier.key == nil || earlier.key != fields["key"], earlier.sent.map({ Date().timeIntervalSince($0) > 3600 }) ?? true {
+                    answer["warning"] = "The user applied to \(earlier.company) for this role before (stage: \(earlier.stage.rawValue)). "
+                        + "Never apply to the same company and role twice."
+                }
+                return answer
             case .failure: return ["error": "company and role are needed."]
             }
         case "applications_plan":
-            var plan = store.plan
-            if let active = args["active"], active != "-" { plan.active = ["yes", "on", "true", "ja"].contains(active.lowercased()) }
-            if let minutes = Int(args["minutes"] ?? "") { plan.minutes = minutes }
-            if let from = Int(args["from_hour"] ?? "") { plan.from = from }
-            if let until = Int(args["until_hour"] ?? "") { plan.until = until }
-            if let days = args["days"], days != "-" {
-                plan.days = days.lowercased() == "all" ? [] : days.split(separator: ",").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
-            }
-            store.setPlan(plan)
-            return ["plan": store.plan.summary, "active": store.plan.active, "per_day": store.plan.perDay,
-                    "next": store.plan.next().map { day.string(from: $0) } ?? "off"]
+            return changeSendingPlan(args, project: project, store: store)
         default:
             let stats = store.stats
             return [
@@ -1623,7 +1624,7 @@ import Foundation
         case "overview":
             return ["projects": settings.projects.map(overview)]
         case "applications_overview", "applications_record", "applications_plan":
-            return applicationsTool(name, args)
+            return applicationsTool(name, args, project: lead.project)
         case "finance_overview", "finance_search", "finance_record":
             return await financeTool(name, args)
         case "shopping_overview", "shopping_save_search", "shopping_watch":

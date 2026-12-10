@@ -116,19 +116,36 @@ struct SendingPlan: Codable, Equatable {
     var until = 21
     /// 1 = Monday … 7 = Sunday; empty = every day.
     var days: [Int] = [1, 2, 3, 4, 5]
-    /// Kept for older plans and the chat tool; the number a day follows from interval and hours, so it is not used.
-    var dailyLimit = 0
+    /// At most this many applications a day (1–30); 0, as older plans stored it, counts as the highest.
+    var dailyLimit = SendingPlan.maxPerDay
     /// What kind of jobs, where, and what to leave out: the brief the sending routine works with.
     var brief = ""
-    /// Mochi looks through the connected mailbox every hour (07–22) for replies; nil counts as on.
+    /// Mochi looks through the connected mailbox every 30 minutes, day and night, for replies; nil counts as on.
     var checkReplies: Bool?
     var repliesOn: Bool { checkReplies != false }
 
     static let minuteChoices = [10, 15, 20, 30, 45, 60, 90, 120]
+    /// The store promises "at most 30 a day".
+    static let maxPerDay = 30
+    static let limitChoices = [5, 10, 20, 30]
 
+    /// The daily limit as it applies.
+    var limit: Int { dailyLimit <= 0 ? Self.maxPerDay : min(dailyLimit, Self.maxPerDay) }
+
+    /// How many applications a day the plan sends at most: what interval and hours allow, never more than the limit.
     var perDay: Int {
         let hours = max(0, until - from + 1)
-        return hours * 60 / max(minutes, 1)
+        return min(hours * 60 / max(minutes, 1), limit)
+    }
+
+    /// True when this plan sends where `old` did not or sends more: switched on, a higher limit, a shorter interval,
+    /// earlier or later hours, or more days. Such a change asked for by Mochi waits for the user's click in the app.
+    func sendsMore(than old: SendingPlan) -> Bool {
+        guard active else { return false }
+        guard old.active else { return true }
+        let days = Set(self.days.isEmpty ? Array(1...7) : self.days), oldDays = Set(old.days.isEmpty ? Array(1...7) : old.days)
+        return limit > old.limit || perDay > old.perDay || minutes < old.minutes || from < old.from || until > old.until
+            || !days.isSubset(of: oldDays)
     }
 
     func inWindow(_ date: Date, calendar: Calendar = .current) -> Bool {
@@ -154,13 +171,14 @@ struct SendingPlan: Codable, Equatable {
         return nil
     }
 
-    /// "every 20 minutes, 05:00–21:59, Mon–Fri"
+    /// "every 20 min · 05:00–21:59 · Mon–Fri · at most 30 a day"
     var summary: String {
         let names = Routine.dayNames
         let dayText = days.isEmpty || days.count == 7 ? t("every day", "täglich")
             : days == [1, 2, 3, 4, 5] ? t("Mon–Fri", "Mo–Fr")
             : days.sorted().map { names[$0] }.joined(separator: ", ")
         return t("every \(minutes) min", "alle \(minutes) Min.") + " · " + String(format: "%02d:00–%02d:59", from, until) + " · " + dayText
+            + " · " + t("at most \(perDay) a day", "höchstens \(perDay) am Tag")
     }
 
     mutating func clamp() {
@@ -168,7 +186,7 @@ struct SendingPlan: Codable, Equatable {
         from = min(max(from, 0), 23)
         until = min(max(until, from), 23)
         days = Array(Set(days.filter { (1...7).contains($0) })).sorted()
-        dailyLimit = min(max(dailyLimit, 0), 500)
+        dailyLimit = limit
         brief = String(brief.prefix(4000))
     }
 }
@@ -232,7 +250,9 @@ struct ApplicationStats: Equatable {
         self.folder = folder
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         items = JSONFile.load([JobApplication].self, from: folder.appendingPathComponent("applications.json")) ?? []
-        plan = JSONFile.load(SendingPlan.self, from: folder.appendingPathComponent("plan.json")) ?? SendingPlan()
+        var plan = JSONFile.load(SendingPlan.self, from: folder.appendingPathComponent("plan.json")) ?? SendingPlan()
+        plan.clamp()
+        self.plan = plan
     }
 
     var stats: ApplicationStats { ApplicationStats(items) }
@@ -241,6 +261,26 @@ struct ApplicationStats: Equatable {
     var sorted: [JobApplication] { items.sorted { ($0.sent ?? .distantPast) > ($1.sent ?? .distantPast) } }
 
     func items(in stage: JobApplication.Stage) -> [JobApplication] { sorted.filter { $0.stage == stage } }
+
+    /// Company or role as compared: case, accents, spaces and punctuation do not count ("Müller GmbH" = "MULLER gmbh").
+    nonisolated static func normalised(_ text: String) -> String {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+            .unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.map(String.init).joined()
+    }
+
+    nonisolated static func sameJob(_ a: JobApplication, company: String, role: String) -> Bool {
+        normalised(a.company) == normalised(company) && normalised(a.role) == normalised(role)
+    }
+
+    /// The application already made to this company for this role, whatever its stage (a rejection included).
+    func previous(company: String, role: String) -> JobApplication? {
+        sorted.first { $0.stage != .draft && Self.sameJob($0, company: company, role: role) }
+    }
+
+    /// Applications that count as sent on the day of `now` (local time).
+    func sentToday(now: Date = Date(), calendar: Calendar = .current) -> Int {
+        items.filter { $0.stage != .draft && $0.sent.map { calendar.isDate($0, inSameDayAs: now) } == true }.count
+    }
 
     // MARK: Changes
 
@@ -296,8 +336,24 @@ struct ApplicationStats: Equatable {
         let key = field("key", 120)
         // A reply needs only the key of the application it answers; a new entry needs company and role.
         let byID = fields["id"].flatMap(UUID.init(uuidString:)).flatMap { id in items.first { $0.id == id } }
-        let known = byID ?? key.flatMap { k in items.first { $0.key == k || $0.key == "gmail-" + k || "gmail-" + ($0.key ?? "") == k } }
-        guard let company = field("company", 160) ?? known?.company, let role = field("role", 200) ?? known?.role else { return .failure(.missing) }
+        let byKey = byID ?? key.flatMap { k in items.first { $0.key == k || $0.key == "gmail-" + k || "gmail-" + ($0.key ?? "") == k } }
+        guard let company = field("company", 160) ?? byKey?.company, let role = field("role", 200) ?? byKey?.role else { return .failure(.missing) }
+        // Without a known key, the same company and role is the same application: a reply finds it, and a second
+        // sending never becomes a second entry.
+        let earlier = byKey == nil ? previous(company: company, role: role) : nil
+        let known = byKey ?? earlier
+        let when = Self.date(fields["sent"]) ?? now
+        // A sending more than an hour after the first one is a second application, kept as a warning in the timeline;
+        // within the hour it is the same sending told twice.
+        if let earlier, (field("stage").map { JobApplication.Stage(rawValue: $0) ?? JobApplication.Stage.guess($0) } ?? .sent) == .sent,
+           abs(when.timeIntervalSince(earlier.sent ?? when)) > 3600 {
+            var item = earlier
+            item.events.append(.init(date: when, text: t("Sent again to the same job: an application should go out only once",
+                                                         "Noch einmal an dieselbe Stelle geschickt: eine Bewerbung soll nur einmal rausgehen"),
+                                     stage: nil, link: field("proof", 600)))
+            upsert(item)
+            return .success(item)
+        }
         var item = known ?? JobApplication(company: company, role: role)
         item.company = company; item.role = role; item.key = item.key ?? key
         let stage = field("stage").map(JobApplication.Stage.init(rawValue:)) ?? nil
@@ -364,24 +420,28 @@ struct ApplicationStats: Equatable {
         }
     }
 
-    // MARK: Following other tools
-
-    /// The spreadsheet last taken over and its date: a newer copy is imported again, so whatever another agent
-    /// (Codex, a browser agent) adds or updates shows up here by itself.
-    private var followed: (path: String, date: Date)?
-
-    /// Looks for a newer spreadsheet kept by another agent and takes it over. Cheap when nothing changed.
-    func follow() async {
-        guard let newest = Self.foundSpreadsheets(limit: 1).first,
-              let date = (try? newest.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate else { return }
-        let known = followed ?? (JSONFile.load(Followed.self, from: folder.appendingPathComponent("followed.json")).map { ($0.path, $0.date) })
-        if let known, known.date >= date { followed = known; return }
-        guard await importSpreadsheet(newest, via: "Codex") != nil else { return }
-        followed = (newest.path, date)
-        try? JSONFile.save(Followed(path: newest.path, date: date), to: folder.appendingPathComponent("followed.json"))
+    /// What the sending routine reads before it applies: every company and job applied to so far (rejections
+    /// included), how many went out today and the daily limit. Written into the project as applied.json.
+    func writeAppliedList(projects: [URL], now: Date = Date()) {
+        let iso = ISO8601DateFormatter()
+        let rows = sorted.filter { $0.stage != .draft }.prefix(3000).map { item -> [String: String] in
+            var row = ["company": item.company, "role": item.role, "stage": item.stage.rawValue]
+            for (name, value) in [("posting", item.posting), ("website", item.website), ("email", item.email)] { if let value { row[name] = value } }
+            if let sent = item.sent { row["sent"] = iso.string(from: sent) }
+            return row
+        }
+        let list: [String: Any] = ["daily_limit": plan.limit, "sent_today": sentToday(now: now), "applications": Array(rows)]
+        guard let data = try? JSONSerialization.data(withJSONObject: list, options: [.prettyPrinted, .sortedKeys]) else { return }
+        for project in projects {
+            let folder = Self.inbox(in: project).deletingLastPathComponent()
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try? data.write(to: folder.appendingPathComponent("applied.json"), options: .atomic)
+        }
     }
 
-    private struct Followed: Codable { let path: String; let date: Date }
+    nonisolated static func appliedList(in project: URL) -> URL {
+        inbox(in: project).deletingLastPathComponent().appendingPathComponent("applied.json")
+    }
 
     nonisolated static func inbox(in project: URL) -> URL {
         project.appendingPathComponent(".mochi/apps/applications/inbox", isDirectory: true)
@@ -390,7 +450,8 @@ struct ApplicationStats: Equatable {
     // MARK: Import
 
     /// Imports a spreadsheet (headers as the Lagebild/Codex tracker writes them, or close to them). Rows whose key is
-    /// known are updated, not doubled. Returns how many were new and how many updated.
+    /// known are updated, not doubled; without an ID column the same company and role (on the same day, when both
+    /// have a date) is the same row. Returns how many were new and how many updated.
     func importSpreadsheet(_ file: URL, via: String? = nil) async -> (new: Int, updated: Int)? {
         guard let script = AppPaths.script("xlsx_rows") else { return nil }
         let output: Data? = await Task.detached {
@@ -409,8 +470,9 @@ struct ApplicationStats: Equatable {
         for row in table.rows {
             guard var item = Self.item(from: row) else { continue }
             item.via = via ?? item.via
-            if let index = items.firstIndex(where: { $0.key != nil && $0.key == item.key }) {
+            if let index = items.firstIndex(where: { $0.key != nil && $0.key == item.key }) ?? (item.key == nil ? Self.match(item, in: items) : nil) {
                 item.id = items[index].id
+                item.key = item.key ?? items[index].key
                 // What the user changed by hand in the app (stage, follow-up) stays, unless the sheet knows of a reply.
                 if items[index].stage != .sent, item.stage == .sent { item.stage = items[index].stage }
                 item.followUp = items[index].followUp
@@ -431,6 +493,15 @@ struct ApplicationStats: Equatable {
         persist()
         lastImport = file.lastPathComponent
         return (fresh, updated)
+    }
+
+    /// The entry a row without an ID stands for: the same company and role, sent on the same day if both know the day.
+    nonisolated static func match(_ row: JobApplication, in items: [JobApplication], calendar: Calendar = .current) -> Int? {
+        items.firstIndex { item in
+            guard sameJob(item, company: row.company, role: row.role) else { return false }
+            guard let a = item.sent, let b = row.sent else { return true }
+            return calendar.isDate(a, inSameDayAs: b)
+        }
     }
 
     private struct Table: Decodable {
@@ -496,22 +567,5 @@ struct ApplicationStats: Equatable {
             if let date = local.date(from: text) { return date }
         }
         return ISO8601DateFormatter().date(from: text)
-    }
-
-    /// Spreadsheets a job-application agent keeps (Codex "dot-applications" working folders), newest first.
-    nonisolated static func foundSpreadsheets(limit: Int = 5) -> [URL] {
-        let fm = FileManager.default
-        var found = [(URL, Date)]()
-        let roots = [URL(fileURLWithPath: "/private/tmp"), fm.homeDirectoryForCurrentUser.appendingPathComponent(".codex")]
-        for root in roots {
-            for folder in (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? [] where folder.lastPathComponent.hasPrefix("dot-applications") {
-                guard let walker = fm.enumerator(at: folder, includingPropertiesForKeys: [.contentModificationDateKey], options: [.skipsHiddenFiles]) else { continue }
-                for case let file as URL in walker where file.pathExtension == "xlsx" && file.lastPathComponent.lowercased().contains("bewerb") {
-                    let date = (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-                    found.append((file, date))
-                }
-            }
-        }
-        return found.sorted { $0.1 > $1.1 }.prefix(limit).map(\.0)
     }
 }
