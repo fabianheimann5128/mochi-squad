@@ -33,6 +33,8 @@ ROUTINE_MARK = "[Mochi Squad · Routine]"
 # The sentence every routine briefing carries (launcher.build_prompt); earlier versions wrote no routine line, so their
 # runs are known by it.
 ROUTINE_LINE = "This is a scheduled routine;"
+# The same sentence as versions before English became the main language wrote it.
+LEGACY_ROUTINE_LINES = ("Dies ist eine geplante Routine;",)
 # First line of a Codex prompt, by which the watcher finds the session's history file.
 SESSION_LINE = "Session "
 LEGACY_SESSION_LINES = ("Sitzung ",)

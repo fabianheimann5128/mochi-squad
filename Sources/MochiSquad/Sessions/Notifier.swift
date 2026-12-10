@@ -41,18 +41,23 @@ enum SignInTrouble {
     private static let codexSigns = ["codex login", "access token could not be refreshed", "refresh token was already used",
                                      "refresh_token_reused", "token_expired", "please sign in again", "please log in again"]
 
-    /// What only the programs' own notes say; a model's answer about some other login ("Gmail is not logged in")
-    /// does not.
-    private static let strongSigns = ["failed to authenticate", "please run /login", "oauth token has expired", "claude auth login",
-                                      "claude setup-token", "reached its time limit and cannot be renewed", "codex login"]
+    /// What only the programs' own notes say; a model's answer about some other login ("Gmail is not logged in",
+    /// "Failed to authenticate with the mailbox") does not.
+    private static let strongSigns = ["please run /login", "oauth token has expired", "claude auth login", "claude setup-token",
+                                      "authentication_error", "reached its time limit and cannot be renewed", "codex login"]
+    /// Signs that name Codex itself; the generic ones ("please sign in again") count for Codex only when Claude's own
+    /// signs are missing.
+    private static let codexOwnSigns = ["codex login", "access token could not be refreshed", "refresh token was already used",
+                                        "refresh_token_reused"]
 
     /// The program whose sign-in ran out, or nil when the text is no such note. `strict` for text that may be a
     /// model's answer rather than the program's own note.
     static func provider(in text: String, strict: Bool = false) -> Provider? {
         let lower = text.lowercased()
         if strict, !strongSigns.contains(where: lower.contains) { return nil }
-        if codexSigns.contains(where: lower.contains) || (lower.contains("not logged in") && lower.contains("codex")) { return .codex }
+        if codexOwnSigns.contains(where: lower.contains) || (lower.contains("not logged in") && lower.contains("codex")) { return .codex }
         if claudeSigns.contains(where: lower.contains) { return .claude }
+        if codexSigns.contains(where: lower.contains) { return .codex }
         return nil
     }
 

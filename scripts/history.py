@@ -37,12 +37,15 @@ def user_text(text):
 
 
 ROUTINE_ID = re.compile(r"^" + re.escape(common.ROUTINE_MARK) + r" ([A-Za-z0-9_-]{1,60})$", re.M)
+# The routine sentence starts a line of the briefing (launcher.build_prompt joins its parts by line breaks).
+ROUTINE_LINES = re.compile(r"^(?:" + "|".join(re.escape(line) for line in (common.ROUTINE_LINE,) + common.LEGACY_ROUTINE_LINES) + r")",
+                           re.M)
 
 
 def routine_text(briefing, task):
     """The task of a routine or watcher run is not the user's message: the chat gets the routine mark, the routine's id
     (if the briefing names it; earlier versions did not) and the task, and shows one short line instead of it."""
-    if common.ROUTINE_LINE not in briefing:
+    if not ROUTINE_LINES.search(briefing):
         return task
     found = ROUTINE_ID.search(briefing)
     return f"{common.ROUTINE_MARK} {found.group(1) if found else ''}".rstrip() + "\n" + task

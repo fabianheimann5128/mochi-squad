@@ -123,7 +123,7 @@ struct AgentEditor: View {
                 Button(t("Save", "Speichern")) {
                     agent.name = agent.name.trimmingCharacters(in: .whitespaces)
                     save(agent); dismiss()
-                }.buttonStyle(.primaryPill).keyboardShortcut(.defaultAction).disabled(!valid).opacity(valid ? 1 : 0.5)
+                }.buttonStyle(.primaryPill).keyboardShortcut(.defaultAction).disabled(!valid)
             }.padding(.horizontal, 24).padding(.vertical, 16)
         }
         .frame(width: 560)

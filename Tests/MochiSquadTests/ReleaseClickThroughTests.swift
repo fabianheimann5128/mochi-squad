@@ -84,6 +84,9 @@ import Testing
         // A model's answer about another login is no expired sign-in of the program.
         #expect(SignInTrouble.provider(in: "Gmail is not logged in, so I could not check.", strict: true) == nil)
         #expect(SignInTrouble.provider(in: Self.expired, strict: true) == .claude)
+        #expect(SignInTrouble.provider(in: "Failed to authenticate with the mailbox; please reconnect Gmail.", strict: true) == nil)
+        // Claude's own note that asks to sign in again stays Claude's, not ChatGPT's.
+        #expect(SignInTrouble.provider(in: "OAuth token has expired. Please sign in again.") == .claude)
     }
 
     @Test func aRoutineWhoseSignInExpiredSaysWhatToDo() throws {

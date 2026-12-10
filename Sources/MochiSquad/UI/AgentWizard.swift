@@ -53,7 +53,7 @@ struct AgentWizard: View {
                 Spacer()
                 if step != .name { Button(t("Back", "Zurück")) { go(-1) }.buttonStyle(.pill) }
                 Button(step == .rights ? t("Create agent", "Agent anlegen") : t("Continue", "Weiter")) { step == .rights ? finish() : go(1) }
-                    .buttonStyle(.primaryPill).keyboardShortcut(.defaultAction).disabled(!canContinue).opacity(canContinue ? 1 : 0.5)
+                    .buttonStyle(.primaryPill).keyboardShortcut(.defaultAction).disabled(!canContinue)
             }.padding(.horizontal, 22).padding(.vertical, 16)
         }
         .frame(width: 520)

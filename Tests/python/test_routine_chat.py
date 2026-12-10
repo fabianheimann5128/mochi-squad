@@ -44,6 +44,15 @@ class RoutineChatTests(unittest.TestCase):
         # Codex runs carry the session line first.
         self.assertEqual(history.user_text(launcher.codex_prompt(self.spec(), prompt)), common.ROUTINE_MARK + "\n" + REPLY_TASK)
 
+    def test_a_german_run_of_an_older_version_is_marked_too(self):
+        prompt = (common.BRIEFING_MARK + "\nDu bist Mochi.\nDies ist eine geplante Routine; Alex ist nicht am Rechner."
+                  + common.LEGACY_TASK_MARKS[0] + "Schau ins Postfach.")
+        self.assertEqual(history.user_text(prompt), common.ROUTINE_MARK + "\nSchau ins Postfach.")
+
+    def test_the_routine_sentence_counts_only_at_the_start_of_a_line(self):
+        prompt = common.BRIEFING_MARK + "\nNotes: " + common.ROUTINE_LINE + " (quoted)" + common.TASK_MARK + "Hello"
+        self.assertEqual(history.user_text(prompt), "Hello")
+
     def test_a_chat_message_is_not_marked(self):
         prompt = launcher.build_prompt(self.spec(unattended=False, routine="app-applications-replies"))
         self.assertNotIn(common.ROUTINE_MARK, prompt)
