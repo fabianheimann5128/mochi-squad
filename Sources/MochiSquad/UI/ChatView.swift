@@ -678,11 +678,12 @@ struct BubbleView: View, Equatable {
         return HStack(spacing: 0) {
             if outgoing { Spacer(minLength: 120) }
             VStack(alignment: outgoing ? .trailing : .leading, spacing: 6) {
+                // Where a message from the phone came from, above all of it.
+                if outgoing, let channel = bubble.source { MessengerTag(channel: channel, text: RelayedMessage.from(channel)) }
                 // As in messengers, attachments are tiles of their own above the text, not inside the coloured bubble.
                 if let project {
                     ForEach(bubble.attachments.compactMap { Attachments.resolve($0, in: project) }, id: \.self) { AttachmentPreview(file: $0) }
                 }
-                if outgoing, let channel = bubble.source { MessengerTag(channel: channel, text: RelayedMessage.from(channel)) }
                 if !bubble.plain.isEmpty || bubble.attachments.isEmpty || project == nil { textBubble(outgoing: outgoing) }
                 // Files the answer names, as previews under it (only those that exist and may be shown).
                 if !outgoing, !bubble.mentions.isEmpty, let project {

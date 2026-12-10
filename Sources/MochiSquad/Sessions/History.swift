@@ -22,6 +22,19 @@ struct ChatLine: Decodable, Identifiable, Equatable {
     private enum CodingKeys: String, CodingKey { case id, role, text, timestamp, queued, synthetic }
 }
 
+/// A round of Mochi's chat that the user began in a messenger: which one, and when the message came.
+struct MessengerRound: Equatable, Sendable {
+    let channel: String
+    let heard: Date?
+
+    /// Did an answer written at `date` go to the messenger as well? The iPhone app gets every answer; Telegram and
+    /// WhatsApp only for a while after the user last wrote there (MessengerHub.forward).
+    func reaches(_ date: Date?) -> Bool {
+        guard channel != "iPhone", let heard, let date else { return true }
+        return date.timeIntervalSince(heard) < MessengerHub.follow
+    }
+}
+
 struct ChatPage: Decodable {
     let messages: [ChatLine]
     let position: Int
@@ -214,7 +227,7 @@ struct ActivityEvent: Decodable, Identifiable, Equatable {
     /// (and the agent's answer to it) stays in the team chat. True while the last line read belongs to such a round.
     private var inTeamRound = false
     /// The messenger of the round the last read ended in (see personal).
-    private var messengerRound: String?
+    private var messengerRound: MessengerRound?
     /// The last line the chat shows, for appending bubbles.
     private var lastShown: ChatLine?
     private var position = 0
@@ -358,7 +371,7 @@ struct ActivityEvent: Decodable, Identifiable, Equatable {
     private struct Kept {
         let file: String, identity: FileIdentity?, position: Int, limit: Int
         let lines: [ChatLine], bubbles: [Bubble], older: Bool, usage: Usage, turns: [WorkTurn], stepsAfter: [String: WorkTurn]
-        let inTeamRound: Bool, messengerRound: String?, lastShown: ChatLine?
+        let inTeamRound: Bool, messengerRound: MessengerRound?, lastShown: ChatLine?
     }
     private static var kept = [UUID: Kept]()
     private static var keptOrder = [UUID]()
@@ -412,24 +425,26 @@ struct ActivityEvent: Decodable, Identifiable, Equatable {
     nonisolated static func startsUnknown(_ lines: [ChatLine], older: Bool) -> Bool { older && lines.first?.role != "user" }
 
     /// A message the user wrote to Mochi from a messenger stays in Mochi's chat, and so do Mochi's answers to it: they
-    /// carry the messenger (`via`), as they went there too. `messenger`: the channel of the round a read continues in.
-    nonisolated static func personal(_ lines: [ChatLine], inTeamRound start: Bool, messenger: String? = nil)
-        -> (shown: [ChatLine], inTeamRound: Bool, messenger: String?) {
-        var team = start, channel = messenger, shown = [ChatLine]()
+    /// carry the messenger (`via`) when they went there too. `messenger`: the round a read continues in.
+    nonisolated static func personal(_ lines: [ChatLine], inTeamRound start: Bool, messenger: MessengerRound? = nil)
+        -> (shown: [ChatLine], inTeamRound: Bool, messenger: MessengerRound?) {
+        var team = start, round = messenger, shown = [ChatLine]()
         for var line in lines {
             if line.role == "user" {
                 // A helper's report leaves the round as it is (see SessionManager.pumpTeam): what Mochi says after
                 // it goes to the messenger as well.
-                if !RelayedMessage.isReport(line.text) { channel = RelayedMessage.parseMessenger(line.text)?.channel }
+                if !RelayedMessage.isReport(line.text) {
+                    round = RelayedMessage.parseMessenger(line.text).map { MessengerRound(channel: $0.channel, heard: Timestamp.date(line.timestamp)) }
+                }
                 team = RelayedMessage.isSquadChat(line.text)
                 // A cue of the app: its answer stays, the cue itself is not the user's message.
                 if line.text.hasPrefix(RelayedMessage.appPrefix) { continue }
-            } else if let channel {
-                line.via = channel
+            } else if let round, round.reaches(Timestamp.date(line.timestamp)) {
+                line.via = round.channel
             }
             if !team { shown.append(line) }
         }
-        return (shown, team, channel)
+        return (shown, team, round)
     }
 
     /// Continuations contain copies of the old history: same role, time and text count only once.

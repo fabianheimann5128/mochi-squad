@@ -488,7 +488,7 @@ enum Keychain {
     let team: TeamLog
     /// When the user last wrote through a messenger. Answers follow for a while, then the phone stays quiet again.
     var lastHeard = [String: Date]()
-    static let follow: TimeInterval = 1800
+    nonisolated static let follow: TimeInterval = 1800
     /// Buttons and numbered answers on the messengers: what a press or a "1" stands for (MessengerExtras).
     var actions = MessengerActions()
     /// Turns a voice message into text (MessengerExtras); replaceable in tests.

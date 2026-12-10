@@ -69,7 +69,7 @@ import Testing
     @Test func aReadThatContinuesInTheRoundKeepsItsMessenger() {
         let first = TranscriptStore.personal([line(1, "user", handed("Telegram", "Status?")), line(2, "assistant", "Moment …")],
                                              inTeamRound: false)
-        #expect(first.messenger == "Telegram" && !first.inTeamRound)
+        #expect(first.messenger?.channel == "Telegram" && !first.inTeamRound)
         let more = TranscriptStore.personal([line(3, "assistant", "Alles läuft.")], inTeamRound: first.inTeamRound, messenger: first.messenger)
         #expect(more.shown.map(\.via) == ["Telegram"])
         let bubbles = Bubble.make(from: more.shown, after: first.shown.last)
@@ -92,6 +92,16 @@ import Testing
         // The report stays the folded agent post it always was.
         #expect(bubbles.first { $0.id == "3.0" }?.post == .report)
         #expect(bubbles.last?.sentTo == "WhatsApp")
+    }
+
+    @Test func aLateAnswerOnlyCountsAsSentWhereTheAppStillForwards() {
+        // Telegram and WhatsApp follow for half an hour after the user wrote there; the iPhone app gets every answer.
+        for (channel, sent) in [("Telegram", nil), ("WhatsApp", nil), ("iPhone", "iPhone")] as [(String, String?)] {
+            let own = TranscriptStore.personal([line(1, "user", handed(channel, "Bau bitte die Seite neu"), "2026-12-10T08:00:00.000Z"),
+                                                line(2, "assistant", "Mach ich.", "2026-12-10T08:00:10.000Z"),
+                                                line(3, "assistant", "Fertig.", "2026-12-10T09:15:00.000Z")], inTeamRound: false)
+            #expect(own.shown.map(\.via) == [nil, channel, sent])
+        }
     }
 
     @Test func aPhotoFromThePhoneIsAnAttachmentOfTheUsersMessage() {
