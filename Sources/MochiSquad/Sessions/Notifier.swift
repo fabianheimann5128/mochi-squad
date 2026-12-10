@@ -1,20 +1,28 @@
 import Foundation
+import os
 import UserNotifications
 
 /// Mac notifications for results that arrive while the user looks elsewhere, such as a finished routine.
 /// macOS asks once for permission; without it, nothing is shown and nothing fails.
 enum Notifier {
+    private static let posting = OSAllocatedUnfairLock(initialState: 0)
+    /// Notifications handed to macOS whose posting has not finished yet (an app woken in the background waits for
+    /// them before it quits again).
+    static var inFlight: Int { posting.withLock { $0 } }
+
     static func post(title: String, body: String) {
         // Only an app has a notification centre; a test run or a plain build would stop here.
         guard Bundle.main.bundleURL.pathExtension == "app" else { return }
+        posting.withLock { $0 += 1 }
+        let done: @Sendable (Error?) -> Void = { _ in posting.withLock { $0 -= 1 } }
         let center = UNUserNotificationCenter.current()
         center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
-            guard granted else { return }
+            guard granted else { return done(nil) }
             let content = UNMutableNotificationContent()
             content.title = title
             content.body = String(body.prefix(400))
             content.sound = .default
-            center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+            center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil), withCompletionHandler: done)
         }
     }
 

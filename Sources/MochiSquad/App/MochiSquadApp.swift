@@ -352,9 +352,43 @@ struct DeskTapLaunch {
     }
 }
 
+/// The app was closed and scripts/routine.py started it in the background only to tell a result (open -g -j with
+/// `argument`): once that is told, it quits again by itself, since the user had quit it. It stays open when the user
+/// takes it to the front meanwhile, a session is open (working or waiting for an answer), Telegram or WhatsApp is set
+/// up (the app runs for those), or a setup or update dialog is open.
+struct BackgroundWake {
+    static let argument = "--background-wake"
+    /// The longest wait for notifications and the phone before quitting anyway; the shortest, so a message that is
+    /// about to go out is on its way.
+    static let patience: TimeInterval = 20
+    static let settle: TimeInterval = 3
+
+    struct Situation: Equatable {
+        var broughtToFront = false
+        var sessionsOpen = false
+        var messengersSetUp = false
+        var dialogOpen = false
+    }
+
+    /// True if this launch is such a wake: started with the argument and not in front.
+    static func woken(arguments: [String], active: Bool) -> Bool { arguments.contains(argument) && !active }
+
+    /// Done telling: nothing is on its way any more (after a short settle), or the wait is over.
+    static func delivered(inFlight: Int, waited: TimeInterval) -> Bool {
+        waited >= patience || (waited >= settle && inFlight == 0)
+    }
+
+    static func shouldQuit(woken: Bool, _ situation: Situation) -> Bool {
+        woken && !situation.broughtToFront && !situation.sessionsOpen && !situation.messengersSetUp && !situation.dialogOpen
+    }
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var deliveryTimer: Timer?
     private var deskTaps = DeskTapLaunch()
+    /// Started in the background for a result (BackgroundWake); the user has not taken the app to the front since.
+    private var woken = false
+    private var broughtToFront = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Test copies only: draw mochis large for icon drafts, then quit (MOCHI_RENDER_MOCHI=<folder>).
@@ -388,6 +422,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // started the app in the background for a result (open -g): the user had quit it, so the microphone stays off
         // until the app comes to the front for the first time (applicationDidBecomeActive).
         if deskTaps.launched(active: NSApp.isActive) { DeskTapCenter.shared.resume() }
+        woken = BackgroundWake.woken(arguments: CommandLine.arguments, active: NSApp.isActive)
         let state = AppState.shared
         SaveGuard.report = { [weak manager = state.manager] text in manager?.notice = text }
         state.manager.start()
@@ -457,7 +492,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
+        // The messengers and the phone link start before what waited is told, so it reaches the phone as well.
+        state.messengers.start()
         state.routines.deliverMissed()
+        // Told: the morning job has nothing left to start the app for.
+        if !state.routines.holding { try? FileManager.default.removeItem(at: RoutineStore.morningMarker()) }
         // What waited through the night is told in the morning, also when no new run comes in then.
         // New runs are read here too, also without a window, so a launchd job that waited for a run is set up then.
         deliveryTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { _ in
@@ -467,18 +506,60 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         deliveryTimer?.tolerance = 60
-        state.messengers.start()
         // Which versions of Claude Code and Codex are installed: an agent's chat and the settings offer an update
         // when one is too old for its model.
         Task { await ClientUpdater.shared.refresh() }
+        // Woken for a result: quit again once it is told. Nobody is there for the offer to move the app.
+        if woken { Task { @MainActor in await self.quitAfterWake() }; return }
         // Started from a disk image, Downloads or a translocated place, updates cannot work: offer the move once.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { AppMover.offerIfNeeded() }
+    }
+
+    /// After a background wake: waits until notifications and phone messages are out (at most `patience`), then
+    /// quits unless something keeps the app open (BackgroundWake.shouldQuit). Results held for the morning are not
+    /// told now: the note left on quitting lets the morning job start the app again for them.
+    @MainActor private func quitAfterWake() async {
+        let state = AppState.shared
+        var inFlight: Int { Notifier.inFlight + state.messengers.phone.sending }
+        // A result that came in while the app was up did not start it (routine.py saw it running): it is read and told
+        // before quitting, and waited for in turn. A few rounds at most.
+        for round in 0..<5 {
+            if round > 0 {
+                state.routines.readRuns()
+                state.routines.deliverMissed()
+                if inFlight == 0 { break }
+            }
+            let started = Date()
+            while !BackgroundWake.delivered(inFlight: inFlight, waited: Date().timeIntervalSince(started)) {
+                if broughtToFront || NSApp.isActive { break }
+                try? await Task.sleep(for: .milliseconds(500))
+            }
+            if broughtToFront || NSApp.isActive { break }
+        }
+        let updates = Updates.shared
+        let situation = BackgroundWake.Situation(
+            broughtToFront: broughtToFront || NSApp.isActive,
+            sessionsOpen: state.manager.runningCount > 0,
+            messengersSetUp: state.settings.messengers.telegram != nil || state.settings.messengers.whatsapp != nil,
+            dialogOpen: NSApp.modalWindow != nil || NSApp.windows.contains { $0.attachedSheet != nil } || updates.showSheet || updates.busy
+                || !state.settings.value.onboarded || state.settings.projects.isEmpty)
+        guard BackgroundWake.shouldQuit(woken: woken, situation) else { woken = false; return }
+        NSApp.terminate(nil)
+    }
+
+    func applicationDidUnhide(_ notification: Notification) { broughtToFront = true }
+
+    /// Results still held for the morning: the morning job (scripts/routine.py --morning) starts the app for them.
+    func applicationWillTerminate(_ notification: Notification) {
+        guard AppState.shared.routines.holding else { return }
+        FileManager.default.createFile(atPath: RoutineStore.morningMarker().path, contents: nil)
     }
 
     /// Back in the app, for example after signing in to a client or installing a skill there: link what is new.
     /// At most once a minute, since the check walks the skill folders.
     private var skillsChecked = Date()
     func applicationDidBecomeActive(_ notification: Notification) {
+        broughtToFront = true
         if deskTaps.becameActive() { DeskTapCenter.shared.resume() }
         guard Date().timeIntervalSince(skillsChecked) > 60 else { return }
         skillsChecked = Date()
