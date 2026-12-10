@@ -374,10 +374,15 @@ private struct FinanceOverview: View {
 
     var body: some View {
         let current = store.month(month)
+        let notCounted = [FinanceStore.notCountedHint(store.notCounted(inMonth: month)),
+                          FinanceStore.notCountedHint(store.subscriptionsNotCounted, subscriptions: true)].compactMap { $0 }
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 monthLine.padding(.bottom, 22)
-                figures(current).padding(.bottom, 30)
+                figures(current).padding(.bottom, notCounted.isEmpty ? 30 : 10)
+                if !notCounted.isEmpty {
+                    Label(notCounted.joined(separator: " · "), systemImage: "info.circle").font(.system(size: 12)).foregroundStyle(Desk.faint).padding(.bottom, 24)
+                }
                 HStack(alignment: .top, spacing: 40) {
                     VStack(alignment: .leading, spacing: 14) {
                         heading(t("In and out", "Rein und raus"), t("last 12 months", "letzte 12 Monate"))
@@ -661,7 +666,7 @@ private struct FinanceEntries: View {
                 }
                 .menuStyle(.borderlessButton).fixedSize().padding(.leading, 8)
                 Spacer()
-                let sum = shown.filter { $0.category != .transfer }.map(\.signed).reduce(0, +)
+                let sum = shown.filter { store.counted($0) }.map(\.signed).reduce(0, +)
                 Text(t("\(shown.count) bookings · ", "\(shown.count) Buchungen · ") + Money.text(sum, sign: true))
                     .font(.system(size: 12.5).monospacedDigit()).foregroundStyle(Desk.faint)
             }
@@ -868,6 +873,9 @@ private struct FinanceSubscriptions: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
                 summary
+                if let hint = FinanceStore.notCountedHint(store.subscriptionsNotCounted, subscriptions: true) {
+                    Label(hint, systemImage: "info.circle").font(.system(size: 12)).foregroundStyle(Desk.faint).padding(.top, -14)
+                }
                 if store.subscriptions.isEmpty {
                     VStack(spacing: 12) {
                         Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 30, weight: .light)).foregroundStyle(Desk.accent)
@@ -926,7 +934,7 @@ private struct FinanceSubscriptions: View {
 
     private func section(_ title: String, _ items: [FinanceSubscription]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            heading(title, Money.text(items.filter(\.active).map(\.monthly).reduce(0, +)) + t(" a month", " im Monat"))
+            heading(title, Money.text(items.filter { $0.active && FinanceStore.currencyCode($0.currency) == store.mainCurrency }.map(\.monthly).reduce(0, +)) + t(" a month", " im Monat"))
             VStack(spacing: 0) {
                 ForEach(items) { item in
                     Button { selected = item.id } label: { row(item) }.buttonStyle(FinanceRowHover())

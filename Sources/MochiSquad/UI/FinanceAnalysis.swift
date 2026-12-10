@@ -27,13 +27,16 @@ struct FinanceAnalysis: View {
         var payees: [(name: String, amount: Cents, count: Int)]
         var monthly: [(month: Date, category: String, amount: Cents)]
         var weekdays: [(day: Int, amount: Cents)]
+        /// Bookings in another currency, left out of every figure here.
+        var notCounted: [String: Int]
 
         @MainActor init(store: FinanceStore, months count: Int, now: Date = Date()) {
             let calendar = Calendar.current
             let end = calendar.dateInterval(of: .month, for: now)?.end ?? now
             let start = calendar.date(byAdding: .month, value: -count, to: end) ?? now
             let earlier = calendar.date(byAdding: .month, value: -count, to: start) ?? start
-            let real = store.entries.filter { $0.category != .transfer }
+            let real = store.entries.filter { store.counted($0) }
+            notCounted = store.notCounted(from: start, to: end)
             expenses = real.filter { $0.kind == .expense && $0.date >= start && $0.date < end }
             income = real.filter { $0.kind == .income && $0.date >= start && $0.date < end }.map(\.amount).reduce(0, +)
             spent = expenses.map(\.amount).reduce(0, +)
@@ -75,6 +78,9 @@ struct FinanceAnalysis: View {
                         .pickerStyle(.segmented).labelsHidden().fixedSize()
                 }
                 figures(numbers)
+                if let hint = FinanceStore.notCountedHint(numbers.notCounted) {
+                    Label(hint, systemImage: "info.circle").font(.system(size: 12)).foregroundStyle(Desk.faint).padding(.top, -22)
+                }
                 if numbers.expenses.isEmpty {
                     Text(t("No spending in this period yet.", "In diesem Zeitraum noch keine Ausgaben.")).font(.system(size: 13)).foregroundStyle(Desk.faint)
                         .frame(maxWidth: .infinity).padding(.vertical, 60)

@@ -491,9 +491,31 @@ struct ApplicationStats: Equatable {
         guard let text = text?.trimmingCharacters(in: .whitespaces), !text.isEmpty else { return nil }
         let local = DateFormatter()
         local.locale = Locale(identifier: "en_US_POSIX")
-        for format in ["yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm", "yyyy-MM-dd", "dd.MM.yyyy HH:mm:ss", "dd.MM.yyyy HH:mm", "dd.MM.yyyy"] {
+        local.isLenient = false
+        // Two-digit years ("15.01.24", as DKB and Sparkasse export them) mean 2000–2099.
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = .current
+        local.twoDigitStartDate = gregorian.date(from: DateComponents(year: 2000, month: 1, day: 1))
+        // Each writing is matched by its exact shape first, so a four-digit-year format never reads "15.01.24" as the year 15.
+        let formats: [(shape: String, format: String)] = [
+            (#"^\d{4}-\d{1,2}-\d{1,2}T\d{1,2}:\d{2}:\d{2}$"#, "yyyy-M-d'T'H:mm:ss"),
+            (#"^\d{4}-\d{1,2}-\d{1,2}T\d{1,2}:\d{2}$"#, "yyyy-M-d'T'H:mm"),
+            (#"^\d{4}-\d{1,2}-\d{1,2}$"#, "yyyy-M-d"),
+            (#"^\d{1,2}\.\d{1,2}\.\d{4} \d{1,2}:\d{2}:\d{2}$"#, "d.M.yyyy H:mm:ss"),
+            (#"^\d{1,2}\.\d{1,2}\.\d{4} \d{1,2}:\d{2}$"#, "d.M.yyyy H:mm"),
+            (#"^\d{1,2}\.\d{1,2}\.\d{4}$"#, "d.M.yyyy"),
+            (#"^\d{1,2}\.\d{1,2}\.\d{2}$"#, "d.M.yy"),
+        ]
+        // Slashes and other separators ("2024/01/15", "15/01/2024", "15-01-24") are read like the writings above.
+        var shaped = text
+        if text.range(of: #"^\d{4}[/.]\d{1,2}[/.]\d{1,2}$"#, options: .regularExpression) != nil {
+            shaped = text.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ".", with: "-")
+        } else if text.range(of: #"^\d{1,2}([/-])\d{1,2}\1\d{2,4}( |$)"#, options: .regularExpression) != nil {
+            shaped = text.replacingOccurrences(of: "/", with: ".").replacingOccurrences(of: "-", with: ".")
+        }
+        for (shape, format) in formats where shaped.range(of: shape, options: .regularExpression) != nil {
             local.dateFormat = format
-            if let date = local.date(from: text) { return date }
+            return local.date(from: shaped)
         }
         return ISO8601DateFormatter().date(from: text)
     }
