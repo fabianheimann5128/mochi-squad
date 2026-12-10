@@ -34,6 +34,20 @@
   - **Das Dock gehört dir:** Die Einrichtung ändert das Dock nicht mehr von selbst und startet es nicht neu. Ein Haken „Mochi Squad im Dock behalten“ (aus) erscheint nur, wenn die App im Ordner „Programme“ liegt.
 - **Mac-Gewohnheiten:** ⌘, öffnet die Einstellungen. Fehlt dem Diktat das Mikrofon oder die Spracherkennung, öffnet ein Knopf die passende Seite der Systemeinstellungen.
 - **VoiceOver:** Jeder Schalter und jeder Symbolknopf hat jetzt einen Namen.
+- **Ergebnisse kommen auch bei geschlossener App an.** Hat eine Routine oder ein Beobachter etwas zu sagen und Mochi Squad ist nicht offen, startet die App im Hintergrund, ohne den Bildschirm zu übernehmen, und sagt es dir auf dem Mac und auf dem Handy. Ältere Ergebnisse fallen nicht mehr weg; was gewartet hat, trägt seine Uhrzeit, mehrere kommen als eine Nachricht. Nachts warten sie bis 7 Uhr.
+- **Ruhig bei Fehlern.** Eine Routine, die scheitert, sagt es dir einmal, mit dem, was zu tun ist, und bleibt dann still, solange derselbe Fehler anhält. Sie erinnert höchstens einmal am Tag und sagt „Klappt wieder“, sobald es klappt.
+- **Beobachter melden wirklich einmal.** Dieselbe Lage wird nicht noch einmal gemeldet; ein Beobachter meldet sich erst, wenn sich etwas ändert.
+- **Ordner-Auslöser sehen Unterordner** und sagen dir einmal, wenn macOS einen Ordner wie Downloads verschlossen hält, mit dem Weg zur Freigabe.
+- **Laufende Aufgaben zeigt laufende Routinen,** jede mit einem Stopp-Knopf.
+- **Tisch-Taps:** Sie machen von selbst weiter, sobald AirPods oder Kopfhörer nicht mehr das Mikrofon sind. Eine Routine per Tipp zu starten, sagt sofort Bescheid, und eine pausierte Routine bleibt pausiert. „Bildschirm zeigen“ fragt nach der Bildschirmaufnahme, statt nur das Hintergrundbild zu schicken.
+- **Ein Mochi, ein Wortschatz.** Die App sagt überall „Mochi“, nicht mehr „Koordinator“, und nutzt für jede Sache ein Wort (Mochi Store, Skills, Whiteboard, Archiv). Der Squad-Chat mit @Namen erscheint erst, wenn du feste Agenten hast. Viele kleine Tippfehler und unklare Fehlertexte sind behoben.
+- **Zusammenfassungen sehen nicht mehr wie deine Nachricht aus.** Fasst Mochi einen langen Chat zusammen oder macht mit einem anderen Abo weiter, sagt das eine kurze Zeile in deiner Sprache.
+- **Weniger Sackgassen.** Ist die Grenze offener Chats erreicht, schließt Mochi selbst den, der am längsten ruht. Fehler erscheinen im Fenster mit einem klaren Satz und Details auf Wunsch. Beschädigte Einstellungen werden als Kopie aufgehoben und so weit wie möglich gelesen, und du erfährst es einmal.
+- **Apps lassen sich entfernen.** Auf der Store-Seite einer App steht „App entfernen“: Ihre Routinen und ihr Skill gehen, deine Daten bleiben, außer du willst sie löschen (sie kommen in den Papierkorb). App-Skills aktualisieren sich mit neuen Versionen, außer du hast sie geändert.
+- **Bank verbinden, Schritt für Schritt,** in einfachen Worten mit Kopierknopf, und der Import eines Kontoauszugs als einfachere Alternative.
+- **Store-Einträge sind festgelegt:** Ein Skill aus dem Internet gilt nur dann als geprüft, wenn er dem in der App mitgelieferten entspricht, und ein gelernter Skill ändert sich nie ohne deinen Klick.
+- **Mochi Memory:** Die Seite liest nicht mehr alle zwei Sekunden jede Notiz neu. Eine Version wird immer gesichert, wenn du und ein Agent abwechselnd schreiben, auch innerhalb einer Minute. Neue Gedächtnisse auf Englisch bekommen englische Ordnernamen; bestehende Ordner bleiben. Seiten auf dem Whiteboard öffnen Links nur, wenn du klickst.
+- **iPhone:** Darf Mochi das lokale Netzwerk nicht nutzen, sagt die App das und öffnet die richtige Einstellung, statt nach einem neuen Code zu fragen. Fragen von Mochi können auch als sichtbare Mitteilung kommen. Der Scanner hilft, wenn die Kamera abgelehnt ist, und funktioniert quer, das Diktat endet sauber bei einem Anruf, und das Widget zeigt in der Demo und direkt nach dem Koppeln keine falschen Zustände mehr.
 
 ## 0.6.0
 

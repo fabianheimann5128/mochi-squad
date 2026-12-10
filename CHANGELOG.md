@@ -34,6 +34,20 @@
   - **The Dock is yours:** setup no longer changes and restarts the Dock on its own. A box "Keep Mochi Squad in the Dock" (off by default) appears only when the app is in the Applications folder.
 - **Mac conventions:** ⌘, opens the settings. When dictation lacks the microphone or speech recognition, a button opens the right page of System Settings.
 - **VoiceOver:** every switch and icon button now has a name.
+- **Results reach you while the app is closed.** When a routine or watcher has something to say and Mochi Squad is not open, it starts in the background without taking the screen and tells you on the Mac and on your phone. Nothing older is dropped anymore; results that waited carry their time, and several come as one message. At night they wait until 7 in the morning.
+- **Calm about failures.** A routine that fails tells you once, with what to do, then stays quiet while the same problem lasts. It reminds you at most once a day and says "Works again" when it does.
+- **Watchers really report once.** The same situation is not reported again; a watcher speaks up only when something changes.
+- **Folder triggers see subfolders** and tell you once when macOS keeps a folder such as Downloads closed, with how to allow it.
+- **Running tasks shows running routines,** each with a Stop button.
+- **Desk taps:** they continue by themselves once AirPods or headphones are no longer the microphone. Starting a routine by a tap says so at once, and a paused routine stays paused. "Show my screen" asks for the screen recording permission instead of sending only the wallpaper.
+- **One Mochi, one set of words.** The app says "Mochi" everywhere, no longer "coordinator", and uses one word for each thing (Mochi Store, skills, whiteboard, archive). The squad chat with @names appears only once you have permanent agents. Many small typos and unclear error texts are fixed.
+- **Summaries no longer look like your message.** When Mochi sums up a long chat or goes on with another plan, a short line says so in your language.
+- **Fewer dead ends.** At the limit of open chats, Mochi closes the longest idle one by itself. Errors show inline with a plain sentence and details on request. Damaged settings are kept as a copy and read as far as possible, and you are told once.
+- **Apps can be removed.** An app's store page has "Remove app": its routines and skill go, your data stays unless you choose to delete it (it goes to the Bin). App skills update themselves with new versions unless you changed them.
+- **Connecting your bank, step by step,** in plain words with a copy button, and importing a statement as the simpler alternative.
+- **Store listings are pinned:** a skill from the internet is shown as checked only when it matches the one the app ships with, and a learned skill is never changed without your click.
+- **Mochi Memory:** the page no longer reads every note every two seconds. A version is kept whenever you and an agent take turns, even within a minute. New memories in English get English folder names; existing folders stay. Pages on the whiteboard open links only when you click them.
+- **iPhone:** if Mochi may not use the local network, the app says so and opens the right setting instead of asking for a new code. Questions from Mochi can also arrive as a visible notification. The scanner helps when the camera is denied and works sideways, dictation stops cleanly on a call, and the widget no longer shows wrong states in the demo or right after pairing.
 
 ## 0.6.0
 
