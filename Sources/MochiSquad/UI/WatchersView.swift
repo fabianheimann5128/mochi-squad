@@ -125,6 +125,7 @@ struct WatchersView: View {
             return t("Last checked \(when): not yet", "Zuletzt geprüft \(when): noch nicht") + seen
         }
         if run.code == 0 { return t("Reported \(when).", "Gemeldet \(when).") }
+        if run.stopped == true { return t("Last check \(when) was stopped by you.", "Die letzte Prüfung \(when) hast du gestoppt.") }
         return t("Last check \(when) did not work.", "Die letzte Prüfung \(when) hat nicht geklappt.")
     }
 }

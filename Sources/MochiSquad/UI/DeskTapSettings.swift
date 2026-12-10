@@ -249,7 +249,7 @@ private struct ZoneActionRow: View {
         case .app:
             Button(action.value == nil ? t("Choose app …", "App wählen …") : t("Change …", "Ändern …")) { chooseApp() }.buttonStyle(.pill)
         case .look where !screenAllowed:
-            Button(t("Allow …", "Erlauben …")) { DemoPermissions.openSettings(screen: true) }.buttonStyle(.pill)
+            Button(t("Allow …", "Erlauben …")) { DeskTapCenter.askScreenAccess() }.buttonStyle(.pill)
                 .help(t("Opens System Settings › Privacy & Security › Screen & System Audio Recording",
                         "Öffnet Systemeinstellungen › Datenschutz & Sicherheit › Bildschirm- & Systemaudioaufnahme"))
         case .website, .shortcut:

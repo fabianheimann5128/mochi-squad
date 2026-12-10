@@ -354,7 +354,7 @@ import os
             // Without Screen Recording macOS shows only the desktop picture: say how to allow it instead.
             guard Self.screenAccess() else {
                 tell(Self.screenMessage)
-                if Self.inApp { DemoPermissions.openSettings(screen: true) }
+                if Self.inApp { Self.askScreenAccess() }
                 return
             }
             // What the user sees now, before Mochi's window comes forward.
@@ -415,6 +415,12 @@ import os
     static var screenAccess: () -> Bool = { CGPreflightScreenCaptureAccess() }
     /// Only the app itself opens System Settings; a test run does not.
     private static var inApp: Bool { Bundle.main.bundleURL.pathExtension == "app" }
+
+    /// Lists Mochi Squad under Screen Recording (macOS only shows apps that asked) and opens that part of System Settings.
+    static func askScreenAccess() {
+        _ = CGRequestScreenCaptureAccess()
+        DemoPermissions.openSettings(screen: true)
+    }
 
     static var screenMessage: String {
         t("Mochi may not see your screen yet. Switch on Mochi Squad in System Settings › Privacy & Security › Screen & System Audio Recording, then tap again.",
