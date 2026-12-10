@@ -1916,7 +1916,13 @@ import Foundation
                  "active": routine.active, "task": String(routine.task.prefix(200))]
             },
             "recent_routine_runs": routines.runs.filter { $0.project == project.path }.suffix(3).map { run -> [String: Any] in
-                ["agent": run.name ?? "", "start": run.start, "ok": run.code == 0, "summary": String((run.output ?? "").suffix(600))]
+                // A run the user stopped, an interrupted run and a failure the user already knows are no failure news.
+                var facts: [String: Any] = ["agent": run.name ?? "", "start": run.start, "ok": run.code == 0, "failed": run.failed,
+                                            "summary": String((run.output ?? "").suffix(600))]
+                if run.stopped == true { facts["stopped"] = true }
+                if run.interrupted == true { facts["interrupted"] = true }
+                if run.repeated == true { facts["repeated"] = true }
+                return facts
             },
         ]
     }

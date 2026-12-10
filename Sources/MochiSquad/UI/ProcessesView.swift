@@ -88,7 +88,7 @@ struct ProcessesView: View {
                     HStack(spacing: 8) {
                         Text(routine.shortTitle).font(.system(size: 15, weight: .semibold)).lineLimit(1)
                         Text(t("Routine", "Routine") + " · " + (agent?.name ?? routine.agent.name)).font(.system(size: 13)).foregroundStyle(Desk.dim).lineLimit(1)
-                        Text(stopping ? t("stopping …", "wird gestoppt …") : t("working", "arbeitet"))
+                        Text(stopping ? t("stopping …", "wird angehalten …") : t("working", "arbeitet"))
                             .font(.system(size: 11.5, weight: .medium)).foregroundStyle(stopping ? Desk.faint : Desk.success)
                             .padding(.horizontal, 8).frame(height: 20).background((stopping ? Desk.faint : Desk.success).opacity(0.12), in: Capsule())
                     }
@@ -96,8 +96,8 @@ struct ProcessesView: View {
                 }
                 Spacer(minLength: 10)
                 Button(action: stop) { Image(systemName: "stop.fill") }.buttonStyle(.pill).disabled(stopping)
-                    .help(t("Stop this run", "Diesen Lauf stoppen"))
-                    .accessibilityLabel(t("Stop this run", "Diesen Lauf stoppen"))
+                    .help(t("Stop this run", "Diesen Lauf anhalten"))
+                    .accessibilityLabel(t("Stop this run", "Diesen Lauf anhalten"))
             }
             .padding(16)
             .background(Desk.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))

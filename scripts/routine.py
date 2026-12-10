@@ -294,7 +294,8 @@ def failing_quietly(routine_id, code, data=None, when=None):
 
 def deliverable(record):
     """The same rule as the app's RoutineRun.deliverable: worth telling the user about."""
-    if record.get("repeated") or record.get("stopped") or (record.get("code") == 75 and not record.get("manual")):
+    if record.get("repeated") or record.get("stopped") or record.get("interrupted") \
+            or (record.get("code") == 75 and not record.get("manual")):
         return False
     return not record.get("silent") or bool(record.get("recovered"))
 
@@ -564,11 +565,29 @@ def single_run(routine_id, folder=None):
     handle.truncate()
     handle.write(str(os.getpid()))
     handle.flush()
+    # A stop marker left from an earlier run (a stop that came too late) must not turn this run's end into one.
+    stop_marker(routine_id, folder).unlink(missing_ok=True)
     return handle
 
 
+def stop_marker(routine_id, folder=None):
+    """The file the app creates next to the lock before it stops a run (RoutineStore.stopRun)."""
+    return Path(folder or common.DATA / "locks") / (routine_id + ".stop")
+
+
+def stopped_by_user(routine_id, folder=None):
+    """True if the user stopped the run in the app (the marker is there); the marker is used up."""
+    marker = stop_marker(routine_id, folder)
+    try:
+        marker.unlink()
+    except OSError:
+        return False
+    return True
+
+
 class Stopped(Exception):
-    """The user stopped the run in the app (RoutineStore.stopRun sends SIGTERM)."""
+    """SIGTERM ended the run: the user stopped it in the app (RoutineStore.stopRun), or macOS ended it, for example
+    when it reloaded the routine's job."""
 
 
 STOPPED = threading.Event()
@@ -751,7 +770,12 @@ def run(routine_id, routine, lock, manual, given, source):
                 elif code == 0 and output and common.ACCOUNT_ID.fullmatch(routine_id):
                     remember_output(routine_id, output)
     except Stopped:
-        record.update(code=143, stopped=True, output=t("Stopped by you.", "Von dir gestoppt."))
+        if stopped_by_user(routine_id):
+            record.update(code=143, stopped=True, output=t("Stopped by you.", "Von dir angehalten."))
+        else:
+            # Not the user: no failure, nothing to tell, and the routine simply runs at its next time.
+            record.update(code=143, interrupted=True, output=t("Interrupted, it runs again at its next time.",
+                                                               "Unterbrochen, sie läuft zur nächsten Zeit wieder."))
     except launcher.SpecError as error:
         record.update(code=FOLDER_GONE, output=str(error))
     except subprocess.TimeoutExpired:
@@ -762,8 +786,9 @@ def run(routine_id, routine, lock, manual, given, source):
     except Exception as error:  # noqa: BLE001 – every run shall end in the log, even one that failed unexpectedly
         record.update(code=1, output=t("Unexpected error: ", "Unerwarteter Fehler: ") + str(error))
     record["end"] = now()
-    # A run the user stopped is neither a failure nor a recovery.
-    if common.ACCOUNT_ID.fullmatch(routine_id) and isinstance(record.get("code"), int) and not record.get("stopped"):
+    # A run the user stopped or that was interrupted is neither a failure nor a recovery.
+    if common.ACCOUNT_ID.fullmatch(routine_id) and isinstance(record.get("code"), int) and not record.get("stopped") \
+            and not record.get("interrupted"):
         try:
             outcome = note_outcome(routine_id, record["code"])
         except OSError:

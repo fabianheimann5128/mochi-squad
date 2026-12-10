@@ -320,8 +320,29 @@ struct MochiSquadApp: App {
     }
 }
 
+/// When desk taps start listening after a launch: at once when the app starts in front, otherwise (started in the
+/// background, for example by routine.py for a result) only once the user brings it to the front.
+struct DeskTapLaunch {
+    private(set) var resumed = false
+
+    /// At launch: true if desk taps resume now.
+    mutating func launched(active: Bool) -> Bool {
+        guard active, !resumed else { return false }
+        resumed = true
+        return true
+    }
+
+    /// The app came to the front: true the first time, when desk taps did not resume at launch.
+    mutating func becameActive() -> Bool {
+        guard !resumed else { return false }
+        resumed = true
+        return true
+    }
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var deliveryTimer: Timer?
+    private var deskTaps = DeskTapLaunch()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Test copies only: draw mochis large for icon drafts, then quit (MOCHI_RENDER_MOCHI=<folder>).
@@ -351,8 +372,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         UserDefaults.standard.set(350, forKey: "NSInitialToolTipDelay")
         AppPaths.prepareRuntime()
         _ = Updates.shared
-        // Desk taps listen again if they were on (never asks for the microphone at launch).
-        DeskTapCenter.shared.resume()
+        // Desk taps listen again if they were on (never asks for the microphone at launch). Not yet when routine.py
+        // started the app in the background for a result (open -g): the user had quit it, so the microphone stays off
+        // until the app comes to the front for the first time (applicationDidBecomeActive).
+        if deskTaps.launched(active: NSApp.isActive) { DeskTapCenter.shared.resume() }
         let state = AppState.shared
         SaveGuard.report = { [weak manager = state.manager] text in manager?.notice = text }
         state.manager.start()
@@ -424,8 +447,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         state.routines.deliverMissed()
         // What waited through the night is told in the morning, also when no new run comes in then.
+        // New runs are read here too, also without a window, so a launchd job that waited for a run is set up then.
         deliveryTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { _ in
-            Task { @MainActor in AppState.shared.routines.deliverMissed() }
+            Task { @MainActor in
+                AppState.shared.routines.readRuns()
+                AppState.shared.routines.deliverMissed()
+            }
         }
         deliveryTimer?.tolerance = 60
         state.messengers.start()
@@ -440,6 +467,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// At most once a minute, since the check walks the skill folders.
     private var skillsChecked = Date()
     func applicationDidBecomeActive(_ notification: Notification) {
+        if deskTaps.becameActive() { DeskTapCenter.shared.resume() }
         guard Date().timeIntervalSince(skillsChecked) > 60 else { return }
         skillsChecked = Date()
         AppState.shared.skills.sync()

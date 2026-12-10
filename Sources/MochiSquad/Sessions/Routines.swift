@@ -185,11 +185,22 @@ struct RoutineRun: Decodable, Identifiable {
     let recovered: Bool?
     /// The user stopped it under "Running tasks".
     let stopped: Bool?
+    /// Ended by something else than the user (macOS reloading or removing its job, for example): it runs again at its
+    /// next time. No failure.
+    let interrupted: Bool?
     var id: String { run ?? routine + "|" + start + "|" + (end ?? "") }
-    /// Worth telling the user about: not a quiet "nothing new", not a run the user stopped, not a run skipped by macOS's
-    /// own schedule and not a failure the user already knows about; the first run that works again after a failure always.
+    /// Worth telling the user about: not a quiet "nothing new", not a run the user stopped or that was interrupted, not
+    /// a run skipped by macOS's own schedule and not a failure the user already knows about; the first run that works
+    /// again after a failure always. The same rule as routine.py's deliverable().
     var deliverable: Bool {
-        stopped != true && repeated != true && (code != 75 || manual == true) && (silent != true || recovered == true)
+        stopped != true && interrupted != true && repeated != true && (code != 75 || manual == true)
+            && (silent != true || recovered == true)
+    }
+    /// A failure worth pointing out (the same rule as pulse.py's failed_runs): not a run that worked or was skipped,
+    /// not one the user stopped or that was interrupted, and not a failure that only repeats one the user knows about.
+    var failed: Bool {
+        guard let code, code != 0, code != 75 else { return false }
+        return repeated != true && stopped != true && interrupted != true
     }
 
     /// What the notification and the phone say about this run. A result that waited carries its time.
@@ -249,11 +260,22 @@ struct RoutineRun: Decodable, Identifiable {
     private let file: URL
     private let runFile: URL
     private var runOffset = 0
+    /// Where the helper keeps its locks (scripts/routine.py, single_run) and where a stop by the user is marked.
+    private let locks: URL
+    /// Where the launchd jobs of the routines live.
+    private let launchAgents: URL
+    /// Routines whose launchd job changed while a run of theirs was going: reloading the job would end that run, so
+    /// the new job is set up once the run is over (`readRuns`).
+    private(set) var pendingReload = Set<String>()
     private var label: String { (Bundle.main.bundleIdentifier ?? "mochisquad") + ".routine." }
 
-    init(file: URL = AppPaths.file("routines.json"), runFile: URL = AppPaths.file("routine-runs.jsonl")) {
+    init(file: URL = AppPaths.file("routines.json"), runFile: URL = AppPaths.file("routine-runs.jsonl"),
+         locks: URL = AppPaths.support.appendingPathComponent("locks"),
+         launchAgents: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/LaunchAgents")) {
         self.file = file
         self.runFile = runFile
+        self.locks = locks
+        self.launchAgents = launchAgents
         routines = JSONFile.load([Routine].self, from: file) ?? []
         readRuns()
         runsLoaded = true
@@ -379,14 +401,23 @@ struct RoutineRun: Decodable, Identifiable {
     }
 
     /// Ends the routine's current run: SIGTERM to the run's process group (the helper, its client and what that
-    /// started), which the helper records as stopped by the user. Never the app's own group: then only the helper,
-    /// which ends its client itself. False if no run with a known process holds the lock.
+    /// started). A marker next to the lock (<id>.stop) tells the helper that the user stopped it: only then it records
+    /// "stopped by you"; any other SIGTERM (launchd reloading the job, for example) counts as interrupted.
+    /// Never the app's own group: then only the helper, which ends its client itself. False if no run with a known
+    /// process holds the lock.
     @discardableResult
     func stopRun(_ routine: Routine, folder: URL = AppPaths.support.appendingPathComponent("locks")) -> Bool {
         guard let pid = Self.runningProcess(routine.id, folder: folder) else { return false }
+        let marker = Self.stopMarker(routine.id, folder: folder)
+        FileManager.default.createFile(atPath: marker.path, contents: nil)
         let group = getpgid(pid)
-        return group > 1 && group != getpgrp() ? killpg(group, SIGTERM) == 0 : kill(pid, SIGTERM) == 0
+        let sent = group > 1 && group != getpgrp() ? killpg(group, SIGTERM) == 0 : kill(pid, SIGTERM) == 0
+        if !sent { try? FileManager.default.removeItem(at: marker) }
+        return sent
     }
+
+    /// The marker of a stop the user asked for (scripts/routine.py, stopped_by_user).
+    nonisolated static func stopMarker(_ id: String, folder: URL) -> URL { folder.appendingPathComponent(id + ".stop") }
 
     /// The active keyword routine a messenger message starts, and the rest of the message as its input.
     /// "#report the shop" starts the routine with the keyword "#report" and the input "the shop".
@@ -422,6 +453,7 @@ struct RoutineRun: Decodable, Identifiable {
     /// Take over new runs from the position read last. Runs read while the app is open are delivered at once (at
     /// night: in the morning) and remembered as delivered; the ones read at launch wait for `deliverMissed`.
     func readRuns() {
+        reloadDeferred()
         guard let handle = try? FileHandle(forReadingFrom: runFile) else { return }
         defer { try? handle.close() }
         let size = (try? handle.seekToEnd()).map(Int.init) ?? 0
@@ -435,6 +467,14 @@ struct RoutineRun: Decodable, Identifiable {
         runs = Array((runs + fresh).suffix(500))
         guard runsLoaded, !fresh.isEmpty else { return }
         deliverMissed()
+    }
+
+    /// Sets up the launchd jobs that waited for a run to end.
+    private func reloadDeferred() {
+        for id in pendingReload where !Self.isRunning(id, folder: locks) {
+            pendingReload.remove(id)
+            if let routine = routines.first(where: { $0.id == id }) { install(routine) }
+        }
     }
 
     private static let seenKey = "routineRunsSeen"
@@ -497,7 +537,7 @@ struct RoutineRun: Decodable, Identifiable {
     }
 
     private func plist(_ id: String) -> URL {
-        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/LaunchAgents/\(label)\(id).plist")
+        launchAgents.appendingPathComponent("\(label)\(id).plist")
     }
 
     /// The launchd job of a routine, or nil if macOS has nothing to schedule for it.
@@ -549,6 +589,14 @@ struct RoutineRun: Decodable, Identifiable {
                        "Die Routine ließ sich nicht einplanen und startet darum nicht von selbst. Speichere sie noch einmal; hilft das nicht, starte den Mac neu.")
         guard let data = try? PropertyListSerialization.data(fromPropertyList: content, format: .xml, options: 0) else { return }
         let unchanged = (try? Data(contentsOf: target)) == data
+        // A changed job is reloaded with bootout and bootstrap, and bootout ends a run launchd started (SIGTERM).
+        // While a run is going (after an update, a language switch, or when a test build and the installed app take
+        // turns) nothing is written yet: the new job is set up once the run is over.
+        if !unchanged, FileManager.default.fileExists(atPath: target.path), Self.isRunning(id, folder: locks) {
+            pendingReload.insert(id)
+            return
+        }
+        pendingReload.remove(id)
         if !unchanged {
             do {
                 try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -590,6 +638,7 @@ struct RoutineRun: Decodable, Identifiable {
 
     private func uninstall(_ id: String) {
         scheduleIssues[id] = nil
+        pendingReload.remove(id)
         let target = plist(id)
         let existed = FileManager.default.fileExists(atPath: target.path)
         // Without a file there may still be a job this run loaded (an install whose bootstrap is still under way):

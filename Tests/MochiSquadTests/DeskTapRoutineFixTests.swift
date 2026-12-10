@@ -88,6 +88,19 @@ import Testing
         #expect(attached.isEmpty)
     }
 
+    // MARK: Waking the closed app for a routine result leaves the microphone off
+
+    @Test func aBackgroundLaunchResumesDeskTapsOnlyWhenTheAppComesToTheFront() {
+        // Started in the background (open -g): nothing at launch, once when the user brings the app to the front.
+        var background = DeskTapLaunch()
+        let atLaunch = background.launched(active: false), first = background.becameActive(), second = background.becameActive()
+        #expect(!atLaunch && first && !second)
+        // A normal launch in front: at once, and not again when the app becomes active.
+        var normal = DeskTapLaunch()
+        let inFront = normal.launched(active: true), later = normal.becameActive()
+        #expect(inFront && !later)
+    }
+
     // MARK: 19 – running routines can be stopped
 
     @Test func aRunningRunIsListedAndCanBeStopped() async throws {
@@ -117,6 +130,8 @@ import Testing
         #expect(RoutineStore.runningProcess(item.id, folder: locks) == worker.processIdentifier)
         #expect(routines.runningNow(folder: locks).map(\.id) == [item.id])
         #expect(routines.stopRun(item, folder: locks))
+        // The stop is marked as the user's, so the helper does not take it for an interruption.
+        #expect(FileManager.default.fileExists(atPath: RoutineStore.stopMarker(item.id, folder: locks).path))
         let deadline = Date().addingTimeInterval(5)
         while worker.isRunning, Date() < deadline { try await Task.sleep(for: .milliseconds(50)) }
         #expect(!worker.isRunning)
@@ -138,6 +153,81 @@ import Testing
         #expect(routines.runningNow(folder: locks).count == 1)
         #expect(RoutineStore.runningProcess(item.id, folder: locks) == nil)
         #expect(!routines.stopRun(item, folder: locks))
+        #expect(!FileManager.default.fileExists(atPath: RoutineStore.stopMarker(item.id, folder: locks).path))
+    }
+
+    @Test func anInterruptedRunIsNotReportedAsAFailure() throws {
+        let line = #"{"routine":"a1","start":"2026-12-10T10:00:00Z","end":"2026-12-10T10:01:00Z","code":143,"interrupted":true,"output":"Interrupted."}"#
+        let run = try JSONDecoder().decode(RoutineRun.self, from: Data(line.utf8))
+        #expect(run.interrupted == true && run.stopped == nil)
+        #expect(!run.deliverable)
+    }
+
+    /// Mochi's picture of recent runs uses the same failure rule as pulse.py: stopped, interrupted, skipped and
+    /// repeated runs are no failures.
+    @Test func onlyRealNewFailuresCountAsFailed() throws {
+        func run(_ extra: String) throws -> RoutineRun {
+            try JSONDecoder().decode(RoutineRun.self, from: Data(#"{"routine":"a1","start":"2026-12-10T10:00:00Z""#.utf8 + Data(extra.utf8) + Data("}".utf8)))
+        }
+        #expect(try run(#","code":1"#).failed)
+        #expect(try !run(#","code":0"#).failed)
+        #expect(try !run(#","code":75"#).failed)
+        #expect(try !run("").failed)
+        #expect(try !run(#","code":143,"stopped":true"#).failed)
+        #expect(try !run(#","code":143,"interrupted":true"#).failed)
+        #expect(try !run(#","code":1,"repeated":true"#).failed)
+    }
+
+    /// A changed launchd job is not reloaded while a run of the routine is going (bootout would end it with SIGTERM):
+    /// nothing is written until the run is over, then the job is set up.
+    @Test func aChangedJobWaitsForTheRunningRun() async throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("mochi-reload-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let locks = home.appendingPathComponent("locks", isDirectory: true)
+        let agents = home.appendingPathComponent("LaunchAgents", isDirectory: true)
+        let scripts = home.appendingPathComponent("scripts", isDirectory: true)
+        for folder in [locks, agents, scripts] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+        try "".write(to: scripts.appendingPathComponent("routine.py"), atomically: true, encoding: .utf8)
+        var calls = [[String]]()
+        RoutineStore.launchctlStandIn = { calls.append($0); return true }
+        defer { RoutineStore.launchctlStandIn = nil }
+
+        let mochi = Agent(name: "Mochi", job: "", project: "/tmp")
+        var item = Routine(agent: mochi)
+        item.task = "Write the report"
+        item.active = true
+        item.hour = 9
+        try JSONFile.save([item], to: home.appendingPathComponent("routines.json"))
+        let routines = RoutineStore(file: home.appendingPathComponent("routines.json"), runFile: home.appendingPathComponent("runs.jsonl"),
+                                    locks: locks, launchAgents: agents)
+        let label = (Bundle.main.bundleIdentifier ?? "mochisquad") + ".routine."
+        let plist = agents.appendingPathComponent(label + item.id + ".plist")
+        // The job macOS has now, from before the change, and a run of it holding the lock.
+        try Data("old".utf8).write(to: plist)
+        let lockFile = locks.appendingPathComponent(item.id + ".lock")
+        try "\(getpid())".write(to: lockFile, atomically: false, encoding: .utf8)
+        let handle = open(lockFile.path, O_RDONLY)
+        #expect(handle >= 0)
+        #expect(flock(handle, LOCK_EX | LOCK_NB) == 0)
+
+        // The job changed (here: its time), for example after an update or a language switch.
+        AppPaths.$scopedScriptFolder.withValue(scripts) { routines.installAll() }
+        await routines.settled(item.id)
+        #expect(routines.pendingReload == [item.id])
+        #expect(try Data(contentsOf: plist) == Data("old".utf8))
+        #expect(calls.isEmpty)
+
+        // Still running: the reader leaves it waiting.
+        AppPaths.$scopedScriptFolder.withValue(scripts) { routines.readRuns() }
+        #expect(routines.pendingReload == [item.id])
+
+        // The run is over: the new job is written and loaded.
+        close(handle)
+        AppPaths.$scopedScriptFolder.withValue(scripts) { routines.readRuns() }
+        await routines.settled(item.id)
+        #expect(routines.pendingReload.isEmpty)
+        #expect(try Data(contentsOf: plist) != Data("old".utf8))
+        #expect(calls.contains { $0.first == "bootout" } && calls.contains { $0.first == "bootstrap" })
     }
 
     @Test func aStoppedRunIsNotReportedAsAFailure() throws {
