@@ -242,6 +242,10 @@ struct Bubble: Identifiable, Equatable {
     /// The client's note that its sign-in ran out: drawn as one plain sentence with a button to sign in again; the
     /// note itself (`message`) only under "Details".
     var signIn: Provider?
+    /// The user's message came from a messenger ("Telegram", "WhatsApp", "iPhone"): shown with its sign.
+    var source: String?
+    /// Mochi's answer to a messenger message went there as well: a small note under its last bubble.
+    var sentTo: String?
     /// First bubble of a new day: "Today 9:40".
     let day: String?
     /// Gap above in points.
@@ -284,6 +288,16 @@ struct Bubble: Identifiable, Equatable {
                                      message: note, day: day, gap: first ? 0 : 14))
                 continue
             }
+            if line.role == "user", let remote = RelayedMessage.parseMessenger(line.text) {
+                // The user's own words from a messenger: their bubble with the messenger's sign, without the app's
+                // header and its note to Mochi. Files sent from the phone are attachments as on the Mac.
+                let parts = Attachments.split(remote.body)
+                result.append(Bubble(id: "\(line.id).0", kind: .user, rows: [TextRow(id: 0, marker: nil, text: AttributedString(parts.text))],
+                                     plain: parts.text, relayedFrom: nil, relayedVia: nil, attachments: parts.files, read: date,
+                                     queued: line.queued == true, message: parts.text, source: remote.channel, day: day,
+                                     gap: first ? 0 : (follows ? 4 : 14)))
+                continue
+            }
             if line.role == "user" {
                 let relay = RelayedMessage.parse(line.text)
                 // Attachments exist only on own messages; relayed text from agents is not read as a file list.
@@ -315,7 +329,7 @@ struct Bubble: Identifiable, Equatable {
                 let rows = part.code ? [TextRow(id: 0, marker: nil, text: AttributedString(part.text))] : TextRow.rows(part.text)
                 result.append(Bubble(id: "\(line.id).\(k)", kind: part.code ? .code : .agent, rows: rows, plain: part.text,
                                      relayedFrom: nil, relayedVia: nil, mentions: k == parts.count - 1 ? mentions : [], message: line.text, synthetic: line.synthetic == true,
-                                     day: k == 0 ? day : nil,
+                                     sentTo: k == parts.count - 1 ? line.via : nil, day: k == 0 ? day : nil,
                                      gap: first && k == 0 ? 0 : (k > 0 ? (part.text.hasPrefix("#") ? 16 : 6) : follows ? 4 : 18)))
             }
         }
@@ -533,8 +547,7 @@ enum RelayedMessage {
 
     static func parse(_ text: String) -> (sender: String, body: String, via: String)? {
         if let remote = parseMessenger(text) {
-            let via = remote.channel == "iPhone" ? t("from the iPhone", "vom iPhone") : t("via \(remote.channel)", "über \(remote.channel)")
-            return (remote.sender, remote.body, via)
+            return (remote.sender, remote.body, from(remote.channel))
         }
         if let team = parseTeam(text) { return (team.sender, team.body, t("in the squad chat", "im Squad-Chat")) }
         guard let prefix = [postPrefix, legacyPostPrefix].first(where: text.hasPrefix), let colon = text.firstIndex(of: ":") else { return nil }
@@ -562,6 +575,21 @@ enum RelayedMessage {
 
     /// A message the coordinator answers for the team chat and the messengers: from the team chat or from a messenger.
     static func isTeam(_ text: String) -> Bool { parseTeam(text) != nil || parseMessenger(text) != nil }
+
+    /// A squad chat message: its round is shown in the squad chat only. A messenger message is not one of them: the
+    /// user wrote it to Mochi, so it and Mochi's answer stand in Mochi's own chat as well.
+    static func isSquadChat(_ text: String) -> Bool { parseTeam(text) != nil }
+
+    /// Where a message of the user came from, in a few words: "via Telegram", "from the iPhone".
+    static func from(_ channel: String) -> String {
+        channel == "iPhone" ? t("from the iPhone", "vom iPhone") : t("via \(channel)", "über \(channel)")
+    }
+
+    /// Under Mochi's answer to a messenger message: where else it went.
+    static func sentTo(_ channel: String) -> String {
+        channel == "iPhone" ? t("Also sent to your iPhone", "Auch an dein iPhone geschickt")
+            : t("Also sent to \(channel)", "Auch an \(channel) geschickt")
+    }
 
     static func messenger(_ channel: String, sender: String) -> String {
         messengerPrefix + channel.replacingOccurrences(of: ":", with: "") + " · " + sender + ": "

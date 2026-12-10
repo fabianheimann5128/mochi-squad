@@ -682,11 +682,13 @@ struct BubbleView: View, Equatable {
                 if let project {
                     ForEach(bubble.attachments.compactMap { Attachments.resolve($0, in: project) }, id: \.self) { AttachmentPreview(file: $0) }
                 }
+                if outgoing, let channel = bubble.source { MessengerTag(channel: channel, text: RelayedMessage.from(channel)) }
                 if !bubble.plain.isEmpty || bubble.attachments.isEmpty || project == nil { textBubble(outgoing: outgoing) }
                 // Files the answer names, as previews under it (only those that exist and may be shown).
                 if !outgoing, !bubble.mentions.isEmpty, let project {
                     FilePreviewList(mentions: bubble.mentions, bases: [project] + (sessionFolder.map { [$0] } ?? [])).padding(.top, 2)
                 }
+                if !outgoing, let channel = bubble.sentTo { MessengerTag(channel: channel, text: RelayedMessage.sentTo(channel)) }
             }
             // Answers read like a document, a little wider than a bubble; own messages stay bubbles.
             .frame(maxWidth: outgoing ? 560 : 680, alignment: outgoing ? .trailing : .leading)
@@ -709,6 +711,32 @@ struct BubbleView: View, Equatable {
         .padding(.horizontal, bubble.kind == .agent ? 2 : 14).padding(.vertical, bubble.kind == .agent ? 3 : 9)
         .background(outgoing ? (bubble.relayedFrom == nil ? Desk.bubble : Desk.relayed) : (bubble.kind == .agent ? Color.clear : Desk.incoming),
                     in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+}
+
+/// A small line with a messenger's sign: above a message the user wrote there, under Mochi's answer that went there.
+struct MessengerTag: View {
+    let channel: String
+    let text: String
+
+    var body: some View {
+        HStack(spacing: 5) {
+            if let kind = Self.kind(channel) { BrandMark(kind: kind, size: 14) } else {
+                Image(systemName: "bubble.left").font(.system(size: 10, weight: .semibold)).foregroundStyle(Desk.faint)
+            }
+            Text(text).font(.system(size: 11.5)).foregroundStyle(Desk.faint)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(text)
+    }
+
+    static func kind(_ channel: String) -> BrandMark.Kind? {
+        switch channel {
+        case "Telegram": return .telegram
+        case "WhatsApp": return .whatsapp
+        case "iPhone": return .iphone
+        default: return nil
+        }
     }
 }
 
