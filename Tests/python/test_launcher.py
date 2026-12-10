@@ -87,6 +87,9 @@ class PromptTests(unittest.TestCase):
         self.assertIn("Small things you do yourself", reader)
         self.assertNotIn("You produce nothing yourself", reader)
         self.assertIn("You yourself only read files", reader)
+        # Its helpers get no more rights than it has: it asks the user for more instead of promising a written file.
+        self.assertIn("and so do your helpers", reader)
+        self.assertNotIn("a helper writes", reader)
         writer = launcher.build_prompt(make_spec(self.dir.name, isCoordinator=True, job="", canEdit=True))
         self.assertIn("change a file", writer)
         self.assertNotIn("You yourself only read files", writer)
@@ -111,6 +114,18 @@ class PromptTests(unittest.TestCase):
         self.assertLessEqual(len(clean), 40)
         self.assertEqual(launcher.validate_spec(dict(make_spec(self.dir.name, isHelper=True), lead=["Mochi"]))["lead"], "")
         self.assertEqual(launcher.validate_spec(dict(make_spec(self.dir.name), lead="Mochi"))["lead"], "")
+
+    def test_a_look_only_helper_knows_it_cannot_write(self):
+        spec = make_spec(self.dir.name, isHelper=True, job="Web designer")
+        spec["lead"] = "Mochi"
+        reader = launcher.build_prompt(launcher.validate_spec(spec))
+        self.assertIn("you cannot create or change files", reader)
+        self.assertIn("so Mochi can ask Alex for more rights", reader)
+        for rights in ({"canEdit": True}, {"canEdit": True, "fullAccess": True}):
+            writer = make_spec(self.dir.name, isHelper=True, job="Web designer", **rights)
+            self.assertNotIn("you cannot create or change files", launcher.build_prompt(writer))
+        # An ordinary look-only agent gets no helper note.
+        self.assertNotIn("you cannot create or change files", launcher.build_prompt(make_spec(self.dir.name)))
 
     def test_interactive_sessions_confirm_tasks_and_report_progress(self):
         prompt = launcher.build_prompt(make_spec(self.dir.name))
@@ -170,6 +185,32 @@ class SettingsTests(unittest.TestCase):
             self.assertNotIn("network", sandbox)
             for secret in (".ssh", ".codex", ".claude", "Library/Application Support"):
                 self.assertIn("/Users/test/" + secret, sandbox["filesystem"]["denyRead"])
+
+    def test_shell_histories_and_other_secret_places_are_locked(self):
+        """Histories often hold keys typed on the command line; credentials files and browser data never are read."""
+        secrets = (".zsh_history", ".bash_history", ".zsh_sessions", ".bash_sessions", ".python_history", ".node_repl_history",
+                   ".psql_history", ".mysql_history", ".netrc", ".npmrc", ".pypirc", ".docker", ".kube", ".config/gh",
+                   ".git-credentials", ".azure", ".vault-token", ".cargo/credentials.toml", "Library/Keychains",
+                   "Library/Cookies", "Library/Messages", "Library/Safari", "Library/Application Support")
+        for can_edit in (False, True):
+            settings = self.settings(canEdit=can_edit)
+            for secret in secrets:
+                path = "/Users/test/" + secret
+                self.assertIn(path, settings["sandbox"]["filesystem"]["denyRead"])
+                self.assertIn(path, settings["sandbox"]["filesystem"]["denyWrite"])
+                self.assertIn(f"Read(/{path})", settings["permissions"]["deny"])
+                self.assertIn(f"Read(/{path}/**)", settings["permissions"]["deny"])
+            codex = launcher.build_codex_permissions(make_spec(self.project, canEdit=can_edit), home="/Users/test")
+            for secret in secrets:
+                self.assertEqual(codex["filesystem"]["/Users/test/" + secret], "none")
+        # What agents work with stays open: the user's own folders, git's settings and the project itself.
+        locked = launcher.fixed_locks("/Users/test")
+        for open_path in ("/Users/test/Documents", "/Users/test/Downloads", "/Users/test/Desktop", "/Users/test/.gitconfig",
+                          "/Users/test/.config/git", "/Users/test/.cargo/config.toml", "/Users/test/.zshrc"):
+            self.assertFalse(any(open_path == p or open_path.startswith(p + "/") for p in locked), open_path)
+        # A memory folder may still lie in Documents, but never in one of the new locks.
+        self.assertTrue(launcher.memory_allowed("/Users/test/Documents/Mochi Memory", home="/Users/test"))
+        self.assertFalse(launcher.memory_allowed("/Users/test/.zsh_sessions/notes", home="/Users/test"))
 
     def test_file_tools_are_locked_out_like_commands(self):
         """Every path that is locked for commands is locked for the client's own file tools too."""

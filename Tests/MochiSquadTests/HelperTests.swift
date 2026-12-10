@@ -48,8 +48,30 @@ import Testing
         // Taken away again: the next helper works in the folder, whatever the still running session has.
         #expect(SessionManager.helperAccess(lead: .edit, session: .full) == .edit)
         #expect(SessionManager.helperAccess(lead: .edit, session: .edit) == .edit)
-        // A coordinator that only reads still gets work done through helpers that write in the folder.
-        #expect(SessionManager.helperAccess(lead: .read, session: .read) == .edit)
+        // Never more than the coordinator: one that may only look gets helpers that only look (audit finding 4).
+        #expect(SessionManager.helperAccess(lead: .read, session: .read) == .read)
+        #expect(SessionManager.helperAccess(lead: .read, session: nil) == .read)
+        #expect(SessionManager.helperAccess(lead: .read, session: .full) == .read)
+        #expect(SessionManager.helperAccess(lead: .edit, session: .read) == .read)
+        #expect(SessionManager.helperAccess(lead: .edit, session: nil) == .edit)
+        for lead in Agent.Access.allCases {
+            for session in Agent.Access.allCases + [nil] {
+                let given = SessionManager.helperAccess(lead: lead, session: session)
+                #expect(given.rank <= lead.rank && given.rank <= (session ?? lead).rank)
+            }
+        }
+    }
+
+    /// A look-only helper cannot write: start_helper's answer says so, so the coordinator asks the user for more rights
+    /// instead of promising a file.
+    @Test(.language(.en)) func aLookOnlyHelperIsAnnouncedAsSuch() {
+        let note = SessionManager.lookOnlyNote(.read, owner: "Alex")
+        #expect(note.contains("may only look"))
+        #expect(note.contains("cannot create or change files"))
+        #expect(note.contains("tell Alex"))
+        #expect(note.contains("\"Work in its folder\" instead of \"Look only\""))
+        #expect(SessionManager.lookOnlyNote(.edit, owner: "Alex").isEmpty)
+        #expect(SessionManager.lookOnlyNote(.full, owner: "Alex").isEmpty)
     }
 
     @Test func aHelperGetsAFreeNameAndTheSameRoleMeansTheSameHelper() {

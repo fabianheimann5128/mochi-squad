@@ -54,12 +54,23 @@ extension SessionManager {
         return (2...999).lazy.map { "Helper \($0)" }.first(where: free) ?? "Helper"
     }
 
-    /// What a helper may do: what its coordinator may do. A coordinator the user gave full access hands that on, so its
-    /// helpers work without asking, as it does; otherwise they work in the squad's folder. What counts is what the
-    /// coordinator's running session really has (it may have started before its rights were raised), and never more
-    /// than its settings say now. Operating the computer is never handed on: that stays the user's switch per agent.
+    /// What a helper may do: what its coordinator may do, and never more. A coordinator the user gave full access hands
+    /// that on, so its helpers work without asking, as it does; one that works in the squad's folder hands that on; one
+    /// that may only look gets helpers that only look. What counts is what the coordinator's running session really has
+    /// (it may have started before its rights were raised), and never more than its settings say now. Operating the
+    /// computer is never handed on: that stays the user's switch per agent.
     nonisolated static func helperAccess(lead: Agent.Access, session: Agent.Access?) -> Agent.Access {
-        lead == .full && (session ?? .full) == .full ? .full : .edit
+        guard let session, session.rank < lead.rank else { return lead }
+        return session
+    }
+
+    /// For a helper that may only look, like its coordinator: it reads and looks things up, but cannot create or change
+    /// a file. Said in start_helper's answer, so the coordinator does not promise what its helper cannot do.
+    nonisolated static func lookOnlyNote(_ access: Agent.Access, owner: String) -> String {
+        guard access == .read else { return "" }
+        return " This helper may only look, like you: it can read and look things up, but it cannot create or change files. "
+            + "If the work needs that, tell \(owner) in plain words that you need more rights for it: in your settings, "
+            + "\"\(Agent.Access.edit.title)\" instead of \"\(Agent.Access.read.title)\"."
     }
 
     /// start_helper: a helper of the given role gets the task. The same role again continues with the same helper,
@@ -106,9 +117,10 @@ extension SessionManager {
         }
 
         // Rights follow the coordinator's: what the calling session really has, and never more than its settings say
-        // now. A trial run in front of the user ("Show me") works in the sandbox whatever the settings say.
+        // now. A trial run in front of the user ("Show me") works in the sandbox, never with full access.
         let trial = caller.task.contains(DemoBrief.trialGuard)
-        let access = trial ? Agent.Access.edit : Self.helperAccess(lead: lead.access, session: caller.access)
+        var access = Self.helperAccess(lead: lead.access, session: caller.access)
+        if trial, access == .full { access = .edit }
         // What counts for a helper that is still running is what its session may do, not what is stored: a session
         // that may do more than this coordinator hands on is never given the task.
         let live = liveSession(for: helper.id)
@@ -170,7 +182,7 @@ extension SessionManager {
         }
         return ["helper": ["name": saved.name, "role": saved.jobTitle, "model": saved.modelLabel, "project": project.path],
                 "note": "\(saved.name) is working now. You get its report as a message here once it has finished; do not wait or poll. "
-                    + "Tell \(owner) in one sentence what is being done."]
+                    + "Tell \(owner) in one sentence what is being done." + Self.lookOnlyNote(access, owner: owner)]
     }
 
     enum HandedOver { case started, delivered, queued }
