@@ -661,7 +661,7 @@ enum TerminalPromptScanner {
         for (index, line) in lines.enumerated() {
             guard let match = line.wholeMatch(of: optionLine) else {
                 if !options.isEmpty, line.isEmpty || index - first > 12 {
-                    if line.isEmpty { keep() }
+                    keep()
                     options = []; first = -1; marked = false
                 }
                 continue

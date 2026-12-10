@@ -109,6 +109,12 @@ import Testing
             // Where the cursor stands on an answer, that is no input line below the question.
             #expect(TerminalPromptScanner.parse(screen: screen, input: screen.firstIndex { $0.contains("1. Yes") }) == ask)
         }
+        // Answers with long descriptions run past the 12-line block without an empty line: still the question, as before.
+        let described = ["Which layout should the page get?", "", "❯ 1. Grid"] + Array(repeating: "     A grid of cards with pictures", count: 4)
+            + ["  2. List"] + Array(repeating: "     One entry below the other", count: 4)
+            + ["  3. Cards"] + Array(repeating: "     Large cards, one per row", count: 4)
+        let long = try #require(TerminalPromptScanner.parse(screen: described))
+        #expect(long.options.map(\.label) == ["Grid", "List", "Cards"])
         // The trust question without numbers stays a question as well.
         let trust = ["Do you trust the files in this folder?", "", "❯ Yes, proceed", "No, exit", "", "Enter to confirm · Esc to cancel"]
         #expect(TerminalPromptScanner.parse(screen: trust, input: 2)?.options.count == 2)
