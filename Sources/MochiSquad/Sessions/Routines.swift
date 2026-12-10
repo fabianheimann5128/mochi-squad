@@ -538,7 +538,15 @@ struct RoutineRun: Decodable, Identifiable {
         let worth = handled.filter(\.deliverable)
         if worth.count > Self.digestAbove, let onDigest { onDigest(worth) } else { worth.forEach { onFinished?($0) } }
         markDelivered(handled, held: held)
+        holding = !held.isEmpty
     }
+
+    /// Whether results wait for the morning (set by `deliverMissed`). The app then leaves a note when it quits, so
+    /// the morning job starts it at 7 to tell them (scripts/routine.py, morning_wake).
+    private(set) var holding = false
+
+    /// The note for the morning job; scripts/routine.py leaves the same one for results that come in at night.
+    nonisolated static func morningMarker(in folder: URL = AppPaths.support) -> URL { folder.appendingPathComponent("wake-morning") }
 
     /// One message for many results that waited: how many, and from whom.
     static func digest(_ runs: [RoutineRun]) -> String {
@@ -555,11 +563,64 @@ struct RoutineRun: Decodable, Identifiable {
 
     /// Sets up the launchd jobs of all routines and checks that macOS really knows them
     /// (for example after an update, when the app's path changed, or when a job got lost).
-    func installAll() { routines.forEach(install) }
+    func installAll() {
+        routines.forEach(install)
+        installMorning()
+    }
 
     private func persist() {
         SaveGuard.save(t("routines", "Routinen")) { [routines, file] in try JSONFile.save(routines, to: file) }
         MacWake.update(routines)
+        installMorning()
+    }
+
+    /// The daily job at the end of the night (scripts/routine.py --morning): it starts the closed app in the background
+    /// when results waited through the night, so they reach the user in the morning. Nil without an installed app
+    /// (routine.py could not start it).
+    static func morningJob(label: String, script: URL, bundle: Bundle = .main) -> [String: Any]? {
+        let environment = jobEnvironment(bundle: bundle)
+        guard environment["MOCHI_APP_BUNDLE"] != nil else { return nil }
+        return [
+            "Label": label,
+            "ProgramArguments": [AppPaths.python.path, "-B", script.path, "--morning"],
+            "StartCalendarInterval": [["Hour": quietUntil, "Minute": 0]],
+            "StandardErrorPath": AppPaths.file("routine-morning.log").path,
+            "EnvironmentVariables": environment,
+        ]
+    }
+
+    private var morningLabel: String { (Bundle.main.bundleIdentifier ?? "mochisquad") + ".morning" }
+    /// The job as checked with launchd in this run; nil before the first check.
+    private var morningInstalled: Data?
+
+    /// Keeps the morning job while a routine can run without the app (on a schedule or a folder), removes it
+    /// otherwise. Only an installed app has one: routine.py starts the app by its bundle id.
+    private func installMorning() {
+        guard Self.jobEnvironment()["MOCHI_APP_BUNDLE"] != nil else { return }
+        let target = launchAgents.appendingPathComponent(morningLabel + ".plist")
+        let domain = "gui/\(getuid())", service = domain + "/" + morningLabel, path = target.path
+        let wanted = routines.contains { $0.awake && $0.kind != .keyword && $0.kind != .link }
+        guard wanted, let script = AppPaths.script("routine"), let content = Self.morningJob(label: morningLabel, script: script),
+              let data = try? PropertyListSerialization.data(fromPropertyList: content, format: .xml, options: 0) else {
+            morningInstalled = nil
+            guard FileManager.default.fileExists(atPath: path) else { return }
+            try? FileManager.default.removeItem(at: target)
+            schedule("morning") { Self.launchctl(["bootout", service]) }
+            return
+        }
+        guard data != morningInstalled else { return }
+        let unchanged = (try? Data(contentsOf: target)) == data
+        if !unchanged {
+            try? FileManager.default.createDirectory(at: launchAgents, withIntermediateDirectories: true)
+            guard (try? data.write(to: target, options: .atomic)) != nil else { return }
+        }
+        morningInstalled = data
+        // An unchanged file is no proof that the job is loaded: ask launchd, and load it if it is missing.
+        schedule("morning") {
+            if unchanged, Self.launchctl(["print", service]) { return }
+            Self.launchctl(["bootout", service])
+            Self.launchctl(["bootstrap", domain, path])
+        }
     }
 
     private func plist(_ id: String) -> URL {

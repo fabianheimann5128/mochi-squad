@@ -32,16 +32,66 @@ def run_once(data, code, output, manual=False):
     return json.loads((data / "routine-runs.jsonl").read_text().splitlines()[-1])
 
 
+DAY = datetime.datetime(2026, 12, 1, 14, 0)
+NIGHT = datetime.datetime(2026, 12, 1, 23, 30)
+WOKEN = ["/usr/bin/open", "-g", "-j", "-b", "com.example.squad", "--args", "--background-wake"]
+
+
 class WakeTests(unittest.TestCase):
-    def wake(self, record, env, running=False):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.data = Path(folder.name)
+
+    def wake(self, record, env, running=False, when=DAY):
         calls = []
-        started = routine.wake_app(record, env, running=lambda bundle: running, opener=lambda args, **kw: calls.append(args))
+        started = routine.wake_app(record, env, running=lambda bundle: running, opener=lambda args, **kw: calls.append(args),
+                                   when=when, data=self.data)
+        return started, calls
+
+    def morning(self, when, running=False):
+        calls = []
+        started = routine.morning_wake({"MOCHI_APP_BUNDLE": "com.example.squad"}, running=lambda bundle: running,
+                                       opener=lambda args, **kw: calls.append(args), when=when, data=self.data)
         return started, calls
 
     def test_a_result_starts_the_closed_app_in_the_background(self):
         started, calls = self.wake({"code": 0, "output": "Price 189 €"}, {"MOCHI_APP_BUNDLE": "com.example.squad"})
         self.assertTrue(started)
-        self.assertEqual(calls, [["/usr/bin/open", "-g", "-j", "-b", "com.example.squad"]])
+        # The app learns that it was woken, so it quits again once the result is told.
+        self.assertEqual(calls, [WOKEN])
+        self.assertFalse((self.data / routine.MORNING_MARKER).exists())
+
+    def test_at_night_the_app_stays_closed_and_the_morning_job_starts_it(self):
+        env = {"MOCHI_APP_BUNDLE": "com.example.squad"}
+        # The app would only hold the result until 7: it is not started, the morning is noted instead.
+        self.assertEqual(self.wake({"code": 0, "output": "Price 189 €"}, env, when=NIGHT), (False, []))
+        self.assertTrue((self.data / routine.MORNING_MARKER).exists())
+        # Still night: the morning job waits and keeps the note.
+        self.assertEqual(self.morning(datetime.datetime(2026, 12, 2, 6, 59)), (False, []))
+        self.assertTrue((self.data / routine.MORNING_MARKER).exists())
+        # At 7 the closed app is started in the background, once.
+        self.assertEqual(self.morning(datetime.datetime(2026, 12, 2, 7, 0)), (True, [WOKEN]))
+        self.assertFalse((self.data / routine.MORNING_MARKER).exists())
+        self.assertEqual(self.morning(datetime.datetime(2026, 12, 2, 7, 15)), (False, []))
+
+    def test_the_morning_job_leaves_a_running_app_alone(self):
+        (self.data / routine.MORNING_MARKER).touch()
+        # The app's own timer tells what waited; opening it again would bring its window to the front.
+        self.assertEqual(self.morning(datetime.datetime(2026, 12, 2, 7, 0), running=True), (False, []))
+        self.assertFalse((self.data / routine.MORNING_MARKER).exists())
+
+    def test_nothing_worth_telling_leaves_no_morning_note(self):
+        env = {"MOCHI_APP_BUNDLE": "com.example.squad"}
+        self.assertEqual(self.wake({"code": 0, "silent": True}, env, when=NIGHT), (False, []))
+        self.assertEqual(self.wake({"code": 0, "manual": True}, env, when=NIGHT), (False, []))
+        self.assertFalse((self.data / routine.MORNING_MARKER).exists())
+
+    def test_main_runs_the_morning_job(self):
+        with mock.patch.object(routine, "morning_wake") as morning, mock.patch.object(routine, "find_routine") as find:
+            routine.main(["--morning"])
+        morning.assert_called_once()
+        find.assert_not_called()
 
     def test_nothing_starts_without_news_a_bundle_or_a_closed_app(self):
         env = {"MOCHI_APP_BUNDLE": "com.example.squad"}

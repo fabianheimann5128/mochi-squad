@@ -308,19 +308,62 @@ def app_running(bundle):
     return bool(found.stdout.strip())
 
 
-def wake_app(record, env=None, running=app_running, opener=subprocess.run):
-    """Starts the app in the background, without taking the focus, so a result reaches the user although the app was
-    closed: the app delivers what it has not delivered yet (as a notification and to the phone). The app names
-    itself when it sets up the routine (MOCHI_APP_BUNDLE); without that, or while the app runs anyway, nothing starts.
-    True if the app was started."""
-    bundle = str((os.environ if env is None else env).get("MOCHI_APP_BUNDLE") or "").strip()
-    if not bundle or record.get("manual") or not deliverable(record) or running(bundle):
-        return False
+# The app quits again by itself after delivering when it was started with this (BackgroundWake in the app).
+WAKE_ARGUMENT = "--background-wake"
+# Results the app holds through the night: the morning job (routine.py --morning) starts the app for them at 7.
+MORNING_MARKER = "wake-morning"
+
+
+def quiet_hours(when=None):
+    """The same night as the app's RoutineStore.quiet: results that macOS started wait for the morning."""
+    hour = (when or datetime.datetime.now()).hour
+    return hour >= QUIET_FROM or hour < QUIET_UNTIL
+
+
+def open_in_background(bundle, opener=subprocess.run):
     try:
-        opener(["/usr/bin/open", "-g", "-j", "-b", bundle], capture_output=True, timeout=30)
+        opener(["/usr/bin/open", "-g", "-j", "-b", bundle, "--args", WAKE_ARGUMENT], capture_output=True, timeout=30)
     except (OSError, subprocess.SubprocessError):
         return False
     return True
+
+
+def wake_app(record, env=None, running=app_running, opener=subprocess.run, when=None, data=None):
+    """Starts the app in the background, without taking the focus, so a result reaches the user although the app was
+    closed: the app delivers what it has not delivered yet (as a notification and to the phone) and quits again. The
+    app names itself when it sets up the routine (MOCHI_APP_BUNDLE); without that, or while the app runs anyway,
+    nothing starts. At night the app would only hold the result: a marker asks the morning job to start it at 7.
+    True if the app was started."""
+    bundle = str((os.environ if env is None else env).get("MOCHI_APP_BUNDLE") or "").strip()
+    if not bundle or record.get("manual") or not deliverable(record):
+        return False
+    if quiet_hours(when):
+        try:
+            marker = Path(data or common.DATA) / MORNING_MARKER
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.touch()
+        except OSError:
+            pass
+        return False
+    if running(bundle):
+        return False
+    return open_in_background(bundle, opener)
+
+
+def morning_wake(env=None, running=app_running, opener=subprocess.run, when=None, data=None):
+    """The daily morning job: if results waited through the night, the closed app is started in the background to
+    tell them (and quits again). While the app runs, its own timer tells them. True if the app was started."""
+    marker = Path(data or common.DATA) / MORNING_MARKER
+    if not marker.exists() or quiet_hours(when):
+        return False
+    try:
+        marker.unlink()
+    except OSError:
+        pass
+    bundle = str((os.environ if env is None else env).get("MOCHI_APP_BUNDLE") or "").strip()
+    if not bundle or running(bundle):
+        return False
+    return open_in_background(bundle, opener)
 
 
 def silent(output):
@@ -615,6 +658,9 @@ def stoppable(manual):
 
 
 def main(argv):
+    if argv[:1] == ["--morning"]:
+        morning_wake()
+        return
     routine_id = argv[0] if argv else ""
     manual = "--now" in argv[1:]
     # Text that came with the start (a messenger message after the keyword, or the start link's text).

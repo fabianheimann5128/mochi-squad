@@ -533,10 +533,17 @@ typealias PhoneLine = MochiLink.ChatLine
     /// Sees every message on its way to the phone, also while no link is open (for tests).
     var onSend: ((LinkMessage) -> Void)?
 
+    /// Messages on their way to the phone (an app woken in the background waits for them before it quits again).
+    private(set) var sending = 0
+
     private func send(_ message: LinkMessage) {
         onSend?(message)
         guard let link else { return }
-        Task { _ = try? await link.send(message) }
+        sending += 1
+        Task {
+            _ = try? await link.send(message)
+            sending -= 1
+        }
     }
 
     func stop() {
