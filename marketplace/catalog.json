@@ -3,7 +3,7 @@
   "skills": [
     {
       "id": "website-studio",
-      "version": 3,
+      "version": 4,
       "symbol": "macwindow",
       "category": "code",
       "colors": [
@@ -19,8 +19,8 @@
         "de": "Webseiten um eine Idee gebaut: ein Hauptdarsteller in 3D, deine Wahl der Richtung vor dem Bau, am Ende eine ehrliche Prüfung."
       },
       "description": {
-        "en": "Mochi builds your website in clear steps. First the facts and the words, then two or three directions with a short scene each, built around one lead figure or object. You choose, and only then is the page built: the scene first, every section around the idea. At the end the site is put next to award-winning sites and judged honestly. A handbook of colour, type, space, motion, 3D and 40 analysed award sites comes with it. Publishing stays your decision.",
-        "de": "Mochi baut deine Webseite in klaren Schritten. Zuerst die Fakten und die Texte, dann zwei oder drei Richtungen mit je einer kurzen Szene, gebaut um einen Hauptdarsteller. Du wählst, und erst dann wird die Seite gebaut: zuerst die Szene, jeder Abschnitt um die Idee herum. Am Ende wird die Seite neben ausgezeichnete Seiten gelegt und ehrlich beurteilt. Ein Handbuch zu Farbe, Schrift, Raum, Bewegung, 3D und 40 analysierten Award-Seiten ist dabei. Veröffentlichen bleibt deine Entscheidung."
+        "en": "Mochi builds your website in clear steps. First the facts and the words, then two or three directions with a short scene each, built around one lead figure or object. You choose, and only then is the page built: the scene first, every section around the idea. At the end the site is compared with well-made reference sites and judged honestly. A handbook of colour, type, space, motion, 3D and 40 analysed award sites comes with it. Publishing stays your decision.",
+        "de": "Mochi baut deine Webseite in klaren Schritten. Zuerst die Fakten und die Texte, dann zwei oder drei Richtungen mit je einer kurzen Szene, gebaut um einen Hauptdarsteller. Du wählst, und erst dann wird die Seite gebaut: zuerst die Szene, jeder Abschnitt um die Idee herum. Am Ende wird die Seite mit gut gemachten Vorbildern verglichen und ehrlich beurteilt. Ein Handbuch zu Farbe, Schrift, Raum, Bewegung, 3D und 40 analysierten Award-Seiten ist dabei. Veröffentlichen bleibt deine Entscheidung."
       },
       "promise": {
         "en": "A website people remember, not a template.",
@@ -56,8 +56,8 @@
             "de": "Ein ehrliches Urteil"
           },
           "text": {
-            "en": "Checked next to award-winning sites, on phone and desktop.",
-            "de": "Geprüft neben ausgezeichneten Seiten, auf Handy und Desktop."
+            "en": "Compared with well-made reference sites, on phone and desktop.",
+            "de": "Verglichen mit gut gemachten Vorbildern, auf Handy und Desktop."
           }
         }
       ],
@@ -178,8 +178,8 @@
             "de": "Geschmackstest"
           },
           "pitch": {
-            "en": "Puts the site next to award-winning sites and says honestly where it falls short.",
-            "de": "Legt die Seite neben ausgezeichnete Seiten und sagt ehrlich, wo sie abfällt."
+            "en": "Compares the site with well-made reference sites and says honestly where it falls short.",
+            "de": "Vergleicht die Seite mit gut gemachten Vorbildern und sagt ehrlich, wo sie abfällt."
           },
           "handoff": {
             "en": "CRITIQUE-<n>.md with a verdict and the five biggest gaps",
