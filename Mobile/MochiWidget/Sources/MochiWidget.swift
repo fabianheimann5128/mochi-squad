@@ -51,7 +51,13 @@ struct TeamWidgetView: View {
     @Environment(\.widgetFamily) private var family
 
     var body: some View {
-        if let data = entry.data, data.paired {
+        if let data = entry.data, data.waitingForMac {
+            VStack(spacing: 6) {
+                MochiCanvas(look: .coordinator).frame(width: 44, height: 44)
+                Text(t("Waiting for your Mac …", "Warte auf deinen Mac …")).font(.caption).multilineTextAlignment(.center)
+                    .foregroundStyle(Desk.dim)
+            }
+        } else if let data = entry.data, data.paired {
             switch family {
             case .systemMedium: medium(data)
             case .accessoryRectangular: rectangular(data)
@@ -72,6 +78,11 @@ struct TeamWidgetView: View {
     private func lastSeen(_ data: GlanceData) -> String {
         guard let heard = data.heard else { return t("Last contact unknown", "Letzter Kontakt unbekannt") }
         return t("Last seen \(heard.formatted(date: .omitted, time: .shortened))", "Zuletzt \(heard.formatted(date: .omitted, time: .shortened))")
+    }
+
+    /// The project's name; the demo's made-up team says that it is one.
+    private func project(_ data: GlanceData) -> String {
+        data.demo == true ? t("Demo · \(data.project)", "Demo · \(data.project)") : data.project
     }
 
     private func headline(_ data: GlanceData) -> String {
@@ -96,7 +107,7 @@ struct TeamWidgetView: View {
             }
             Spacer(minLength: 0)
             Text(headline(data)).font(.headline).foregroundStyle(data.waiting > 0 ? Desk.warning : Desk.text).lineLimit(2)
-            Text(data.stale(at: entry.date) ? lastSeen(data) : data.project)
+            Text(data.stale(at: entry.date) ? lastSeen(data) : project(data))
                 .font(.caption).foregroundStyle(Desk.dim).lineLimit(1)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -107,7 +118,7 @@ struct TeamWidgetView: View {
             HStack {
                 Text(headline(data)).font(.headline).foregroundStyle(data.waiting > 0 ? Desk.warning : Desk.text).lineLimit(1)
                 Spacer()
-                Text(data.project).font(.caption).foregroundStyle(Desk.dim).lineLimit(1)
+                Text(project(data)).font(.caption).foregroundStyle(Desk.dim).lineLimit(1)
             }
             ForEach(data.members.prefix(4), id: \.self) { member in
                 HStack(spacing: 8) {

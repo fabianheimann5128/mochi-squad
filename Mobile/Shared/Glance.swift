@@ -24,13 +24,19 @@ struct GlanceData: Codable, Equatable {
     var time: Date
     /// When the Mac was last heard from (optional, so an older stored state still reads).
     var heard: Date?
+    /// The app's demo with its made-up team: there is no Mac whose contact could be lost.
+    var demo: Bool?
 
     var working: [Member] { members.filter(\.working) }
+    /// Paired, but the Mac has not reported its team yet (right after pairing).
+    var waitingForMac: Bool { paired && members.isEmpty && demo != true }
 
     /// After this long without the Mac, the widget no longer claims who is working.
     static let staleAfter: TimeInterval = 30 * 60
     /// Without a known contact (also a state saved by an older version) nothing is claimed either.
-    func stale(at now: Date) -> Bool { paired && (heard.map { now.timeIntervalSince($0) > Self.staleAfter } ?? true) }
+    func stale(at now: Date) -> Bool {
+        demo != true && paired && (heard.map { now.timeIntervalSince($0) > Self.staleAfter } ?? true)
+    }
 
     static let group = "group.dev.mochisquad.phone"
 

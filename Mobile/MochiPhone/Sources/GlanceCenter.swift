@@ -20,6 +20,10 @@ import WidgetKit
     /// The last real contact, kept apart from the widget's state: a contact before the first report of the team
     /// (no state to write it into yet) is not lost, it goes into the state the report builds (finding I06).
     private var heard: Date?
+    /// A Mac is paired (also before its first report of the team): the widget waits for it instead of asking for one.
+    var paired = false
+    /// The app shows its demo: the widget shows the made-up team as such, never "no contact" with a Mac there is not.
+    var demo = false
 
     private init() {
         #if os(iOS)
@@ -43,13 +47,13 @@ import WidgetKit
         let waiting = list.map(\.count) ?? (team == nil ? 0 : last?.waiting ?? 0)
         let waitingAgent = list.map { $0.first?.agent } ?? last?.waitingAgent
         let data = GlanceData(
-            paired: team != nil, project: team?.project ?? "", coordinator: team?.coordinator ?? "Mochi",
+            paired: team != nil || paired, project: team?.project ?? "", coordinator: team?.coordinator ?? "Mochi",
             coordinatorAvatar: team?.members.first(where: \.coordinator)?.avatar ?? MochiLook.coordinator.key,
             members: (team?.members ?? []).map { .init(name: $0.name, job: $0.job, avatar: $0.avatar, working: $0.working, coordinator: $0.coordinator) },
             waiting: waiting, waitingAgent: team == nil ? nil : waitingAgent,
             time: last?.sameTeam(as: team, waiting: waiting) == true ? last!.time : Date(),
             // Only a real contact counts (Glance.contact); a fresh start of the app proves nothing.
-            heard: team == nil ? nil : Self.latest(last?.heard, heard))
+            heard: team == nil ? nil : Self.latest(last?.heard, heard), demo: demo ? true : nil)
         guard data != last else { return refreshActivity() }
         last = data
         data.save()

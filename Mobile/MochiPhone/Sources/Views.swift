@@ -1,6 +1,7 @@
 import MochiLink
 import SwiftUI
 #if os(iOS)
+import AVFoundation
 import UIKit
 #endif
 
@@ -27,7 +28,7 @@ struct RootView: View {
             if ProcessInfo.processInfo.arguments.contains("-MochiDemo") {
                 Color.clear.frame(width: 1, height: 1).accessibilityElement()
                     .accessibilityIdentifier("launch-state")
-                    .accessibilityLabel("demo=\(store.demo) paired=\(store.paired) lines=\(store.lines.count) approvals=\(store.approvals.count)")
+                    .accessibilityLabel("demo=\(store.demo) paired=\(store.paired) lines=\(store.lines.count) approvals=\(store.approvals.count) widget=\(store.widgetState)")
             }
             if store.bench.on {
                 Color.clear.frame(width: 1, height: 1).accessibilityElement()
@@ -211,6 +212,12 @@ private struct SquadHero: View {
 struct ScannerSheet: View {
     let found: (String) -> Void
     @Environment(\.dismiss) private var dismiss
+    #if os(iOS)
+    /// The camera was refused (now, or once before): the way to allow it, instead of a black picture.
+    @State private var cameraDenied = [.denied, .restricted].contains(AVCaptureDevice.authorizationStatus(for: .video))
+    #else
+    @State private var cameraDenied = false
+    #endif
 
     var body: some View {
         NavigationStack {
@@ -225,20 +232,38 @@ struct ScannerSheet: View {
                     }
                 }
                 #else
-                QRScanner(found: found).ignoresSafeArea()
-                RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(.white.opacity(0.9), lineWidth: 3)
-                    .frame(width: 250, height: 250)
-                VStack {
-                    Spacer()
-                    Text(t("Point the camera at the code on your Mac.", "Richte die Kamera auf den Code auf deinem Mac."))
-                        .font(.callout.weight(.medium)).padding(.horizontal, 18).padding(.vertical, 12)
-                        .background(.ultraThinMaterial, in: Capsule()).padding(.bottom, 40)
+                if cameraDenied {
+                    VStack(spacing: 16) {
+                        ContentUnavailableView(t("Camera not allowed", "Kamera nicht erlaubt"), systemImage: "camera",
+                                               description: Text(t("Mochi needs the camera to read the code. Allow it in Settings, or close this and paste the code instead.",
+                                                                   "Mochi braucht die Kamera, um den Code zu lesen. Erlaube sie in den Einstellungen, oder schließe das hier und füge den Code ein.")))
+                        Button(t("Open Settings", "Einstellungen öffnen")) {
+                            if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                        }
+                        .buttonStyle(PrimaryButton()).padding(.horizontal, 40).accessibilityIdentifier("camera-settings")
+                    }
+                } else {
+                    scanner
                 }
                 #endif
             }
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(t("Cancel", "Abbrechen")) { dismiss() } } }
         }
     }
+
+    #if !targetEnvironment(simulator)
+    @ViewBuilder private var scanner: some View {
+        QRScanner(found: found, denied: { cameraDenied = true }).ignoresSafeArea()
+        RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(.white.opacity(0.9), lineWidth: 3)
+            .frame(width: 250, height: 250)
+        VStack {
+            Spacer()
+            Text(t("Point the camera at the code on your Mac.", "Richte die Kamera auf den Code auf deinem Mac."))
+                .font(.callout.weight(.medium)).padding(.horizontal, 18).padding(.vertical, 12)
+                .background(.ultraThinMaterial, in: Capsule()).padding(.bottom, 40)
+        }
+    }
+    #endif
 }
 
 /// The quieter second choice next to a primary button: same shape, outlined.
@@ -307,7 +332,7 @@ struct ConnectionLine: View {
     private var color: Color {
         if store.demo { return Desk.warning }
         if store.direct { return Desk.success }
-        if store.macCloud == false || store.cloudProblem != nil { return Desk.warning }
+        if store.macCloud == false || store.cloudProblem != nil || store.localNetworkDenied { return Desk.warning }
         return (store.heard.map { Date().timeIntervalSince($0) < 600 } ?? false) ? Desk.accent : Desk.faint
     }
     private var text: String { ConnectionLine.text(store) }
@@ -316,6 +341,9 @@ struct ConnectionLine: View {
     static func text(_ store: PhoneStore) -> String {
         if store.demo { return t("Demo", "Demo") }
         if store.direct { return t("\(store.macName) · same Wi-Fi", "\(store.macName) · gleiches WLAN") }
+        if store.localNetworkDenied, store.macCloud == false || !store.cloudAvailable {
+            return t("\(store.macName) · Local Network is off", "\(store.macName) · Lokales Netzwerk ist aus")
+        }
         // Away from home only with a Mac app that reads iCloud, and only while iCloud works on this iPhone.
         if store.macCloud == false { return t("\(store.macName) · only in the same Wi-Fi", "\(store.macName) · nur im selben WLAN") }
         if store.cloudProblem == .noAccount { return t("\(store.macName) · iCloud is off", "\(store.macName) · iCloud ist aus") }
@@ -327,6 +355,7 @@ struct ConnectionLine: View {
     /// What to do about it, when there is something to do (shown in the settings).
     static func advice(_ store: PhoneStore) -> String? {
         if store.demo || store.direct { return nil }
+        if store.localNetworkDenied { return LocalNetworkHint.text }
         if store.macCloud == false {
             return t("This Mac can only be reached in the same Wi-Fi: its Mochi Squad does not use iCloud. Away from home nothing is sent and your messages show “Not sent”. Back in the same Wi-Fi, recent ones go out by themselves; older ones with “Try again”.",
                      "Dieser Mac ist nur im selben WLAN erreichbar: Sein Mochi Squad nutzt iCloud nicht. Unterwegs wird nichts gesendet, und deine Nachrichten zeigen „Nicht gesendet“. Zurück im selben WLAN gehen neue von selbst raus, ältere mit „Nochmal versuchen“.")
@@ -554,6 +583,8 @@ struct ChatScreen: View {
             }
             // Leaving the chat (another tab) stops a recording, also a locked one; its text stays as a draft.
             .onDisappear { voice.suspend(); resetHold() }
+            // A call broke the recording off: the button is back at rest (its text, if any, waits in the field).
+            .onChange(of: voice.interruptions) { resetHold() }
             .alert(t("Microphone", "Mikrofon"), isPresented: Binding(get: { voice.problem != nil }, set: { if !$0 { voice.cancel() } })) {
                 // One button: the one that fixes it.
                 if voice.problemInSettings {
@@ -602,6 +633,12 @@ struct ChatScreen: View {
     }
     static let silentAfter: TimeInterval = 20
 
+    /// The local network is refused and nothing else reaches the Mac: before its first word (it may not use iCloud),
+    /// or a Mac that does not read iCloud. A new code would not help; the settings do.
+    private var localNetworkBlocks: Bool {
+        store.localNetworkDenied && !store.demo && !store.direct && (store.awaitingSquad || store.macCloud == false)
+    }
+
     private var composer: some View {
         // A photo or scan alone can be sent too.
         let empty = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && files.draft.isEmpty
@@ -622,12 +659,18 @@ struct ChatScreen: View {
                     .font(.footnote).foregroundStyle(length > ChatLine.maxText ? Desk.warning : Desk.dim)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).accessibilityIdentifier("length-limit")
             }
+            if localNetworkBlocks, !store.awaitingSquad {
+                // A Mac reached only in the same Wi-Fi, and the Wi-Fi is refused: nothing goes out until it is allowed.
+                LocalNetworkHint().frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16)
+            }
             if store.awaitingSquad {
                 // Right after pairing: nothing goes out before the Mac has said which squad it is in (finding I11).
                 Text(t("Waiting for your Mac to say which squad it is in …", "Warte, bis dein Mac sagt, in welchem Squad er ist …"))
                     .font(.footnote).foregroundStyle(Desk.dim).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16)
                     .accessibilityIdentifier("awaiting-squad")
-                if silentMac {
+                if localNetworkBlocks {
+                    LocalNetworkHint().frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16)
+                } else if silentMac {
                     // The Mac never answered this pairing: it may be off, or show a newer code than the one scanned.
                     VStack(alignment: .leading, spacing: 6) {
                         Text(t("No answer from your Mac yet. Is Mochi Squad open there? If it shows a new code by now, connect again with that one.",
@@ -1584,6 +1627,32 @@ struct RoutinesSection: View {
     }
 }
 
+/// iOS does not let Mochi into the local network (the user tapped "Don't Allow"): what to do, and the way there.
+struct LocalNetworkHint: View {
+    static var text: String {
+        t("Mochi may not use your Wi-Fi, so it cannot find your Mac there. Turn on “Local Network” for Mochi in Settings.",
+          "Mochi darf dein WLAN nicht nutzen und findet deinen Mac dort darum nicht. Schalte in den Einstellungen bei Mochi „Lokales Netzwerk“ ein.")
+    }
+
+    static var settingsButton: some View {
+        Button(t("Open Settings", "Einstellungen öffnen")) {
+            #if os(iOS)
+            if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+            #endif
+        }
+        .accessibilityIdentifier("open-local-network-settings")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(Self.text).font(.footnote).foregroundStyle(Desk.warning)
+            Self.settingsButton.font(.footnote.weight(.semibold))
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("local-network-denied")
+    }
+}
+
 // MARK: Settings
 
 struct SettingsScreen: View {
@@ -1609,6 +1678,7 @@ struct SettingsScreen: View {
                     if let advice = ConnectionLine.advice(store) {
                         Label(advice, systemImage: "exclamationmark.triangle").font(.subheadline).foregroundStyle(Desk.warning)
                             .accessibilityIdentifier("connection-advice")
+                        if store.localNetworkDenied { LocalNetworkHint.settingsButton }
                     }
                 }
                 Section {
@@ -1617,8 +1687,9 @@ struct SettingsScreen: View {
                     Toggle(t("Message text in notifications", "Nachrichtentext in Mitteilungen"), isOn: Binding(
                         get: { notificationText }, set: { notificationText = $0; UserDefaults.standard.set($0, forKey: PhoneStore.notificationTextKey) }))
                 } header: { Text(t("On this iPhone", "Auf diesem iPhone")) } footer: {
-                    Text(t("Off: notifications only say that something new is there.",
-                           "Aus: Mitteilungen sagen nur, dass es etwas Neues gibt."))
+                    Text(t("Off: notifications only say that something new is there.\nNotifications away from home need iCloud on this iPhone and on your Mac.",
+                           "Aus: Mitteilungen sagen nur, dass es etwas Neues gibt.\nMitteilungen unterwegs brauchen iCloud auf diesem iPhone und auf deinem Mac."))
+                        .accessibilityIdentifier("notifications-footer")
                 }
                 Section {
                     NavigationLink(t("Privacy policy", "Datenschutzerklärung")) { PrivacyView() }.accessibilityIdentifier("settings-privacy")

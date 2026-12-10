@@ -18,6 +18,26 @@ import Speech
     @Published private(set) var problem: String?
     /// The problem is fixed in the iPhone's Settings: the message then offers to open them.
     @Published private(set) var problemInSettings = false
+    /// Counts recordings that a call (or another app taking the audio) broke off: the chat then resets its
+    /// microphone button, whose finger iOS may have taken away without a word.
+    @Published private(set) var interruptions = 0
+
+    private override init() {
+        super.init()
+        NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { note in
+            let type = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt).flatMap(AVAudioSession.InterruptionType.init)
+            guard type == .began else { return }
+            MainActor.assumeIsolated { Voice.shared.interrupt() }
+        }
+    }
+
+    /// iOS took the microphone (a call came in): the recording stops cleanly, nothing is sent, and what was understood
+    /// stays in the input field, as when the app goes to the background.
+    func interrupt() {
+        let recording = listening || finished != nil
+        suspend()
+        if recording { interruptions += 1 }
+    }
 
     /// Made on first use: creating it touches the audio hardware, which would hold up the app's start for nothing.
     private lazy var engine = AVAudioEngine()
