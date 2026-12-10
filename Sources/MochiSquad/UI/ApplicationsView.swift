@@ -274,7 +274,11 @@ private struct ApplicationsOverview: View {
             Text(store.plan.active ? t("Sending", "Versand läuft") : t("Sending paused", "Versand pausiert")).font(.system(size: 12.5, weight: .semibold))
             Text(store.plan.summary).font(.system(size: 12.5)).foregroundStyle(Desk.dim)
             if store.plan.active, let next { Text("· " + t("next ", "nächste ") + next.shortTime).font(.system(size: 12.5)).foregroundStyle(Desk.dim) }
-            if store.plan.repliesOn { Text("· " + t("mailbox checked every 30 minutes", "Postfach wird alle 30 Minuten geprüft")).font(.system(size: 12.5)).foregroundStyle(Desk.dim) }
+            if store.plan.repliesOn {
+                Text("· " + t("mailbox checked every 30 minutes while applications wait for replies",
+                              "Postfach wird alle 30 Minuten geprüft, solange Bewerbungen auf Antwort warten"))
+                    .font(.system(size: 12.5)).foregroundStyle(Desk.dim)
+            }
             Spacer()
             Button(t("Change", "Ändern"), action: plan).buttonStyle(.plain).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Desk.accent)
         }
@@ -914,8 +918,8 @@ private struct RepliesPanel: View {
         watch.configured
             ? t("\(mochi) listens to your mailbox and adds every reply, receipt and bounce the moment it arrives, with a notification on your Mac. Nothing is answered or deleted.",
                 "\(mochi) lauscht an deinem Postfach und trägt jede Antwort, Eingangsbestätigung und jeden Rückläufer ein, sobald sie ankommen, mit einer Mitteilung auf deinem Mac. Beantwortet oder gelöscht wird nichts.")
-            : t("Without setup, \(mochi) looks in your connected mailbox every 30 minutes. Set up instant replies and every reply arrives within seconds.",
-                "Ohne Einrichtung schaut \(mochi) alle 30 Minuten in dein verbundenes Postfach. Mit Sofort-Antworten ist jede Antwort nach Sekunden da.")
+            : t("Without setup, \(mochi) looks in your connected mailbox every 30 minutes while applications wait for replies. Set up instant replies and every reply arrives within seconds.",
+                "Ohne Einrichtung schaut \(mochi) alle 30 Minuten in dein verbundenes Postfach, solange Bewerbungen auf Antwort warten. Mit Sofort-Antworten ist jede Antwort nach Sekunden da.")
     }
 
     private var status: String {

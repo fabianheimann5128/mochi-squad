@@ -27,6 +27,12 @@ LEGACY_TASK_MARKS = ("\n[Auftrag]\n",)
 # Start of the task the app opens a fresh session with after a hand-over (SessionManager.compactMark): a summary of
 # the earlier chat, not words of the user.
 COMPACT_MARK = "[Summary of our earlier conversation]"
+# A run of a routine or watcher: the briefing names the routine on a line of its own, and the history reader hands the
+# chat this mark with the routine's id instead of the internal task (RelayedMessage.routineMark in the app).
+ROUTINE_MARK = "[Mochi Squad · Routine]"
+# The sentence every routine briefing carries (launcher.build_prompt); earlier versions wrote no routine line, so their
+# runs are known by it.
+ROUTINE_LINE = "This is a scheduled routine;"
 # First line of a Codex prompt, by which the watcher finds the session's history file.
 SESSION_LINE = "Session "
 LEGACY_SESSION_LINES = ("Sitzung ",)

@@ -7,6 +7,10 @@
   - **Keine doppelten Bewerbungen:** Mochi prüft vor dem Senden jede Firma, Stelle und Anzeige, bei der du dich beworben hast, Absagen eingeschlossen.
   - **Antworten prüfen ohne Web:** Die Suche nach Antworten und Rechnungen in deinem Postfach nutzt kein Internet mehr. Preisprüfung und Versand brauchen es weiter und sagen das.
   - **Import:** Eine Tabelle ohne ID-Spalte verdoppelt beim nächsten Import nicht mehr alles.
+  - **Bürozeiten:** Ein neuer Versandplan sendet von 8 bis 18 Uhr, Montag bis Freitag. Ein Plan, den du schon hast, behält seine Zeiten.
+  - **Die Antwortsuche ruht,** solange keine Bewerbung auf Antwort wartet, statt zweimal pro Stunde umsonst nachzusehen.
+- **Routinen im Chat sind ruhig.** Ein Lauf einer Routine steht als eine kleine Zeile im Chat („Routine „Antworten auf Bewerbungen“ hat um 09:52 nachgesehen“) statt als lange Nachricht in deinem Namen; „nichts Neues“ bleibt draußen.
+- **Eine abgelaufene Anmeldung sagt, was zu tun ist.** Statt einer technischen Meldung liest du, dass deine Anmeldung abgelaufen ist, mit einem Knopf zum Neu-Anmelden; die Meldung selbst steht unter „Details“.
 - **Helfer bekommen nie mehr Rechte als dein Mochi.** Darf dein Mochi nur anschauen, schauen seine Helfer auch nur an, und Mochi sagt dir, wenn eine Aufgabe mehr Rechte braucht.
 - **Mehr Geheimnisse gesperrt.** Agenten können den Verlauf deiner Shell und anderer Konsolen nicht mehr lesen, auch nicht ein paar weitere Orte, an denen Schlüssel liegen.
 - **Finanzen: richtige Zahlen.**

@@ -485,8 +485,11 @@ def build_prompt(spec):
                         + "; ".join(f"{s['name']} (`{s['file']}`)" for s in spec["skillNames"]) if spec.get("skillNames") else "")
                      + (f"\n{spec['skillsLeftOut']} further skills are not listed here." if spec.get("skillsLeftOut") else ""))
     if spec["unattended"]:
-        parts.append(f"This is a scheduled routine; {owner} is not at the computer. Do not ask questions, work on your own "
+        parts.append(f"{common.ROUTINE_LINE} {owner} is not at the computer. Do not ask questions, work on your own "
                      "and save results as a file in the project.")
+        routine = _line(spec.get("routine"), 60)
+        if routine:
+            parts.append(f"{common.ROUTINE_MARK} {routine}")
     else:
         parts.append(progress_note(owner))
         parts.append(FILES_NOTE)

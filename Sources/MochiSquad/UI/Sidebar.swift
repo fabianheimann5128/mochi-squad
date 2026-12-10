@@ -742,6 +742,7 @@ private struct AgentRow: View {
             }
             if let cue = RelayedMessage.cueLabel(text, agent: agent.name) { return cue }
             if let note = RelayedMessage.handoverNote(text) { return note }
+            if let note = RelayedMessage.routineNote(text, at: nil) { return note }
             if let relay = RelayedMessage.parse(text) { return relay.sender + ": " + relay.body }
             return text.replacingOccurrences(of: "\n", with: " ")
         }()

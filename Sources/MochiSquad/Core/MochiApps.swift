@@ -48,7 +48,7 @@ struct MochiAppListing: Identifiable, Equatable {
             .init(symbol: "rectangle.split.3x1", title: .init(en: "Stages", de: "Stand"),
                   text: .init(en: "Sent, confirmed, talking, offer: drag a card on.", de: "Gesendet, bestätigt, im Gespräch, Angebot: Karte einfach weiterziehen.")),
             .init(symbol: "clock.badge.checkmark", title: .init(en: "Sending plan", de: "Versandplan"),
-                  text: .init(en: "Every 20 minutes from 5 to 21, Mon–Fri, at most 30 a day. Or just tell Mochi.", de: "Alle 20 Minuten von 5 bis 21 Uhr, Mo–Fr, höchstens 30 am Tag. Oder sag es Mochi einfach.")),
+                  text: .init(en: "Every 20 minutes from 8 to 18, Mon–Fri, at most 30 a day. Or just tell Mochi.", de: "Alle 20 Minuten von 8 bis 18 Uhr, Mo–Fr, höchstens 30 am Tag. Oder sag es Mochi einfach.")),
             .init(symbol: "tablecells", title: .init(en: "Import", de: "Import"),
                   text: .init(en: "Brings in the spreadsheet you kept so far, without doubles.", de: "Übernimmt deine bisherige Tabelle, ohne Doppelte.")),
         ],

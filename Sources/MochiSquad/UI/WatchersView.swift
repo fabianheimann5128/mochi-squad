@@ -131,6 +131,7 @@ struct WatchersView: View {
             return t("Last check \(when) was interrupted. It runs again at its next time.",
                      "Die letzte Prüfung \(when) wurde unterbrochen. Sie läuft zur nächsten Zeit wieder.")
         }
+        if let provider = run.signInExpired { return SignInTrouble.message(provider, routines: true) }
         return t("Last check \(when) did not work.", "Die letzte Prüfung \(when) hat nicht geklappt.")
     }
 }

@@ -26,6 +26,10 @@ import SwiftUI
         // Installed apps get the skill this version ships with (unless the user changed theirs).
         MochiApps.shared.updateSkills(skills)
         JobApplicationStore.shared.onPlanChange = { [weak self] plan in self?.followSendingPlan(plan) }
+        JobApplicationStore.shared.onWaitingChange = { [weak self] _ in
+            guard let self else { return }
+            self.followReplyCheck(JobApplicationStore.shared.plan, lead: self.settings.projects.first.flatMap { self.agents.coordinator(in: $0) })
+        }
         let finance = FinanceStore.shared
         finance.projects = { [weak self] in self?.settings.projects ?? [] }
         finance.askMochi = { [weak self] in self?.readReceipts() ?? false }
@@ -164,7 +168,8 @@ import SwiftUI
         return routines.start(routine) != .failed
     }
 
-    /// Mochi checks the connected mailbox for replies to applications: a paced routine every 30 minutes, day and night.
+    /// Mochi checks the connected mailbox for replies to applications: a paced routine every 30 minutes, day and night,
+    /// but only while it has something to look for (see `replyCheckActive`).
     private func followReplyCheck(_ plan: SendingPlan, lead: Agent?) {
         let id = "app-" + JobApplicationStore.appID + "-replies"
         let existing = routines.routines.first { $0.id == id }
@@ -174,10 +179,17 @@ import SwiftUI
         }
         var routine = existing ?? Routine(agent: lead)
         routine.id = id
-        // With instant replies set up, Mochi listens to the mailbox itself; the check by a model is the fallback.
-        routine = Self.replyCheckRoutine(routine, active: plan.repliesOn && !ReplyWatch.shared.configured,
-                                         squad: URL(fileURLWithPath: lead.project, isDirectory: true))
+        let active = Self.replyCheckActive(plan, waiting: JobApplicationStore.shared.waitingForReply,
+                                           instant: ReplyWatch.shared.configured)
+        routine = Self.replyCheckRoutine(routine, active: active, squad: URL(fileURLWithPath: lead.project, isDirectory: true))
         routines.save(routine, agent: lead)
+    }
+
+    /// The reply check runs while replies are on, at least one application waits for a reply (open.json is not empty)
+    /// and instant replies are not set up (then Mochi listens to the mailbox itself). Right after installing, with
+    /// nothing sent yet, it stays off instead of asking a model twice an hour for nothing.
+    static func replyCheckActive(_ plan: SendingPlan, waiting: Bool, instant: Bool) -> Bool {
+        plan.repliesOn && waiting && !instant
     }
 
     /// The reply check every 30 minutes, day and night (wanted so, see the changelog of 0.5.1). Reading the mailbox

@@ -30,3 +30,39 @@ enum Notifier {
         return text.count > limit ? String(text.prefix(limit - 1)) + "…" : text
     }
 }
+
+/// A run or chat that failed because the sign-in of its program ran out ("Failed to authenticate … Run `claude auth
+/// login`", "Invalid API key", "Please run /login", Codex's "codex login"). Such a raw note is shown as one plain
+/// sentence with what to do; the program's own words stay under "Details".
+enum SignInTrouble {
+    private static let claudeSigns = ["failed to authenticate", "invalid api key", "please run /login", "run /login",
+                                      "not logged in", "oauth token has expired", "claude auth login", "claude setup-token",
+                                      "authentication_error", "reached its time limit and cannot be renewed"]
+    private static let codexSigns = ["codex login", "access token could not be refreshed", "refresh token was already used",
+                                     "refresh_token_reused", "token_expired", "please sign in again", "please log in again"]
+
+    /// What only the programs' own notes say; a model's answer about some other login ("Gmail is not logged in")
+    /// does not.
+    private static let strongSigns = ["failed to authenticate", "please run /login", "oauth token has expired", "claude auth login",
+                                      "claude setup-token", "reached its time limit and cannot be renewed", "codex login"]
+
+    /// The program whose sign-in ran out, or nil when the text is no such note. `strict` for text that may be a
+    /// model's answer rather than the program's own note.
+    static func provider(in text: String, strict: Bool = false) -> Provider? {
+        let lower = text.lowercased()
+        if strict, !strongSigns.contains(where: lower.contains) { return nil }
+        if codexSigns.contains(where: lower.contains) || (lower.contains("not logged in") && lower.contains("codex")) { return .codex }
+        if claudeSigns.contains(where: lower.contains) { return .claude }
+        return nil
+    }
+
+    /// The plain sentence: for routines (notifications, the run log) or for a chat.
+    static func message(_ provider: Provider, routines: Bool) -> String {
+        let plan = provider == .codex ? "ChatGPT" : "Claude"
+        return routines
+            ? t("Your \(plan) sign-in has expired, so routines cannot run. Sign in again; it takes a minute.",
+                "Deine Anmeldung bei \(plan) ist abgelaufen, deshalb können Routinen nicht laufen. Melde dich neu an; das dauert eine Minute.")
+            : t("Your \(plan) sign-in has expired. Sign in again; it takes a minute.",
+                "Deine Anmeldung bei \(plan) ist abgelaufen. Melde dich neu an; das dauert eine Minute.")
+    }
+}

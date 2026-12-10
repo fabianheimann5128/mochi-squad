@@ -56,7 +56,7 @@ struct Idea: Codable, Identifiable, Equatable {
 
     private var label: String { (Bundle.main.bundleIdentifier ?? "mochisquad") + ".pulse" }
     private var plist: URL {
-        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/LaunchAgents/\(label).plist")
+        AppPaths.launchAgents.appendingPathComponent("\(label).plist")
     }
 
     // MARK: Switch
@@ -81,7 +81,7 @@ struct Idea: Codable, Identifiable, Equatable {
             "ProgramArguments": [AppPaths.python.path, "-B", script.path],
             "StartInterval": Self.interval,
             "StandardErrorPath": AppPaths.file("pulse.log").path,
-            "EnvironmentVariables": ["HOME": FileManager.default.homeDirectoryForCurrentUser.path, "MOCHI_LANG": L10n.language.rawValue],
+            "EnvironmentVariables": ["HOME": AppPaths.home.path, "MOCHI_LANG": L10n.language.rawValue],
         ]
         guard let data = try? PropertyListSerialization.data(fromPropertyList: content, format: .xml, options: 0) else { return }
         let target = plist, domain = "gui/\(getuid())", service = label

@@ -29,10 +29,23 @@ def user_text(text):
     if text.startswith(common.BRIEFING_MARK):
         for mark in (common.TASK_MARK,) + common.LEGACY_TASK_MARKS:
             if mark in text:
-                return text.split(mark, 1)[1].strip()
+                briefing, task = text.split(mark, 1)
+                return routine_text(briefing, task.strip())
     if text.lstrip().startswith(("<local-command-", "<command-name>", "<system-reminder>", "<task-notification>", "<teammate-message", "<cross-session-message", "# AGENTS.md instructions")):
         return ""
     return text.strip()
+
+
+ROUTINE_ID = re.compile(r"^" + re.escape(common.ROUTINE_MARK) + r" ([A-Za-z0-9_-]{1,60})$", re.M)
+
+
+def routine_text(briefing, task):
+    """The task of a routine or watcher run is not the user's message: the chat gets the routine mark, the routine's id
+    (if the briefing names it; earlier versions did not) and the task, and shows one short line instead of it."""
+    if common.ROUTINE_LINE not in briefing:
+        return task
+    found = ROUTINE_ID.search(briefing)
+    return f"{common.ROUTINE_MARK} {found.group(1) if found else ''}".rstrip() + "\n" + task
 
 
 def chat_title(text):
@@ -41,6 +54,8 @@ def chat_title(text):
     text = text.strip()
     if text.startswith(common.COMPACT_MARK):
         text = text[len(common.COMPACT_MARK):].strip()
+    elif text.startswith(common.ROUTINE_MARK):
+        text = text.split("\n", 1)[1] if "\n" in text else ""
     return " ".join(text.split())
 
 

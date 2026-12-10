@@ -108,6 +108,23 @@ struct Routine: Codable, Identifiable, Equatable {
          pace.map { "\($0.minutes)|\($0.from)|\($0.until)|\($0.days)|\($0.limit)" } ?? ""]
     }
 
+    /// The name of one of the apps' own routines, from its id or, for runs of earlier versions whose history names no
+    /// id, from how its task begins. nil for a routine the user made (those have no name).
+    static func title(id: String, task: String = "") -> String? {
+        let known: [(id: String, start: String, name: String)] = [
+            ("app-" + JobApplicationStore.appID + "-replies", "Check the user's connected mailbox for replies to job applications",
+             t("Replies to applications", "Antworten auf Bewerbungen")),
+            ("app-" + JobApplicationStore.appID, "Send the next job application", t("Send applications", "Bewerbungen senden")),
+            ("app-" + FinanceStore.appID + "-read", "Read the receipts waiting in", t("Read receipts", "Belege lesen")),
+            ("app-" + FinanceStore.appID + "-mail", "Look through the user's connected mailbox for invoices",
+             t("Invoices from the mailbox", "Rechnungen aus dem Postfach")),
+            ("app-" + ShoppingStore.appID + "-prices", "Check the prices on the user's shopping watchlist", t("Price check", "Preischeck")),
+        ]
+        if !id.isEmpty { return known.first { $0.id == id }?.name }
+        let start = task.trimmingCharacters(in: .whitespacesAndNewlines)
+        return known.first { start.hasPrefix($0.start) }?.name
+    }
+
     /// "#Report " → "#report"; nil when nothing usable is left. One word, so it cannot swallow normal sentences.
     static func normalized(keyword: String?) -> String? {
         // The same rule as when a message comes in (`match`): any whitespace ends the keyword, so it may hold none.
@@ -203,6 +220,12 @@ struct RoutineRun: Decodable, Identifiable {
         return repeated != true && stopped != true && interrupted != true
     }
 
+    /// The program whose sign-in ran out when that is why this run failed (the raw note stays in `output`).
+    var signInExpired: Provider? {
+        guard let code, code != 0, code != 75, code != 77, stopped != true, interrupted != true else { return nil }
+        return SignInTrouble.provider(in: output ?? "")
+    }
+
     /// What the notification and the phone say about this run. A result that waited carries its time.
     func message(now: Date = Date()) -> String {
         let output = output ?? ""
@@ -215,6 +238,9 @@ struct RoutineRun: Decodable, Identifiable {
         } else if code == 77 {
             // A folder macOS keeps closed: the reason itself says what to do.
             body = Notifier.summary(of: output, limit: 400)
+        } else if let provider = signInExpired {
+            // An expired sign-in: one plain sentence with what to do, not the program's note about tokens.
+            body = SignInTrouble.message(provider, routines: true)
         } else {
             let reason = Notifier.summary(of: output, limit: 160)
             body = (failure == "again" ? t("Still not working: ", "Klappt immer noch nicht: ") : t("This did not work: ", "Das hat nicht geklappt: "))
@@ -271,7 +297,7 @@ struct RoutineRun: Decodable, Identifiable {
 
     init(file: URL = AppPaths.file("routines.json"), runFile: URL = AppPaths.file("routine-runs.jsonl"),
          locks: URL = AppPaths.support.appendingPathComponent("locks"),
-         launchAgents: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/LaunchAgents")) {
+         launchAgents: URL = AppPaths.launchAgents) {
         self.file = file
         self.runFile = runFile
         self.locks = locks
@@ -629,7 +655,7 @@ struct RoutineRun: Decodable, Identifiable {
     /// language and, for an installed app, its bundle id: routine.py starts the app with it in the background when a
     /// result is worth telling and the app is closed.
     static func jobEnvironment(bundle: Bundle = .main) -> [String: String] {
-        var environment = ["HOME": FileManager.default.homeDirectoryForCurrentUser.path, "MOCHI_LANG": L10n.language.rawValue]
+        var environment = ["HOME": AppPaths.home.path, "MOCHI_LANG": L10n.language.rawValue]
         if bundle.bundleURL.pathExtension == "app", let id = bundle.bundleIdentifier { environment["MOCHI_APP_BUNDLE"] = id }
         return environment
     }

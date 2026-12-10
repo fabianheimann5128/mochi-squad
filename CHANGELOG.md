@@ -7,6 +7,10 @@
   - **No double applications:** Mochi checks every company, role and posting you applied to, rejections included, before it sends.
   - **Reply checks without the web:** checking your mailbox for replies and invoices no longer uses the internet. Price checks and sending still do, and say so.
   - **Import:** a spreadsheet without an ID column no longer doubles everything when you import it again.
+  - **Office hours:** a new sending plan sends from 8:00 to 18:00, Monday to Friday. A plan you already have keeps its hours.
+  - **The reply check rests** while no application waits for a reply, instead of asking twice an hour for nothing.
+- **Routines in your chat read calmly.** A routine's run shows as one small line (“Routine ‘Replies to applications’ checked at 09:52”) instead of a long message in your name; "nothing new" stays out.
+- **An expired sign-in says what to do.** Instead of a technical note you read that your sign-in has expired, with a button to sign in again; the note itself is under "Details".
 - **Helpers never get more rights than your Mochi.** If your Mochi may only look, its helpers only look too, and Mochi tells you when a task needs more rights.
 - **More secrets locked.** Agents can no longer read the histories of your shell and other consoles, nor a few more places where keys are kept.
 - **Finance: correct numbers.**

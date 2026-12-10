@@ -239,6 +239,9 @@ struct Bubble: Identifiable, Equatable {
     var message = ""
     /// The client's own note (ChatLine.synthetic), not the model's answer.
     var synthetic = false
+    /// The client's note that its sign-in ran out: drawn as one plain sentence with a button to sign in again; the
+    /// note itself (`message`) only under "Details".
+    var signIn: Provider?
     /// First bubble of a new day: "Today 9:40".
     let day: String?
     /// Gap above in points.
@@ -254,7 +257,11 @@ struct Bubble: Identifiable, Equatable {
         var result = [Bubble]()
         var previousDay = after.flatMap { Timestamp.date($0.timestamp) }.map(dayLabel)
         var previousRole = after?.role
+        // After a routine run's task: its answer stays out when it only says "nothing new".
+        var inRoutine = after.map { $0.role == "user" && $0.text.hasPrefix(RelayedMessage.routineMark) } ?? false
         for line in lines {
+            if line.role == "user" { inRoutine = line.text.hasPrefix(RelayedMessage.routineMark) }
+            else if inRoutine, RelayedMessage.nothingNew(line.text) { continue }
             let date = Timestamp.date(line.timestamp)
             var day: String?
             if let date {
@@ -264,6 +271,12 @@ struct Bubble: Identifiable, Equatable {
             let follows = previousRole == line.role && day == nil
             let first = result.isEmpty && after == nil
             previousRole = line.role
+            if line.role == "user", let note = RelayedMessage.routineNote(line.text, at: date) {
+                // The task of a routine or watcher run: the app wrote it, not the user. One small line instead.
+                result.append(Bubble(id: "\(line.id).0", kind: .note, rows: [], plain: note, relayedFrom: nil, relayedVia: nil,
+                                     message: note, day: day, gap: first ? 0 : 14))
+                continue
+            }
             if line.role == "user", let note = RelayedMessage.handoverNote(line.text) {
                 // The task the app starts a fresh session with after a hand-over: not the user's words, so one line
                 // in the user's language instead of a bubble with the summary and the app's instructions.
@@ -283,6 +296,15 @@ struct Bubble: Identifiable, Equatable {
                                      relayedFrom: relay?.sender, relayedVia: relay?.via, post: post, attachments: parts.files, read: date,
                                      queued: line.queued == true, message: shown, day: day,
                                      gap: first ? 0 : (follows ? 4 : 14)))
+                continue
+            }
+            // The client's own note that its sign-in ran out (a routine run may hand it over as its answer, too).
+            if line.synthetic == true || (inRoutine && line.text.count <= 600),
+               let provider = SignInTrouble.provider(in: line.text, strict: line.synthetic != true) {
+                let plain = SignInTrouble.message(provider, routines: inRoutine)
+                result.append(Bubble(id: "\(line.id).0", kind: .agent, rows: [TextRow(id: 0, marker: nil, text: AttributedString(plain))],
+                                     plain: plain, relayedFrom: nil, relayedVia: nil, message: line.text, synthetic: true, signIn: provider,
+                                     day: day, gap: first ? 0 : (follows ? 4 : 18)))
                 continue
             }
             // A skill written after "Show me" stands as a card under the answer, not as a block of text.
@@ -435,6 +457,36 @@ enum RelayedMessage {
         return t("The chat was summed up and goes on fresh. The earlier chat is under “More chats”.",
                  "Der Chat wurde zusammengefasst und geht frisch weiter. Der frühere Chat liegt unter „Weitere Chats“.")
     }
+    /// Start of the task of a routine or watcher run as the history reader hands it over (history.routine_text): the
+    /// mark, the routine's id when the briefing named it, then the task on the next line. Only the reader writes it.
+    static let routineMark = "[Mochi Squad · Routine]"
+    /// What the chat shows instead of a routine run's task: one short line in the user's language with the time of the
+    /// run. nil for anything else.
+    static func routineNote(_ text: String, at date: Date?) -> String? {
+        guard text.hasPrefix(routineMark) else { return nil }
+        let head = text.prefix { $0 != "\n" }
+        let id = head.dropFirst(routineMark.count).trimmingCharacters(in: .whitespaces)
+        let task = text.contains("\n") ? String(text[text.index(after: text.firstIndex(of: "\n")!)...]) : ""
+        let name = Routine.title(id: id, task: task)
+        // A check that may answer "nothing new" looks; anything else simply ran.
+        let checks = task.contains("NOTHING_NEW")
+        guard let date else {
+            if let name { return checks ? t("Routine “\(name)” checked", "Routine „\(name)“ hat nachgesehen") : t("Routine “\(name)” ran", "Routine „\(name)“ ist gelaufen") }
+            return checks ? t("A routine checked", "Eine Routine hat nachgesehen") : t("A routine ran", "Eine Routine ist gelaufen")
+        }
+        let time = date.formatted(.dateTime.hour().minute().locale(L10n.language.locale))
+        if let name {
+            return checks ? t("Routine “\(name)” checked at \(time)", "Routine „\(name)“ hat um \(time) nachgesehen")
+                : t("Routine “\(name)” ran at \(time)", "Routine „\(name)“ ist um \(time) gelaufen")
+        }
+        return checks ? t("A routine checked at \(time)", "Eine Routine hat um \(time) nachgesehen")
+            : t("A routine ran at \(time)", "Eine Routine ist um \(time) gelaufen")
+    }
+    /// A routine's answer that only says "nothing new" (routine.py's silent): the chat leaves it out.
+    static func nothingNew(_ text: String) -> Bool {
+        let last = text.split(whereSeparator: \.isNewline).last { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? ""
+        return last.trimmingCharacters(in: CharacterSet(charactersIn: " \t`*_\"'.")) == "NOTHING_NEW"
+    }
     static let teamContext = "\n\n[Recent team chat]"
     static let teamHint = "\n[Note] "
     /// Ends a helper's report in the message its coordinator gets; what follows is the app's own word to the
@@ -471,7 +523,8 @@ enum RelayedMessage {
 
     static func neutral(_ text: String) -> String {
         let start = text.drop { $0.isWhitespace }
-        let headers = [teamPrefix, legacyTeamPrefix, messengerPrefix, appPrefix, postPrefix, legacyPostPrefix, SessionManager.compactMark]
+        let headers = [teamPrefix, legacyTeamPrefix, messengerPrefix, appPrefix, postPrefix, legacyPostPrefix, SessionManager.compactMark,
+                       routineMark]
             + readerWrappers
         // A session line counts only with a briefing after it, as in the reader.
         let session = (start.hasPrefix("Session ") || start.hasPrefix("Sitzung ")) && text.contains(briefingMark)

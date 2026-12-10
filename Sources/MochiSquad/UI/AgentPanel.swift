@@ -447,7 +447,7 @@ private struct RoutinePanel: View {
                 var copy = routine
                 copy.task = copy.task.trimmingCharacters(in: .whitespacesAndNewlines)
                 store.save(copy, agent: agent); draft = copy
-            }.buttonStyle(.primaryPill).disabled(!changed || !ready).opacity(changed && ready ? 1 : 0.45)
+            }.buttonStyle(.primaryPill).disabled(!changed || !ready)
             if stored == nil { Button(t("Discard", "Verwerfen")) { draft = nil }.buttonStyle(.pill) }
         }
         if let stored {
@@ -463,7 +463,14 @@ private struct RoutinePanel: View {
                         Text(run.silent == true ? t("nothing new", "nichts Neues") : run.stopped == true ? t("stopped", "angehalten") : run.interrupted == true ? t("interrupted", "unterbrochen") : run.code == 0 ? t("done", "fertig") : run.code == 75 ? t("skipped", "übersprungen") : t("error \(run.code ?? -1)", "Fehler \(run.code ?? -1)")).font(.system(size: 12))
                             .foregroundStyle(run.code == 0 || run.stopped == true || run.interrupted == true ? Desk.dim : Desk.danger)
                     }
-                    if let output = run.output, !output.isEmpty {
+                    if let provider = run.signInExpired {
+                        // The way to sign in again once, at the latest run; earlier ones only say why.
+                        if run.id == runs.first?.id {
+                            SignInTroubleCard(provider: provider, text: SignInTrouble.message(provider, routines: true), raw: run.output ?? "")
+                        } else {
+                            Text(SignInTrouble.message(provider, routines: true)).font(.system(size: 12)).foregroundStyle(Desk.dim).lineLimit(3)
+                        }
+                    } else if let output = run.output, !output.isEmpty {
                         Text(output.trimmingCharacters(in: .whitespacesAndNewlines)).font(.system(size: 12)).foregroundStyle(Desk.dim).lineLimit(3)
                     }
                 }.padding(.vertical, 6)

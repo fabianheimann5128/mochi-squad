@@ -5,8 +5,28 @@ import os
 enum AppPaths {
     static let appName = "Mochi Squad"
 
+    /// The home folder of this app instance: everything it keeps (its data, the shared area, its launchd jobs and the
+    /// HOME its jobs get) lives under this one folder. A copy started with another home (CFFIXED_USER_HOME or HOME, as
+    /// test copies are) stays there completely, instead of writing its jobs into the real ~/Library/LaunchAgents with
+    /// the real home, where they would run on the real user's data. For a normal start it is the user's home.
+    static let home: URL = home(environment: ProcessInfo.processInfo.environment,
+                                fallback: FileManager.default.homeDirectoryForCurrentUser)
+
+    /// The rule of `home`: CFFIXED_USER_HOME, then HOME, when set to an absolute path; otherwise `fallback`.
+    static func home(environment: [String: String], fallback: URL) -> URL {
+        for key in ["CFFIXED_USER_HOME", "HOME"] {
+            if let value = environment[key], value.hasPrefix("/"), value.count > 1 {
+                return URL(fileURLWithPath: value, isDirectory: true).standardizedFileURL
+            }
+        }
+        return fallback
+    }
+
+    /// Where launchd jobs of this app instance are written (~/Library/LaunchAgents of `home`).
+    static var launchAgents: URL { home.appendingPathComponent("Library/LaunchAgents", isDirectory: true) }
+
     /// ~/Library/Application Support/Mochi Squad (readable by the user only).
-    static let support: URL = directory(FileManager.default.homeDirectoryForCurrentUser
+    static let support: URL = directory(home
         .appendingPathComponent("Library/Application Support", isDirectory: true)
         .appendingPathComponent(appName, isDirectory: true))
 
@@ -35,7 +55,7 @@ enum AppPaths {
     /// Launch data per session. Inside the app data, which agents may neither read nor write.
     static var sessions: URL { folder("sessions") }
     /// Area outside the app data without spaces in its path: the post tool and one outbox per session.
-    static let shared: URL = directory(FileManager.default.homeDirectoryForCurrentUser
+    static let shared: URL = directory(home
         .appendingPathComponent("Library/Caches/dev.mochisquad.app", isDirectory: true))
     static var outboxes: URL { directory(shared.appendingPathComponent("outbox", isDirectory: true)) }
     static var postTool: URL { shared.appendingPathComponent("bin/post") }

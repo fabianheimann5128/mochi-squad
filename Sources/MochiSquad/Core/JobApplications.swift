@@ -111,16 +111,18 @@ struct SendingPlan: Codable, Equatable {
     var active = false
     /// Minutes between two applications.
     var minutes = 20
-    /// Only between these hours (local time); `until` is the last hour that still sends (21 = until 21:59).
-    var from = 5
-    var until = 21
+    /// Only between these hours (local time); `until` is the last hour that still sends (17 = until 17:59). A new plan
+    /// sends in office hours; a saved plan keeps the hours it stored.
+    var from = 8
+    var until = 17
     /// 1 = Monday … 7 = Sunday; empty = every day.
     var days: [Int] = [1, 2, 3, 4, 5]
     /// At most this many applications a day (1–30); 0, as older plans stored it, counts as the highest.
     var dailyLimit = SendingPlan.maxPerDay
     /// What kind of jobs, where, and what to leave out: the brief the sending routine works with.
     var brief = ""
-    /// Mochi looks through the connected mailbox every 30 minutes, day and night, for replies; nil counts as on.
+    /// Mochi looks through the connected mailbox every 30 minutes, day and night, for replies while applications wait
+    /// for one; nil counts as on.
     var checkReplies: Bool?
     var repliesOn: Bool { checkReplies != false }
 
@@ -171,7 +173,7 @@ struct SendingPlan: Codable, Equatable {
         return nil
     }
 
-    /// "every 20 min · 05:00–21:59 · Mon–Fri · at most 30 a day"
+    /// "every 20 min · 08:00–17:59 · Mon–Fri · at most 30 a day"
     var summary: String {
         let names = Routine.dayNames
         let dayText = days.isEmpty || days.count == 7 ? t("every day", "täglich")
@@ -253,6 +255,7 @@ struct ApplicationStats: Equatable {
         var plan = JSONFile.load(SendingPlan.self, from: folder.appendingPathComponent("plan.json")) ?? SendingPlan()
         plan.clamp()
         self.plan = plan
+        wasWaiting = waitingForReply
     }
 
     /// After the app was removed with its data (the folder went to the Trash): starts empty, so nothing old is written back.
@@ -261,6 +264,7 @@ struct ApplicationStats: Equatable {
         items = []
         plan = SendingPlan()
         lastImport = nil
+        noteWaiting()
     }
 
     var stats: ApplicationStats { ApplicationStats(items) }
@@ -327,9 +331,21 @@ struct ApplicationStats: Equatable {
 
     /// Called when the plan changed, so the sending routine follows it (set by the app).
     var onPlanChange: ((SendingPlan) -> Void)?
+    /// Called when an application starts or stops waiting for a reply as a whole (`waitingForReply` changed), so the
+    /// reply check switches itself on or off (set by the app).
+    var onWaitingChange: ((Bool) -> Void)?
+    private var wasWaiting = false
 
     private func persist() {
         try? JSONFile.save(items, to: folder.appendingPathComponent("applications.json"))
+        noteWaiting()
+    }
+
+    private func noteWaiting() {
+        let now = waitingForReply
+        guard now != wasWaiting else { return }
+        wasWaiting = now
+        onWaitingChange?(now)
     }
 
     // MARK: Agents
@@ -412,9 +428,15 @@ struct ApplicationStats: Equatable {
         return folder
     }
 
+    /// The stages of an application that still waits for a reply (what open.json lists).
+    nonisolated static let waitingStages: Set<JobApplication.Stage> = [.sent, .received, .talking]
+
+    /// At least one application waits for a reply: only then does the reply check have anything to look for.
+    var waitingForReply: Bool { items.contains { Self.waitingStages.contains($0.stage) } }
+
     /// What the reply check reads: the applications that still wait, with address and key. Written into the project.
     func writeOpenList(projects: [URL]) {
-        let open = sorted.filter { [.sent, .received, .talking].contains($0.stage) }.prefix(400).map { item -> [String: String] in
+        let open = sorted.filter { Self.waitingStages.contains($0.stage) }.prefix(400).map { item -> [String: String] in
             var row = ["company": item.company, "role": item.role, "stage": item.stage.rawValue, "key": item.key ?? ""]
             if let email = item.email { row["email"] = email }
             if let sent = item.sent { row["sent"] = ISO8601DateFormatter().string(from: sent) }

@@ -570,6 +570,43 @@ private struct BubbleRow: View {
     }
 }
 
+/// A sign-in that ran out, in plain words: one sentence, the existing sign-in in the browser one click away, and the
+/// program's own note only under "Details". Used in the chat and in a routine's run log.
+struct SignInTroubleCard: View {
+    let provider: Provider
+    let text: String
+    let raw: String
+    @State private var details = false
+    @State private var signIn = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "person.crop.circle.badge.exclamationmark").font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Desk.warning).frame(width: 28, height: 28).background(Desk.warning.opacity(0.15), in: Circle())
+                Text(text).font(.system(size: 13.5)).foregroundStyle(Desk.text).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 14) {
+                Button(t("Sign in again", "Neu anmelden")) { signIn = true }.buttonStyle(.primaryPill)
+                if !raw.isEmpty {
+                    Button(details ? t("Hide details", "Details ausblenden") : t("Details", "Details")) {
+                        withAnimation(.easeOut(duration: 0.15)) { details.toggle() }
+                    }.buttonStyle(.press).font(.system(size: 12)).foregroundStyle(Desk.faint)
+                }
+            }
+            if details {
+                Text(raw).font(.system(size: 12, design: .monospaced)).foregroundStyle(Desk.text.opacity(0.8)).lineLimit(8).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.vertical, 10)
+                    .background(Desk.canvas.opacity(0.6), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+        }
+        .padding(14).frame(maxWidth: 560, alignment: .leading)
+        .background(Desk.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .sheet(isPresented: $signIn) { LoginSheet(provider: provider) { signIn = false } }
+    }
+}
+
 struct BubbleView: View, Equatable {
     let bubble: Bubble
     let avatar: String?
@@ -585,6 +622,8 @@ struct BubbleView: View, Equatable {
     var body: some View {
         if bubble.kind == .note {
             NoticeLine(text: bubble.plain)
+        } else if let provider = bubble.signIn {
+            SignInTroubleCard(provider: provider, text: bubble.plain, raw: bubble.message)
         } else if let post = bubble.post, let sender = bubble.relayedFrom { postLine(post, sender: sender) } else { message }
     }
 
