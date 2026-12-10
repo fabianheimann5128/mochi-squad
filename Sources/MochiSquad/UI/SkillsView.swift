@@ -252,7 +252,7 @@ struct SkillsView: View {
                    "Skills sind Anweisungen und manchmal Skripte, denen dein Mochi und seine Helfer folgen. Nutze nur Skills aus Quellen, denen du vertraust.")
                  + (store.skills.count > 1000
                     ? t(" An agent's briefing names its first 1,000 skills; assign fewer per agent so none is left out.",
-                        " Die Startanleitung eines Agenten nennt seine ersten 1.000 Skills; weise einem Agenten weniger zu, damit keiner fehlt.") : ""))
+                        " Die Einweisung eines Agenten nennt seine ersten 1.000 Skills; weise einem Agenten weniger zu, damit keiner fehlt.") : ""))
                 .font(.system(size: 11.5)).foregroundStyle(Desk.faint).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             let restorable = store.restorable()
@@ -304,7 +304,7 @@ struct SkillReader: View {
             HStack {
                 Spacer()
                 Button(t("Close", "Schließen")) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(t("Save name", "Namen sichern"), action: save).buttonStyle(.primaryPill)
+                Button(t("Save name", "Namen speichern"), action: save).buttonStyle(.primaryPill)
                     .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || name == skill.name)
             }
         }

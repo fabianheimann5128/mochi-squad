@@ -465,7 +465,7 @@ private struct CheckedSeal: View {
 private struct LearnedSeal: View {
     let update: Bool
     var body: some View {
-        Label(update ? t("Update", "Update") : t("Learned", "Gelernt"), systemImage: update ? "arrow.triangle.2.circlepath" : "checkmark")
+        Label(update ? t("Update", "Aktualisieren") : t("Learned", "Gelernt"), systemImage: update ? "arrow.triangle.2.circlepath" : "checkmark")
             .font(.system(size: 11, weight: .semibold))
             .foregroundStyle(update ? Desk.warning : Desk.success).padding(.horizontal, 8).frame(height: 20)
             .background((update ? Desk.warning : Desk.success).opacity(0.14), in: Capsule())

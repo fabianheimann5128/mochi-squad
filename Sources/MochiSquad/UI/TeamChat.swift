@@ -23,7 +23,7 @@ struct TeamChat: View {
             ChatHeader(showRail: $showRail) {
                 GlassPill {
                     GroupAvatar(keys: members.prefix(3).map(\.avatar), size: 30, round: true)
-                    Text("Squad " + project.lastPathComponent).font(.system(size: 15, weight: .medium)).lineLimit(1)
+                    Text(t("Squad \(project.lastPathComponent)", "Squad \(project.lastPathComponent)")).font(.system(size: 15, weight: .medium)).lineLimit(1)
                     if !typing.isEmpty {
                         Text(typingText(typing))
                             .font(.system(size: 12)).foregroundStyle(Desk.success).lineLimit(1)
@@ -140,7 +140,7 @@ struct TeamChat: View {
                 ProgressView().controlSize(.small)
                 Text(t("Your Mochi is joining this squad", "Dein Mochi kommt gleich in diesen Squad")).font(.system(size: 17, weight: .semibold))
                 Text(t("This squad has no agent yet. You can write already; sending works as soon as your Mochi is here.",
-                       "Dieser Squad hat noch keinen Agenten. Du kannst schon schreiben; senden geht, sobald dein Koordinator da ist."))
+                       "Dieser Squad hat noch keinen Agenten. Du kannst schon schreiben; senden geht, sobald dein Mochi da ist."))
                     .font(.system(size: 14)).foregroundStyle(Desk.dim).multilineTextAlignment(.center)
             }.frame(maxWidth: 460).frame(maxWidth: .infinity).padding(.top, 110)
         } else {
@@ -153,7 +153,7 @@ struct TeamChat: View {
             HStack(spacing: -8) { ForEach(members.prefix(4)) { MochiAvatar(key: $0.avatar, size: 44) } }
             Text(t("Just start typing", "Schreib einfach los")).font(.system(size: 17, weight: .semibold))
             Text(t("Without a mention, \(members.first?.name ?? "your Mochi") answers. With @name you bring in a specific agent, with @all the whole squad. Everyone knows the conversation and can bring in colleagues.",
-                   "Ohne Anrede antwortet \(members.first?.name ?? "dein Koordinator"). Mit @Name holst du einen bestimmten Agenten dazu, mit @alle den ganzen Squad. Jeder kennt den Verlauf und kann selbst Kollegen einbeziehen."))
+                   "Ohne Anrede antwortet \(members.first?.name ?? "dein Mochi"). Mit @Name holst du einen bestimmten Agenten dazu, mit @alle den ganzen Squad. Jeder kennt den Verlauf und kann selbst Kollegen einbeziehen."))
                 .font(.system(size: 14)).foregroundStyle(Desk.dim).multilineTextAlignment(.center)
         }.frame(maxWidth: 460).frame(maxWidth: .infinity).padding(.top, 110)
     }

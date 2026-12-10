@@ -351,7 +351,9 @@ import Testing
         team.open(project.path)
         manager.sendToTeam("Hallo", project: project)
         let notice = try #require(team.lines.last { $0.kind == .notice })
-        #expect((notice.text.contains("no agent yet") || notice.text.contains("noch keinen Agenten")) && !notice.text.contains("@"))
+        // Said with Mochi, not with agents or a coordinator (wave 2 wording).
+        #expect((notice.text.contains("Nobody got this message: your Mochi is not here yet")
+                 || notice.text.contains("Diese Nachricht hat niemand bekommen: Dein Mochi ist noch nicht da")) && !notice.text.contains("@"))
     }
 
     // MARK: B39 Test helpers exist in every build configuration

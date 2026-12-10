@@ -110,9 +110,9 @@ struct BoardDoc: Codable, Equatable {
         case missing, tooLarge, unreadable, outside, notSaved(String)
         var errorDescription: String? {
             switch self {
-            case .missing: return t("The board's file is gone.", "Die Datei der Tafel ist weg.")
-            case .tooLarge: return t("The board is larger than 1 MB.", "Die Tafel ist größer als 1 MB.")
-            case .unreadable: return t("The file is not a board right now.", "Die Datei ist gerade keine Tafel.")
+            case .missing: return t("The board's file is gone.", "Die Datei des Whiteboards ist weg.")
+            case .tooLarge: return t("The board is larger than 1 MB.", "Das Whiteboard ist größer als 1 MB.")
+            case .unreadable: return t("The file is not a board right now.", "Die Datei ist gerade kein Whiteboard.")
             case .outside: return t("The whiteboard folder points outside the squad's folder.", "Der Whiteboard-Ordner verweist aus dem Squad-Ordner hinaus.")
             case .notSaved(let reason): return reason
             }
@@ -382,7 +382,7 @@ struct BoardDoc: Codable, Equatable {
                 return project.appendingPathComponent("Whiteboards", isDirectory: true).appendingPathComponent(name)
             } catch let error as CocoaError where error.code == .fileWriteFileExists { continue }
         }
-        throw Failure.notSaved(t("There are too many boards of that name today.", "Heute gibt es zu viele Tafeln mit diesem Namen."))
+        throw Failure.notSaved(t("There are too many boards of that name today.", "Heute gibt es zu viele Whiteboards mit diesem Namen."))
     }
 
     /// The squad's boards, newest first (read through the held folder, so a link in its place lists nothing).

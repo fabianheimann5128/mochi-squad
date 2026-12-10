@@ -68,7 +68,7 @@ struct AgentChat: View {
                     Image(systemName: "cpu").font(.system(size: 14)).foregroundStyle(showPanel ? Desk.text : Desk.dim)
                         .frame(width: 36, height: 36).background(Desk.glass, in: Circle())
                         .overlay { Circle().strokeBorder(Desk.glassStroke) }.contentShape(Circle())
-                }.buttonStyle(.press).help(t("Under the hood: the agent's computer, routines and load", "Unter der Haube: Computer, Routinen und Auslastung des Agenten"))
+                }.buttonStyle(.press).help(t("Under the hood: what \(agent.name) is doing, its routines and load", "Unter der Haube: was \(agent.name) gerade tut, Routinen und Auslastung"))
             }
             do {
                 TranscriptList(agentName: agent.name, peers: peers, loadEarlier: { Task { await refresh(more: true) } }, session: session) {
@@ -104,13 +104,13 @@ struct AgentChat: View {
                 if let live = manager.liveSession(for: agent.id), live.signature != (agents.agent(agent.id) ?? agent).running.sessionSignature {
                     HStack(spacing: 10) {
                         Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 12)).foregroundStyle(Desk.dim)
-                        Text(t("You changed \(agent.name). The running session still works with the old settings.",
-                               "Du hast \(agent.name) geändert. Die laufende Sitzung arbeitet noch mit den alten Einstellungen.")
+                        Text(t("You changed \(agent.name). It still works with the old settings until it restarts.",
+                               "Du hast \(agent.name) geändert. Bis zum Neustart arbeitet \(agent.name) noch mit den alten Einstellungen.")
                              // The program the session really runs, a stand-in included.
                              + ((agents.agent(agent.id) ?? agent).running.provider == .codex ? t(" Codex starts a new chat on restart.", " Codex beginnt beim Neustart einen neuen Chat.") : ""))
                             .font(.system(size: 12.5)).foregroundStyle(Desk.dim)
                         Spacer(minLength: 8)
-                        Button(t("Restart agent", "Agent neu starten")) { manager.restart(agents.agent(agent.id) ?? agent) }.buttonStyle(.pill)
+                        Button(t("Restart \(agent.name)", "\(agent.name) neu starten")) { manager.restart(agents.agent(agent.id) ?? agent) }.buttonStyle(.pill)
                     }
                     .padding(.horizontal, 14).padding(.vertical, 8).frame(maxWidth: 960)
                     .background(Desk.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -1004,7 +1004,7 @@ private struct SessionNotice: View {
             } else {
                 card("exclamationmark.triangle.fill", t("\(name) could not start", "\(name) konnte nicht starten"),
                      t("Something went wrong at the start; trying again usually helps.", "Beim Start ist etwas schiefgegangen; ein neuer Versuch hilft meistens."),
-                     button: (t("Try again", "Nochmal versuchen"), restart), output: output)
+                     button: (t("Try again", "Erneut versuchen"), restart), output: output)
             }
         }
     }
@@ -1161,14 +1161,11 @@ private struct EmptyChat: View {
     let suggest: (String) -> Void
     @State private var hovered: String?
 
+    /// For a permanent agent's empty chat; Mochi's own empty chat has its own words in `body`.
     private var examples: [(symbol: String, text: String)] {
-        agent.isCoordinator
-            ? [("chart.bar.xaxis", t("What is the status of my squads?", "Wie ist der Stand in meinen Squads?")),
-               ("person.badge.plus", t("Which agents should I create for this squad?", "Welche Agenten sollte ich für diesen Squad anlegen?")),
-               ("checklist", t("What should I have done next?", "Was sollte ich als Nächstes erledigen lassen?"))]
-            : [("hand.wave", t("Introduce yourself briefly and tell me what you can help with.", "Stell dich kurz vor und sag mir, wobei du helfen kannst.")),
-               ("folder", t("Look at the squad's folder and summarise it in five sentences.", "Sieh dir den Ordner des Squads an und fasse ihn in fünf Sätzen zusammen.")),
-               ("lightbulb", t("Suggest three tasks you could take on.", "Schlag mir drei Aufgaben vor, die du übernehmen könntest."))]
+        [("hand.wave", t("Introduce yourself briefly and tell me what you can help with.", "Stell dich kurz vor und sag mir, wobei du helfen kannst.")),
+         ("folder", t("Look at the squad's folder and summarise it in five sentences.", "Sieh dir den Ordner des Squads an und fasse ihn in fünf Sätzen zusammen.")),
+         ("lightbulb", t("Suggest three tasks you could take on.", "Schlag mir drei Aufgaben vor, die du übernehmen könntest."))]
     }
 
     var body: some View {

@@ -5,8 +5,11 @@ enum PythonToolError: LocalizedError {
     case failed(String)
     var errorDescription: String? {
         switch self {
-        case .missingScript(let name): return t("The helper \(name).py is missing from the app bundle.", "Der Helfer \(name).py fehlt im App-Bundle.")
-        case .failed(let name): return t("The helper \(name).py failed.", "Der Helfer \(name).py ist fehlgeschlagen.")
+        // No "helper" here: that word means Mochi's helpers. The file name stays in brackets for a bug report.
+        case .missingScript(let name): return t("Part of Mochi Squad is missing (\(name)). Please install Mochi Squad again.",
+                                                "Ein Teil von Mochi Squad fehlt (\(name)). Installiere Mochi Squad bitte neu.")
+        case .failed(let name): return t("Part of Mochi Squad stopped with an error (\(name)). Try again; if it keeps happening, install Mochi Squad again.",
+                                         "Ein Teil von Mochi Squad ist mit einem Fehler stehen geblieben (\(name)). Versuch es noch einmal; passiert es wieder, installiere Mochi Squad neu.")
         }
     }
 }

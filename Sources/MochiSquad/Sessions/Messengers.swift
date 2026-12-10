@@ -370,7 +370,8 @@ enum Keychain {
             }
         }
         do { try install.run(); installer = install } catch {
-            state = .failed(t("npm could not be started.", "npm konnte nicht gestartet werden."))
+            state = .failed(t("The WhatsApp connection could not be set up on this Mac. Restart Mochi Squad and try again.",
+                              "Die WhatsApp-Verbindung ließ sich auf diesem Mac nicht einrichten. Starte Mochi Squad neu und versuch es erneut."))
         }
     }
 

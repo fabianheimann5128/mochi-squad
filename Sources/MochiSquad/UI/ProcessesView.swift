@@ -40,7 +40,7 @@ struct ProcessesView: View {
                     VStack(spacing: 10) {
                         Image(systemName: "moon.zzz").font(.system(size: 34, weight: .light)).foregroundStyle(Desk.dim)
                         Text(t("Everyone is free right now", "Gerade sind alle frei")).font(.system(size: 17, weight: .semibold))
-                        Text(t("As soon as a Mochi works on a task, you see it here.", "Sobald ein Mochi an etwas arbeitet, siehst du es hier."))
+                        Text(t("As soon as your Mochi or a helper works on something, you see it here.", "Sobald dein Mochi oder ein Helfer an etwas arbeitet, siehst du es hier."))
                             .font(.system(size: 13.5)).foregroundStyle(Desk.dim)
                     }.frame(maxWidth: .infinity).padding(.vertical, 70)
                 }
@@ -193,8 +193,8 @@ struct ConnectorsView: View {
                 Button(t("Done", "Fertig")) { dismiss() }.buttonStyle(.primaryPill).keyboardShortcut(.cancelAction)
             }
             .padding(.bottom, -2)
-            Text(t("Connectors link your Mochi and its helpers to other services, for example Google Drive, Notion or your database.",
-                   "Verbundene Dienste geben deinem Mochi Zugang zu anderen Angeboten, zum Beispiel Google Drive, Notion oder deiner Datenbank."))
+            Text(t("Connected services link your Mochi and its helpers to other services, for example Google Drive, Notion or your database.",
+                   "Verbundene Dienste geben deinem Mochi und seinen Helfern Zugang zu anderen Angeboten, zum Beispiel Google Drive, Notion oder deiner Datenbank."))
                 .explanation()
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: "hand.raised").font(.system(size: 11)).foregroundStyle(Desk.faint).padding(.top, 2)

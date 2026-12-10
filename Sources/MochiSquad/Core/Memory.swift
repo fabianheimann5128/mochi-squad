@@ -114,7 +114,7 @@ struct MemoryNote: Identifiable, Equatable {
                                    "Das sieht nach einem Passwort, Schlüssel oder Token aus. So etwas behält Mochi Memory nicht.")
             case .duplicate: return t("This is already in memory.", "Das steht schon im Gedächtnis.")
             case .unwritable: return t("The memory folder cannot be written.", "In den Gedächtnis-Ordner kann nicht geschrieben werden.")
-            case .full: return t("This note is full. Tidy it up first, or start a new note in Obsidian.", "Diese Notiz ist voll. Räum sie erst auf.")
+            case .full: return t("This note is full. Tidy it up first, or start a new note in Obsidian.", "Diese Notiz ist voll. Räum sie erst auf, oder leg in Obsidian eine neue Notiz an.")
             case .changed: return t("The note was changed elsewhere in the meantime. Look again and try once more.",
                                     "Die Notiz wurde zwischendurch woanders geändert. Schau noch einmal und versuch es erneut.")
             }

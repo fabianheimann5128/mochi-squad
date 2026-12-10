@@ -312,8 +312,14 @@ struct Sidebar: View {
     @State private var renaming: String?
     @State private var groupName = ""
 
+    @ObservedObject private var pulse = Pulse.shared
+
     private var members: [Agent] { agents.agents(in: project) }
-    private var crew: [Agent] { members.filter { !$0.isCoordinator } }
+    /// The squad chat with @mentions is for people who keep permanent agents. Helpers come and go with Mochi's work,
+    /// so they alone do not bring it up; an idea waiting there does, because that chat is where it is answered on the Mac.
+    static func showsSquadChat(_ members: [Agent], ideaWaiting: Bool) -> Bool {
+        ideaWaiting || members.contains { !$0.isCoordinator && $0.helper != true }
+    }
     private func matches(_ text: String) -> Bool { search.isEmpty || text.localizedCaseInsensitiveContains(search) }
     /// Chats that belong to no agent (for example held directly in the terminal).
     private var archive: [ChatEntry] {
@@ -333,9 +339,10 @@ struct Sidebar: View {
             ScrollView {
                 if archiveOpen { archiveList } else {
                 LazyVStack(alignment: .leading, spacing: 2) {
-                    if !crew.isEmpty, matches("Squad") {
+                    if Self.showsSquadChat(members, ideaWaiting: pulse.ideas.contains { $0.project == project.path }),
+                       matches(t("Squad chat", "Squad-Chat")) {
                         Button { selection = .team; showProcesses = false } label: {
-                            row(name: "Squad", job: nil, time: team.lines.last?.date, preview: teamPreview,
+                            row(name: t("Squad chat", "Squad-Chat"), job: nil, time: team.lines.last?.date, preview: teamPreview,
                                 chosen: selection == .team && !showProcesses, hoverID: nil) {
                                 GroupAvatar(keys: members.prefix(3).map(\.avatar), size: 38)
                             }
@@ -356,7 +363,7 @@ struct Sidebar: View {
                     if stored > 0 {
                         Button { withAnimation(.easeOut(duration: 0.18)) { archiveOpen = true } } label: {
                             HStack(spacing: 6) {
-                                Text(t("Put away (\(stored))", "Abgelegte Agenten (\(stored))")).font(.system(size: 12.5, weight: .medium))
+                                Text(t("Archive (\(stored))", "Archiv (\(stored))")).font(.system(size: 12.5, weight: .medium))
                                 Image(systemName: "chevron.right").font(.system(size: 9.5, weight: .semibold))
                             }.foregroundStyle(Desk.dim).contentShape(Rectangle())
                         }.buttonStyle(.press).padding(.horizontal, 10).padding(.top, 16).padding(.bottom, 2)
@@ -451,12 +458,12 @@ struct Sidebar: View {
         if agent.helper == true { helperMenu(agent) } else { permanentMenu(agent) }
     }
 
-    /// A helper is Mochi's: it can be stopped or put away, nothing more.
+    /// A helper is Mochi's: it can be stopped or archived, nothing more.
     @ViewBuilder private func helperMenu(_ agent: Agent) -> some View {
         if let live = manager.liveSession(for: agent.id), live.working {
-            Button(t("Stop", "Stoppen")) { manager.helperStoppedByUser(agent.id); manager.close(live) }
+            Button(t("Stop", "Anhalten")) { manager.helperStoppedByUser(agent.id); manager.close(live) }
         }
-        Button(t("Put away …", "Ablegen …")) { asking = .archive(agent) }
+        Button(t("Archive …", "Archivieren …")) { asking = .archive(agent) }
     }
 
     @ViewBuilder private func permanentMenu(_ agent: Agent) -> some View {
@@ -491,7 +498,7 @@ struct Sidebar: View {
             }.disabled(others.isEmpty || manager.latestConversation(of: agent) == nil || manager.sharing.contains(agent.id))
         }
         if let live = manager.liveSession(for: agent.id), live.working {
-            Button(t("Stop", "Stoppen")) { manager.close(live) }
+            Button(t("Stop", "Anhalten")) { manager.close(live) }
         }
         if !agent.isCoordinator {
             Divider()
@@ -527,7 +534,7 @@ struct Sidebar: View {
             Button { withAnimation(.easeOut(duration: 0.18)) { archiveOpen = false } } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "chevron.left").font(.system(size: 10, weight: .semibold))
-                    Text(t("Put away", "Abgelegte Agenten")).font(.system(size: 12.5, weight: .medium))
+                    Text(t("Archive", "Archiv")).font(.system(size: 12.5, weight: .medium))
                 }.foregroundStyle(Desk.dim).contentShape(Rectangle())
             }.buttonStyle(.press).padding(.horizontal, 10).padding(.top, 6).padding(.bottom, 4)
             if stored.isEmpty, !all.isEmpty {
@@ -616,7 +623,7 @@ struct Sidebar: View {
             }
             Divider()
             Button(t("Add squad …", "Squad hinzufügen …"), action: addProject)
-            Button(t("Show in Finder", "Im Finder öffnen")) { NSWorkspace.shared.open(project) }
+            Button(t("Show in Finder", "Im Finder zeigen")) { NSWorkspace.shared.open(project) }
             if settings.projects.count > 1 {
                 Button(t("Remove squad from Mochi Squad …", "Squad aus Mochi Squad entfernen …"), role: .destructive) { confirmRemoval = true }
             }
@@ -742,7 +749,7 @@ private struct AgentRow: View {
                 .overlay(alignment: .bottomTrailing) {
                     if running {
                         Circle().fill(Desk.working).frame(width: 9, height: 9)
-                            .overlay { Circle().strokeBorder(Desk.canvas, lineWidth: 2) }.accessibilityLabel(t("Session open", "Sitzung offen"))
+                            .overlay { Circle().strokeBorder(Desk.canvas, lineWidth: 2) }.accessibilityLabel(t("Active", "Aktiv"))
                     }
                 }
         }
@@ -788,7 +795,7 @@ private struct AgentActionSheet: View {
     private var subtitle: String {
         switch action {
         case .fresh: return t("A fresh start, without the old conversation.", "Ein frischer Start, ohne das alte Gespräch.")
-        case .archive: return t("\(name) is put away, nothing is deleted.", "\(name) wird weggelegt, gelöscht wird nichts.")
+        case .archive: return t("\(name) goes to the archive; nothing is deleted.", "\(name) kommt ins Archiv, gelöscht wird nichts.")
         case .trash: return t("The chat histories go to the Trash.", "Die Verläufe kommen in den Papierkorb.")
         case .delete: return t("This cannot be undone.", "Das lässt sich nicht rückgängig machen.")
         }
@@ -805,7 +812,7 @@ private struct AgentActionSheet: View {
                   text: t("The old chat stays under “More chats” in the list.", "Der alte Chat bleibt in der Liste unter „Weitere Chats“."))]
         case .archive: return [
             Point(icon: "pause.circle.fill", title: t("Takes a break", "Macht Pause"),
-                  text: t("Its session ends and its routines pause.", "Seine Sitzung endet, seine Routinen pausieren.")),
+                  text: t("It stops working and its routines pause.", "Er hört auf zu arbeiten, seine Routinen pausieren.")),
             Point(icon: "bubble.left.and.exclamationmark.bubble.right", title: t("Out of reach", "Nicht mehr erreichbar"),
                   text: t("Not in the squad chat or its group, and Mochi gives it no tasks.", "Nicht im Squad-Chat oder seiner Gruppe, und Mochi gibt ihm keine Aufträge.")),
             Point(icon: "archivebox", title: t("Back at any time", "Jederzeit zurück"),
