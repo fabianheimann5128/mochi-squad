@@ -117,6 +117,13 @@ enum LaunchError: LocalizedError {
     /// When a message went in last: the client starts on it at once, but shows it on screen or in its history only a
     /// moment later. Until then the session counts as working, so the chat shows movement right away.
     private var lastSent: Date?
+    /// The last messages that went in. The client shows each one in its history, and a numbered list there is the
+    /// user's own text, not one of the client's questions (TerminalPromptScanner.parse).
+    private var recentSent = [String]()
+    /// The question on the screen and since when it stands unchanged, and one the safety set aside because it is
+    /// evidently no question (TerminalPromptScanner.staleQuestion): that one no longer blocks a message.
+    private var askSeen: (ask: ClientPrompt, since: Date)?
+    private var staleAsk: ClientPrompt?
     nonisolated static let startGrace: TimeInterval = 4
     private(set) var endedAt: Date?
 
@@ -236,7 +243,9 @@ enum LaunchError: LocalizedError {
         let lines = isRunning ? Self.limitLines(screenText(lines: 8)) : 0
         if Self.newLimit(working: working, counted: hitLimit, before: limitLines, now: lines) { hitLimit = true; onLimit?() }
         limitLines = Self.limitBaseline(working: working, before: limitLines, now: lines)
-        var ask = isRunning ? TerminalPromptScanner.scan(terminal) : nil
+        var ask = isRunning ? TerminalPromptScanner.scan(terminal, sent: recentSent) : nil
+        noteStale(ask)
+        if ask != nil, ask == staleAsk { ask = nil }
         // The client introduces Claude in Chrome once with a screen that only waits for Return. The user already
         // switched computer use on for this agent, so the app confirms it instead of leaving the session waiting.
         if computerUse, let notice = ask, TerminalPromptScanner.isChromeIntroduction(notice) {
@@ -275,6 +284,28 @@ enum LaunchError: LocalizedError {
         if login != needsLogin { needsLogin = login }
         if isRunning { noteClientError() }
         collectPost()
+    }
+
+    /// The client's question on the screen right now, or nil; never one the safety set aside (noteStale).
+    private func scanPrompt() -> ClientPrompt? {
+        let ask = TerminalPromptScanner.scan(terminal, sent: recentSent)
+        return ask != nil && ask == staleAsk ? nil : ask
+    }
+
+    /// The safety against a chat that waits forever: a "question" that came up right after a message went in and has
+    /// stood unchanged for long, while the client is idle and its cursor waits on its empty input line outside the
+    /// answers, is that message in the client's history. It is set aside until something else shows.
+    private func noteStale(_ ask: ClientPrompt?) {
+        guard let ask else { askSeen = nil; staleAsk = nil; return }
+        if askSeen?.ask != ask { askSeen = (ask, Date()) }
+        guard ask != staleAsk, let seen = askSeen,
+              TerminalPromptScanner.staleQuestion(since: seen.since, sent: lastSent, working: working) else { return }
+        let screen = terminal.getTerminal()
+        let cursor = screen.getCursorLocation()
+        guard (1...4).contains(cursor.x), let row = screen.getLine(row: cursor.y),
+              TerminalPromptScanner.waitsForMessage(beforeCursor: row.translateToString(trimRight: true, startCol: 0, endCol: cursor.x),
+                                                    row: row.translateToString(trimRight: true), besides: ask) else { return }
+        staleAsk = ask
     }
 
     /// Keeps the client's "too old for this model" error, which the chat shows as an update card instead.
@@ -413,8 +444,8 @@ enum LaunchError: LocalizedError {
         guard isRunning, let ask = prompt, ask == shown, promptSerial == serial, ask.options.contains(option) else {
             done?(false); return false
         }
-        guard let current = TerminalPromptScanner.scan(terminal), current == ask else {
-            let now = TerminalPromptScanner.scan(terminal)
+        guard let current = scanPrompt(), current == ask else {
+            let now = scanPrompt()
             if now != nil { promptSerial += 1 }
             prompt = now
             done?(false); return false
@@ -424,7 +455,7 @@ enum LaunchError: LocalizedError {
             Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .milliseconds(150))
                 // Return only if the same menu of the same occurrence is still there and the mark sits on the chosen line.
-                guard let self, self.isRunning, self.promptSerial == serial, let now = TerminalPromptScanner.scan(self.terminal),
+                guard let self, self.isRunning, self.promptSerial == serial, let now = self.scanPrompt(),
                       now.options == ask.options, now.context == ask.context, now.marked == target else { done?(false); return }
                 self.terminal.send(txt: "\r")
                 done?(true)
@@ -445,7 +476,7 @@ enum LaunchError: LocalizedError {
     /// The client's input line is empty: a pasted message has left it, so its Return was taken. False while text
     /// still waits there, while a menu is on screen and when the line cannot be found.
     var inputIsEmpty: Bool {
-        guard isRunning, TerminalPromptScanner.scan(terminal) == nil else { return false }
+        guard isRunning, scanPrompt() == nil else { return false }
         let screen = terminal.getTerminal()
         let cursor = screen.getCursorLocation()
         guard (1...4).contains(cursor.x), let row = screen.getLine(row: cursor.y) else { return false }
@@ -488,7 +519,7 @@ enum LaunchError: LocalizedError {
     /// `submitted` reports whether the Return went in after the paste (false when the session ended first).
     func send(_ text: String, submitted: ((Bool) -> Void)? = nil) -> Bool {
         // If a menu is on screen right now, the Return would confirm a question.
-        guard isRunning, !submitPending, TerminalPromptScanner.scan(terminal) == nil else { return false }
+        guard isRunning, !submitPending, scanPrompt() == nil else { return false }
         let screen = terminal.getTerminal()
         let cursor = screen.getCursorLocation()
         guard (1...4).contains(cursor.x), let row = screen.getLine(row: cursor.y),
@@ -499,6 +530,8 @@ enum LaunchError: LocalizedError {
         }))
         guard !clean.isEmpty else { return false }
         pendingSubmit = Date()
+        // Noted before the paste: the text shows in the input line at once and then in the client's history.
+        recentSent = Array((recentSent + [clean]).suffix(TerminalPromptScanner.sentKept))
         terminal.send(txt: "\u{1b}[200~" + clean + "\u{1b}[201~")
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(100))
@@ -525,14 +558,51 @@ extension AgentSession: LocalProcessTerminalViewDelegate {
 enum TerminalPromptScanner {
     private static let optionLine = try! Regex(#"([❯›>]\s*)?(\d)[.)]\s+(\S.*)"#, as: (Substring, Substring?, Substring, Substring).self)
 
-    @MainActor static func scan(_ terminal: LocalProcessTerminalView) -> ClientPrompt? {
+    /// `sent`: the messages that went in last (see parse).
+    @MainActor static func scan(_ terminal: LocalProcessTerminalView, sent: [String] = []) -> ClientPrompt? {
         let screen = terminal.getTerminal()
         let raw = (0..<screen.rows).map { row in
             (screen.getLine(row: row)?.translateToString(trimRight: true) ?? "").replacingOccurrences(of: "\u{0}", with: " ")
         }
+        // The client's empty input line: the cursor waits right behind its prompt sign.
+        let cursor = screen.getCursorLocation()
+        var input: Int?
+        if (1...4).contains(cursor.x), raw.indices.contains(cursor.y), let row = screen.getLine(row: cursor.y),
+           isInputPrompt(row.translateToString(trimRight: true, startCol: 0, endCol: cursor.x)) {
+            input = cursor.y
+        }
+        return parse(screen: raw, input: input, sent: sent)
+    }
+
+    /// The question on a screen as the console shows it, row by row; `input` is the row of the client's empty input line.
+    static func parse(screen raw: [String], input: Int? = nil, sent: [String] = []) -> ClientPrompt? {
         let lines = raw.map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " \t│|╭╮╰╯─")) }
         // A frame's top or a rule above a question marks where it begins; trimmed, such a line looks empty.
-        return parse(lines, starts: Set(raw.indices.filter { isRule(raw[$0]) }))
+        return parse(lines, starts: Set(raw.indices.filter { isRule(raw[$0]) }), input: input, sent: sent)
+    }
+
+    /// How many of the last messages are kept to tell the user's own numbered lists from the client's questions.
+    static let sentKept = 3
+
+    /// How long a "question" stands unchanged before the safety looks at it (staleQuestion).
+    static let staleAfter: TimeInterval = 120
+
+    /// The safety against a chat that waits forever: a "question" that came up right after a message went in (not
+    /// before it, and within seconds) and has stood unchanged for `staleAfter` while the client is idle. A real
+    /// question also comes up during work, but then the client's input line is gone: the caller checks that too
+    /// (waitsForMessage).
+    static func staleQuestion(since: Date, sent: Date?, working: Bool, now: Date = Date()) -> Bool {
+        guard !working, let sent else { return false }
+        let after = since.timeIntervalSince(sent)
+        return after > -2 && after < 15 && now.timeIntervalSince(since) >= staleAfter
+    }
+
+    /// The cursor waits behind the client's prompt sign alone, on a line that is none of the question's answers:
+    /// the client waits for a message, not for a choice.
+    static func waitsForMessage(beforeCursor: String, row: String, besides ask: ClientPrompt) -> Bool {
+        guard isInputPrompt(beforeCursor) else { return false }
+        let line = row.replacingOccurrences(of: "\u{0}", with: " ").trimmingCharacters(in: CharacterSet(charactersIn: " \t│|╭╮╰╯─"))
+        return line.wholeMatch(of: optionLine) == nil && !ask.options.contains { !$0.label.isEmpty && line.contains($0.label) }
     }
 
     /// A line drawn only of frame or rule characters (a box's top, a separator).
@@ -572,12 +642,26 @@ enum TerminalPromptScanner {
 
     /// Numbered lines from 1, one of them marked (❯ or ›); otherwise a menu without numbers with "Enter to confirm".
     /// `starts`: rows where a question may begin (a frame's top or a rule that the trimming emptied).
-    static func parse(_ lines: [String], starts: Set<Int> = []) -> ClientPrompt? {
-        var options = [ClientPrompt.Option](), first = -1, marked = false
+    ///
+    /// Both clients show the user's earlier messages in their history behind the same signs ("> " or "❯ " in Claude
+    /// Code, "› " in Codex), so a message "1. Buy milk / 2. Call mum" looks like a menu there. It is none when
+    /// - the client's empty input line (`input`, the row where the cursor waits behind the prompt sign) lies below
+    ///   it: while the client asks, its input line is gone; or
+    /// - its lines are the numbered lines of one of the messages that went in last (`sent`).
+    /// The question is the last menu on the screen: a message further up in the history never stands for it.
+    static func parse(_ lines: [String], starts: Set<Int> = [], input: Int? = nil, sent: [String] = []) -> ClientPrompt? {
+        let messages = sent.map(numberedLines).filter { !$0.isEmpty }
+        var found: (options: [ClientPrompt.Option], first: Int)?
+        var options = [ClientPrompt.Option](), first = -1, last = -1, marked = false
+        func keep() {
+            guard (2...6).contains(options.count), marked, first >= 0, input.map({ last >= $0 }) ?? true,
+                  !isEcho(options, of: messages) else { return }
+            found = (options, first)
+        }
         for (index, line) in lines.enumerated() {
             guard let match = line.wholeMatch(of: optionLine) else {
                 if !options.isEmpty, line.isEmpty || index - first > 12 {
-                    if options.count >= 2 && marked { break }
+                    if line.isEmpty { keep() }
                     options = []; first = -1; marked = false
                 }
                 continue
@@ -587,12 +671,31 @@ enum TerminalPromptScanner {
             guard first >= 0, number == String(options.count + 1) else { options = []; first = -1; marked = false; continue }
             if match.1 != nil { marked = true }
             options.append(.init(key: number, label: String(match.3).trimmingCharacters(in: .whitespaces)))
+            last = index
         }
-        if (2...6).contains(options.count), marked, first >= 0 {
-            let above = context(above: first, in: lines, starts: starts)
-            return ClientPrompt(context: above.lines, options: options, complete: above.complete)
+        if !options.isEmpty { keep() }
+        if let found {
+            let above = context(above: found.first, in: lines, starts: starts)
+            return ClientPrompt(context: above.lines, options: found.options, complete: above.complete)
         }
-        return plainMenu(lines, starts: starts) ?? notice(lines, starts: starts)
+        return plainMenu(lines, starts: starts, input: input) ?? notice(lines, starts: starts)
+    }
+
+    /// The numbered lines of a message, as (number, text).
+    private static func numberedLines(_ message: String) -> [(number: String, text: String)] {
+        message.split(whereSeparator: \.isNewline).compactMap { line in
+            guard let match = line.trimmingCharacters(in: .whitespaces).wholeMatch(of: optionLine) else { return nil }
+            return (String(match.2), String(match.3).trimmingCharacters(in: .whitespaces))
+        }
+    }
+
+    /// Every answer is a numbered line of the same message (its start, if the console wrapped a long line).
+    private static func isEcho(_ options: [ClientPrompt.Option], of messages: [[(number: String, text: String)]]) -> Bool {
+        messages.contains { lines in
+            options.allSatisfy { option in
+                !option.label.isEmpty && lines.contains { $0.number == option.key && $0.text.hasPrefix(option.label) }
+            }
+        }
     }
 
     /// The one-time introduction to Claude in Chrome: a notice, nothing to decide.
@@ -613,14 +716,15 @@ enum TerminalPromptScanner {
         return ClientPrompt(context: context, options: [.init(key: continueKey, label: "Continue")], complete: above.complete)
     }
 
-    private static func plainMenu(_ lines: [String], starts: Set<Int>) -> ClientPrompt? {
+    /// `input`: the client's empty input line; a menu above it is text in the history (see parse).
+    private static func plainMenu(_ lines: [String], starts: Set<Int>, input: Int? = nil) -> ClientPrompt? {
         guard let pointer = lines.lastIndex(where: { $0.hasPrefix("❯ ") || $0.hasPrefix("› ") }),
               lines[pointer...].prefix(6).contains(where: { $0.localizedCaseInsensitiveContains("enter to confirm") }) else { return nil }
         var start = pointer, end = pointer
         while start > 0, !lines[start - 1].isEmpty { start -= 1 }
         while end + 1 < lines.count, !lines[end + 1].isEmpty, !lines[end + 1].localizedCaseInsensitiveContains("enter to confirm") { end += 1 }
         let block = Array(lines[start...end])
-        guard (2...6).contains(block.count), block.allSatisfy({ $0.count < 90 }) else { return nil }
+        guard (2...6).contains(block.count), block.allSatisfy({ $0.count < 90 }), input.map({ $0 <= end }) ?? true else { return nil }
         let options = block.enumerated().map { index, line in
             ClientPrompt.Option(key: "pos:\(index)", label: line.replacingOccurrences(of: "^[❯›]\\s*", with: "", options: .regularExpression))
         }
