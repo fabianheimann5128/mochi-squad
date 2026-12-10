@@ -129,8 +129,11 @@ import Testing
                      line(7, "user", "Und jetzt nur wir zwei"), line(8, "assistant", "Gern"),
                      line(9, "user", RelayedMessage.postPrefix + "Mira: Kannst du helfen?"), line(10, "assistant", "Ja")]
         let own = TranscriptStore.personal(lines, inTeamRound: false)
-        #expect(own.shown.map(\.id) == [1, 2, 7, 8, 9, 10])
-        #expect(!own.inTeamRound)
+        // The squad chat round stays out; what the user wrote to Mochi from the iPhone, and its answer, stay in.
+        #expect(own.shown.map(\.id) == [1, 2, 5, 6, 7, 8, 9, 10])
+        #expect(own.shown.first { $0.id == 6 }?.via == "iPhone")
+        #expect(own.shown.filter { $0.id != 6 }.allSatisfy { $0.via == nil })
+        #expect(!own.inTeamRound && own.messenger == nil)
         // A read that continues in the middle of a team round keeps leaving it out.
         let next = TranscriptStore.personal([line(11, "assistant", "noch was fürs Team")], inTeamRound: true)
         #expect(next.shown.isEmpty && next.inTeamRound)

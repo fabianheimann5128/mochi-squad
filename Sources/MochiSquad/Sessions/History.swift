@@ -16,6 +16,23 @@ struct ChatLine: Decodable, Identifiable, Equatable {
     /// Written by the client itself, not by the model (Claude Code's error notes): only such a line may raise the
     /// update card, never an ordinary answer that quotes an error.
     var synthetic: Bool? = nil
+    /// Set by the app, not read from the history: an answer of Mochi to a message from this messenger (see personal).
+    var via: String? = nil
+
+    private enum CodingKeys: String, CodingKey { case id, role, text, timestamp, queued, synthetic }
+}
+
+/// A round of Mochi's chat that the user began in a messenger: which one, and when the message came.
+struct MessengerRound: Equatable, Sendable {
+    let channel: String
+    let heard: Date?
+
+    /// Did an answer written at `date` go to the messenger as well? The iPhone app gets every answer; Telegram and
+    /// WhatsApp only for a while after the user last wrote there (MessengerHub.forward).
+    func reaches(_ date: Date?) -> Bool {
+        guard channel != "iPhone", let heard, let date else { return true }
+        return date.timeIntervalSince(heard) < MessengerHub.follow
+    }
 }
 
 struct ChatPage: Decodable {
@@ -78,7 +95,7 @@ struct WorkStep: Decodable, Identifiable, Equatable {
 struct WorkTurn: Equatable {
     /// The id of the user's chat line that opened it; empty when the reading began in the middle of a round.
     let id: String
-    /// A squad chat or messenger round: its answer is in the squad chat, not in this chat.
+    /// A squad chat round: its answer is in the squad chat, not in this chat. A messenger round is shown in Mochi's chat.
     let team: Bool
     var steps: [WorkStep]
 
@@ -90,7 +107,7 @@ struct WorkTurn: Equatable {
         var turns = turns
         for step in steps {
             if step.isTurn {
-                turns.append(WorkTurn(id: step.id, team: RelayedMessage.isTeam(step.detail), steps: []))
+                turns.append(WorkTurn(id: step.id, team: RelayedMessage.isSquadChat(step.detail), steps: []))
                 continue
             }
             if turns.isEmpty { turns.append(WorkTurn(id: "", team: false, steps: [])) }
@@ -209,6 +226,8 @@ struct ActivityEvent: Decodable, Identifiable, Equatable {
     /// The agent's own conversation shows no team chat: a round that began with a team chat or messenger message
     /// (and the agent's answer to it) stays in the team chat. True while the last line read belongs to such a round.
     private var inTeamRound = false
+    /// The messenger of the round the last read ended in (see personal).
+    private var messengerRound: MessengerRound?
     /// The last line the chat shows, for appending bubbles.
     private var lastShown: ChatLine?
     private var position = 0
@@ -239,7 +258,7 @@ struct ActivityEvent: Decodable, Identifiable, Equatable {
 
     func reset(owner: UUID? = nil) {
         generation = UUID(); file = nil; identity = nil; position = 0; lines = []; bubbles = []; lineCount = 0; lastLine = nil
-        inTeamRound = false; lastShown = nil; turns = []; stepsAfter = [:]; again = false; againMore = false
+        inTeamRound = false; messengerRound = nil; lastShown = nil; turns = []; stepsAfter = [:]; again = false; againMore = false
         older = false; usage = Usage(); issue = nil; limit = pageSize; busy = false; loading = false
         self.owner = owner
     }
@@ -322,12 +341,12 @@ struct ActivityEvent: Decodable, Identifiable, Equatable {
                     ? await Task.detached(priority: .userInitiated) { Bubble.make(from: shown) }.value
                     : Bubble.make(from: shown)
                 guard generation == token else { return }
-                inTeamRound = own.inTeamRound; lastShown = own.shown.last
+                inTeamRound = own.inTeamRound; messengerRound = own.messenger; lastShown = own.shown.last
                 bubbles = made
             } else {
-                let own = Self.personal(page.messages, inTeamRound: inTeamRound)
+                let own = Self.personal(page.messages, inTeamRound: inTeamRound, messenger: messengerRound)
                 bubbles += Bubble.make(from: own.shown, after: lastShown)
-                inTeamRound = own.inTeamRound; lastShown = own.shown.last ?? lastShown
+                inTeamRound = own.inTeamRound; messengerRound = own.messenger; lastShown = own.shown.last ?? lastShown
                 if trimmed, let first = lines.first?.id {
                     bubbles.removeAll { (Int($0.id.split(separator: ".").first ?? "") ?? .max) < first }
                 }
@@ -352,7 +371,7 @@ struct ActivityEvent: Decodable, Identifiable, Equatable {
     private struct Kept {
         let file: String, identity: FileIdentity?, position: Int, limit: Int
         let lines: [ChatLine], bubbles: [Bubble], older: Bool, usage: Usage, turns: [WorkTurn], stepsAfter: [String: WorkTurn]
-        let inTeamRound: Bool, lastShown: ChatLine?
+        let inTeamRound: Bool, messengerRound: MessengerRound?, lastShown: ChatLine?
     }
     private static var kept = [UUID: Kept]()
     private static var keptOrder = [UUID]()
@@ -362,7 +381,7 @@ struct ActivityEvent: Decodable, Identifiable, Equatable {
     private func keep() {
         guard let owner, let file else { return }
         Self.kept[owner] = Kept(file: file, identity: identity, position: position, limit: limit, lines: lines, bubbles: bubbles,
-                                older: older, usage: usage, turns: turns, stepsAfter: stepsAfter, inTeamRound: inTeamRound, lastShown: lastShown)
+                                older: older, usage: usage, turns: turns, stepsAfter: stepsAfter, inTeamRound: inTeamRound, messengerRound: messengerRound, lastShown: lastShown)
         Self.keptOrder.removeAll { $0 == owner }
         Self.keptOrder.append(owner)
         while Self.keptOrder.count > Self.keptChats { Self.kept[Self.keptOrder.removeFirst()] = nil }
@@ -376,7 +395,7 @@ struct ActivityEvent: Decodable, Identifiable, Equatable {
         else { return }
         file = saved.file; identity = saved.identity; position = saved.position; limit = saved.limit
         lines = saved.lines; bubbles = saved.bubbles; older = saved.older; usage = saved.usage
-        turns = saved.turns; stepsAfter = saved.stepsAfter; inTeamRound = saved.inTeamRound; lastShown = saved.lastShown
+        turns = saved.turns; stepsAfter = saved.stepsAfter; inTeamRound = saved.inTeamRound; messengerRound = saved.messengerRound; lastShown = saved.lastShown
         lineCount = lines.count; lastLine = lines.last
     }
 
@@ -405,17 +424,27 @@ struct ActivityEvent: Decodable, Identifiable, Equatable {
     /// user's message: until a message of the user shows, its answers are held back like those of a squad round.
     nonisolated static func startsUnknown(_ lines: [ChatLine], older: Bool) -> Bool { older && lines.first?.role != "user" }
 
-    nonisolated static func personal(_ lines: [ChatLine], inTeamRound start: Bool) -> (shown: [ChatLine], inTeamRound: Bool) {
-        var team = start, shown = [ChatLine]()
-        for line in lines {
+    /// A message the user wrote to Mochi from a messenger stays in Mochi's chat, and so do Mochi's answers to it: they
+    /// carry the messenger (`via`) when they went there too. `messenger`: the round a read continues in.
+    nonisolated static func personal(_ lines: [ChatLine], inTeamRound start: Bool, messenger: MessengerRound? = nil)
+        -> (shown: [ChatLine], inTeamRound: Bool, messenger: MessengerRound?) {
+        var team = start, round = messenger, shown = [ChatLine]()
+        for var line in lines {
             if line.role == "user" {
-                team = RelayedMessage.isTeam(line.text)
+                // A helper's report leaves the round as it is (see SessionManager.pumpTeam): what Mochi says after
+                // it goes to the messenger as well.
+                if !RelayedMessage.isReport(line.text) {
+                    round = RelayedMessage.parseMessenger(line.text).map { MessengerRound(channel: $0.channel, heard: Timestamp.date(line.timestamp)) }
+                }
+                team = RelayedMessage.isSquadChat(line.text)
                 // A cue of the app: its answer stays, the cue itself is not the user's message.
                 if line.text.hasPrefix(RelayedMessage.appPrefix) { continue }
+            } else if let round, round.reaches(Timestamp.date(line.timestamp)) {
+                line.via = round.channel
             }
             if !team { shown.append(line) }
         }
-        return (shown, team)
+        return (shown, team, round)
     }
 
     /// Continuations contain copies of the old history: same role, time and text count only once.

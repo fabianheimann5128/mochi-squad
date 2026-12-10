@@ -743,6 +743,8 @@ private struct AgentRow: View {
             if let cue = RelayedMessage.cueLabel(text, agent: agent.name) { return cue }
             if let note = RelayedMessage.handoverNote(text) { return note }
             if let note = RelayedMessage.routineNote(text, at: nil) { return note }
+            // The user's own message from a messenger reads like one typed here.
+            if let remote = RelayedMessage.parseMessenger(text) { return remote.body.replacingOccurrences(of: "\n", with: " ") }
             if let relay = RelayedMessage.parse(text) { return relay.sender + ": " + relay.body }
             return text.replacingOccurrences(of: "\n", with: " ")
         }()
