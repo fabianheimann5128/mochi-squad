@@ -77,7 +77,8 @@ def signal(ident, kind, text):
 # MARK: Signals, all without a model
 
 def failed_runs(data, since, project):
-    """Routine runs of the project that failed after `since` (a skipped run is no failure)."""
+    """Routine runs of the project that failed after `since` (a skipped run is no failure). A failure that only repeats
+    one the user was already told about is no news."""
     found = []
     try:
         lines = (Path(data) / "routine-runs.jsonl").read_text(encoding="utf-8", errors="replace").splitlines()[-400:]
@@ -88,7 +89,7 @@ def failed_runs(data, since, project):
             run = json.loads(line)
         except ValueError:
             continue
-        if not isinstance(run, dict) or run.get("project") != project or run.get("code") in (0, 75, None):
+        if not isinstance(run, dict) or run.get("project") != project or run.get("code") in (0, 75, None) or run.get("repeated"):
             continue
         end = parse_stamp(run.get("end") or run.get("start"))
         if end is None or (since and end <= since):
