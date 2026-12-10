@@ -179,6 +179,14 @@ extension Money {
         plan = JSONFile.load(PriceCheckPlan.self, from: folder.appendingPathComponent("plan.json")) ?? PriceCheckPlan()
     }
 
+    /// After the app was removed with its data (the folder went to the Trash): starts empty, so nothing old is written back.
+    func forgetData() {
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        searches = []
+        items = []
+        plan = PriceCheckPlan()
+    }
+
     /// Newest first.
     var recent: [ShoppingSearch] { searches.sorted { $0.date > $1.date } }
     /// What needs the user first: a target reached, then the rest by date; bought ones last.

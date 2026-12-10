@@ -52,7 +52,7 @@ struct MarketplaceView: View {
             Rectangle().fill(Desk.rule).frame(height: 1)
             ZStack {
                 if let detail {
-                    SkillPage(skill: detail, mochi: mochi, state: state(detail), learn: { learn(detail) })
+                    SkillPage(skill: detail, mochi: mochi, state: state(detail), checked: market.isChecked(detail), learn: { learn(detail) })
                         .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .opacity))
                 } else if let app = shownApp.flatMap({ id in MochiAppListing.all.first { $0.id == id } }) {
                     AppPage(app: app, installed: apps.isInstalled(app.id), install: { install(app) }, open: { openApp(app) })
@@ -267,10 +267,10 @@ struct MarketplaceView: View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: "checkmark.seal.fill").font(.system(size: 16)).foregroundStyle(Desk.accent)
             VStack(alignment: .leading, spacing: 3) {
-                Text(t("Every skill is checked by the Mochi Squad team", "Jeder Skill ist vom Mochi-Squad-Team geprüft"))
+                Text(t("Skills marked “Checked” come with the app", "Skills mit „Geprüft“ kommen mit der App"))
                     .font(.system(size: 13, weight: .semibold))
-                Text(t("We write the skills and test them before they appear here. A skill is a text \(mochi) reads, nothing that runs by itself: helpers work with limited rights, and nothing is published or bought without your OK.",
-                       "Wir schreiben die Skills und testen sie, bevor sie hier erscheinen. Ein Skill ist ein Text, den \(mochi) liest, nichts, das von selbst läuft: Helfer arbeiten mit begrenzten Rechten, und ohne dein OK wird nichts veröffentlicht oder gekauft."))
+                Text(t("We write these skills and test them before they ship with \(AppPaths.appName). Newer ones from the internet show no seal until the next app update, and a learned skill changes only when you click “Update”. A skill is a text \(mochi) reads, nothing that runs by itself: helpers work with limited rights, and nothing is published or bought without your OK.",
+                       "Wir schreiben diese Skills und testen sie, bevor sie mit \(AppPaths.appName) ausgeliefert werden. Neuere aus dem Internet tragen kein Siegel bis zum nächsten App-Update, und ein gelernter Skill ändert sich nur, wenn du auf „Aktualisieren“ klickst. Ein Skill ist ein Text, den \(mochi) liest, nichts, das von selbst läuft: Helfer arbeiten mit begrenzten Rechten, und ohne dein OK wird nichts veröffentlicht oder gekauft."))
                     .explanation(12.5)
             }
         }
@@ -465,7 +465,7 @@ private struct CheckedSeal: View {
 private struct LearnedSeal: View {
     let update: Bool
     var body: some View {
-        Label(update ? t("Update", "Update") : t("Learned", "Gelernt"), systemImage: update ? "arrow.triangle.2.circlepath" : "checkmark")
+        Label(update ? t("Update available", "Update verfügbar") : t("Learned", "Gelernt"), systemImage: update ? "arrow.triangle.2.circlepath" : "checkmark")
             .font(.system(size: 11, weight: .semibold))
             .foregroundStyle(update ? Desk.warning : Desk.success).padding(.horizontal, 8).frame(height: 20)
             .background((update ? Desk.warning : Desk.success).opacity(0.14), in: Capsule())
@@ -563,6 +563,8 @@ private struct SkillPage: View {
     let skill: SkillListing
     let mochi: String
     let state: LearnState
+    /// The listing is exactly the one shipped inside the app (Marketplace.isChecked): only then the "Checked" seal.
+    var checked = true
     let learn: () -> Void
     @State private var width: CGFloat = 1000
 
@@ -596,7 +598,7 @@ private struct SkillPage: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 10) {
                         Text(skill.name.text).font(.system(size: 28, weight: .bold))
-                        CheckedSeal()
+                        if checked { CheckedSeal() }
                     }
                     Text(skill.tagline.text).font(.system(size: 14)).foregroundStyle(Desk.dim).fixedSize(horizontal: false, vertical: true)
                     Text(t("by Mochi Squad", "von Mochi Squad")).font(.system(size: 12, weight: .medium)).foregroundStyle(Desk.faint)

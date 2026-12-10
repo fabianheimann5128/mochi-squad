@@ -92,6 +92,13 @@ struct SkillListing: Codable, Identifiable, Equatable {
     }
 
     var kind: Category? { category.flatMap(Category.init(rawValue:)) }
+
+    /// SHA-256 of the whole listing (its JSON with sorted keys): everything that ends up in the skill file Mochi follows.
+    var contentHash: String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        return SkillStore.hash(String(decoding: (try? encoder.encode(self)) ?? Data(), as: UTF8.self))
+    }
     var palette: (String, String) {
         let c = colors ?? []
         return (c.first ?? "2A6BFF", c.count > 1 ? c[1] : "7A5CFF")
@@ -184,9 +191,23 @@ private extension String {
     }
 }
 
+/// Pinning the downloaded catalog. The catalog on GitHub is not signed, so a single bad push could change what Mochi is
+/// told to do. What the app enforces, and its limits:
+/// - The copy shipped inside the app (signed with the app) is the reference: for each of its listings the app knows
+///   the content hash. Only listings that match it are shown as "Checked".
+/// - A download is taken only from `remote` (exact URL, HTTPS, no redirect elsewhere) and only when every listing in
+///   it passes `SkillCatalog.checked`; otherwise the whole download is dropped.
+/// - A downloaded listing that differs from the shipped one must carry a higher version; the same or a lower version
+///   with other content is refused. A newer one is shown without the "Checked" seal.
+/// - Nothing downloaded reaches a learned skill by itself: the user sees "Update available" and clicks to learn it.
+/// What this does not do: prove that a newer listing really comes from the Mochi Squad team. A compromised repository
+/// can still offer a new listing or a new version; the user then sees it without the seal. A signed catalog
+/// (Ed25519 key in the app) would close that gap.
 @MainActor final class Marketplace: ObservableObject {
     @Published private(set) var skills: [SkillListing]
     @Published private(set) var refreshing = false
+    /// The listings shipped inside the app: id to content hash and version.
+    private let pinned: [String: (hash: String, version: Int)]
 
     /// The one place a newer catalog comes from: the project's own repository.
     static let remote = URL(string: "https://raw.githubusercontent.com/fabianheimann5128/mochi-squad/main/marketplace/catalog.json")!
@@ -196,8 +217,37 @@ private extension String {
     init(cache: URL = AppPaths.file("marketplace.json"), bundled: URL? = Bundle.main.url(forResource: "catalog", withExtension: "json")) {
         self.cache = cache
         let shipped = bundled.flatMap { Self.load($0) } ?? []
-        let cached = Self.load(cache) ?? []
+        pinned = Self.pins(shipped)
+        let cached = Self.accepted(Self.load(cache) ?? [], pins: pinned)
         skills = cached.isEmpty ? shipped : Self.merge(shipped, cached)
+    }
+
+    static func pins(_ shipped: [SkillListing]) -> [String: (hash: String, version: Int)] {
+        Dictionary(shipped.map { ($0.id, ($0.contentHash, $0.version)) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// True when the listing is exactly the one shipped inside the app: only these carry the "Checked" seal.
+    func isChecked(_ listing: SkillListing) -> Bool { pinned[listing.id]?.hash == listing.contentHash }
+
+    /// Downloaded listings the app takes: the same as shipped, new ones, or a higher version than shipped. A listing that
+    /// changed without a higher version is left out.
+    static func accepted(_ downloaded: [SkillListing], pins: [String: (hash: String, version: Int)]) -> [SkillListing] {
+        downloaded.filter { listing in
+            guard let pin = pins[listing.id] else { return true }
+            return pin.hash == listing.contentHash || listing.version > pin.version
+        }
+    }
+
+    /// A download is used only when it came from `remote` itself over HTTPS with status 200 and every listing in it
+    /// is well-formed; anything else drops the whole download. Only a listing that needs skill folders this copy of the
+    /// app does not ship is left out alone (a newer catalog may name a newer pack).
+    static func strictlyChecked(_ data: Data, response: URLResponse?, packs: URL? = SkillCatalog.packs) -> [SkillListing]? {
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200, http.url == remote, http.url?.scheme == "https",
+              data.count <= maxBytes, let catalog = try? JSONDecoder().decode(SkillCatalog.self, from: data) else { return nil }
+        let unpacked = catalog.skills.map { listing -> SkillListing in var plain = listing; plain.bundle = nil; return plain }
+        guard SkillCatalog.checked(SkillCatalog(version: catalog.version, skills: unpacked), packs: packs).count == catalog.skills.count else { return nil }
+        let fresh = SkillCatalog.checked(catalog, packs: packs)
+        return fresh.isEmpty ? nil : fresh
     }
 
     static func load(_ file: URL, packs: URL? = SkillCatalog.packs) -> [SkillListing]? {
@@ -225,10 +275,7 @@ private extension String {
         var request = URLRequest(url: Self.remote, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
         request.setValue("MochiSquad", forHTTPHeaderField: "User-Agent")
         guard let (data, response) = try? await URLSession.shared.data(for: request),
-              (response as? HTTPURLResponse)?.statusCode == 200, data.count <= Self.maxBytes,
-              let catalog = try? JSONDecoder().decode(SkillCatalog.self, from: data) else { return }
-        let fresh = SkillCatalog.checked(catalog)
-        guard !fresh.isEmpty else { return }
+              let fresh = Self.strictlyChecked(data, response: response).map({ Self.accepted($0, pins: pinned) }), !fresh.isEmpty else { return }
         try? FileManager.default.createDirectory(at: cache.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: cache, options: .atomic)
         skills = Self.merge(skills, fresh)
