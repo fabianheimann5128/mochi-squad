@@ -1,6 +1,7 @@
 """Version check and update of the agent programs (0.3.2): version parsing, the update route per install, and the
 update itself with stand-in binaries. Nothing here runs the real `claude update`, brew or npm.
 """
+import io
 import os
 import stat
 import subprocess
@@ -12,6 +13,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
+import common  # noqa: E402
 import launcher  # noqa: E402
 
 
@@ -178,16 +180,95 @@ class InstallTests(unittest.TestCase):
         self.assertIn('--proto "=https"', script)
         self.assertNotIn("sudo", script)
 
-    def test_codex_prefers_homebrew_then_openais_release_without_node(self):
-        self.assertEqual(launcher.install_plan("codex", brew=lambda: "/opt/homebrew/bin/brew")["command"],
+    def test_codex_prefers_homebrew_then_npm_then_openais_release(self):
+        self.assertEqual(launcher.install_plan("codex", brew=lambda: "/opt/homebrew/bin/brew", npm=lambda: "/x/npm")["command"],
                          ["/opt/homebrew/bin/brew", "install", "--cask", "codex"])
+        # With Node.js: OpenAI's own npm package, as its guide installs it, with the release kept as the fallback.
+        npm = launcher.install_plan("codex", brew=lambda: None, npm=lambda: "/usr/local/bin/npm")
+        self.assertEqual(npm["how"], "npm")
+        self.assertEqual(npm["command"], ["/usr/local/bin/npm", "install", "-g", "@openai/codex"])
+        self.assertNotIn("sudo", " ".join(npm["command"]))
+        self.assertEqual(npm["fallback"]["command"][-1], "fetch-codex")
         # A normal Mac has neither Homebrew nor Node.js: Codex still installs with one click, from OpenAI's release.
-        for which in (lambda name: "/usr/local/bin/npm", lambda name: None):
-            release = launcher.install_plan("codex", brew=lambda: None, which=which)
-            self.assertEqual(release["how"], "release")
-            self.assertEqual(release["command"][-1], "fetch-codex")
-            self.assertNotIn("sudo", " ".join(release["command"]))
-            self.assertIn(launcher.CODEX_GUIDE, release["instruction"])
+        release = launcher.install_plan("codex", brew=lambda: None, npm=lambda: None)
+        self.assertEqual(release["how"], "release")
+        self.assertEqual(release["command"][-1], "fetch-codex")
+        self.assertNotIn("sudo", " ".join(release["command"]))
+        self.assertIn(launcher.CODEX_GUIDE, release["instruction"])
+
+    def test_npm_is_found_in_its_usual_folders_or_on_the_path(self):
+        with tempfile.TemporaryDirectory() as folder:
+            npm = Path(folder) / "npm"
+            npm.write_text("#!/bin/sh\n")
+            npm.chmod(0o755)
+            with mock.patch.object(common, "node_paths", return_value=[Path(folder) / "missing", Path(folder)]):
+                self.assertEqual(launcher.find_npm(which=lambda name: None), str(npm))
+            with mock.patch.object(common, "node_paths", return_value=[]):
+                self.assertEqual(launcher.find_npm(which=lambda name: "/on/path/npm"), "/on/path/npm")
+                self.assertIsNone(launcher.find_npm(which=lambda name: None))
+
+    def test_a_global_npm_folder_that_needs_admin_rights_is_told_apart(self):
+        with tempfile.TemporaryDirectory() as folder:
+            prefix = Path(folder)
+            (prefix / "lib" / "node_modules").mkdir(parents=True)
+            answer = lambda command, **kwargs: subprocess.CompletedProcess(command, 0, stdout=f"{prefix}\n", stderr="")
+            self.assertFalse(launcher.npm_needs_admin("/x/npm", run=answer, writable=lambda path: True))
+            locked = str(prefix / "lib" / "node_modules")
+            self.assertTrue(launcher.npm_needs_admin("/x/npm", run=answer, writable=lambda path: path != locked))
+            # No bin folder yet: the folder above it decides.
+            self.assertTrue(launcher.npm_needs_admin("/x/npm", run=answer, writable=lambda path: path != str(prefix)))
+        # npm that does not answer: just try, npm itself will say.
+        failed = lambda command, **kwargs: subprocess.CompletedProcess(command, 1, stdout="", stderr="boom")
+        self.assertFalse(launcher.npm_needs_admin("/x/npm", run=failed, writable=lambda path: False))
+
+    def npm_plan(self):
+        return {"how": "npm", "command": ["/n/bin/npm", "install", "-g", "@openai/codex"], "instruction": "npm",
+                "fallback": {"how": "release", "command": ["/py", "launcher.py", "fetch-codex"], "instruction": "guide"}}
+
+    def test_npm_installs_codex_as_the_user(self):
+        ran = []
+
+        def run(command, **kwargs):
+            ran.append((command, kwargs))
+            return subprocess.CompletedProcess(command, 0, stdout="added 1 package", stderr="")
+        with mock.patch("sys.stdout", io.StringIO()) as out:
+            code = launcher.install("codex", run=run, euid=lambda: 501, plan=self.npm_plan(),
+                                    find=lambda p: "/x/codex" if ran else None, needs_admin=lambda npm, **k: False)
+        self.assertEqual(code, 0)
+        self.assertEqual([command for command, _ in ran], [["/n/bin/npm", "install", "-g", "@openai/codex"]])
+        self.assertTrue(ran[0][1]["env"]["PATH"].startswith("/n/bin:"))
+        self.assertIn("added 1 package", out.getvalue())
+
+    def test_npm_that_needs_admin_rights_falls_back_to_the_download_without_sudo(self):
+        for needs, npm_answer in ((True, None), (False, "npm ERR! code EACCES")):
+            ran = []
+
+            def run(command, **kwargs):
+                ran.append(command)
+                if command[-1] == "@openai/codex":
+                    return subprocess.CompletedProcess(command, 243, stdout="", stderr=npm_answer)
+                return subprocess.CompletedProcess(command, 0)
+            with mock.patch("sys.stdout", io.StringIO()) as out:
+                code = launcher.install("codex", run=run, euid=lambda: 501, plan=self.npm_plan(),
+                                        find=lambda p: "/x/codex" if ran and ran[-1][-1] == "fetch-codex" else None,
+                                        needs_admin=lambda npm, **k: needs)
+            self.assertEqual(code, 0)
+            self.assertEqual(ran[-1][-1], "fetch-codex")
+            self.assertEqual(len(ran), 1 if needs else 2)
+            self.assertNotIn("sudo", " ".join(" ".join(command) for command in ran))
+            self.assertIn("OpenAI", out.getvalue())
+
+    def test_npm_failing_for_another_reason_does_not_switch_routes(self):
+        ran = []
+
+        def run(command, **kwargs):
+            ran.append(command)
+            return subprocess.CompletedProcess(command, 1, stdout="", stderr="npm ERR! network")
+        with mock.patch("sys.stdout", io.StringIO()):
+            code = launcher.install("codex", run=run, euid=lambda: 501, plan=self.npm_plan(), find=lambda p: None,
+                                    needs_admin=lambda npm, **k: False)
+        self.assertEqual(code, 1)
+        self.assertEqual(len(ran), 1)
 
     def test_install_runs_the_plan_and_checks_the_result(self):
         found = []
