@@ -341,7 +341,7 @@ struct NoteEditor: View {
         Button { action?() } label: {
             Image(systemName: symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(action == nil ? Desk.faint.opacity(0.5) : Desk.dim)
                 .frame(width: 26, height: 26).contentShape(Rectangle())
-        }.buttonStyle(.press).disabled(action == nil).help(help)
+        }.buttonStyle(.press).disabled(action == nil).help(help).accessibilityLabel(help)
     }
 
     /// The notes that link here: at the foot of the note, folded open, each one a click away.
@@ -480,6 +480,7 @@ private struct PropertiesBlock: View {
                     Button { pairs.remove(at: index); changed() } label: {
                         Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(Desk.faint).frame(width: 18, height: 18)
                     }.buttonStyle(.plain).opacity(hovered == index ? 1 : 0).help(t("Remove property", "Eigenschaft entfernen"))
+                    .accessibilityLabel(t("Remove property", "Eigenschaft entfernen"))
                 }
                 .padding(.horizontal, 6).frame(height: 28)
                 .background(hovered == index ? Desk.card : .clear, in: RoundedRectangle(cornerRadius: 6))

@@ -110,9 +110,10 @@ struct WatchersView: View {
                 store.save(changed, agent: agent)
             }))
             .toggleStyle(.switch).labelsHidden().help(routine.active ? t("Pause", "Pausieren") : t("Resume", "Fortsetzen"))
+            .accessibilityLabel(watch.condition)
             Button { removing = routine } label: {
                 Image(systemName: "trash").font(.system(size: 12)).foregroundStyle(Desk.dim).frame(width: 28, height: 28)
-            }.buttonStyle(.press).help(t("Remove", "Entfernen"))
+            }.buttonStyle(.press).help(t("Remove", "Entfernen")).accessibilityLabel(t("Remove", "Entfernen"))
         }
         .padding(14).field(14)
     }

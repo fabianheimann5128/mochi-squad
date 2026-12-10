@@ -122,7 +122,12 @@ enum DictationSetup {
     }
     /// Latest levels from 0 to 1, the newest last.
     @Published private(set) var levels = [CGFloat](repeating: 0, count: SpeechInput.bars)
-    @Published var issue: String?
+    /// What keeps dictation from starting, shown in a small popover by the microphone button.
+    @Published var issue: String? { didSet { privacyPane = nil } }
+    /// The page of System Settings where the user allows what is missing, for the popover's button (set after `issue`).
+    @Published var privacyPane: URL?
+    static let microphonePane = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!
+    static let speechPane = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_SpeechRecognition")!
     /// One line while something takes a moment before recording starts (the language model is downloaded once).
     @Published private(set) var note: String?
 
@@ -190,6 +195,7 @@ enum DictationSetup {
                     self.wanted = nil
                     self.issue = t("Allow Mochi Squad to use speech recognition in System Settings under “Privacy & Security” › “Speech Recognition”.",
                                    "Erlaube Mochi Squad in den Systemeinstellungen unter „Datenschutz & Sicherheit“ › „Spracherkennung“ die Spracherkennung.")
+                    self.privacyPane = Self.speechPane
                     return
                 }
                 AVCaptureDevice.requestAccess(for: .audio) { granted in
@@ -199,6 +205,7 @@ enum DictationSetup {
                         guard granted else {
                             self.issue = t("Allow Mochi Squad to use the microphone in System Settings under “Privacy & Security” › “Microphone”.",
                                            "Erlaube Mochi Squad in den Systemeinstellungen unter „Datenschutz & Sicherheit“ › „Mikrofon“ das Mikrofon.")
+                            self.privacyPane = Self.microphonePane
                             return
                         }
                         // Recording starts only in front of the user's eyes.
@@ -584,7 +591,14 @@ struct MicControl: View {
         }
         .animation(.spring(response: 0.3, dampingFraction: 0.8), value: speech.listening)
         .popover(isPresented: Binding(get: { speech.issue != nil }, set: { if !$0 { speech.issue = nil } }), arrowEdge: .top) {
-            Text(speech.issue ?? "").font(.system(size: 13)).frame(width: 280).padding(14)
+            VStack(alignment: .leading, spacing: 10) {
+                Text(speech.issue ?? "").font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
+                if let pane = speech.privacyPane {
+                    Button(t("Open System Settings", "Systemeinstellungen öffnen")) { NSWorkspace.shared.open(pane); speech.issue = nil }
+                        .buttonStyle(.pill)
+                }
+            }
+            .frame(width: 280, alignment: .leading).padding(14)
         }
         // When the field is emptied (sent), the recording ends; otherwise the text would come right back. In a
         // conversation it goes on: the recogniser starts afresh from the empty field.

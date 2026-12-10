@@ -93,6 +93,7 @@ struct MemoryView: View {
                         .font(.system(size: 13)).foregroundStyle(Desk.dim)
                     Button { showHow = true } label: { Image(systemName: "info.circle").font(.system(size: 13)).foregroundStyle(Desk.faint) }
                         .buttonStyle(.press).help(t("How it works", "So funktioniert's"))
+                        .accessibilityLabel(t("How it works", "So funktioniert's"))
                         .popover(isPresented: $showHow, arrowEdge: .bottom) {
                             HowItWorks(team: agents.agents.prefix(3).map(\.avatar)).padding(14).frame(width: 300).preferredColorScheme(.dark)
                         }

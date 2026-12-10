@@ -308,6 +308,14 @@ struct MochiSquadApp: App {
         .windowResizability(.contentMinSize)
         .commands {
             CommandGroup(after: .appInfo) { UpdateMenuItem() }
+            // ⌘, opens the app's own settings page, as in every Mac app.
+            CommandGroup(replacing: .appSettings) {
+                Button(t("Settings …", "Einstellungen …")) {
+                    // During the first setup there is no settings page yet; the setup itself asks for everything.
+                    if state.settings.value.onboarded { state.navigation.showSettings = true }
+                }
+                .keyboardShortcut(",", modifiers: .command)
+            }
         }
     }
 }
@@ -533,9 +541,17 @@ enum Dock {
         }
     }
 
-    /// Adds the app to the Dock and reloads the Dock. Does nothing if it is already there.
+    /// Only a copy in an Applications folder goes into the Dock: one on a disk image, in a translocated or any other
+    /// folder would leave a question mark there once it is ejected, moved or deleted.
+    static func allowed(_ place: LaunchPlace, bundle: URL) -> Bool { place == .applications && bundle.pathExtension == "app" }
+
+    /// The place does not change while the app runs (a move relaunches it), so it is read once.
+    static let canKeep = allowed(AppMover.currentPlace(), bundle: Bundle.main.bundleURL)
+
+    /// Adds the app to the Dock and reloads the Dock, only on the user's explicit choice. Does nothing if it is already
+    /// there or the app does not run from an Applications folder.
     static func keepApp() {
-        guard !containsApp, Bundle.main.bundleURL.pathExtension == "app" else { return }
+        guard canKeep, !containsApp else { return }
         let entry = entry(for: Bundle.main.bundleURL)
         DispatchQueue.global(qos: .utility).async {
             run("/usr/bin/defaults", ["write", "com.apple.dock", "persistent-apps", "-array-add", entry])

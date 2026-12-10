@@ -27,6 +27,13 @@
 - **Hilfe und Tour korrigiert.** Sie nennen nur den Skill, den es gibt, und sagen, dass es bei Helfern nichts einzustellen gibt.
 - **Klarere macOS-Fragen.** Die Texte der Berechtigungen sagen, wofür Mikrofon, Spracherkennung und deine Ordner gebraucht werden, Tippen auf den Tisch eingeschlossen. Die App steht unter Produktivität.
 - **Lizenzen.** Die Lizenz von Sparkle liegt jetzt der App bei.
+- **Erste Einrichtung.**
+  - **Codex ohne Homebrew oder Node.js:** „Installieren“ lädt jetzt die offizielle Codex-Version von OpenAI, prüft ihre Prüfsumme und legt sie in den Ordner der App. Ein Codex aus der ChatGPT-App wird so genutzt, wie es ist.
+  - **„Los geht's“ wartet,** bis Claude Code oder Codex installiert und angemeldet ist, und sagt in einer Zeile, was noch fehlt. „Später einrichten“ bleibt möglich und sagt, dass Mochi bis dahin nicht arbeiten kann.
+  - **Welches Abo du brauchst:** Claude Pro oder Max oder ChatGPT Plus oder Pro, mit Links für alle, die noch keins haben.
+  - **Das Dock gehört dir:** Die Einrichtung ändert das Dock nicht mehr von selbst und startet es nicht neu. Ein Haken „Mochi Squad im Dock behalten“ (aus) erscheint nur, wenn die App im Ordner „Programme“ liegt.
+- **Mac-Gewohnheiten:** ⌘, öffnet die Einstellungen. Fehlt dem Diktat das Mikrofon oder die Spracherkennung, öffnet ein Knopf die passende Seite der Systemeinstellungen.
+- **VoiceOver:** Jeder Schalter und jeder Symbolknopf hat jetzt einen Namen.
 
 ## 0.6.0
 

@@ -69,6 +69,7 @@ struct AgentChat: View {
                         .frame(width: 36, height: 36).background(Desk.glass, in: Circle())
                         .overlay { Circle().strokeBorder(Desk.glassStroke) }.contentShape(Circle())
                 }.buttonStyle(.press).help(t("Under the hood: the agent's computer, routines and load", "Unter der Haube: Computer, Routinen und Auslastung des Agenten"))
+                .accessibilityLabel(t("Under the hood", "Unter der Haube"))
             }
             do {
                 TranscriptList(agentName: agent.name, peers: peers, loadEarlier: { Task { await refresh(more: true) } }, session: session) {

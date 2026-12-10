@@ -16,6 +16,8 @@ SHARED = HOME / "Library" / "Caches" / "dev.mochisquad.app"
 POST_TOOL = SHARED / "bin" / "post"
 OUTBOXES = SHARED / "outbox"
 SESSIONS = DATA / "sessions"
+# Where the app puts Codex when it downloads OpenAI's own release (no Homebrew or Node.js needed). Agents cannot write here.
+CODEX_FOLDER = DATA / "programs" / "codex"
 
 # Markers in the first prompt: the history reader shows only the actual task in the chat.
 BRIEFING_MARK = "[Mochi Squad · Briefing]"
@@ -179,7 +181,10 @@ def client_locations(command):
     except OSError:
         pass
     if command == "codex":
-        candidates.append(Path("/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS"))
+        # Codex as the app downloads it from OpenAI's releases (launcher.fetch_codex), then the one in the ChatGPT app.
+        candidates.append(CODEX_FOLDER)
+        candidates += [folder / "ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS"
+                       for folder in (Path("/Applications"), HOME / "Applications")]
     return candidates
 
 

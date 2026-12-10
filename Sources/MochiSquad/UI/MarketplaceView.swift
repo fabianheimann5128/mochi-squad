@@ -765,6 +765,7 @@ private struct MemberCard: View {
                 }
                 .buttonStyle(.press).padding(8).opacity(hovered || showsBrief ? 1 : 0.55)
                 .help(t("What the helper is told", "Was der Helfer gesagt bekommt"))
+                .accessibilityLabel(t("What the helper is told", "Was der Helfer gesagt bekommt"))
                 .popover(isPresented: $showsBrief, arrowEdge: .bottom) { brief(look) }
             }
             VStack(alignment: .leading, spacing: 6) {

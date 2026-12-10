@@ -310,6 +310,7 @@ private struct RoutinePanel: View {
                 draft = copy
                 if stored != nil, ready { store.save(copy, agent: agent) }
             })).labelsHidden().toggleStyle(.switch).controlSize(.small)
+            .accessibilityLabel(t("Routine active", "Routine aktiv"))
             Text(routine.active ? t("Active", "Aktiv") : t("Paused", "Pausiert")).font(.system(size: 13))
             Spacer()
             if let stored {
